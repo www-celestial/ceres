@@ -20,6 +20,33 @@ pages` and http://127.0.0.1:8080/.
 first route and `page`, the live part that shows the route shown. The shell stays mounted from route to route; only the
 page changes.
 
+```cesia hide=code
+use deps/www-celestial/ceres/src/web
+use std/text
+use std/value
+
+Dashboard = _ -> web.Stack([])
+Invoices = _ -> web.Stack([])
+p = missing
+crumbs = ns -> web.Text(text.Join("/", ns))
+opened = (ns, p) -> missing
+export = () -> missing
+add = () -> missing
+status = web.Signal("all")
+search = web.Signal("")
+checks = web.Signal([])
+markPaid = () -> missing
+rows = []
+columns = []
+picked = missing
+total = web.Signal("0")
+save = () -> missing
+pick = (xs, i) -> xs[i]
+ns = []
+es = []
+at = []
+```
+
 ```cesia
 defn frame(p, page)
   web.Shell(p, page,

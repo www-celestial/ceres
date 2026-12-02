@@ -19,6 +19,18 @@ that fills it, as a table that `web.Grow` marks, takes its height. A tab dragged
 there, or onto the edge of an empty area, which opens it. With `key`, the dock keeps its layout on the machine (the
 browser's local storage, the folder of the app's data in a window): the size of each area, its panels, the one shown.
 
+```cesia hide=code
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+use std/list
+
+rows = []
+columns = []
+details = web.Text("")
+log = web.Text("")
+save = () -> missing
+```
+
 ```cesia
 dock = web.Dock([web.Panel("Invoices", web.Grow(web.Table(rows, columns, label = "Invoices")))],
   left = [web.Panel("Outliner", web.Tree([web.Item("Invoices", count = 2000, to = "/invoices")], label = "Sections"))],
