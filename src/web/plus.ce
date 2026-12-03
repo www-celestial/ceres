@@ -31,7 +31,7 @@ defn plus()
   {Packs: {plus: true}, Join: joinPlus, Lay: layPlus, Sem: semPlus, Patch: patchPlus, Down: downPlus, Key: keyPlus, Typed: typedPlus,
     Hover: hoverPlus, Wheel: wheelPlus, Drag: dragPlus, Up: upPlus, Modal: modalPlus, Hit: hitPlus, Deepest: deepest, Turn: turnPlus, Layered: layeredPlus, Told: fromJs,
     LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes, Tabs: tabsPlus, Reveal: revealPlus, Fold: u -> false,
-    Pane: (back, u) -> missing, Popup: u -> [], Drop: u -> []}
+    Pane: (back, u) -> missing, Popup: u -> [], Drop: u -> [], Takers: layerTakers}
 end
 
 ours(k) = k == "control" or k == "view" or k == "area" or k == "layer"   (* Is a box of this kind one of the kit's? *)
@@ -58,7 +58,7 @@ defn joinPlus(other)
     end,
     Hit: hitPlus, Deepest: deepest, Turn: turnPlus, Layered: layeredPlus, Told: fromJs, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes, Tabs: tabsPlus,
     Reveal: (id, u) -> revealPlus(id, other.Reveal(id, u)), Fold: other.Fold, Pane: other.Pane, Popup: other.Popup, Drop: other.Drop,
-    Mounted: other.Mounted}
+    Mounted: other.Mounted, Takers: u -> if value.IsFunction(dict.Get("Takers", other)) list.Concat(layerTakers(u), other.Takers(u)) else layerTakers(u) end}
 end
 
 (* ---- The state of the kit in a page *)
@@ -476,6 +476,25 @@ defn upTo(id, kind, is, ui)
     k = ui.Boxes[k].Parent
   end
   0
+end
+
+defn layerTakers(ui)
+  (** The places over the page that take the wheel themselves, in the window, where the back-end scrolls the page by
+      itself (web.Encoded's 13s of scroller -1): under a modal layer, all the window, which the page under it doesn't
+      scroll; else each layer that takes the wheel, a menu, a dialog that scrolls. [{X, Y, W, H}]. *)
+  out = []
+  for l in ui.Plus.Layers
+    if l.Root in ui.Boxes
+      if l.Modal
+        return [{X: 0, Y: 0, W: ui.Width, H: ui.Height}]
+      end
+      b = ui.Boxes[l.Root]
+      if value.IsSome(hook(b.Node, "Wheel", ui))
+        out = list.Append({X: b.X, Y: b.Y - ui.ScrollY, W: b.W, H: b.H}, out)
+      end
+    end
+  end
+  out
 end
 
 defn layeredPlus(ui)

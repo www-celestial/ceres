@@ -231,6 +231,10 @@ defn layTable(id, maxW, ui)
   if value.IsMissing(h) and tokens and not (id in u.Spans)
     u.Spans[id] = true
   end
+  if value.IsSome(h) and not (id in u.Takers)
+    (* it takes the wheel itself, where the page is a scroller of the back-end *)
+    u.Takers[id] = true
+  end
   cached(id, w, dict.GetOr("H", h, got.Value), got.Value.Items, got.Value.Cache, u)
 end
 
@@ -436,20 +440,26 @@ defn drawnSpan(id, head, total, u)
   [a, list.Max(a, list.Min(total, -top + 2 * seen))]
 end
 
-defn spansMoved(ui)
-  (** The tables that make only their rows near the window: one that the window came within half its height of the
-      end of the rows it made is laid out again where the page now stands, before the frame shows it. *)
+defn spansMoved(ui, ahead = false)
+  (** The tables that make only their rows near the window (drawnSpan): one whose rows made no longer fill the window
+      is laid out again where the page now stands, before the frame shows it; one that the window came within half its
+      height of the end of its rows made, once the frame is shown (web.Ahead, which gives ahead), so that a key or the
+      wheel shows at once the rows made ahead of it, and the next ones are made after. *)
   u = ui
   seen = seenHeight(u)
   for id in dict.Keys(u.Spans)
     c = if id in u.Boxes u.Boxes[id].Cache else missing end
     if not value.IsDict(c) or value.IsMissing(dict.Get("Span", c))
       u.Spans = dict.Drop(id, u.Spans)
-    else
+    else if not u.Boxes[id].Dirty
       v0 = -(at(id, u).Y + c.Head)
-      near = c.Span[1] > 0 and v0 - c.Span[1] < seen / 2 or c.Span[2] < c.Count * c.Row and c.Span[2] - (v0 + seen) < seen / 2
-      if near and not u.Boxes[id].Dirty
+      a = c.Span[1]
+      b = c.Span[2]
+      more = c.Count * c.Row
+      if a > 0 and v0 < a or b < more and v0 + seen > b or ahead and (a > 0 and v0 - a < seen / 2 or b < more and b - (v0 + seen) < seen / 2)
         u = touch(id, u)
+      else if a > 0 and v0 - a < seen / 2 or b < more and b - (v0 + seen) < seen / 2
+        u.Ahead = true
       end
     end
   end

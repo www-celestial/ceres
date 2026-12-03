@@ -420,11 +420,17 @@ defn layScroll(id, maxW, ui)
   t = u.Theme
   h = if value.IsSome(b.Gh) b.Gh else if value.IsSome(n.Height) n.Height else 300 end
   c = b.Kids[1]
-  u = layout(c, maxW, false, u, h = h if fills(c, u) else missing)
+  main = u.Native and dict.GetOr("Main", false, n)
+  (* the page of a shell where the back-end scrolls it: beside the back-end's bar, which keeps its place *)
+  u = layout(c, maxW - (u.Bar if main else 0), false, u, h = h if fills(c, u) else missing)
   ch = u.Boxes[c].H
   most = list.Max(0, ch - h)
   off = list.Max(0, list.Min(most, got.Value))
   u = place(c, 0, -off, u)
+  if main
+    return nativeScroll(id, c, maxW, h, ch, most, off, u)
+  end
+  u.Takers[id] = true
   over = []
   bar = [0, 0]
   if most > 0
@@ -437,6 +443,22 @@ defn layScroll(id, maxW, ui)
   end
   wrap = group(0, 0, maxW, h, true, [group(0, -off, u.Boxes[c].W, ch, false, u.Boxes[c].Items)])
   boxed(id, maxW, h, list.Concat([wrap], over), {Most: most, Offset: off, Seen: h, Bar: bar}, u, over = value.Len(over), wrap = true)
+end
+
+defn nativeScroll(id, c, maxW, h, ch, most, off, ui)
+  (** The page of a web.Shell on a back-end that scrolls by itself (web.Start's native): a scroller of the draw list,
+      its child where it is in it, without a bar (the back-end's own shows); asked to stand at off when Ceres moved it
+      (a key, the view shown again), not when the back-end told where it stands. *)
+  u = ui
+  b = u.Boxes[id]
+  t = u.Theme
+  was = if value.IsDict(b.Cache) b.Cache else {} end
+  ask = dict.GetOr("Ask", 0, was) + (1 if off != dict.GetOr("Synced", 0, was) else 0)
+  k = dict.Get("Tokens", t)
+  back = if value.IsDict(k) k.Ground else t.Back end
+  wrap = group(0, 0, maxW, h, true, [group(0, 0, u.Boxes[c].W, ch, false, u.Boxes[c].Items)])
+  wrap.Native = {Id: id, Content: ch, AskY: off, Ask: ask, Back: back, Thumb: t.Muted}
+  boxed(id, maxW, h, [wrap], {Most: most, Offset: off, Seen: h, Bar: [0, 0], Synced: off, Ask: ask, Native: true}, u, wrap = true)
 end
 
 defn layTabs(id, maxW, ui)

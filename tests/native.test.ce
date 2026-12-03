@@ -1,0 +1,131 @@
+(* A back-end that scrolls by itself (web.Start's native, the browser's): the page, or the page of a web.Shell, is a
+   scroller of web.Encoded, its items where they are in it; the back-end tells where it stands, which moves Ceres's
+   place of it, draws nothing again and moves nothing of the semantics tree, whose nodes in it are where they are in
+   it; a key asks the back-end to stand elsewhere; a table that scrolls itself in it takes the wheel there. *)
+use src/web
+use src/headless
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn scrollers(bytes)
+  (** The heads of the scrollers (12) and the places that take the wheel (13) of the bytes of a draw list, each a list
+      of its numbers after its op. *)
+  head = text.Numbers("u32", text.ByteSlice(1, 8, bytes))
+  f = text.Numbers("f32", text.ByteSlice(9, 8 + 4 * head[1], bytes))
+  out = []
+  k = 1
+  while k <= value.Len(f)
+    op = f[k]
+    if op == 1 or op == 2
+      k += 8
+    else if op == 3
+      k += 10
+    else if op == 9
+      k += 9
+    else if op == 4
+      k += 5 + 2 * math.Div(f[k + 1], 1)
+    else if op == 5
+      k += 4 + 2 * math.Div(f[k + 1], 1)
+    else if op == 6
+      k += 6
+    else if op == 7
+      k += 1
+    else if op == 12
+      out = list.Append({Op: 12, Id: f[k + 1], X: f[k + 2], Y: f[k + 3], W: f[k + 4], H: f[k + 5], Content: f[k + 6], AskY: f[k + 7], Ask: f[k + 8]}, out)
+      k += 13
+    else if op == 13
+      out = list.Append({Op: 13, Id: f[k + 1], X: f[k + 2], Y: f[k + 3], W: f[k + 4], H: f[k + 5], Up: f[k + 6], Down: f[k + 7]}, out)
+      k += 8
+    else
+      k += 1
+    end
+  end
+  out
+end
+
+defn nodeOf(name, n)
+  (** The first node of the semantics tree n with this name. *)
+  if n.Name == name
+    return n
+  end
+  for c in n.Kids
+    got = nodeOf(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+defn framed(p)
+  (** The page after a frame, its bytes and its patch made, as the browser's loop makes them. *)
+  d = web.Encoded(p)
+  web.Painted(web.Patch(d.Ui).Ui)
+end
+
+lines = p -> web.Stack([web.Text("Line $k") for k in 1..200])
+
+defn isThePageAScrollerOfTheBackEnd()
+  p = framed(web.Start(web.App([web.Route("/", lines)]), 400, 300, headless.Measure, native = 0))
+  first = scrollers(web.Encoded(p).Bytes)[1]
+  (* the back-end scrolled it by itself: Ceres follows, draws nothing, patches nothing, and a press finds the line
+     under it *)
+  q = web.Handle({Kind: "scrolled", Id: 0, Y: 500}, p)
+  quiet = not web.Changed(q) and web.Patch(q).Text == ""
+  line = nodeOf("Line 30", web.Semantics(q))
+  s0 = web.Semantics(q).Kids[1]
+  (* End: the back-end is asked to stand at the end *)
+  e = framed(web.Handle({Kind: "key", Key: "end", Ctrl: false, Alt: false, Shift: false}, q))
+  last = scrollers(web.Encoded(e).Bytes)[1]
+  list.All([first.Op == 12, first.Id == 0, first.W == 400, first.H < 300, first.Content > 4000, first.Ask == 0, q.ScrollY == 500, quiet,
+    s0.Role == "scroller", s0.H == first.Content, line.Y == 12 + 29 * 29, last.Ask == 1, last.AskY == e.ScrollY, e.ScrollY == p.Boxes[p.Root].H - first.H])
+end
+
+defn isAShellPageAScrollerOfTheBackEnd()
+  app = web.App([web.Route("/", p -> web.Shell(p, lines(p), side = [web.Nav([web.Group("", [web.Item("Home", to = "/")])])]))])
+  p = framed(web.Start(app, 1100, 700, headless.Measure, native = 0))
+  s = list.FindFirst(k -> p.Boxes[k].Node.Kind == "scroll" and dict.GetOr("Main", false, p.Boxes[k].Node), dict.Keys(p.Boxes))
+  heads = scrollers(web.Encoded(p).Bytes)
+  one = heads[1]
+  q = web.Handle({Kind: "scrolled", Id: s, Y: 300}, p)
+  moved = web.Get(q.Boxes[s].Node.Offset) == 300 and not web.Changed(q) and web.Patch(q).Text == ""
+  e = framed(web.Handle({Kind: "key", Key: "end", Ctrl: false, Alt: false, Shift: false}, q))
+  last = scrollers(web.Encoded(e).Bytes)[1]
+  list.All([value.Len(heads) == 1, one.Id == s, one.X == 0, one.W == p.Boxes[s].W, one.Ask == 0, moved, last.Ask == 1, last.AskY == e.Boxes[s].Cache.Most])
+end
+
+defn isATableInAScrollerTakingTheWheel()
+  page = p -> web.Stack(list.Concat([web.Table([{N: k} for k in 1..100], [web.Column("N", r -> r.N)], height = 200, label = "T")], [web.Text("Line $k") for k in 1..100]))
+  p = framed(web.Start(web.App([web.Route("/", page)], theme = web.Dark), 600, 400, headless.Measure, native = 0))
+  takers = [x for x in scrollers(web.Encoded(p).Bytes) if x.Op == 13]
+  t = takers[1]
+  list.All([value.Len(takers) == 1, t.Id == 0, t.H == 200, t.Up == 0, t.Down == 1])
+end
+
+defn isATableOnAPageThatDoesntScrollTakingTheWheel()
+  (* in no scroller of the back-end: its place in the window (scroller -1), the one listener of the wheel there *)
+  page = p -> web.Stack([web.Text("Title"), web.Table([{N: k} for k in 1..100], [web.Column("N", r -> r.N)], height = 200, label = "T")])
+  p = framed(web.Start(web.App([web.Route("/", page)], theme = web.Dark), 600, 400, headless.Measure, native = 0))
+  all = scrollers(web.Encoded(p).Bytes)
+  takers = [x for x in all if x.Op == 13]
+  t = takers[1]
+  list.All([value.Len(all) == 1, t.Id == -1, t.Y > 12, t.H == 200, t.Up == 0, t.Down == 1])
+end
+
+defn isNothingNativeWithoutTheBackEnd()
+  (* headless and SDL scroll the page themselves, as before *)
+  p = framed(web.Start(web.App([web.Route("/", lines)]), 400, 300, headless.Measure))
+  value.IsEmpty(scrollers(web.Encoded(p).Bytes))
+end
+
+defn isThePageBesideTheBarOfTheBackEnd()
+  (* a bar 15 pixels wide: a page taller than the window is laid out beside it, a short one on the whole width; the
+     page of a shell always beside it, the bar keeping its place *)
+  long = framed(web.Start(web.App([web.Route("/", lines)]), 400, 300, headless.Measure, native = 15))
+  short = framed(web.Start(web.App([web.Route("/", p -> web.Text("One"))]), 400, 300, headless.Measure, native = 15))
+  app = web.App([web.Route("/", p -> web.Shell(p, web.Text("One"), side = [web.Nav([web.Group("", [web.Item("Home", to = "/")])])]))])
+  shell = framed(web.Start(app, 1100, 700, headless.Measure, native = 15))
+  s = list.FindFirst(k -> shell.Boxes[k].Node.Kind == "scroll" and dict.GetOr("Main", false, shell.Boxes[k].Node), dict.Keys(shell.Boxes))
+  list.All([long.Boxes[long.Root].W == 385, short.Boxes[short.Root].W == 400, shell.Boxes[shell.Boxes[s].Kids[1]].W == shell.Boxes[s].W - 15])
+end

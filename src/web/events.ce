@@ -18,6 +18,7 @@ defn Handle(e, ui)
   else if e.Kind == "scheme" schemed(e.Dark, ui)
   else if e.Kind == "nav" navigated(e.Path, ui)
   else if e.Kind == "told" and value.IsSome(ui.Kit) and value.IsSome(dict.Get("Told", ui.Kit)) ui.Kit.Told(e.Message, ui)
+  else if e.Kind == "scrolled" scrolledBy(e, ui)
   else ui end
   Update(u)
 end
@@ -261,7 +262,7 @@ defn barBox(x, y, ui)
   k = if value.IsSome(ui.Plus) ui.Kit.Deepest(x, y, ui) else hitIn(ui.Root, x - root.X, y + ui.ScrollY - root.Y, ui) end
   while k != 0 and k in ui.Boxes
     b = ui.Boxes[k]
-    if b.Node.Kind == "scroll" and value.IsDict(b.Cache) and dict.GetOr("Most", 0, b.Cache) > 0
+    if b.Node.Kind == "scroll" and value.IsDict(b.Cache) and dict.GetOr("Most", 0, b.Cache) > 0 and not dict.GetOr("Native", false, b.Cache)
       p = at(k, ui)
       if x >= p.X + b.W - 12 and x < p.X + b.W
         return k
@@ -758,4 +759,29 @@ defn scrollKey(e, s, ui)
     else if e.Key == "pageup" c.Offset - c.Seen + 48 else if e.Key == "home" 0 else if e.Key == "end" c.Most else c.Offset end
   Set(ui.Boxes[s].Node.Offset, list.Max(0, list.Min(c.Most, to)))
   ui
+end
+
+defn scrolledBy(e, ui)
+  (** A back-end that scrolls by itself (web.Start's native) tells where a scroller stands, the page (Id 0) or the page
+      of a web.Shell: Ceres's place of it follows, so that a press finds what is under it and a table as tall as its
+      rows makes the rows near the window. Nothing is drawn again for it, and nothing of the semantics tree moves (the
+      nodes in a scroller are where they are in it, web.Semantics); but an open popup, or a layer of the kit (a menu, a
+      tip), drawn over the page where its field was, follows its field. *)
+  u = ui
+  if e.Id == 0
+    u.ScrollY = list.Max(0, list.Min(e.Y, root(u).H - seenHeight(u)))
+  else if e.Id in u.Boxes and value.IsDict(u.Boxes[e.Id].Cache) and dict.GetOr("Native", false, u.Boxes[e.Id].Cache)
+    b = u.Boxes[e.Id]
+    y = list.Max(0, list.Min(e.Y, b.Cache.Most))
+    quiet(b.Node.Offset, y)
+    u.Boxes[e.Id].Cache.Offset = y
+    u.Boxes[e.Id].Cache.Synced = y
+    u.Boxes[b.Kids[1]].Y = -y
+  else
+    return u
+  end
+  if u.Popup != 0 or value.IsSome(u.Plus) and not value.IsEmpty(u.Plus.Layers)
+    u.Changed = true
+  end
+  if value.IsEmpty(u.Spans) u else spansMoved(u) end
 end

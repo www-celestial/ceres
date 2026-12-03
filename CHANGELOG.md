@@ -33,6 +33,13 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
 - In the browser, the painter skips what lies outside its clip, so that only the texts in sight go into the atlas, and
   a full atlas starts again between two frames; a new size of the window is painted in the frame that brings it, with
   no frame cleared or stretched.
+- In the browser, the page (or the page of a `web.Shell`) scrolls as a page of HTML, on the browser's compositor: the
+  wheel, a finger, the browser's bar move tiles that Ceres painted ahead, without waiting for the page; Ceres keeps
+  drawing, and hears where the page stands. `web.Start(..., native = bar)`, the event `{Kind: "scrolled", Id, Y}`,
+  and the scrollers (12) and the places that take the wheel (13) of `web.Encoded`; headless and SDL scroll as before.
+- A table as tall as its rows makes the rows around the window after the frame that a key or the wheel brought, not
+  before it: the key shows at once the rows made ahead (`web.Pending(page)`, `web.Ahead(page)`, which a back-end calls
+  once a frame is shown); only a jump past the rows made lays it out before the frame.
 
 ### Telemetry of the pages
 
