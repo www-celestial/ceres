@@ -120,13 +120,20 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   `["text", Text]`, `["resize", Width, Height]`, `["scrolled", Id, Y]`, which the page reads without JSON
   (`src/browser` does); it gives `[width, height, origin, path, check, dark, bar]`, `bar` the width of the browser's
   scroll bars, beside which a scroller's items are laid out (0 where they float over the page);
-- the scrollers of the bytes (above, *Scrolling by the back-end*) are real `<div>`s that the browser scrolls, under
-  the canvas, which leaves a hole where each one shows: what the page draws over them (a menu, a dialog) stays over
-  them. A scroller holds *tiles*, canvases as high as it is, that a second painter paints from its items, on an
-  `OffscreenCanvas` whose frames go to the tiles as bitmaps, without a copy: the tiles in sight in the frame itself, a
-  tile above and one under at the browser's next frame, the others dropped; a tile is painted again only when what it
-  shows changed, which a number of each tile says (its items where they are, their texts, the clips over it): a table
-  that makes its rows near the window again paints the tiles where rows came, not those it showed. A scroller is a
+- the scrollers of the bytes (above, *Scrolling by the back-end*) are real `<div>`s that the browser scrolls; the
+  canvas leaves a hole where each one shows. A scroller that nothing of the frame is painted over (the painter marks
+  the holes that a later item overlaps) goes over the canvas, else under it, so that what the page draws over it (a
+  menu, a dialog) stays over it: over the canvas, the browser finds the scroller under the wheel on its compositor by
+  itself; under it, Chrome asked the page's thread what was under each turn of the wheel, the canvas being a layer it
+  doesn't see through, even without the mouse (12 gestures of 12 asked, 0 since). A scroller holds *tiles*, canvases
+  as high as it is, that a second painter paints from its items, on an `OffscreenCanvas` whose frames go to the tiles
+  as bitmaps, without a copy, each placed by a transform, which the browser doesn't lay out again: the tiles in sight
+  in the frame itself; then, a task at a time once the page's frame is done (no frame waits for them), the tile the
+  scroller goes towards, and the one behind it only if it has no pixels; the others dropped, their canvases emptied
+  (their memory given back) and kept for the tiles to come. A tile is painted again only when what it shows changed,
+  which a number of each tile says (its items where they are, their texts, the clips over it): a table that makes its
+  rows near the window again paints the tiles where rows came, not those it showed; the tile behind keeps the rows it
+  showed, which a table no longer makes, until it is in sight again. A scroller is a
   layer of its own (`will-change: scroll-position`): without it, Chrome on a screen of one device pixel per CSS pixel
   may keep it in the page's layer and wait for the page's frame to show each turn of the wheel (the first move of a
   scroll 37 ms instead of 19). The wheel over a scroller is the browser's, on its compositor, as over HTML, and so is a
@@ -143,9 +150,15 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   buffer of vertices and one draw call for the whole frame: one shader, whose rounded corners are a distance function
   and whose clips are a box in each vertex, which the shader cuts as a scissor would; texts are drawn once by the
   browser's own text engine into an atlas, a texture that the GPU copies, so no font is downloaded: the texts that a
-  frame shows for the first time go into one strip, side by side, which goes up to the atlas once. It reads the numbers
-  where they are and writes the vertices into a buffer it keeps: nothing is made for an item. An item out of its clip
-  or of the window is skipped, its text not even read: a page of 500 rows costs the rows in sight;
+  frame shows for the first time go into one strip, side by side, which goes up to the atlas once, straight from the
+  strip's canvas (no copy of its pixels in script); the atlas keeps one byte a pixel, how much the letters cover it,
+  a quarter of the memory of their colors, and the canvas has no depth nor stencil buffer, which a painter that draws
+  in order doesn't use. It reads the numbers where they are and writes the vertices into a buffer it keeps: nothing is
+  made for an item. An item out of its clip or of the window is skipped, its text not even read: a page of 500 rows
+  costs the rows in sight. A frame whose items outside its scrollers are those of the frame painted last, number for
+  number and text for text, leaves the canvas as it is, without a call to WebGL, so the browser composes no new frame
+  of it: a table that made other rows near the window, a row hovered or chosen in a scroller, paint only their tiles
+  (a frame with an item of the kit, which `web/plus.js` paints itself, is always painted);
 - `Patch(json)` keeps the hidden DOM of the semantics tree, an element for each node, kept by its `Id`, transparent,
   over the canvas: screen readers read it, Cmd-F finds its texts, and each field is a real `<input>`, where typing, IME,
   paste and autofill happen, the text going to the page as it comes. It takes what `web.Patch(page)` gives, the nodes

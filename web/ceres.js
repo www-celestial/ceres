@@ -58,7 +58,7 @@ out vec4 o;
 void main() {
   highp vec2 f = gl_FragCoord.xy;
   if (f.x < vk.x || f.y < vk.y || f.x >= vk.x + vk.z || f.y >= vk.y + vk.w) discard;
-  if (vr.x < 0.0) { o = vec4(vc.rgb, vc.a * texture(a, vt).a); return; }
+  if (vr.x < 0.0) { o = vec4(vc.rgb, vc.a * texture(a, vt).r); return; }
   vec2 q = abs(vp - vb.xy) - vb.zw + vr.x;
   float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - vr.x;
   float k = clamp(0.5 - d, 0.0, 1.0);
@@ -74,7 +74,8 @@ const ATLAS = 2048
 // frames become the tiles of a scroller (transfer).
 export function painter(canvas, alpha = true) {
   // a test page (ceres-check in its address) keeps what the canvas drew, so that it can read its pixels
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha, preserveDrawingBuffer: /[?&]ceres-check\b/.test(location.search) })
+  // no depth nor stencil buffer: the painter draws in order, without testing either (each a buffer as large as the canvas)
+  const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false, alpha, preserveDrawingBuffer: /[?&]ceres-check\b/.test(location.search) })
   if (!gl) throw new Error('Ceres needs WebGL2.')
   const prog = gl.createProgram()
   for (const [kind, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
@@ -101,7 +102,8 @@ export function painter(canvas, alpha = true) {
   gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
   const tex = gl.createTexture()
   gl.bindTexture(gl.TEXTURE_2D, tex)
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS, ATLAS, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+  // the atlas keeps one byte a pixel, how much of it the letters cover: a quarter of the memory of its colors
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, ATLAS, ATLAS, 0, gl.RED, gl.UNSIGNED_BYTE, null)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
   // The texts of a frame that aren't in the atlas yet are drawn by the browser's own text engine, side by side, into a
@@ -124,12 +126,32 @@ export function painter(canvas, alpha = true) {
   }
   function restart() { runs = [new Map(), new Map(), new Map(), new Map()]; shelfX = shelfY = shelfH = 0; due0 = ATLAS; due1 = dueH = 0; strip.clearRect(0, 0, ATLAS, strip.canvas.height) }
 
-  // The part of the strip drawn since the last upload, into the atlas at the shelf: its pixels read from the strip, a
-  // canvas in memory, and sent as bytes (Firefox took 0.6 ms to send a part of a canvas, as many as a frame's texts).
+  // The part of the strip drawn since the last upload, into the atlas at the shelf: how much the letters cover each
+  // pixel, a byte. The fastest way differs by engine (20 words sent, n = 3, Intel HD 4600). Chromium's (the one engine
+  // with navigator.userAgentData) sends it straight from the strip's canvas, no copy of its pixels in script, its
+  // colors multiplied by their alpha (white letters, so red is the cover): 0.12 to 0.23 ms against 0.21 to 0.45 by its
+  // pixels read (Chrome 153). Firefox converts a canvas sent so on its own thread, and does better with the pixels read
+  // and their alpha kept: 0.36 ms against 0.62 straight and 0.55 for its colors as they came (Firefox 160); so does any
+  // other engine, where reading the pixels costs as before.
+  const straight = !!navigator.userAgentData
+  let cover = new Uint8Array(0)
   function upload() {
     if (due1 <= due0) return
-    const px = strip.getImageData(due0, 0, due1 - due0, dueH)
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, due0, shelfY, due1 - due0, dueH, gl.RGBA, gl.UNSIGNED_BYTE, px.data)
+    const w = due1 - due0
+    if (straight) {
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, due0)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, due0, shelfY, w, dueH, gl.RED, gl.UNSIGNED_BYTE, strip.canvas)
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    } else {
+      const px = strip.getImageData(due0, 0, w, dueH).data, n = w * dueH
+      if (cover.length < n) cover = new Uint8Array(n)
+      for (let i = 0, j = 3; i < n; i++, j += 4) cover[i] = px[j]
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, due0, shelfY, w, dueH, gl.RED, gl.UNSIGNED_BYTE, cover, 0)
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
+    }
     due0 = ATLAS; due1 = dueH = 0
   }
 
@@ -209,8 +231,10 @@ export function painter(canvas, alpha = true) {
   }
   function point(x, y) { bx = x; by = y; put(x, y, 0, 0) } // a vertex of a filled triangle
   function flush() {
+    if (dry) { if (holes.length) covers(); n = 0; return }
     upload()
     if (n === 0) return
+    if (holes.length) covers()
     gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STREAM_DRAW, 0, n)
     gl.drawArrays(gl.TRIANGLES, 0, n / STRIDE)
     n = 0
@@ -244,12 +268,14 @@ export function painter(canvas, alpha = true) {
   }
   // A frame begins: cleared to the color c (r, g, b, a from 0 to 1), the items moved by x0, y0.
   function begin(c, x0, y0) {
-    gl.viewport(0, 0, canvas.width, canvas.height)
-    gl.uniform2f(uS, width, height)
-    gl.clearColor(c[0], c[1], c[2], c[3])
-    gl.clear(gl.COLOR_BUFFER_BIT)
+    if (!dry) {
+      gl.viewport(0, 0, canvas.width, canvas.height)
+      gl.uniform2f(uS, width, height)
+      gl.clearColor(c[0], c[1], c[2], c[3])
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      if (shelfY > ATLAS * 0.75) restart() // a full atlas starts again between frames, not in the middle of one
+    }
     depth = 0; ox[0] = x0; oy[0] = y0; has[0] = false; own[0] = false
-    if (shelfY > ATLAS * 0.75) restart() // a full atlas starts again between frames, not in the middle of one
     scissor()
   }
   let on = null, on13 = null
@@ -265,6 +291,7 @@ export function painter(canvas, alpha = true) {
         }
         k += 8
       } else if (op === 3 || op === 9) {
+        if (op === 3) kept = false // a text by its place in the texts, which a scroller's texts before it move
         const len = f[k + (op === 3 ? 8 : 7)], start = op === 3 ? f[k + 7] : next, x = f[k + 1] + dx, y = f[k + 2] + dy, size = f[k + 3]
         if (x >= sx1 || y - size >= sy1 || y + 2 * size <= sy0) { } // out of sight: its text isn't even read
         else if (f[k + 6] !== 3 || iconsReady()) {
@@ -312,7 +339,7 @@ export function painter(canvas, alpha = true) {
       } else if (op === 12) {
         // a scroller: the page's canvas leaves a hole where it shows (on), its tiles paint what it holds (in its own
         // painter); drawn in place, as a group, where no one takes it (a tile of another scroller)
-        if (on) { const r = on(f, k, next, dx, dy); k = r[0]; next = r[1] } else k += 13
+        if (on) { heads.push([k, next, f[k + 9], f[k + 10]]); const r = on(f, k, next, dx, dy); k = r[0]; next = r[1] } else k += 13
       } else if (op === 13) {
         if (on13) on13(f, k)
         k += 8
@@ -321,7 +348,7 @@ export function painter(canvas, alpha = true) {
         depth--
         if (mine) scissor()
         k += 1
-      } else if (more.op) { flush(); k = more.op(f, k, dx, dy, k0, k1, k2, k3) } else throw new Error('Ceres: no draw item ' + op)
+      } else if (more.op) { kept = false; flush(); for (const h of holes) h[4] = true; k = more.op(f, k, dx, dy, k0, k1, k2, k3) } else throw new Error('Ceres: no draw item ' + op)
     }
   }
   // Paints the bytes of a draw list, web.Encode's or web.Encoded's: one buffer of vertices and one draw call, the clips
@@ -329,13 +356,41 @@ export function painter(canvas, alpha = true) {
   // buffer kept from frame to frame. scroller(f, k, next, dx, dy) takes each scroller and says where its items end,
   // [k, next]; nested(f, k) each place of a scroller that takes the wheel itself.
   function paint(bytes, scroller = null, nested = null) {
+    holes = []; heads = []; kept = true
     load(bytes)
+    dry = unchanged()
     begin([1, 1, 1, 1], 0, 0)
     on = scroller; on13 = nested
     items(0, f.length, 0)
     on = on13 = null
     flush()
+    if (!dry) last = kept && !iconsMissed ? { f: f.slice(), t: tb.slice(), heads } : null
+    dry = fresh = false
     if (iconsMissed) iconsWanted()
+  }
+  // A frame whose items outside its scrollers are those of the frame painted last, number for number and text for
+  // text, leaves the canvas as it is (dry): no GL call, so the browser composes no new frame of the canvas; its walk
+  // still gives each scroller its items and marks the holes covered, so a table that made other rows, or a row hovered
+  // or chosen in a scroller, paints only its tiles. last: the bytes painted last, copied (the page's memory is written
+  // again), and where their scrollers' heads were, [k, next, numbers, text bytes]; none when that frame can't be kept:
+  // a kit's item (web/plus.js paints it itself), a text by its place (3), icons not yet loaded; fresh after a resize,
+  // which empties the canvas.
+  let last = null, heads = [], kept = true, dry = false, fresh = true
+  function same(a, i, b, j, n) { for (let e = i + n; i < e; i++, j++) if (a[i] !== b[j]) return false; return true }
+  function unchanged() {
+    if (!last || fresh) return false
+    const f1 = last.f, t1 = last.t
+    let a1 = 0, b1 = 0, a2 = 0, b2 = 0
+    for (const [k, next, nf, nt] of last.heads) {
+      // the items before the scroller, the head's place and size, its colors; not its height, nor where it is asked
+      // to stand, nor its items, which are its tiles'
+      const n = k - a1, m = next - b1, k2 = a2 + n
+      if (k2 + 13 > f.length || b2 + m > tb.length) return false
+      if (!same(f1, a1, f, a2, n + 6) || f1[k + 11] !== f[k2 + 11] || f1[k + 12] !== f[k2 + 12] || !same(t1, b1, tb, b2, m)) return false
+      a1 = k + 13 + nf; b1 = next + nt; a2 = k2 + 13 + f[k2 + 9]; b2 += m + f[k2 + 10]
+    }
+    const n = f1.length - a1, m = t1.length - b1
+    return f.length - a2 === n && tb.length - b2 === m && same(f1, a1, f, a2, n) && same(t1, b1, tb, b2, m)
   }
   // Paints the items from k to end of the draw list loaded last, moved by x0, y0, on the color c: a tile of a scroller.
   function part(k, end, next, x0, y0, c) {
@@ -344,14 +399,31 @@ export function painter(canvas, alpha = true) {
     flush()
     if (iconsMissed) iconsWanted()
   }
-  // The rectangle x, y, w, h (css pixels) made transparent, over what was painted before: where a scroller shows.
+  // The holes of the frame, [x, y, w, h, covered]: is anything painted over a scroller after its hole (a dialog, a
+  // menu)? Where nothing is, the scroller can go over the canvas, where the browser finds it under the wheel by itself.
+  let holes = []
+  // The triangles waiting to be drawn mark the holes they overlap.
+  function covers() {
+    const v = verts, S = STRIDE
+    for (let i = 0; i + 3 * S <= n; i += 3 * S) {
+      const xa = v[i], ya = v[i + 1], xb = v[i + S], yb = v[i + S + 1], xc = v[i + 2 * S], yc = v[i + 2 * S + 1]
+      const x0 = Math.min(xa, xb, xc), x1 = Math.max(xa, xb, xc), y0 = Math.min(ya, yb, yc), y1 = Math.max(ya, yb, yc)
+      for (const h of holes) if (!h[4] && x0 < h[0] + h[2] && x1 > h[0] && y0 < h[1] + h[3] && y1 > h[1]) h[4] = true
+    }
+  }
+  // The rectangle x, y, w, h (css pixels) made transparent, over what was painted before: where a scroller shows. Its
+  // number among the holes of the frame.
   function hole(x, y, w, h) {
     flush()
-    gl.enable(gl.SCISSOR_TEST)
-    gl.scissor(Math.round(x * dpr), Math.round((height - y - h) * dpr), Math.round(w * dpr), Math.round(h * dpr))
-    gl.clearColor(0, 0, 0, 0)
-    gl.clear(gl.COLOR_BUFFER_BIT)
-    gl.disable(gl.SCISSOR_TEST)
+    if (!dry) {
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(Math.round(x * dpr), Math.round((height - y - h) * dpr), Math.round(w * dpr), Math.round(h * dpr))
+      gl.clearColor(0, 0, 0, 0)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      gl.disable(gl.SCISSOR_TEST)
+    }
+    holes.push([x, y, w, h, false])
+    return holes.length - 1
   }
 
   // The canvas at w by h css pixels, dw by dh of the device when the browser tells them (else w and h times ratio).
@@ -359,8 +431,8 @@ export function painter(canvas, alpha = true) {
     width = w; height = h
     if (ratio !== dpr) { dpr = ratio; restart() }
     const cw = dw || Math.round(w * dpr), ch = dh || Math.round(h * dpr)
-    if (canvas.width !== cw) canvas.width = cw
-    if (canvas.height !== ch) canvas.height = ch
+    if (canvas.width !== cw) { canvas.width = cw; fresh = true }
+    if (canvas.height !== ch) { canvas.height = ch; fresh = true }
     if (canvas.style) { canvas.style.width = w + 'px'; canvas.style.height = h + 'px' }
   }
   // What an OffscreenCanvas painted, taken out of it as a bitmap (a tile's).
@@ -381,7 +453,7 @@ export function painter(canvas, alpha = true) {
     bySize.set(text, w)
     return w
   }
-  return { canvas, paint, load, part, hole, transfer, resize, measure, line: lineOf, base }
+  return { canvas, paint, load, part, hole, covered: () => holes.map(h => h[4]), transfer, resize, measure, line: lineOf, base }
 }
 
 // The hidden DOM: one element for each node of the semantics tree, kept by its Id, at its place over the canvas,
@@ -425,7 +497,8 @@ export function mirror(layer, host) {
   // The node e given to its kept node k: only what differs from its last node is written.
   function put(k, e) {
     if (k === root) { root.e = e; return }
-    const role = e[1], tag = TAGS[role] || (field(e, 'Href') !== undefined ? 'a' : 'div')
+    // a heading is h1 to h6 by its level (web.Title's), h2 without one
+    const role = e[1], tag = role === 'heading' ? 'h' + Math.min(6, Math.max(1, field(e, 'Level') || 2)) : TAGS[role] || (field(e, 'Href') !== undefined ? 'a' : 'div')
     let o = k.e || NONE, el = k.el
     if (k.tag !== tag) {
       const made = element(tag)
@@ -435,7 +508,8 @@ export function mirror(layer, host) {
     if (o[1] !== role) {
       if (!TAGS[role] && role !== 'text' && role !== 'scroller') el.setAttribute('role', role); else el.removeAttribute('role')
       // a scroller's nodes are in it (place), where the browser scrolls them with what it shows; the mouse is the page's
-      if (role === 'scroller') { el.id = 'ceres-scroller-' + e[0]; el.style.pointerEvents = 'none' }
+      // contained: a row that comes or goes in it is laid out alone, nothing around it
+      if (role === 'scroller') { el.id = 'ceres-scroller-' + e[0]; el.style.pointerEvents = 'none'; el.style.contain = 'strict' }
       if (FOCUSED[role]) el.tabIndex = -1; else if (el.hasAttribute('tabindex') && tag === 'div') el.removeAttribute('tabindex')
     }
     if (o[2] !== e[2] || o[1] !== role) {
@@ -445,7 +519,7 @@ export function mirror(layer, host) {
     if (e[9] || o[9]) {
       const href = field(e, 'Href'), expanded = field(e, 'Expanded'), invalid = field(e, 'Invalid'), index = field(e, 'Index'), count = field(e, 'Count')
       const level = field(e, 'Level'), selected = field(e, 'Selected')
-      if (level !== field(o, 'Level')) { if (level !== undefined) el.setAttribute('aria-level', level); else el.removeAttribute('aria-level') }
+      if (level !== field(o, 'Level') && role !== 'heading') { if (level !== undefined) el.setAttribute('aria-level', level); else el.removeAttribute('aria-level') }
       if (selected !== field(o, 'Selected')) { if (selected !== undefined) el.setAttribute('aria-selected', selected); else el.removeAttribute('aria-selected') }
       if (tag === 'a' && href !== field(o, 'Href')) el.href = typeof href === 'string' && href.startsWith('/') ? '#' + href : href
       if (expanded !== field(o, 'Expanded')) { if (expanded !== undefined) el.setAttribute('aria-expanded', expanded); else el.removeAttribute('aria-expanded') }
@@ -605,7 +679,7 @@ function scrollers(container, base, send, wheel, bar) {
     const zone = document.createElement('div')
     zone.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none'
     inner.appendChild(zone)
-    const s = { id, el, inner, zone, tiles: new Map(), x: 0, y: 0, w: 0, h: 0, H: 0, ask: -1, sigs: null, sigT: 0, bytes: null, bg: [0, 0, 0, 1], pf: null, pt: null, takers: [], said: '', sent: 0, due: false }
+    const s = { id, el, inner, zone, tiles: new Map(), spare: [], down: true, x: 0, y: 0, w: 0, h: 0, H: 0, ask: -1, sigs: null, sigT: 0, bytes: null, bg: [0, 0, 0, 1], pf: null, pt: null, takers: [], said: '', sent: 0, due: false }
     s.io = new IntersectionObserver(() => moved(s), { root: el, threshold: [0, 0.25, 0.5, 0.75, 1] })
     s.io.observe(zone)
     el.addEventListener('scrollend', () => moved(s), { passive: true })
@@ -617,11 +691,12 @@ function scrollers(container, base, send, wheel, bar) {
   // Where the scroller stands, told to the page, its zone there; the tiles it now shows painted.
   function moved(s) {
     const y = s.el.scrollTop
-    if (y !== s.sent) { s.sent = y; send({ Kind: 'scrolled', Id: s.id, Y: y }) }
+    if (y !== s.sent) { s.down = y > s.sent; s.sent = y; send({ Kind: 'scrolled', Id: s.id, Y: y }) }
     zoned(s, y)
-    tiles(s, false)
+    tiles(s)
   }
-  function zoned(s, y) { const z = s.zone.style; z.top = y + 'px'; z.height = Math.max(1, s.h) + 'px' }
+  // moved by a transform, which the browser doesn't lay out again: the scroller's other children stay as they are
+  function zoned(s, y) { const z = s.zone.style, h = Math.max(1, s.h); z.transform = `translateY(${y}px)`; if (s.zh !== h) { s.zh = h; z.height = h + 'px' } }
   // What each tile of the scroller s shows, as a number: its items (their numbers where they are, their texts) and
   // the clips over it, mixed in the order they paint. A tile whose number stays keeps its pixels when the page drew
   // again: a table that made its rows near the window again paints only the tiles where rows came.
@@ -657,16 +732,23 @@ function scrollers(container, base, send, wheel, bar) {
     }
     s.sigs = sig; s.sigT = T
   }
+  // The tile k of the scroller s, painted unless it shows what it showed: a canvas that a tile left (s.spare), else a
+  // new one, placed by a transform, which the browser doesn't lay out again.
   function tile(s, k) {
     let t = s.tiles.get(k)
     if (!s.sigs || s.sigT !== s.h) signed(s)
     if (t && t.sig === s.sigs[k]) return
     const T = s.h, w = Math.max(1, s.w - bar) // beside the bar, as the page laid its items out
     if (!t) {
-      const c = document.createElement('canvas')
-      c.style.cssText = `position:absolute;left:0;top:${k * T}px;width:${w}px;height:${T}px`
-      t = { c, ctx: c.getContext('bitmaprenderer'), sig: -1 }
-      s.inner.appendChild(c); s.tiles.set(k, t)
+      t = s.spare.pop()
+      if (!t) {
+        const c = document.createElement('canvas')
+        c.style.cssText = `position:absolute;left:0;top:0;width:${w}px;height:${T}px`
+        t = { c, ctx: c.getContext('bitmaprenderer'), sig: -1 }
+        s.inner.appendChild(c)
+      }
+      t.c.style.transform = `translateY(${k * T}px)`
+      s.tiles.set(k, t)
     }
     if (!tp) tp = painter(new OffscreenCanvas(1, 1), false)
     tp.resize(w, T, ratio())
@@ -675,19 +757,47 @@ function scrollers(container, base, send, wheel, bar) {
     t.ctx.transferFromImageBitmap(tp.transfer())
     t.sig = s.sigs[k]
   }
-  // The tiles of the scroller: those in sight now, those a window above and under now with ahead, else on the next
-  // frame; those further away leave.
-  function tiles(s, ahead) {
+  // The tiles of the scroller: those in sight painted now; those a window above and under after the frame, one a task
+  // (soon), so that no frame waits for them and the wheel finds them painted; those further away leave, their canvas
+  // emptied (its memory given back) and kept for a tile to come.
+  function tiles(s) {
     if (!s.bytes || s.h <= 0 || s.w <= 0) return
     const T = s.h, top = s.el.scrollTop, n = Math.max(1, Math.ceil(s.H / T))
     const v0 = Math.min(n - 1, Math.floor(top / T)), v1 = Math.min(n - 1, Math.floor((top + s.h - 1) / T))
     const a = Math.max(0, v0 - 1), b = Math.min(n - 1, v1 + 1)
     for (let k = v0; k <= v1; k++) tile(s, k)
-    let later = false
+    for (const [k, t] of s.tiles) if (k < a - 1 || k > b + 1) { t.ctx.transferFromImageBitmap(null); t.sig = -1; s.tiles.delete(k); s.spare.push(t) }
+    if (ahead(s) !== null) soon(s)
+  }
+  // The tile a window above or under those in sight that isn't painted as it shows: the one the scroller goes towards,
+  // else the one behind it when it has no pixels at all; null when there is none. The tile behind keeps the pixels it
+  // had in sight even when the page no longer makes all its rows (a table as tall as its rows makes those near the
+  // window only): painted again then, it would show fewer rows, for nothing; once back in sight it is painted as it
+  // shows if that differs (tiles).
+  function ahead(s) {
+    const T = s.h, top = s.el.scrollTop, n = Math.max(1, Math.ceil(s.H / T))
+    const v0 = Math.min(n - 1, Math.floor(top / T)), v1 = Math.min(n - 1, Math.floor((top + s.h - 1) / T))
     if (!s.sigs || s.sigT !== s.h) signed(s)
-    for (let k = a; k <= b; k++) if (k < v0 || k > v1) { const t = s.tiles.get(k); if (!t || t.sig !== s.sigs[k]) { if (ahead) tile(s, k); else later = true } }
-    for (const [k, t] of s.tiles) if (k < a - 1 || k > b + 1) { t.c.remove(); s.tiles.delete(k) }
-    if (later && !s.due) { s.due = true; requestAnimationFrame(() => { s.due = false; tiles(s, true) }) }
+    const to = s.down ? v1 + 1 : v0 - 1, back = s.down ? v0 - 1 : v1 + 1
+    if (to >= 0 && to < n) { const t = s.tiles.get(to); if (!t || t.sig !== s.sigs[to]) return to }
+    if (back >= 0 && back < n && !s.tiles.has(back)) return back
+    return null
+  }
+  const later = new MessageChannel(), queue = []
+  let posted = false
+  const post = () => { if (!posted && queue.length) { posted = true; later.port2.postMessage(0) } }
+  function soon(s) { if (!s.due) { s.due = true; queue.push(s); post() } }
+  later.port1.onmessage = () => {
+    posted = false
+    const s = queue.shift()
+    if (!s) return
+    // behind the tasks the page posted meanwhile first (web.Ahead, which may make the rows that the tile shows), then
+    // only while no frame of the page waits, whose end asks again: a tile is painted once its rows are made
+    if (!s.hop) { s.hop = true; queue.push(s); post(); return }
+    s.hop = false; s.due = false
+    if (glue && glue.pending()) { post(); return }
+    if (all.get(s.id) === s && s.bytes && s.h > 0) { const k = ahead(s); if (k !== null) { tile(s, k); if (ahead(s) !== null) soon(s) } }
+    post()
   }
   const same = (a, b) => { if (!a || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true }
   // A frame of the page begins: its bytes, whose scrollers' items are compared with what their tiles show.
@@ -703,15 +813,17 @@ function scrollers(container, base, send, wheel, bar) {
   function scroller() {
     return (f, k, next, dx, dy) => {
       const id = f[k + 1], x = f[k + 2] + dx, y = f[k + 3] + dy, w = f[k + 4], h = f[k + 5], H = f[k + 6], nf = f[k + 9], nt = f[k + 10]
-      base.hole(x, y, w, h)
+      const hole = base.hole(x, y, w, h)
       const s = all.get(id) || make(id)
+      s.hole = hole
       seen.add(id)
       const st = s.el.style
       if (s.x !== x || s.y !== y) { st.left = x + 'px'; st.top = y + 'px'; s.x = x; s.y = y }
       if (s.w !== w || s.h !== h) {
         st.width = w + 'px'; st.height = h + 'px'; s.w = w; s.h = h; zoned(s, s.sent)
         for (const t of s.tiles.values()) t.c.remove()
-        s.tiles.clear()
+        for (const t of s.spare) t.c.remove()
+        s.tiles.clear(); s.spare = []
       }
       if (s.H !== H) { s.inner.style.height = H + 'px'; s.H = H; s.sigs = null }
       const bg = f[k + 11], thumb = f[k + 12]
@@ -758,10 +870,14 @@ function scrollers(container, base, send, wheel, bar) {
   }
   // The frame painted: the scrollers it no longer holds leave, the tiles of the others are painted as they show.
   function done() {
+    const cov = base.covered()
     for (const [id, s] of all) {
       if (!seen.has(id)) { s.io.disconnect(); s.el.remove(); all.delete(id); continue }
+      // over the canvas where nothing is painted over it, under it where something is (z-index 2 or 0, the canvas 1)
+      const up = cov[s.hole] === false
+      if (s.up !== up) { s.up = up; s.el.style.zIndex = up ? 2 : 0 }
       takers(s, nested.get(id) || [])
-      tiles(s, false)
+      tiles(s)
     }
     takers(win, nested.get(-1) || [])
   }
@@ -806,7 +922,9 @@ export function Start(events, form, net) {
   canvas.style.display = 'block'
   const p = early && early.canvas === canvas ? early.p : painter(canvas)
   const layer = document.createElement('div')
-  layer.style.cssText = 'position:absolute;left:0;top:0;z-index:2;pointer-events:none;overflow:hidden'
+  layer.style.cssText = 'position:absolute;left:0;top:0;z-index:2;pointer-events:none;overflow:hidden;contain:strict'
+  // what a screen reader reads of the page is its main part: a landmark that holds all of it
+  layer.setAttribute('role', 'main')
   // the events are the container's: the canvas, over the scrollers, lets them through to them
   const box = canvas.parentNode
   box.style.position = 'relative'
@@ -830,7 +948,7 @@ export function Start(events, form, net) {
   const mirrored = mirror(layer, { event: e => { if (e.Kind === 'key') scrolls.sync(); send(e) }, scroller: sid => scrolls.holder(sid) })
   let asked = false
   const r = box.getBoundingClientRect()
-  glue = { p, mirrored, events, box, scrolls, asked: 0, called: 0, wake () { if (!asked) { asked = true; requestAnimationFrame(t => { asked = false; glue.asked = t; glue.called = performance.now(); events.send('frame') }) } } }
+  glue = { p, mirrored, events, box, scrolls, asked: 0, called: 0, pending: () => asked, wake () { if (!asked) { asked = true; requestAnimationFrame(t => { asked = false; glue.asked = t; glue.called = performance.now(); events.send('frame') }) } } }
   p.resize(r.width, r.height, window.devicePixelRatio || 1)
   Object.assign(layer.style, { width: r.width + 'px', height: r.height + 'px' })
   // A new size: the page lays itself out and paints at once, in this same frame (the observer runs before the browser

@@ -24,6 +24,15 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
   strong cell and the kit's soft fills no longer need a theme of tokens.
 - The book: Elements of a web app, a page for each, a gallery of each in the dark and the light theme.
 
+### Read by everyone
+
+- Every text color of `web.Dark` and `web.Light` reaches 4.5:1 (WCAG 2.2 AA) on every surface of the look, the bare
+  page's desk among them: the light look's muted text, icons, link and the colors of a state (ok, warning, error,
+  information) are darker, the dark look's muted text, link and error lighter.
+- `web.Title(x, level)`: the level of a heading, 1 (the page's own) by default, a dialog's title 2; in a browser the
+  hidden DOM holds it as `h1` to `h6`, and holds the whole page as its `main` landmark. The page templates say their
+  language (`<html lang="en">`).
+
 ### Scrolling as a system's
 
 - The bar of the page and the bar of a `web.Scroll` (the page of a `web.Shell`, a panel) take the mouse as a system's
@@ -44,6 +53,13 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
 - A table as tall as its rows makes the rows around the window after the frame that a key or the wheel brought, not
   before it: the key shows at once the rows made ahead (`web.Pending(page)`, `web.Ahead(page)`, which a back-end calls
   once a frame is shown); only a jump past the rows made lays it out before the frame.
+- In the browser, a scroller that nothing is painted over goes over the canvas: Chrome finds it under the wheel on its
+  compositor, without asking the page's thread at each turn of the wheel (12 gestures of 12 asked before, 0 now).
+- In the browser, the tiles ahead are painted a task at a time once the page's frame is done, the one the scroller
+  goes towards first; the tile behind keeps its pixels; a tile that leaves gives its memory back and its canvas serves
+  the next one; tiles and the zone that hears the scroll move by a transform, which the browser doesn't lay out again.
+- In the browser, the texts go up to the atlas straight from their canvas, with no copy of their pixels in script, into
+  an atlas of one byte a pixel (a quarter of the memory); the canvas has no depth nor stencil buffer.
 
 ### Telemetry of the pages
 

@@ -20,13 +20,21 @@ defn tint(c, over)
 end
 
 defn isTokensAA()
+  (* every color a text takes over every surface it may stand on, a bare page's desk among them: 4.5:1 *)
+  texts = ["Fg", "FgStrong", "FgMuted", "TabOff", "Icon", "Ok", "Warn", "Err", "Info", "Violet"]
+  surfaces = ["Title", "Desk", "Recessed", "Panel", "Header", "Dropdown", "Input", "Ground", "Card", "PropBg", "GhostHover", "GhostPress", "SelectInactive"]
   bad = []
   for t in [web.Tokens.Desktop.Dark, web.Tokens.Desktop.Light]
-    for pair in [["Fg", "Panel"], ["Fg", "Recessed"], ["FgStrong", "Header"], ["FgMuted", "Panel"], ["FgMuted", "Header"], ["FgMuted", "Title"],
-        ["FgMuted", "Recessed"], ["TabOff", "Desk"], ["FgStrong", "SelectInactive"], ["SelectInk", "Select"], ["Fg", "Dropdown"], ["FgStrong", "Card"],
-        ["FgMuted", "Card"], ["Fg", "Input"]]
+    for ink in texts
+      for back in surfaces
+        if web.Contrast(t[ink], t[back]) < 4.5
+          bad = list.Append("$ink on $back $(web.Contrast(t[ink], t[back]))", bad)
+        end
+      end
+    end
+    for pair in [["FgStrong", "Hover"], ["SelectInk", "Select"]]
       if web.Contrast(t[pair[1]], t[pair[2]]) < 4.5
-        bad = list.Append("$(pair[1]) on $(pair[2]) $(web.Contrast(t[pair[1]], t[pair[2]]))", bad)
+        bad = list.Append("$(pair[1]) on $(pair[2])", bad)
       end
     end
     for status in ["Ok", "Warn", "Err", "Info", "Violet"]
@@ -40,7 +48,30 @@ defn isTokensAA()
       end
     end
   end
+  for theme in [web.Dark, web.Light]
+    for back in [theme.Back, theme.Panel, theme.Header, theme.Paper, theme.Raised, theme.Hover, theme.Pressed, theme.Soft]
+      if web.Contrast(theme.Link, back) < 4.5
+        bad = list.Append("Link on $back", bad)
+      end
+    end
+  end
   value.IsEmpty(bad) and web.Tokens.Web == missing
+end
+
+defn bare(p)
+  (* a page of nothing but the look: its texts stand on the desk *)
+  web.Stack([web.Title("Bare"), web.Text("plain"), web.Text("a note", color = "Muted"), web.Text("a link", color = "Link"), web.Text("fine", color = "Ok"),
+    web.Text("careful", color = "Warn"), web.Text("wrong", color = "Danger"), web.Button("Go", () -> missing), web.Button("Quiet", () -> missing, style = "ghost")])
+end
+
+defn isBarePageAA()
+  (* a page of web.Light or web.Dark without a shell or a panel: each text 4.5:1 on the desk under it *)
+  low = []
+  for theme in [web.Dark, web.Light]
+    p = headless.Open(web.App([web.Route("/", bare)], theme = theme), width = 600, height = 400)
+    low = list.Concat(low, ["$(c.Text) $(c.Ratio)" for c in headless.Contrasts(p) if c.Ratio < 4.5 and c.Ink != theme.Disabled])
+  end
+  value.IsEmpty(low)
 end
 
 rows = [{Number: "F-$(k)", Client: "Client $(k)", Total: k * 10.5} for k in 1..60]

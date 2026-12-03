@@ -42,6 +42,7 @@ an error. The page that holds it is a canvas and the loader, `examples/hello/ind
 
 ```html
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hello — Ceres</title>
@@ -49,6 +50,9 @@ an error. The page that holds it is a canvas and the loader, `examples/hello/ind
 <div id="page"><canvas></canvas></div>
 <script type="module" src="hello.js"></script>
 ```
+
+`lang` is the language of the page, which a screen reader speaks it in (WCAG 2.2, 3.1.1); the hidden DOM that Ceres
+keeps for it is the page's main landmark, and a `web.Title` its heading of level 1 (`level` gives another).
 
 A browser runs a module only from a server. `examples/hello/serve.ce` serves the folder, and `cesia do hello` runs it:
 
