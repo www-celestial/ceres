@@ -68,7 +68,7 @@ end
 
 defn menuPage(picked, bold)
   p -> web.Stack([web.Menu("File", [web.MenuItem("Open", () -> web.Set(picked, "open"), key = "C-o"), web.MenuItem("Bold", () -> web.Set(bold, not web.Get(bold)), checked = bold),
-    web.Submenu("Export", [web.MenuItem("PDF", () -> web.Set(picked, "pdf"))])]), web.Text("Body")], pad = 10)
+    web.Divider(), web.Submenu("Export", [web.MenuItem("PDF", () -> web.Set(picked, "pdf"))])]), web.Text("Body")], pad = 10)
 end
 
 defn isAMenuOpenedAndChosenByKeys()
@@ -81,6 +81,50 @@ defn isAMenuOpenedAndChosenByKeys()
   p = headless.Press("enter", p)
   closed = not text.Contains("menuitem", headless.Tree(p))
   list.All([opened, web.Get(bold) == true, closed])
+end
+
+defn focusedOn(tree, start)
+  (** Has the line of the tree that starts with start (its indent aside) the focus? *)
+  list.Any([text.StartsWith(start, text.Trim(l)) and text.Contains(" focused", l) for l in text.Split("\n", tree)])
+end
+
+defn isAMenuOpenedFromItsButtonByKeys()
+  (** Enter, Space and Down on a menu's button open its menu, the focus on its first item, and Up too, the focus on its
+      last; Escape closes it and gives the focus back to the button. *)
+  picked = web.Signal("")
+  bold = web.Signal(false)
+  oks = []
+  for key in ["enter", "space", "down", "up"]
+    p = headless.Open(web.App([web.Route("/", menuPage(picked, bold))]), width = 600, height = 400)
+    p = headless.Press("tab", p)
+    p = headless.Press(key, p)
+    first = if key == "up" "menuitem \"Export\"" else "menuitem \"Open\"" end
+    opened = focusedOn(headless.Tree(p), first)
+    p = headless.Press("escape", p)
+    back = focusedOn(headless.Tree(p), "button \"File\"") and not text.Contains("menuitem", headless.Tree(p))
+    if not (opened and back)
+      io.Print("$key: opened $opened, back $back")
+      io.Print(headless.Tree(p))
+    end
+    oks = list.Append(opened and back, oks)
+  end
+  list.All(oks)
+end
+
+defn isAMenuItemsKeyToldAsARIAWritesIt()
+  (** A menu item's key goes to a screen reader as aria-keyshortcuts writes it, C-o is Control+O, and shows as a
+      button's key does: Ctrl O. *)
+  picked = web.Signal("")
+  bold = web.Signal(false)
+  p = headless.Open(web.App([web.Route("/", menuPage(picked, bold))]), width = 600, height = 400)
+  p = headless.ClickOn("File", p)
+  keys = dict.Get("Keys", nodeOf("Open", web.Semantics(p)))
+  shown = text.Contains("Ctrl O", headless.Draw(p))
+  if keys != "Control+O" or not shown
+    io.Print("keys $keys, shown $shown")
+    io.Print(headless.Draw(p))
+  end
+  keys == "Control+O" and shown
 end
 
 defn isASubmenuReachedByRight()

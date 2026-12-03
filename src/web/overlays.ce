@@ -293,6 +293,22 @@ menuFns() = {Lay: layMenu, Sem: semMenu, Down: menuDown, Up: menuUp, Key: menuBu
 menuLayer(items, owner, level) = {Kind: "layer", Is: "menu", Items: items, Owner: owner, Level: level, Active: Signal(0), Kids: [], Pack: "plus", Kit: plus, Fns: menuFns}   (* The root of a menu's layer. *)
 
 isRule(one) = dict.Get("Kind", one) == "divider"   (* Is an item of a menu a line between groups? *)
+isSub(one) = dict.Get("Is", one) == "sub"   (* Is an item of a menu a submenu? A line between groups has no Is. *)
+
+defn ariaKeys(k)
+  (** A key as aria-keyshortcuts writes it, which a screen reader reads: "C-o" is Control+O, "M-S-n" Alt+Shift+N, "f5"
+      F5, "escape" Escape. *)
+  parts = []
+  rest = k
+  while text.StartsWith("C-", rest) or text.StartsWith("M-", rest) or text.StartsWith("S-", rest)
+    parts = list.Append(if text.StartsWith("C-", rest) "Control" else if text.StartsWith("M-", rest) "Alt" else "Shift" end, parts)
+    rest = text.Slice(3, value.Len(rest), rest) if value.Len(rest) > 2 else ""
+  end
+  named = {escape: "Escape", enter: "Enter", space: "Space", tab: "Tab", up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft",
+    right: "ArrowRight", pageup: "PageUp", pagedown: "PageDown", delete: "Delete", backspace: "Backspace", home: "Home"}
+  last = if rest == "end" "End" else if rest in named named[rest] else text.Upper(rest) end
+  text.Join("+", list.Append(last, parts))
+end
 
 itemOff(one) = isRule(one) or value.IsSome(dict.Get("Disabled", one)) and valueOf(one.Disabled) == true   (* Can't an item be chosen? *)
 
@@ -304,7 +320,7 @@ defn layMenu(id, maxW, ui)
   if n.Kind == "control"
     return layMenuButton(id, maxW, ui)
   end
-  got = watched(id, () -> {Active: Get(n.Active), Items: [{Label: shown(one.Label), Off: itemOff(one), On: if value.IsSome(dict.Get("Checked", one)) valueOf(one.Checked) == true else missing end} for one in n.Items]}, ui)
+  got = watched(id, () -> {Active: Get(n.Active), Items: [{Label: if isRule(one) "" else shown(one.Label) end, Off: itemOff(one), On: if value.IsSome(dict.Get("Checked", one)) valueOf(one.Checked) == true else missing end} for one in n.Items]}, ui)
   u = got.Ui
   t = u.Theme
   rows = got.Value.Items
@@ -314,7 +330,7 @@ defn layMenu(id, maxW, ui)
   icons = list.Any([value.IsSome(dict.Get("Icon", one)) for one in n.Items])
   lx = 10 + (20 if marks else 0) + (22 if icons else 0)
   lw = list.Max(list.Concat([0], [widthOf(r.Label, size, "body", u) for r in rows]))
-  kw = list.Max(list.Concat([0], [if value.IsSome(dict.Get("Key", one)) widthOf(one.Key, size - 1, "code", u) + 24 else if one.Is == "sub" 24 else 0 end for one in n.Items]))
+  kw = list.Max(list.Concat([0], [if value.IsSome(dict.Get("Key", one)) widthOf(keyName(one.Key), size - 1, "code", u) + 24 else if isSub(one) 24 else 0 end for one in n.Items]))
   w = list.Max(160, list.Min(maxW - 8, lx + lw + kw + 12))
   r = dict.GetOr("Radius", 4, t)
   out = [{Kind: "rect", X: 1, Y: 3, W: w, H: 0, Color: 0x000000, Radius: r, Alpha: 60}, rect(0, 0, w, 0, role("Raised", t), r)]
@@ -344,9 +360,9 @@ defn layMenu(id, maxW, ui)
       end
       out = list.Append(words(lx, ty, row.Label, size, color), out)
       if value.IsSome(dict.Get("Key", one))
-        kx = w - 12 - widthOf(one.Key, size - 1, "code", u)
-        out = list.Append(words(kx, ty, one.Key, size - 1, color if lit else t.Muted, "code"), out)
-      else if one.Is == "sub"
+        kx = w - 12 - widthOf(keyName(one.Key), size - 1, "code", u)
+        out = list.Append(words(kx, ty, keyName(one.Key), size - 1, color if lit else t.Muted, "code"), out)
+      else if isSub(one)
         out = list.Append(iconItem(w - 24, y + math.Div(rh - 14, 2), "chevron-right", 14, color), out)
       end
       spots = list.Append({Y: y, H: rh, Rule: false}, spots)
@@ -398,12 +414,12 @@ defn semMenu(b, x, y, ui, inner)
     if not s.Rule and c.Offs[i]
       k.Disabled = true
     end
-    if one.Is == "sub"
+    if isSub(one)
       k.Popup = "menu"
       k.Expanded = value.IsSome(layerOf("m$(n.Owner)/$(n.Level + 1)", ui))
     end
     if value.IsSome(dict.Get("Key", one))
-      k.Keys = one.Key
+      k.Keys = ariaKeys(one.Key)
     end
     kids = list.Append(k, kids)
   end
@@ -419,24 +435,25 @@ defn closeMenus(ui)
   if value.IsMissing(first) ui else closeLayer(first.Key, ui) end
 end
 
-defn menuFocused(owner, level, ui)
-  (** The menu of owner at level in focus, its first item that can be chosen active. *)
+defn menuFocused(owner, level, ui, last = false)
+  (** The menu of owner at level in focus, its first item that can be chosen active, or its last one. *)
   l = layerOf(if level == 1 "m$owner" else "m$owner/$level" end, ui)
   if value.IsMissing(l)
     return ui
   end
   n = ui.Boxes[l.Root].Node
-  first = indexWhere(one -> not itemOff(one), n.Items)
+  m = value.Len(n.Items)
+  first = if m == 0 missing else list.FindFirst(j -> not itemOff(n.Items[j]), if last [m + 1 - j for j in 1..m] else 1..m end) end
   Set(n.Active, if value.IsMissing(first) 0 else first end)
   focus(l.Root, ui, ring = ui.Ring)
 end
 
-defn openMenu(id, ui)
-  (** The menu of the button id opened under it, the focus on its first item. *)
+defn openMenu(id, ui, last = false)
+  (** The menu of the button id opened under it, the focus on its first item, or on its last one. *)
   u = closeMenus(ui)
   n = u.Boxes[id].Node
   u = layer("m$id", "menu", id, menuLayer(n.Items, id, 1), false, u)
-  u = menuFocused(id, 1, u)
+  u = menuFocused(id, 1, u, last = last)
   touch(id, u)
 end
 
@@ -513,7 +530,7 @@ defn menuMoved(l, e, ui)
   Set(n.Active, i)
   u = cancel("menu-sub", ui)
   root = l.Root
-  if n.Items[i].Is == "sub" and not itemOff(n.Items[i])
+  if isSub(n.Items[i]) and not itemOff(n.Items[i])
     return later("menu-sub", 0.25, x -> if root in x.Boxes openSub(root, i, x) else x end, u)
   end
   sub = layerOf("m$(n.Owner)/$(n.Level + 1)", u)
@@ -559,7 +576,7 @@ defn chosen(root, i, ui)
   if itemOff(one)
     return ui
   end
-  if one.Is == "sub"
+  if isSub(one)
     u = openSub(root, i, ui)
     return menuFocused(n.Owner, n.Level + 1, u)
   end
@@ -569,9 +586,9 @@ defn chosen(root, i, ui)
 end
 
 defn menuButtonKey(e, ui)
-  (** Enter, Space, Down or Up on a menu's button opens its menu. *)
+  (** Enter, Space, Down or Up on a menu's button opens its menu, the focus on its first item (on its last with Up). *)
   if e.Key in ["enter", "space", "down", "up"]
-    return openMenu(ui.Focus, ui)
+    return openMenu(ui.Focus, ui, last = e.Key == "up")
   end
   ui
 end
@@ -632,7 +649,7 @@ defn menuModal(l, e, ui)
       Set(n.Active, i)
     end
     return touch(root, ui)
-  else if k == "enter" or k == "space" or k == "right" and c.Active > 0 and n.Items[c.Active].Is == "sub"
+  else if k == "enter" or k == "space" or k == "right" and c.Active > 0 and isSub(n.Items[c.Active])
     return if c.Active > 0 chosen(root, c.Active, ui) else ui end
   else if k == "escape" or k == "left" and n.Level > 1
     if n.Level == 1
@@ -685,7 +702,7 @@ defn menuKeyed(items, name)
   (** The item of a menu, or of its submenus, whose key is name and that can be chosen, or missing. *)
   for one in items
     if not isRule(one) and not itemOff(one)
-      if one.Is == "sub"
+      if isSub(one)
         got = menuKeyed(one.Items, name)
         return got if value.IsSome(got)
       else if dict.Get("Key", one) == name
