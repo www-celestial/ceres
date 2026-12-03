@@ -18,6 +18,13 @@ use deps/www-celestial/ceres/src/form
 use deps/www-celestial/ceres/src/web
 use std/plot
 
+(** The fields of a new invoice and their rules: the page shows them as one types, the server checks them again. *)
+Invoice = {
+  Client: [form.Required("Choose a client.")],
+  Due: [],
+  Amount: [form.Required("Give an amount."), form.Above(0, "More than zero.")],
+}
+
 defn Page(p)
   (** /invoices: add an invoice, the unpaid ones live, every invoice in a table, the unpaid sum by month. *)
   clients = web.Live("clients", p)
@@ -77,8 +84,12 @@ version = "v0.1.0"
 take = ["src/web", "src/form", "src/serve", "src/sdl", "src/headless"]
 ```
 
-A window needs SDL3 and SDL3_ttf on the machine, and `--allow ffi=SDL3,ffi=SDL3_ttf,read=deps/www-celestial/ceres/src/sdl/fonts`:
-`ffi=` is total trust, as for any C library. The tests need nothing but Cesia 1.3.
+or `cesia pkg add github.com/www-celestial/ceres@v0.1.0 src/web src/form src/serve src/sdl src/headless`. Versions below
+v1.0.0 are experimental: the API may still change with what real apps teach.
+
+Ceres needs Cesia 1.3. A window needs SDL3 and SDL3_ttf on the machine, and
+`--allow ffi=SDL3,ffi=SDL3_ttf,read=deps/www-celestial/ceres/src/sdl/fonts`: `ffi=` is total trust, as for any C library.
+The tests need nothing but Cesia.
 
 ## Speed
 
