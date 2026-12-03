@@ -66,6 +66,30 @@ scenes = [
   {Page: "/pages/index.html", Route: "/invoices/1017", W: 390, H: 760, Scheme: "light", Clear: true, Steps: [["until", "1017"], ["shot", "pages-phone-sheet", "window"]]},
 ]
 
+defn kitScene(route, w, h, steps, name, how)
+  (** A scene of an element of the kit (tools/docshots/kit), dark and light: its pictures NAME-dark and NAME-light. *)
+  [{Page: "/kit.html", Route: route, W: w, H: h, Scheme: sc, Steps: list.Append(["shot", "$name-$sc", how], steps)} for sc in ["dark", "light"]]
+end
+
+(* The elements of docs/book/elements.md, each in the theme of the system, dark then light. *)
+kitScenes = list.Concat([
+  kitScene("/checkbox", 320, 150, [], "elements-checkbox", "nodes"),
+  kitScene("/switch", 340, 130, [], "elements-switch", "nodes"),
+  kitScene("/radio", 300, 130, [["click", "radio", "Size L"]], "elements-radio", "nodes"),
+  kitScene("/slider", 360, 140, [["click", "slider", "Volume"], ["key", "right"]], "elements-slider", "nodes"),
+  kitScene("/progress", 320, 140, [], "elements-progress", "nodes"),
+  kitScene("/textarea", 400, 160, [["click", "textbox", "Notes"]], "elements-textarea", "nodes"),
+  kitScene("/dialog", 560, 300, [["until", "Rename the file"]], "elements-dialog", "window"),
+  kitScene("/menu", 420, 260, [["click", "button", "File"], ["key", "down"], ["key", "down"], ["key", "right"]], "elements-menu", "window"),
+  kitScene("/tooltip", 360, 120, [["move", 40, 26], ["sleep", 0.8]], "elements-tooltip", "window"),
+  kitScene("/grid", 520, 300, [["click", "gridcell", "F-2"], ["key", "S-down"], ["key", "S-down"]], "elements-grid", "nodes"),
+  kitScene("/upload", 460, 120, [], "elements-upload", "nodes"),
+  kitScene("/image", 420, 220, [["sleep", 1]], "elements-image", "nodes"),
+  kitScene("/selectable", 380, 120, [["drag", 20, 50, 180, 70]], "elements-selectable", "nodes"),
+], [])
+
+allScenes = list.Concat(scenes, kitScenes)
+
 (* The keys of the DevTools protocol: its key, code and key code. *)
 keys = {enter: ["Enter", "Enter", 13], escape: ["Escape", "Escape", 27], down: ["ArrowDown", "ArrowDown", 40], up: ["ArrowUp", "ArrowUp", 38],
   backspace: ["Backspace", "Backspace", 8], tab: ["Tab", "Tab", 9], s: ["s", "KeyS", 83], k: ["k", "KeyK", 75], right: ["ArrowRight", "ArrowRight", 39]}
@@ -118,10 +142,11 @@ end
 defn key(conn, k)
   (** A key pressed and let go, "C-s" with Ctrl. *)
   ctrl = text.StartsWith("C-", k)
-  name = if ctrl text.Slice(3, value.Len(k), k) else k end
+  shift = text.StartsWith("S-", k)
+  name = if ctrl or shift text.Slice(3, value.Len(k), k) else k end
   kc = keys[name]
   for kind in ["keyDown", "keyUp"]
-    ask(conn, "Input.dispatchKeyEvent", {type: kind, key: kc[1], code: kc[2], windowsVirtualKeyCode: kc[3], modifiers: if ctrl 2 else 0 end})?
+    ask(conn, "Input.dispatchKeyEvent", {type: kind, key: kc[1], code: kc[2], windowsVirtualKeyCode: kc[3], modifiers: if ctrl 2 else if shift 8 else 0 end})?
   end
   result.Ok(missing)
 end
@@ -174,6 +199,10 @@ defn play(conn, port, scene, k, out)
       mouse(conn, s[2], s[3])?
     else if s[1] == "move"
       ask(conn, "Input.dispatchMouseEvent", {type: "mouseMoved", x: s[2], y: s[3], button: "none"})?
+    else if s[1] == "drag"
+      ask(conn, "Input.dispatchMouseEvent", {type: "mousePressed", x: s[2], y: s[3], button: "left", clickCount: 1})?
+      ask(conn, "Input.dispatchMouseEvent", {type: "mouseMoved", x: s[4], y: s[5], button: "left", buttons: 1})?
+      ask(conn, "Input.dispatchMouseEvent", {type: "mouseReleased", x: s[4], y: s[5], button: "left", clickCount: 1})?
     else if s[1] == "type"
       ask(conn, "Input.insertText", {text: s[2]})?
     else if s[1] == "key"
@@ -210,8 +239,8 @@ defn shoot(proc, profile, port, out, only)
   page = [x for x in targets if x["type"] == "page"][1]
   conn = websocket.Dial(page["webSocketDebuggerUrl"])?
   all = []
-  for k in 1..value.Len(scenes)
-    scene = scenes[k]
+  for k in 1..value.Len(allScenes)
+    scene = allScenes[k]
     if only == "" or text.Contains(only, scene.Route)
       got = play(conn, port, scene, k, out)?
       io.Print("$(scene.Route): $(text.Join(", ", got))")

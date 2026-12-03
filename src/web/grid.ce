@@ -1,0 +1,471 @@
+(* web.Grid: a data grid, a widget of the kit of plus.ce, for many rows (a hundred thousand and more): only the rows in
+   sight are drawn and given to a screen reader, each with its place among all (aria-rowindex). The focus moves from
+   cell to cell as in a spreadsheet; rows are chosen one, many (Ctrl) or a run (Shift), from the mouse or the keys; a
+   title sorts; the edge of a title resizes its column; Ctrl+C copies the rows chosen as tab-separated text, which a
+   spreadsheet pastes as cells. It follows the ARIA Authoring Practices' data grid. *)
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn Grid(source, columns, key, height = 400, label = "", picked = missing, open = missing, rowHeight = missing, width = missing)
+  (** A grid of rows: source is a signal of a list of rows, or a list; columns are web.Column (title, cell, sort, align,
+      width); key(row) tells its rows apart. picked, a signal of a dictionary of the keys of the rows chosen, is the
+      app's to read and to set (one is made when missing); open(row) runs on Enter or a double click on a row. label
+      names it for a screen reader; height is its height in pixels with its titles, width its width.
+
+      Keys while it has the focus: the arrows move from cell to cell, Home and End to the first and the last cell of
+      the row, Ctrl+Home and Ctrl+End to the first and the last row, Page Up and Page Down by a page; Space chooses
+      the row in focus alone, Ctrl+Space adds it or takes it away, Shift with a move chooses the run from the row
+      where it started; Ctrl+A chooses all, Escape none; Enter on a title sorts by it, on a row opens it.
+
+        Grid([{N: 1}], [Column("N", r -> r.N)], r -> r.N).Is --> "grid" *)
+  {Kind: "control", Is: "grid", Source: source, Columns: columns, KeyOf: key, Height: height, Label: label,
+    Picked: if value.IsSome(picked) picked else Signal(dict.Dict()) end, Open: open, RowHeight: rowHeight, Width: width,
+    Sort: Signal(missing), Pack: "plus", Kit: plus, Fns: gridFns}
+end
+
+gridFns() = {Lay: layGrid, Sem: semGrid, Down: gridDown, Drag: gridDrag, Up: (d, e, ui) -> ui, Key: gridKey, Hover: gridHover, Scroll: gridScroll,
+  Act: gridAct}   (* The functions of a grid. *)
+
+defn gridOf(id, ui)
+  (** What a grid keeps between frames: {Row, Col, Top, From, Widths}, the row in focus (0, its titles) and the column,
+      the pixels scrolled, the row where a run chosen with Shift started, the widths that the mouse gave its columns. *)
+  g = dict.Get(id, dict.GetOr("Grids", dict.Dict(), ui.Plus))
+  if value.IsSome(g) g else {Row: 1, Col: 1, Top: 0, From: 1, Widths: dict.Dict(), Seen: -1} end
+end
+
+defn withGrid(id, g, ui)
+  (** The page with what the grid id keeps, the grid drawn again. *)
+  u = ui
+  all = dict.GetOr("Grids", dict.Dict(), u.Plus)
+  all[id] = g
+  u.Plus.Grids = all
+  touch(id, u)
+end
+
+defn gridRows(id, n, order, ui)
+  (** The rows in the order asked, sorted once for each version of the rows and each order. *)
+  rows = if isSignal(n.Source) Get(n.Source) else n.Source end
+  ver = if isSignal(n.Source) version(n.Source) else 0 end
+  c = ui.Boxes[id].Cache
+  kept = if value.IsDict(c) dict.Get("Sorted", c) else missing end
+  if value.IsSome(kept) and kept.Ver == ver and value.Equal(kept.Order, order)
+    return kept
+  end
+  done = if value.IsMissing(order) rows else list.SortBy(r -> r[order.By], rows) end
+  {Rows: if value.IsSome(order) and order.Desc list.Reverse(done) else done end, Ver: ver, Order: order}
+end
+
+defn gridWidths(n, g, w)
+  (** The width of each column of a grid w wide: the one the mouse gave it, its own, or a share of what is left. *)
+  cols = [if "$k" in g.Widths dict.Put("Width", g.Widths["$k"], n.Columns[k]) else n.Columns[k] end for k in 1..value.Len(n.Columns)]
+  colWidths(cols, w)
+end
+
+defn layGrid(id, maxW, ui)
+  (** A grid: its titles, the rows in sight (striped, the chosen ones in the color of the choice, the one in focus
+      framed with its cell), its scroll bar. Cache keeps what the keys and the mouse need. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> {Order: Get(n.Sort), Picked: Get(n.Picked), Src: if isSignal(n.Source) version(n.Source) else 0 end}, ui)
+  u = got.Ui
+  t = u.Theme
+  k = dict.Get("Tokens", t)
+  sorted = gridRows(id, n, got.Value.Order, u)
+  rows = sorted.Rows
+  count = value.Len(rows)
+  w = list.Min(maxW, if value.IsSome(n.Width) n.Width else maxW end)
+  h = n.Height
+  rh = if value.IsSome(n.RowHeight) n.RowHeight else list.Max(24, t.Row) end
+  body = h - rh
+  full = count * rh
+  inner = w - scrollBar
+  widths = gridWidths(n, gridOf(id, u), inner)
+  g = gridOf(id, u)
+  g.Row = list.Max(0, list.Min(g.Row, count))
+  g.Col = list.Max(1, list.Min(g.Col, value.Len(n.Columns)))
+  top = list.Max(0, list.Min(g.Top, full - body))
+  if u.Focus == id and g.Row != g.Seen and g.Row > 0
+    (* the row in focus moved: in sight *)
+    ry = (g.Row - 1) * rh
+    top = if ry < top ry else if ry + rh > top + body ry + rh - body else top end
+  end
+  if top != g.Top or g.Seen != g.Row
+    g.Top = top
+    g.Seen = g.Row
+    all = dict.GetOr("Grids", dict.Dict(), u.Plus)
+    all[id] = g
+    u.Plus.Grids = all
+  end
+  first = math.Div(top, rh) + 1
+  last = list.Min(count, math.Div(top + body + rh - 1, rh))
+  picked = got.Value.Picked
+  sample = if count > 0 rows[1] else missing end
+  rights = [col.Align == "right" or (value.IsMissing(col.Align) and value.IsSome(sample) and fontOf(col.Cell(sample)) == "code") for col in n.Columns]
+  head = if value.IsDict(k) k.Header else role("Panel", t) end
+  card = if value.IsDict(k) k.Card else role("Paper", t) end
+  focused = u.Focus == id
+  out = [rect(0, 0, w, h, card), rect(0, 0, w, rh, head)]
+  lines = []
+  texts = []
+  x = 0
+  for j in 1..value.Len(n.Columns)
+    col = n.Columns[j]
+    order = got.Value.Order
+    mark = if value.IsSome(order) and value.IsSome(col.Sort) and order.By == col.Sort (if order.Desc " ↓" else " ↑" end) else "" end
+    c = cellItems(Text("$(shown(col.Title))$mark", font = "strong"), x, 0, widths[j], rh, 0, rights[j], false, t, u, strong = true)
+    out = list.Concat(out, c.Items)
+    if j > 1
+      out = list.Append(rect(x, 4, 1, rh - 8, role("Edge", t)), out)
+    end
+    if focused and g.Row == 0 and g.Col == j
+      out = list.Append(frame(x + 1, 1, widths[j] - 2, rh - 2, role("Accent", t)), out)
+    end
+    x += widths[j]
+  end
+  shown1 = []
+  stripe = if value.IsDict(k) k.RowAlt else missing end
+  for i in first..last
+    row = rows[i]
+    y = (i - 1) * rh - top
+    on = value.IsSome(dict.Get(text.Str(n.KeyOf(row)), picked))
+    if on
+      shown1 = list.Append(rect(0, y, inner, rh, role("Chosen", t)), shown1)
+    else if value.IsArray(stripe) and math.Mod(i, 2) == 0
+      shown1 = list.Append({Kind: "rect", X: 0, Y: y, W: inner, H: rh, Color: stripe[1], Radius: 0, Alpha: stripe[2]}, shown1)
+    end
+    cx = 0
+    cells = []
+    for j in 1..value.Len(n.Columns)
+      c = cellItems(n.Columns[j].Cell(row), cx, y, widths[j], rh, 0, rights[j], on, t, u)
+      shown1 = list.Concat(shown1, c.Items)
+      cells = list.Append(c.Text, cells)
+      cx += widths[j]
+    end
+    texts = list.Append({I: i, Cells: cells, On: on}, texts)
+    if focused and g.Row == i
+      gx = list.Sum(list.Take(g.Col - 1, widths))
+      shown1 = list.Concat(shown1, [frame(0, y, inner, rh, role("Accent", t)), frame(gx + 1, y + 1, widths[g.Col] - 2, rh - 2, role("Accent", t))])
+    end
+  end
+  out = list.Append(group(0, rh, inner, body, true, shown1), out)
+  if full > body
+    bar = list.Max(20, math.Div(body * body, full))
+    out = list.Append(rect(w - scrollBar + 2, rh + math.Div((body - bar) * top, full - body), scrollBar - 4, bar, t.Muted, 2), out)
+  end
+  out = list.Append(frame(0, 0, w, h, role("Edge", t)), out)
+  if focused and u.Ring
+    out = list.Concat(out, [moved1(one, -2, -2) for one in ringItems(w + 4, h + 4, t)])
+  end
+  cached(id, w, h, out, {Sorted: sorted, Count: count, Row: rh, Body: body, Top: top, Full: full, Widths: widths, First: first, Shown: texts,
+    Titles: [shown(col.Title) for col in n.Columns], Order: got.Value.Order, Text: shown(n.Label)}, u)
+end
+
+defn semGrid(b, x, y, ui, inner)
+  (** A grid's nodes: the grid (its rows counted with its titles, Multi when rows can be chosen many), its row of
+      titles (each a column header that says how it sorts), and its rows in sight, each with its place among all,
+      chosen or not, its cells; the cell in focus has the focus. *)
+  n = b.Node
+  c = b.Cache
+  g = gridOf(b.Id, ui)
+  focused = ui.Focus == b.Id
+  rh = c.Row
+  heads = []
+  hx = 0
+  for j in 1..value.Len(c.Widths)
+    col = n.Columns[j]
+    s = if value.IsSome(c.Order) and value.IsSome(col.Sort) and c.Order.By == col.Sort (if c.Order.Desc "descending" else "ascending" end) else if value.IsSome(col.Sort) "none" else missing end
+    one = {Id: "$(b.Id)h$j", Role: "columnheader", Name: c.Titles[j], Value: missing, X: x + hx, Y: y, W: c.Widths[j], H: rh, Focused: focused and g.Row == 0 and g.Col == j,
+      Kids: [], Col: j}
+    if value.IsSome(s)
+      one.Sort = s
+    end
+    heads = list.Append(one, heads)
+    hx += c.Widths[j]
+  end
+  rows = [{Id: "$(b.Id)h", Role: "row", Name: "", Value: missing, X: x, Y: y, W: b.W, H: rh, Focused: false, Kids: heads, Index: 1}]
+  for r in c.Shown
+    ry = y + rh + (r.I - 1) * rh - c.Top
+    cells = []
+    cx = 0
+    for j in 1..value.Len(r.Cells)
+      cells = list.Append({Id: "$(b.Id)r$(r.I)c$j", Role: "gridcell", Name: r.Cells[j], Value: missing, X: x + cx, Y: ry, W: c.Widths[j], H: rh,
+        Focused: focused and g.Row == r.I and g.Col == j, Kids: [], Col: j}, cells)
+      cx += c.Widths[j]
+    end
+    rows = list.Append({Id: "$(b.Id)r$(r.I)", Role: "row", Name: "", Value: missing, X: x, Y: ry, W: b.W - scrollBar, H: rh, Focused: false, Kids: cells,
+      Index: r.I + 1, Selected: r.On}, rows)
+  end
+  one = node("grid", c.Text, b, x, y, ui)
+  one.Focused = false
+  one.Count = c.Count + 1
+  one.Cols = value.Len(c.Widths)
+  one.Multi = true
+  one.Kids = rows
+  [one]
+end
+
+(* ---- Choosing rows *)
+
+defn keyAt(c, n, i)
+  (** The key of the row i, as text. *)
+  text.Str(n.KeyOf(c.Sorted.Rows[i]))
+end
+
+defn chooseRows(id, i, how, ui)
+  (** The rows chosen as how says, the row i in focus: "one" it alone, "flip" it added or taken away, "run" the rows from
+      the one where the run started to it, "all", "none". *)
+  b = ui.Boxes[id]
+  n = b.Node
+  c = b.Cache
+  g = gridOf(id, ui)
+  now = nowOf1(n.Picked)
+  out = if how == "flip" or how == "keep" now else dict.Dict() end
+  if how == "one" and i > 0
+    out[keyAt(c, n, i)] = true
+  else if how == "flip" and i > 0
+    k = keyAt(c, n, i)
+    out = if k in out dict.Drop(k, out) else dict.Put(k, true, out) end
+  else if how == "run" and i > 0
+    for j in list.Min(g.From, i)..list.Max(g.From, i)
+      out[keyAt(c, n, j)] = true
+    end
+  else if how == "all"
+    for j in 1..c.Count
+      out[keyAt(c, n, j)] = true
+    end
+  end
+  Set(n.Picked, out)
+  if how != "run" and i > 0
+    g.From = i
+  end
+  g.Row = if i > 0 i else g.Row end
+  withGrid(id, g, ui)
+end
+
+defn sortBy(id, j, ui)
+  (** The rows sorted by the column j, that way or the other way when they are already. *)
+  n = ui.Boxes[id].Node
+  col = n.Columns[j]
+  if value.IsMissing(col.Sort)
+    return ui
+  end
+  now = nowOf1(n.Sort)
+  Set(n.Sort, {By: col.Sort, Desc: value.IsSome(now) and now.By == col.Sort and not now.Desc})
+  touch(id, ui)
+end
+
+defn copied(id, ui)
+  (** The rows chosen as text, a line each, its cells apart by tabs: what Ctrl+C puts on the clipboard; the row in focus
+      when none is chosen. *)
+  b = ui.Boxes[id]
+  n = b.Node
+  c = b.Cache
+  picked = nowOf1(n.Picked)
+  out = []
+  for i in 1..c.Count
+    row = c.Sorted.Rows[i]
+    if text.Str(n.KeyOf(row)) in picked or value.IsEmpty(picked) and i == gridOf(id, ui).Row
+      out = list.Append(text.Join("\t", [text.Replace("\t", " ", text.Replace("\n", " ", shown(col.Cell(row)))) for col in n.Columns]), out)
+    end
+  end
+  text.Join("\n", out)
+end
+
+defn clip(s, ui)
+  (** The page with s on the clipboard: the browser's, or kept in Plus.Copied, the Copies-th copy, for a window's
+      back-end to put on the system's (SDL) and for a test. *)
+  u = ui
+  u.Plus.Copied = s
+  u.Plus.Copies = dict.GetOr("Copies", 0, u.Plus) + 1
+  if inBrowser(u)
+    _ = callJs("Copy", [s])
+  end
+  u
+end
+
+(* ---- Keys *)
+
+defn gridKey(e, ui)
+  (** The keys of a grid in focus. *)
+  id = ui.Focus
+  b = ui.Boxes[id]
+  n = b.Node
+  c = b.Cache
+  g = gridOf(id, ui)
+  k = e.Key
+  ctrl = dict.GetOr("Ctrl", false, e)
+  shift = dict.GetOr("Shift", false, e)
+  cols = value.Len(n.Columns)
+  page = list.Max(1, math.Div(c.Body, c.Row) - 1)
+  if ctrl and k == "a"
+    return chooseRows(id, g.Row, "all", ui)
+  else if ctrl and k == "c"
+    return clip(copied(id, ui), ui)
+  else if k == "escape"
+    return chooseRows(id, 0, "none", ui)
+  else if k == "space"
+    return chooseRows(id, g.Row, if ctrl "flip" else if shift "run" else "one" end, ui)
+  else if k == "enter"
+    if g.Row == 0
+      return sortBy(id, g.Col, ui)
+    end
+    if value.IsFunction(n.Open) and g.Row > 0
+      n.Open(c.Sorted.Rows[g.Row])
+    end
+    return ui
+  end
+  row = g.Row
+  col = g.Col
+  if k == "up"
+    row = list.Max(0, row - 1)
+  else if k == "down"
+    row = list.Min(c.Count, row + 1)
+  else if k == "left"
+    col = list.Max(1, col - 1)
+  else if k == "right"
+    col = list.Min(cols, col + 1)
+  else if k == "home"
+    if ctrl
+      row = list.Min(1, c.Count)
+    end
+    col = 1
+  else if k == "end"
+    if ctrl
+      row = c.Count
+    end
+    col = cols
+  else if k == "pageup"
+    row = list.Max(list.Min(1, c.Count), row - page)
+  else if k == "pagedown"
+    row = list.Min(c.Count, row + page)
+  else
+    return ui
+  end
+  g.Col = col
+  if shift and row > 0 and row != g.Row
+    g.Row = row
+    return chooseRows(id, row, "run", withGrid(id, g, ui))
+  end
+  g.Row = row
+  withGrid(id, g, ui)
+end
+
+(* ---- The mouse *)
+
+defn edgeAt(c, x)
+  (** The column whose right edge is within 4 pixels of x, in a grid's titles, or missing. *)
+  ex = 0
+  for j in 1..value.Len(c.Widths)
+    ex += c.Widths[j]
+    return j if math.Abs(x - ex) <= 4
+  end
+  missing
+end
+
+defn colAt(c, x)
+  (** The column at x in a grid. *)
+  ex = 0
+  for j in 1..value.Len(c.Widths)
+    ex += c.Widths[j]
+    return j if x < ex
+  end
+  value.Len(c.Widths)
+end
+
+defn gridHover(h, ui)
+  (** The cursor over a grid: a resize at the edge of a title, a pointer on a title that sorts. *)
+  c = ui.Boxes[h.Id].Cache
+  if h.Y < c.Row
+    if value.IsSome(edgeAt(c, h.X))
+      return {Id: 0, Part: missing, Cursor: "col-resize"}
+    end
+    return {Id: 0, Part: missing, Cursor: if value.IsSome(ui.Boxes[h.Id].Node.Columns[colAt(c, h.X)].Sort) "pointer" else "default" end}
+  end
+  {Id: 0, Part: missing, Cursor: "default"}
+end
+
+defn gridDown(h, e, ui)
+  (** A press on a grid: on the edge of a title it starts to resize its column; on a title it sorts; on the scroll bar
+      it starts to drag it; on a row it puts the focus on its cell and chooses it (Ctrl adds it or takes it away, Shift
+      chooses the run); a second press opens it. *)
+  id = h.Id
+  b = ui.Boxes[id]
+  c = b.Cache
+  u = pressed(id, e, ui)
+  if h.Y < c.Row
+    j = edgeAt(c, h.X)
+    if value.IsSome(j)
+      u.Drag.Part = {Edge: j, W: c.Widths[j], X: e.X}
+      return u
+    end
+    g = gridOf(id, u)
+    g.Row = 0
+    g.Col = colAt(c, h.X)
+    return sortBy(id, g.Col, withGrid(id, g, u))
+  end
+  if h.X >= b.W - scrollBar and c.Full > c.Body
+    u.Drag.Part = {Bar: true, Top: c.Top, Y: e.Y}
+    return u
+  end
+  i = math.Div(h.Y - c.Row + c.Top, c.Row) + 1
+  if i < 1 or i > c.Count
+    return u
+  end
+  g = gridOf(id, u)
+  g.Col = colAt(c, h.X)
+  u = withGrid(id, g, u)
+  if u.Drag.Clicks == 2 and value.IsFunction(b.Node.Open)
+    b.Node.Open(c.Sorted.Rows[i])
+    return u
+  end
+  how = if dict.GetOr("Ctrl", false, e) "flip" else if dict.GetOr("Shift", false, e) "run" else "one" end
+  chooseRows(id, i, how, u)
+end
+
+defn gridDrag(d, e, ui)
+  (** A drag on a grid: the edge of a title resizes its column (at least 40 pixels); the scroll bar scrolls. *)
+  p = d.Part
+  if not value.IsDict(p)
+    return ui
+  end
+  id = d.Box
+  c = ui.Boxes[id].Cache
+  g = gridOf(id, ui)
+  if value.IsSome(dict.Get("Edge", p))
+    g.Widths["$(p.Edge)"] = list.Max(40, p.W + e.X - p.X)
+    return withGrid(id, g, ui)
+  end
+  g.Top = list.Max(0, list.Min(c.Full - c.Body, p.Top + math.Div((e.Y - p.Y) * c.Full, list.Max(1, c.Body))))
+  g.Seen = g.Row
+  withGrid(id, g, ui)
+end
+
+defn gridScroll(id, by, ui)
+  (** The wheel scrolls a grid; at its top or its bottom, the page: missing. *)
+  c = ui.Boxes[id].Cache
+  if c.Full <= c.Body or c.Top == 0 and by < 0 or c.Top >= c.Full - c.Body and by > 0
+    return missing
+  end
+  g = gridOf(id, ui)
+  g.Top = list.Max(0, list.Min(c.Full - c.Body, c.Top + by))
+  g.Seen = g.Row
+  withGrid(id, g, ui)
+end
+
+defn gridAct(id, ui, part = missing)
+  (** A screen reader's click: on a title it sorts by it, on a cell the focus goes there and its row is chosen. *)
+  if value.IsMissing(part)
+    return ui
+  end
+  p = text.Str(part)
+  if text.Contains("c", p)
+    bits = text.Split("c", p)
+    i = text.Number(bits[1])
+    g = gridOf(id, ui)
+    g.Col = text.Number(bits[2])
+    return chooseRows(id, i, "one", withGrid(id, g, ui))
+  end
+  ui
+end

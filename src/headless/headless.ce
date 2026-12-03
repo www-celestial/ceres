@@ -19,8 +19,9 @@ Measure = {Width: (s, size, font) -> size if font == "icon" else value.Len(s) * 
 
 (** An app mounted in a page of width by height pixels at path, its live screen at origin if it has one; dark says
     whether the system is dark, for a theme that follows it, and store is where a web.Dock keeps its layout
-    (headless.Store()), nowhere by default; clip, the clipboard, {Put: route -> missing}, none by default. *)
-Open(app, width = 800, height = 600, origin = missing, path = "/", dark = missing, store = missing, clip = missing) = web.Start(app, width, height, Measure, origin = origin, path = path, dark = dark, store = store, clip = clip)
+    (headless.Store()), nowhere by default; clip, the clipboard, {Put: route -> missing}, none by default; now, the
+    page's clock in seconds, stopped there, which Pass moves on. *)
+Open(app, width = 800, height = 600, origin = missing, path = "/", dark = missing, store = missing, clip = missing, now = 0) = web.Start(app, width, height, Measure, origin = origin, path = path, dark = dark, store = store, clip = clip, now = now)
 
 defn Store()
   (** A store in memory, as a back-end gives web.Start one, for a test of what a page keeps: the same store given to
@@ -41,6 +42,14 @@ end
 (** The scheme of the system turned dark (true) or light (false), as a window or a browser says it. *)
 Scheme(dark, page) = web.Handle({Kind: "scheme", Dark: dark}, page)
 
+defn Pass(seconds, page)
+  (** The page after seconds of its clock, which a test moves itself (Open stops it at 0): the timers due run (a tip
+      shows, a spinner turns, a submenu opens), as a back-end's loop would run them. *)
+  p = page
+  p.Now = p.Now + seconds
+  web.Update(p)
+end
+
 (** The mouse moved to x, y with no button held, as the hover of a widget follows it. *)
 Move(x, y, page) = web.Handle({Kind: "mouse", Action: "move", X: x, Y: y, Button: 0, Amount: 0}, page)
 
@@ -54,13 +63,18 @@ defn Click(x, y, page)
   web.Handle(up, web.Handle(down, page))
 end
 
-(** A key, as "tab", "enter", "down" or "backspace", with Shift if shift. *)
-Press(name, page, shift = false) = web.Handle({Kind: "key", Key: name, Ctrl: false, Shift: shift, Alt: false}, page)
+(** A key, as "tab", "enter", "down" or "backspace", with Shift if shift, Ctrl if ctrl. *)
+Press(name, page, shift = false, ctrl = false) = web.Handle({Kind: "key", Key: name, Ctrl: ctrl, Shift: shift, Alt: false}, page)
 
 Type(words, page) = web.Handle({Kind: "text", Text: words}, page)   (** A text typed, as the keyboard sends it. *)
 
 (** The wheel turned at x, y: amount notches, up when it is above 0. *)
 Wheel(x, y, amount, page) = web.Handle({Kind: "mouse", Action: "wheel", X: x, Y: y, Button: 0, Amount: amount}, page)
+
+(** What the glue of a widget tells a page in a browser, given as it would: ["loaded", id, n, width, height] for a
+    picture, ["dropped", 0, x, y, [[n, name, size, type]]] for files dropped at x, y, ["progress", 0, n, sent, total]
+    and ["done", 0, n, status, body] for the file n of an upload. *)
+Tell(m, page) = web.Handle({Kind: "told", Message: m}, page)
 
 (** A drag of the left button from x, y to x2, y2, as on the scroll bar of a table. *)
 Drag(x, y, x2, y2, page) = web.Handle({Kind: "mouse", Action: "up", X: x2, Y: y2, Button: 1, Amount: 0}, web.Handle({Kind: "mouse", Action: "move", X: x2, Y: y2, Button: 1, Amount: 0}, web.Handle({Kind: "mouse", Action: "down", X: x, Y: y, Button: 1, Amount: 0}, page)))

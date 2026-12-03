@@ -1,0 +1,714 @@
+(* What opens over the page: web.Dialog, web.Menu and web.ContextMenu with their web.MenuItem and web.Submenu, and
+   web.Tooltip. Each opens as a layer of the kit of plus.ce, a box over the page that takes the mouse before it, and
+   works from the keyboard as the ARIA Authoring Practices say: a dialog keeps the focus inside it (Tab and Shift+Tab go
+   around its widgets), Escape closes it and the focus goes back to where it was; a menu moves with Up and Down, opens a
+   submenu with Right, closes it with Left, chooses with Enter, finds an item by its first letters, closes with Escape
+   or Tab; a tip shows when the mouse rests on its widget or the keyboard brings the focus there, stays while the
+   mouse goes over it, hides with Escape (WCAG 2.2, 1.4.13). *)
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+(* ---- Regions: a tip's widget, a context menu's region *)
+
+defn Tooltip(item, tip)
+  (** item, with a tip: a short text that shows under it after the mouse rests on it half a second, or at once when
+      the keyboard brings the focus into it. A screen reader reads tip as the description of item. tip is a text, a
+      signal or a function of one.
+
+        Tooltip(IconButton("save", "Save", () -> missing), "Save the file (Ctrl+S)").Is --> "tip" *)
+  {Kind: "area", Is: "tip", Text: tip, Kids: [item], Pack: "plus", Kit: plus, Fns: areaFns}
+end
+
+defn ContextMenu(item, items)
+  (** item, with a menu of items (web.MenuItem, web.Submenu, web.Divider) that opens where the right button is pressed
+      in it, or under the widget in focus in it with the key Menu or Shift+F10.
+
+        ContextMenu(Text("Row"), [MenuItem("Copy", () -> missing)]).Is --> "context" *)
+  {Kind: "area", Is: "context", Items: items, Kids: [item], Pack: "plus", Kit: plus, Fns: areaFns}
+end
+
+areaFns() = {Lay: layArea, Sem: semArea, Open: openContext}   (* The functions of a region that holds a widget. *)
+
+defn layArea(id, maxW, ui)
+  (** A region: its widgets one under the other, as wide as the widest. *)
+  u = ui
+  b = u.Boxes[id]
+  y = 0
+  w = 0
+  for c in b.Kids
+    u = layout(c, maxW, true, u)
+    u = place(c, 0, y, u)
+    y += u.Boxes[c].H
+    w = list.Max(w, u.Boxes[c].W)
+  end
+  tip = if b.Node.Is == "tip" watched(id, () -> shown(b.Node.Text), u) else {Ui: u, Value: missing} end
+  u = tip.Ui
+  boxed(id, w, y, kidGroups(u.Boxes[id], u), {Text: tip.Value}, u)
+end
+
+defn semArea(b, x, y, ui, inner)
+  (** A region's nodes are those of its widgets; a tip's text is the description of the first of them. *)
+  if b.Node.Is != "tip" or value.IsEmpty(inner)
+    return inner
+  end
+  first = inner[1]
+  first.Desc = b.Cache.Text
+  list.Prepend(first, list.Skip(1, inner))
+end
+
+defn openContext(a, x, y, ui)
+  (** The context menu of the region a opened at x, y of the window, the focus in it. *)
+  u = closeMenus(ui)
+  n = u.Boxes[a].Node
+  u = layer("m$a", "menu", a, menuLayer(n.Items, a, 1), false, u, data = {X: x, Y: y + u.ScrollY})
+  menuFocused(a, 1, u)
+end
+
+(* ---- Tips *)
+
+tipFns() = {Lay: layTip, Sem: semTip, Place: placeTip}   (* The functions of a tip's layer. *)
+
+defn layTip(id, maxW, ui)
+  (** A tip: its text on the color of a menu, broken at 320 pixels, inside an edge. *)
+  u = ui
+  n = u.Boxes[id].Node
+  t = u.Theme
+  s = if n.For in u.Boxes and value.IsDict(u.Boxes[n.For].Cache) u.Boxes[n.For].Cache.Text else "" end
+  size = t.Size - 1
+  lh = lineOf(size, u)
+  lines = wrapped(s, list.Min(320, maxW - 16), size, "body", u)
+  w = list.Max(list.Concat([0], [widthOf(l, size, "body", u) for l in lines])) + 16
+  h = lh * value.Len(lines) + 8
+  r = dict.GetOr("Radius", 4, t)
+  out = [{Kind: "rect", X: 1, Y: 2, W: w, H: h, Color: 0x000000, Radius: r, Alpha: 50}, rect(0, 0, w, h, role("Raised", t), r), frame(0, 0, w, h, role("Edge", t), r)]
+  out = list.Concat(out, [words(8, 4 + (k - 1) * lh, lines[k], size, t.Ink) for k in 1..value.Len(lines)])
+  cached(id, w, h, out, {Text: s}, u)
+end
+
+defn semTip(b, x, y, ui, inner)
+  (** A tip's node: a tooltip, named by its text. *)
+  one = node("tooltip", b.Cache.Text, b, x, y, ui)
+  one.Focused = false
+  [one]
+end
+
+defn placeTip(l, ui)
+  (** A tip under its widget, or over it when there is no room under; never out of the window. *)
+  anchorBelow(l.Root, l.Anchor, 4, ui)
+end
+
+defn anchorBelow(id, a, gap, ui)
+  (** The layer id put under the box a, at its left, by gap pixels, or over it when there is no room under; inside the
+      window. *)
+  if not (a in ui.Boxes)
+    return ui
+  end
+  p = at(a, ui)
+  b = ui.Boxes[id]
+  ah = ui.Boxes[a].H
+  room = seenHeight(ui)
+  y = if p.Y + ah + gap + b.H <= room or p.Y - gap - b.H < 0 p.Y + ah + gap else p.Y - gap - b.H end
+  x = list.Max(4, list.Min(p.X, ui.Width - b.W - 4))
+  place(id, x, y + ui.ScrollY, ui)
+end
+
+(* ---- Dialogs *)
+
+defn Dialog(open, title, body, actions = [], close = true, width = 480, alert = false)
+  (** A dialog over the page, while the signal open is true: its title, body (a widget), and actions (buttons, at its
+      foot, at the right); the page under it is dimmed and takes neither the mouse nor the keys. The focus goes to the
+      first widget of body, else of actions, and comes back where it was when it closes. With close, a button at the
+      top right, Escape and a press outside close it (open becomes false); alert, for a question that must be
+      answered (Delete this invoice?), keeps it open until an action closes it, and a screen reader says it at once.
+      width is its width in pixels, at most the window's less 32; a body taller than the window scrolls inside it. It
+      stands where it is in the page, which it takes no room of.
+
+        Dialog(Signal(false), "Rename", Text("...")).Is --> "dialog" *)
+  {Kind: "view", Is: "dialog", Open: open, Title: title, Body: body, Actions: actions, Close: close and not alert, Width: width, Alert: alert,
+    Pack: "plus", Kit: plus, Fns: dialogFns}
+end
+
+dialogFns() = {Lay: layDialog, Sem: semDialog, Open: openDialog, Own: ownDialog, Holds: true, Modal: dialogModal, Outside: dialogOutside, Place: placeDialog,
+  Wheel: dialogWheel}   (* The functions of a dialog, its place in the page and its layer. *)
+
+defn layDialog(id, maxW, ui)
+  (** A dialog's place in the page: nothing to see, its signal followed, which opens or closes its layer. Its layer:
+      the panel, cut to the window's height, scrolled by Off, its bar at the right when it scrolls. *)
+  n = ui.Boxes[id].Node
+  if n.Kind == "view"
+    got = watched(id, () -> Get(n.Open) == true, ui)
+    u = got.Ui
+    u.Plus.Want[id] = got.Value
+    return cached(id, 0, 0, [], {Open: got.Value}, u)
+  end
+  t = ui.Theme
+  w = list.Max(120, list.Min(n.Width, ui.Width - 32))
+  panel = ui.Boxes[id].Kids[1]
+  u = layout(panel, w, false, ui)
+  ph = u.Boxes[panel].H
+  h = list.Min(ph, list.Max(80, seenHeight(u) - 32))
+  got = watched(id, () -> Get(n.Off), u)
+  u = got.Ui
+  off = list.Max(0, list.Min(got.Value, ph - h))
+  u = place(panel, 0, -off, u)
+  r = dict.GetOr("Radius", 4, t) + 2
+  out = [{Kind: "rect", X: 2, Y: 6, W: w, H: h, Color: 0x000000, Radius: r, Alpha: 70}, rect(0, 0, w, h, role("Panel", t), r), group(0, 0, w, h, true, kidGroups(u.Boxes[id], u)),
+    frame(0, 0, w, h, role("Edge", t), r)]
+  over = 1
+  if ph > h
+    bar = list.Max(20, math.Div(h * h, ph))
+    out = list.Append(rect(w - 6, math.Div((h - bar) * off, ph - h), 4, bar, t.Muted, 2), out)
+    over = 2
+  end
+  boxed(id, w, h, out, {Off: off, Most: ph - h, Text: shown(n.Title)}, u, over = over, wrap = true)
+end
+
+defn semDialog(b, x, y, ui, inner)
+  (** A dialog's layer: a dialog (an alert dialog) named by its title, its widgets inside; its place in the page,
+      nothing. *)
+  if b.Node.Kind == "view"
+    return []
+  end
+  one = ownDialog(b, x, y, ui)
+  one.Kids = inner
+  [one]
+end
+
+defn ownDialog(b, x, y, ui)
+  (** The node of a dialog's layer itself, Modal. *)
+  one = node(if b.Node.Alert "alertdialog" else "dialog" end, b.Cache.Text, b, x, y, ui)
+  one.Modal = true
+  one
+end
+
+defn openDialog(a, ui)
+  (** The layer of the dialog whose place is a: its title and its button to close, its body, its actions; the focus
+      in it. *)
+  n = ui.Boxes[a].Node
+  say = dict.Get("Say", ui)
+  shut = () -> Set(n.Open, false)
+  head = if n.Close Row([Grow(Title(n.Title)), IconButton("x", said(say, "Close"), shut)]) else Title(n.Title) end
+  parts = [head, n.Body]
+  if not value.IsEmpty(n.Actions)
+    parts = list.Append(Row(list.Prepend(Grow(Text("")), n.Actions)), parts)
+  end
+  panel = Stack(parts, gap = 16, pad = 20)
+  u = layer("d$a", "dialog", a, {Kind: "layer", Is: "dialog", Title: n.Title, Alert: n.Alert, Close: n.Close, Open: n.Open, Width: n.Width, Off: Signal(0),
+    Kids: [panel], Pack: "plus", Kit: plus, Fns: dialogFns}, true, ui)
+  l = layerOf("d$a", u)
+  p = u.Boxes[l.Root].Kids[1]
+  parts = u.Boxes[p].Kids
+  order = list.Concat(list.Concat(focusables(parts[2], u), if value.Len(parts) > 2 focusables(parts[3], u) else [] end), focusables(parts[1], u))
+  focus(if value.IsEmpty(order) l.Root else order[1] end, u, ring = u.Ring)
+end
+
+defn dialogModal(l, e, ui)
+  (** The keys while a dialog is on top: Escape closes it when it can be; the others go to its widgets as they would
+      to the page's, Tab and Shift+Tab around its widgets, a key of a button the dialog's (the page's keys sleep). *)
+  if e.Kind != "key"
+    if e.Kind == "mouse" and e.Action == "down" and isOver(l.Root, e, ui) and value.IsMissing(hitPlus(e.X, e.Y, ui))
+      (* a press on the dialog outside its widgets keeps the focus where it is *)
+      return ui
+    end
+    return missing
+  end
+  n = ui.Boxes[l.Root].Node
+  if e.Key == "escape"
+    if n.Close
+      Set(n.Open, false)
+    end
+    return ui
+  end
+  u = ui
+  if not inLayer(u.Focus, l.Root, u)
+    all = focusables(l.Root, u)
+    u = focus(if value.IsEmpty(all) l.Root else all[1] end, u, ring = true)
+  end
+  page = u.Root
+  u.Root = l.Root
+  u = keyOn(e, u)
+  u.Root = page
+  u
+end
+
+defn dialogOutside(l, ui)
+  (** A press outside a dialog closes it when it can be closed. *)
+  n = ui.Boxes[l.Root].Node
+  if n.Close
+    Set(n.Open, false)
+  end
+  ui
+end
+
+defn placeDialog(l, ui)
+  (** A dialog in the middle of the window, a little above it. *)
+  b = ui.Boxes[l.Root]
+  x = math.Div(ui.Width - b.W, 2)
+  y = list.Max(16, math.Div((seenHeight(ui) - b.H) * 2, 5))
+  place(l.Root, x, y + ui.ScrollY, ui)
+end
+
+defn dialogWheel(id, by, ui)
+  (** The wheel over a dialog scrolls it when its body is taller than the window, and never the page under it. *)
+  b = ui.Boxes[id]
+  if b.Node.Kind == "layer" and value.IsDict(b.Cache) and b.Cache.Most > 0
+    Set(b.Node.Off, list.Max(0, list.Min(b.Cache.Most, b.Cache.Off + by)))
+  end
+  b.Node.Kind == "layer"
+end
+
+(* ---- Menus *)
+
+defn Menu(label, items, icon = missing, style = missing)
+  (** A button that opens a menu of items under it: web.MenuItem, web.Submenu and web.Divider. A press, Enter, Space or
+      Down opens it, the focus on its first item; label and icon are the button's, as web.Button's, and style too.
+
+        Menu("File", [MenuItem("Open", () -> missing, key = "C-o")]).Is --> "menubutton" *)
+  {Kind: "control", Is: "menubutton", Label: label, Items: items, Icon: icon, Style: style, Pack: "plus", Kit: plus, Fns: menuFns}
+end
+
+defn MenuItem(label, onPick, key = missing, icon = missing, disabled = missing, checked = missing)
+  (** An item of a menu: onPick() runs when it is chosen, after the menu closes. key, as "C-s" for web.Button, shows at
+      its right and chooses it from anywhere in the page while its menu is in it; icon stands before its label;
+      disabled, true or a signal of it, greys it out; checked, a signal or a function of true or false, shows a mark
+      before it (a screen reader reads a box to check): onPick then turns what it stands for.
+
+        MenuItem("Bold", () -> missing, key = "C-b").Key --> "C-b" *)
+  {Is: "item", Label: label, On: onPick, Key: key, Icon: icon, Disabled: disabled, Checked: checked}
+end
+
+defn Submenu(label, items, icon = missing, disabled = missing)
+  (** An item of a menu that opens another menu of items at its right: with Right, Enter, or the mouse resting on it.
+
+        Submenu("Export", [MenuItem("PDF", () -> missing)]).Is --> "sub" *)
+  {Is: "sub", Label: label, Items: items, Icon: icon, Disabled: disabled}
+end
+
+menuFns() = {Lay: layMenu, Sem: semMenu, Down: menuDown, Up: menuUp, Key: menuButtonKey, Hover: menuHover, Modal: menuModal, Typed: menuTyped,
+  Place: placeMenu, Move: menuMoved, Wheel: (id, by, ui) -> ui.Boxes[id].Node.Kind == "layer", Act: menuAct, Open: openContext}   (* The functions of a menu, its button and its layers. *)
+
+menuLayer(items, owner, level) = {Kind: "layer", Is: "menu", Items: items, Owner: owner, Level: level, Active: Signal(0), Kids: [], Pack: "plus", Kit: plus, Fns: menuFns}   (* The root of a menu's layer. *)
+
+isRule(one) = dict.Get("Kind", one) == "divider"   (* Is an item of a menu a line between groups? *)
+
+itemOff(one) = isRule(one) or value.IsSome(dict.Get("Disabled", one)) and valueOf(one.Disabled) == true   (* Can't an item be chosen? *)
+
+defn layMenu(id, maxW, ui)
+  (** A menu's button, drawn as a web.Button with a chevron after its label; or a menu's layer: its items, a row each,
+      the one active lit, their marks, icons, labels, keys and the chevrons of the submenus. Cache keeps each row's
+      place. *)
+  n = ui.Boxes[id].Node
+  if n.Kind == "control"
+    return layMenuButton(id, maxW, ui)
+  end
+  got = watched(id, () -> {Active: Get(n.Active), Items: [{Label: shown(one.Label), Off: itemOff(one), On: if value.IsSome(dict.Get("Checked", one)) valueOf(one.Checked) == true else missing end} for one in n.Items]}, ui)
+  u = got.Ui
+  t = u.Theme
+  rows = got.Value.Items
+  size = t.Size
+  rh = list.Max(26, rowOf(t) + 2)
+  marks = list.Any([value.IsSome(dict.Get("Checked", one)) for one in n.Items])
+  icons = list.Any([value.IsSome(dict.Get("Icon", one)) for one in n.Items])
+  lx = 10 + (20 if marks else 0) + (22 if icons else 0)
+  lw = list.Max(list.Concat([0], [widthOf(r.Label, size, "body", u) for r in rows]))
+  kw = list.Max(list.Concat([0], [if value.IsSome(dict.Get("Key", one)) widthOf(one.Key, size - 1, "code", u) + 24 else if one.Is == "sub" 24 else 0 end for one in n.Items]))
+  w = list.Max(160, list.Min(maxW - 8, lx + lw + kw + 12))
+  r = dict.GetOr("Radius", 4, t)
+  out = [{Kind: "rect", X: 1, Y: 3, W: w, H: 0, Color: 0x000000, Radius: r, Alpha: 60}, rect(0, 0, w, 0, role("Raised", t), r)]
+  spots = []
+  y = 4
+  ink = t.Ink
+  for i in 1..value.Len(n.Items)
+    one = n.Items[i]
+    if isRule(one)
+      out = list.Append(rect(8, y + 4, w - 16, 1, role("Edge", t)), out)
+      spots = list.Append({Y: y, H: 9, Rule: true}, spots)
+      y += 9
+    else
+      lit = got.Value.Active == i
+      row = rows[i]
+      color = if row.Off role("Disabled", t) else if lit role("ChosenInk", t) else ink end
+      if lit
+        out = list.Append(rect(4, y, w - 8, rh, if row.Off role("Hover", t) else role("Chosen", t) end, r), out)
+        color = if row.Off role("Disabled", t) else role("ChosenInk", t) end
+      end
+      ty = y + math.Div(rh - lineOf(size, u), 2)
+      if row.On == true
+        out = list.Append(tick(10, y + math.Div(rh - 14, 2), 14, color), out)
+      end
+      if value.IsSome(dict.Get("Icon", one))
+        out = list.Append(iconItem(10 + (20 if marks else 0), y + math.Div(rh - 16, 2), one.Icon, 16, color), out)
+      end
+      out = list.Append(words(lx, ty, row.Label, size, color), out)
+      if value.IsSome(dict.Get("Key", one))
+        kx = w - 12 - widthOf(one.Key, size - 1, "code", u)
+        out = list.Append(words(kx, ty, one.Key, size - 1, color if lit else t.Muted, "code"), out)
+      else if one.Is == "sub"
+        out = list.Append(iconItem(w - 24, y + math.Div(rh - 14, 2), "chevron-right", 14, color), out)
+      end
+      spots = list.Append({Y: y, H: rh, Rule: false}, spots)
+      y += rh
+    end
+  end
+  h = y + 4
+  out[1].H = h
+  out[2].H = h
+  out = list.Append(frame(0, 0, w, h, role("Edge", t), r), out)
+  cached(id, w, h, out, {Spots: spots, Labels: [r.Label for r in rows], Offs: [r.Off for r in rows], Ons: [r.On for r in rows], Active: got.Value.Active}, u)
+end
+
+defn layMenuButton(id, maxW, ui)
+  (** A menu's button: a web.Button's look with room for a chevron after its label. *)
+  u = layButton(id, maxW - 18, ui)
+  b = u.Boxes[id]
+  w0 = b.W
+  t = u.Theme
+  grown = [if (one.Kind == "rect" or one.Kind == "frame") and one.X <= 0 and one.X + one.W >= w0 dict.Put("W", one.W + 18, one) else one end for one in b.Items]
+  b.Items = list.Append(iconItem(w0 - 2, math.Div(b.H - 12, 2), "chevron-down", 12, t.Muted), grown)
+  b.W = w0 + 18
+  open = value.IsSome(layerOf("m$id", u))
+  b.Cache = {Text: b.Cache.Text, Open: open}
+  u.Boxes[id] = b
+  u
+end
+
+defn semMenu(b, x, y, ui, inner)
+  (** A menu's button: a button that has a menu, Expanded while it is open. A menu's layer: a menu, its items each a
+      menu item (one to check with a mark, Checked), a separator between groups; the item active has the focus. *)
+  n = b.Node
+  if n.Kind == "control"
+    one = node("button", b.Cache.Text, b, x, y, ui)
+    one.Expanded = b.Cache.Open
+    one.Popup = "menu"
+    return [one]
+  end
+  c = b.Cache
+  kids = []
+  for i in 1..value.Len(c.Spots)
+    s = c.Spots[i]
+    one = n.Items[i]
+    k = {Id: "$(b.Id)i$i", Role: if s.Rule "separator" else if value.IsSome(c.Ons[i]) "menuitemcheckbox" else "menuitem" end, Name: if s.Rule "" else c.Labels[i] end,
+      Value: missing, X: x, Y: y + s.Y, W: b.W, H: s.H, Focused: ui.Focus == b.Id and c.Active == i, Kids: []}
+    if value.IsSome(c.Ons[i])
+      k.Checked = c.Ons[i]
+    end
+    if not s.Rule and c.Offs[i]
+      k.Disabled = true
+    end
+    if one.Is == "sub"
+      k.Popup = "menu"
+      k.Expanded = value.IsSome(layerOf("m$(n.Owner)/$(n.Level + 1)", ui))
+    end
+    if value.IsSome(dict.Get("Key", one))
+      k.Keys = one.Key
+    end
+    kids = list.Append(k, kids)
+  end
+  one = node("menu", if n.Owner in ui.Boxes and value.IsDict(ui.Boxes[n.Owner].Cache) dict.GetOr("Text", "", ui.Boxes[n.Owner].Cache) else "" end, b, x, y, ui)
+  one.Focused = ui.Focus == b.Id and c.Active == 0
+  one.Kids = kids
+  [one]
+end
+
+defn closeMenus(ui)
+  (** The page with every menu closed, the focus back where it was before the first opened. *)
+  first = list.FindFirst(l -> l.Is == "menu", ui.Plus.Layers)
+  if value.IsMissing(first) ui else closeLayer(first.Key, ui) end
+end
+
+defn menuFocused(owner, level, ui)
+  (** The menu of owner at level in focus, its first item that can be chosen active. *)
+  l = layerOf(if level == 1 "m$owner" else "m$owner/$level" end, ui)
+  if value.IsMissing(l)
+    return ui
+  end
+  n = ui.Boxes[l.Root].Node
+  first = indexWhere(one -> not itemOff(one), n.Items)
+  Set(n.Active, if value.IsMissing(first) 0 else first end)
+  focus(l.Root, ui, ring = ui.Ring)
+end
+
+defn openMenu(id, ui)
+  (** The menu of the button id opened under it, the focus on its first item. *)
+  u = closeMenus(ui)
+  n = u.Boxes[id].Node
+  u = layer("m$id", "menu", id, menuLayer(n.Items, id, 1), false, u)
+  u = menuFocused(id, 1, u)
+  touch(id, u)
+end
+
+defn openSub(root, i, ui)
+  (** The submenu of the item i of the menu at root, opened at its right; the menu keeps the focus until the keyboard
+      moves into it. *)
+  n = ui.Boxes[root].Node
+  key = "m$(n.Owner)/$(n.Level + 1)"
+  u = ui
+  if value.IsSome(layerOf(key, u))
+    if layerOf(key, u).Data.Item == i
+      return u
+    end
+    u = closeLayer(key, u, back = false)
+  end
+  u = layer(key, "menu", root, menuLayer(n.Items[i].Items, n.Owner, n.Level + 1), false, u, data = {Item: i})
+  touch(root, u)
+end
+
+defn placeMenu(l, ui)
+  (** A menu's layer: under its button, at the place of a press for a context menu, at the right of its item for a
+      submenu (at its left when there is no room); never out of the window. *)
+  n = ui.Boxes[l.Root].Node
+  b = ui.Boxes[l.Root]
+  if n.Level > 1
+    if not (l.Anchor in ui.Boxes)
+      return ui
+    end
+    p = at(l.Anchor, ui)
+    pb = ui.Boxes[l.Anchor]
+    s = pb.Cache.Spots[l.Data.Item]
+    x = if p.X + pb.W - 4 + b.W <= ui.Width p.X + pb.W - 4 else list.Max(0, p.X - b.W + 4) end
+    y = list.Max(0, list.Min(p.Y + s.Y - 4, seenHeight(ui) - b.H))
+    return place(l.Root, x, y + ui.ScrollY, ui)
+  end
+  if value.IsSome(l.Data)
+    wy = l.Data.Y - ui.ScrollY
+    x = if l.Data.X + b.W <= ui.Width l.Data.X else list.Max(0, l.Data.X - b.W) end
+    y = if wy + b.H <= seenHeight(ui) wy else list.Max(0, wy - b.H) end
+    return place(l.Root, x, y + ui.ScrollY, ui)
+  end
+  anchorBelow(l.Root, l.Anchor, 2, ui)
+end
+
+defn rowAtY(c, y)
+  (** The item of a menu at y in its layer, or missing (a line between groups is none). *)
+  for i in 1..value.Len(c.Spots)
+    s = c.Spots[i]
+    return (if s.Rule missing else i end) if y >= s.Y and y < s.Y + s.H
+  end
+  missing
+end
+
+defn menuHover(h, ui)
+  (** What the mouse is over in a menu: its button, or an item of its layer, which a press chooses. *)
+  b = ui.Boxes[h.Id]
+  if b.Node.Kind == "control"
+    return {Id: h.Id, Part: missing, Cursor: "pointer"}
+  end
+  i = rowAtY(b.Cache, h.Y)
+  {Id: 0, Part: missing, Cursor: if value.IsSome(i) and not b.Cache.Offs[i] "pointer" else "default" end}
+end
+
+defn menuMoved(l, e, ui)
+  (** The mouse moves over a menu's layer: the item under it is active; a submenu opens after a rest of a quarter of a
+      second on its item, the one of another item closes. *)
+  b = ui.Boxes[l.Root]
+  n = b.Node
+  p = at(l.Root, ui)
+  i = rowAtY(b.Cache, e.Y - p.Y)
+  if value.IsMissing(i) or i == b.Cache.Active
+    return ui
+  end
+  Set(n.Active, i)
+  u = cancel("menu-sub", ui)
+  root = l.Root
+  if n.Items[i].Is == "sub" and not itemOff(n.Items[i])
+    return later("menu-sub", 0.25, x -> if root in x.Boxes openSub(root, i, x) else x end, u)
+  end
+  sub = layerOf("m$(n.Owner)/$(n.Level + 1)", u)
+  if value.IsSome(sub)
+    return later("menu-sub", 0.25, x -> closeLayer(sub.Key, x, back = false), u)
+  end
+  u
+end
+
+defn menuDown(h, e, ui)
+  (** A press on a menu's button opens its menu, or closes it when it is open; on an item, it is held until the button
+      comes up. *)
+  b = ui.Boxes[h.Id]
+  if b.Node.Kind == "control"
+    if value.IsSome(layerOf("m$(h.Id)", ui))
+      return touch(h.Id, closeMenus(ui))
+    end
+    return openMenu(h.Id, ui)
+  end
+  i = rowAtY(b.Cache, h.Y)
+  u = ui
+  u.Drag = {Kind: "plus", Box: h.Id, Part: i, X: e.X, Y: e.Y, Clicks: 1}
+  u
+end
+
+defn menuUp(d, e, ui)
+  (** The button comes up over the item pressed: it is chosen. *)
+  b = ui.Boxes[d.Box]
+  if b.Node.Kind != "layer" or value.IsMissing(d.Part) or not isOver(d.Box, e, ui)
+    return ui
+  end
+  p = at(d.Box, ui)
+  if rowAtY(b.Cache, e.Y - p.Y) != d.Part
+    return ui
+  end
+  chosen(d.Box, d.Part, ui)
+end
+
+defn chosen(root, i, ui)
+  (** The item i of the menu at root chosen: a submenu opens, the focus in it; an item closes every menu and runs. *)
+  n = ui.Boxes[root].Node
+  one = n.Items[i]
+  if itemOff(one)
+    return ui
+  end
+  if one.Is == "sub"
+    u = openSub(root, i, ui)
+    return menuFocused(n.Owner, n.Level + 1, u)
+  end
+  u = closeMenus(ui)
+  one.On()
+  touch(n.Owner, u)
+end
+
+defn menuButtonKey(e, ui)
+  (** Enter, Space, Down or Up on a menu's button opens its menu. *)
+  if e.Key in ["enter", "space", "down", "up"]
+    return openMenu(ui.Focus, ui)
+  end
+  ui
+end
+
+defn menuAct(id, ui, part = missing)
+  (** A screen reader's click: on a menu's button, its menu opens; on an item, it is chosen. *)
+  if ui.Boxes[id].Node.Kind == "control"
+    return openMenu(id, ui)
+  end
+  if value.IsSome(part) chosen(id, part, ui) else ui end
+end
+
+defn menuModal(l, e, ui)
+  (** The events while a menu is on top: its keys, and a press outside every menu closes them all (the press goes no
+      further). *)
+  root = l.Root
+  b = ui.Boxes[root]
+  n = b.Node
+  if e.Kind == "mouse"
+    if e.Action == "down"
+      inMenu = list.Any([x.Is == "menu" and x.Root in ui.Boxes and isOver(x.Root, e, ui) for x in ui.Plus.Layers])
+      if not inMenu
+        u = closeMenus(ui)
+        return if n.Owner in u.Boxes touch(n.Owner, u) else u end
+      end
+    end
+    return missing
+  end
+  if e.Kind != "key"
+    return missing
+  end
+  if ui.Focus != root
+    (* the focus is in the menu under this submenu: the keys go to that one *)
+    under = list.FindFirst(x -> x.Root == ui.Focus, ui.Plus.Layers)
+    if value.IsSome(under) and under.Is == "menu"
+      return menuModal(under, e, ui)
+    end
+    return missing
+  end
+  c = b.Cache
+  m = value.Len(n.Items)
+  k = e.Key
+  if k == "down" or k == "up"
+    step = if k == "down" 1 else -1 end
+    i = c.Active
+    for j in 1..m
+      i = math.Mod(i - 1 + step + m, m) + 1
+      if not isRule(n.Items[i])
+        Set(n.Active, i)
+        return touch(root, ui)
+      end
+    end
+    return ui
+  else if k == "home" or k == "end"
+    order = if k == "home" 1..m else m..1 end
+    i = list.FindFirst(j -> not isRule(n.Items[j]), order)
+    if value.IsSome(i)
+      Set(n.Active, i)
+    end
+    return touch(root, ui)
+  else if k == "enter" or k == "space" or k == "right" and c.Active > 0 and n.Items[c.Active].Is == "sub"
+    return if c.Active > 0 chosen(root, c.Active, ui) else ui end
+  else if k == "escape" or k == "left" and n.Level > 1
+    if n.Level == 1
+      u = closeMenus(ui)
+      return if n.Owner in u.Boxes touch(n.Owner, u) else u end
+    end
+    return closeLayer(l.Key, ui)
+  else if k == "tab"
+    (* the menu closes, and Tab goes on from its button *)
+    u = closeMenus(ui)
+    return if n.Owner in u.Boxes and u.Focus == n.Owner keyOn(e, u) else u end
+  end
+  if dict.GetOr("Ctrl", false, e) or dict.GetOr("Alt", false, e)
+    hit = menuKeyed(n.Items, chord(e))
+    if value.IsSome(hit)
+      u = closeMenus(ui)
+      hit.On()
+      return u
+    end
+  end
+  ui
+end
+
+defn menuTyped(words, ui)
+  (** A letter typed in a menu makes active the next item whose label starts with what was typed in the last second. *)
+  id = ui.Focus
+  b = ui.Boxes[id]
+  n = b.Node
+  if n.Kind != "layer"
+    return ui
+  end
+  now = clock(ui)
+  was = dict.GetOr("Typed", {At: -10, Text: ""}, ui.Plus)
+  s = text.Lower(if now - was.At < 1 "$(was.Text)$words" else words end)
+  u = ui
+  u.Plus.Typed = {At: now, Text: s}
+  m = value.Len(n.Items)
+  start = if value.Len(s) > 1 and b.Cache.Active > 0 b.Cache.Active - 1 else b.Cache.Active end
+  for j in 1..m
+    i = math.Mod(start + j - 1, m) + 1
+    if not isRule(n.Items[i]) and text.StartsWith(s, text.Lower(b.Cache.Labels[i]))
+      Set(n.Active, i)
+      return touch(id, u)
+    end
+  end
+  u
+end
+
+defn menuKeyed(items, name)
+  (** The item of a menu, or of its submenus, whose key is name and that can be chosen, or missing. *)
+  for one in items
+    if not isRule(one) and not itemOff(one)
+      if one.Is == "sub"
+        got = menuKeyed(one.Items, name)
+        return got if value.IsSome(got)
+      else if dict.Get("Key", one) == name
+        return one
+      end
+    end
+  end
+  missing
+end
+
+defn pageMenuKey(e, ui)
+  (** A key with Ctrl or Alt, or a function key, that an item of a menu of the page has: the item runs, its menu
+      closed; or missing. *)
+  name = chord(e)
+  for id in dict.Keys(ui.Boxes)
+    n = ui.Boxes[id].Node
+    if dict.Get("Pack", n) == "plus" and (dict.Get("Is", n) == "menubutton" or dict.Get("Is", n) == "context")
+      hit = menuKeyed(n.Items, name)
+      if value.IsSome(hit)
+        hit.On()
+        return ui
+      end
+    end
+  end
+  missing
+end

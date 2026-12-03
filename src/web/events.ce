@@ -1,6 +1,7 @@
 (* Events: a back-end gives each one to Handle as {Kind: "mouse", Action: "down", "up", "move" or "wheel", X, Y,
    Amount}, {Kind: "key", Key, Ctrl, Shift, Alt}, {Kind: "text", Text} or {Kind: "resize", Width, Height}, the same on
-   every platform. A move costs no frame unless the mouse drags or enters a widget that it lights. *)
+   every platform; in a browser also {Kind: "told", Message}, what the glue of a widget tells it (a file dropped, an
+   upload's progress, a picture loaded). A move costs no frame unless the mouse drags or enters a widget that it lights. *)
 use std/dict
 use std/list
 use std/math
@@ -16,6 +17,7 @@ defn Handle(e, ui)
   else if e.Kind == "resize" resized(e, ui)
   else if e.Kind == "scheme" schemed(e.Dark, ui)
   else if e.Kind == "nav" navigated(e.Path, ui)
+  else if e.Kind == "told" and value.IsSome(ui.Kit) and value.IsSome(dict.Get("Told", ui.Kit)) ui.Kit.Told(e.Message, ui)
   else ui end
   Update(u)
 end
@@ -48,7 +50,7 @@ defn resized(e, ui)
   touch(u.Root, u)
 end
 
-active = ["button", "link", "input", "select", "table", "split", "tabs", "tree", "scroll", "section", "nav", "chips", "picks", "metric", "asked", "vtabs", "date"]   (* The kinds of widgets that take the mouse. *)
+active = ["button", "link", "input", "select", "table", "split", "tabs", "tree", "scroll", "section", "nav", "chips", "picks", "metric", "asked", "vtabs", "date", "control", "area", "layer"]   (* The kinds of widgets that take the mouse. *)
 
 defn hitIn(id, x, y, ui)
   (** The deepest box under x, y, given in the box's own coordinates, or 0. *)
@@ -66,6 +68,15 @@ end
 
 defn hit(x, y, ui)
   (** The widget that takes the mouse at x, y of the window: {Id, X, Y}, X and Y in its own coordinates, or missing. *)
+  if value.IsSome(ui.Plus)
+    (* a dialog, a menu or a tip over the page: what is under the mouse in it, or else in the page *)
+    return ui.Kit.Hit(x, y, ui)
+  end
+  pageHit(x, y, ui)
+end
+
+defn pageHit(x, y, ui)
+  (** The widget of the page, under what is over it, that takes the mouse at x, y of the window, or missing. *)
   root = ui.Boxes[ui.Root]
   if y >= seenHeight(ui)
     return missing
@@ -168,12 +179,18 @@ end
 
 defn mouse(e, ui)
   u = ui
-  if e.Action == "down" and value.IsSome(u.Kit) and value.IsSome(dict.Get("Modal", u.Kit))
+  if (e.Action == "down" or value.IsSome(u.Plus)) and value.IsSome(u.Kit) and value.IsSome(dict.Get("Modal", u.Kit))
     m = u.Kit.Modal(e, u)
     if value.IsSome(m)
       return m
     end
   end
+  mouseOn(e, u)
+end
+
+defn mouseOn(e, ui)
+  (** The mouse's event for the widgets, once what is over them (a calendar, a palette, a dialog) let it go on. *)
+  u = ui
   if e.Action == "down" and value.IsSome(held(u)) and e.Y >= seenHeight(u)
     return bandDown(e, u)
   end
@@ -198,7 +215,7 @@ defn mouse(e, ui)
     u.Pressed = h.Id
     u = touch(h.Id, u)
     return if k == "link" u else focus(h.Id, u) end
-  else if k in ["split", "tabs", "tree", "scroll", "nav", "chips", "picks", "asked", "vtabs", "date"]
+  else if k in ["split", "tabs", "tree", "scroll", "nav", "chips", "picks", "asked", "vtabs", "date", "control", "area", "layer"]
     return u.Kit.Down(h, e, u)
   else if k == "input"
     u = focus(h.Id, u)
@@ -255,7 +272,7 @@ defn released(e, ui)
   u = ui
   d = u.Drag
   u.Drag = missing
-  if value.IsSome(d) and dict.Get("Kind", d) in ["split", "tab"]
+  if value.IsSome(d) and dict.Get("Kind", d) in ["split", "tab", "plus"]
     return u.Kit.Up(d, e, u)
   end
   if u.Pressed == 0
@@ -370,7 +387,7 @@ defn dragged(e, ui)
   if value.IsMissing(d) or not (d.Box in ui.Boxes)
     return ui
   end
-  if dict.Get("Kind", d) in ["split", "tab"]
+  if dict.Get("Kind", d) in ["split", "tab", "plus"]
     return ui.Kit.Drag(d, e, ui)
   end
   b = ui.Boxes[d.Box]
@@ -403,7 +420,7 @@ defn focusables(id, ui)
   if k == "narrow" and b.W == 0 or k == "side" and b.X < 0
     return []
   end
-  own = if k in ["input", "select", "button", "table", "tree", "tabs", "section", "nav", "chips"] [id] else [] end
+  own = if k in ["input", "select", "button", "table", "tree", "tabs", "section", "nav", "chips"] or k == "control" and ui.Kit.Tabs(id, ui) [id] else [] end
   list.Concat(own, list.FlatMap(c -> focusables(c, ui), b.Kids))
 end
 
@@ -444,6 +461,13 @@ defn key(e, ui)
       return m
     end
   end
+  keyOn(e, u)
+end
+
+defn keyOn(e, ui)
+  (** A key for the page and the widget in focus, once what is over them (a calendar, a palette, a dialog) let it go
+      on. *)
+  u = ui
   if e.Key == "/" and (u.Focus == 0 or not (u.Focus in u.Boxes) or u.Boxes[u.Focus].Node.Kind != "input")
     (* the key of search: the field that hint = "/" marks *)
     f = hinted(u.Root, u)
@@ -495,7 +519,7 @@ defn key(e, ui)
     selectKey(e, u)
   else if k == "table"
     tableKey(e, u)
-  else if k == "tree" or k == "tabs" or k == "nav" or k == "chips" or k == "date"
+  else if k == "tree" or k == "tabs" or k == "nav" or k == "chips" or k == "date" or k == "control" or k == "area"
     u.Kit.Key(e, u)
   else if k == "section"
     if e.Key == "enter" or e.Key == "space" clicked(u.Focus, u) else u end
@@ -601,7 +625,7 @@ defn typed(words, ui)
   (** A text typed goes into the input in focus, at its caret. *)
   u = ui
   if u.Focus == 0 or not (u.Focus in u.Boxes) or u.Boxes[u.Focus].Node.Kind != "input"
-    return u
+    return if u.Focus in u.Boxes and u.Boxes[u.Focus].Node.Kind in ["control", "layer"] u.Kit.Typed(words, u) else u end
   end
   n = u.Boxes[u.Focus].Node
   v = Get(n.Value)

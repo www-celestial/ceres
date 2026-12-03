@@ -2,7 +2,8 @@
 # The pictures of the book, taken again, into docs/book/images:
 # - in a browser, the widgets of docs/book/widgets.md and forms.md, the page of examples/hello and the hidden DOM of a
 #   form: the pages of tools/docshots/gallery compiled to WebAssembly (tools/docshots/page.ce), played by Chrome
-#   without a window and cut to the widget (tools/docshots/shoot.ce);
+#   without a window and cut to the widget (tools/docshots/shoot.ce); the elements of docs/book/elements.md, dark and
+#   light, the pages of tools/docshots/kit (tools/docshots/kit.ce);
 # - in a window of SDL3 under SDL's dummy driver, the page of the tutorial live from a server of its own
 #   (tools/docshots/window.ce), the line of the connection as the network drops and comes back, and a conflict
 #   (tools/docshots/connection.ce), and the page of examples/desk laid out as a desktop tool, dark and light, and a
@@ -20,6 +21,7 @@ profile=${PROFILE:-${TMPDIR:-/tmp}/ceres-docshots}
 out=docs/book/images
 mkdir -p "$profile"
 cesia build --target wasm tools/docshots/page.ce
+cesia build --target wasm tools/docshots/kit.ce
 cesia build --target wasm examples/hello/hello.ce
 cesia build --target wasm examples/pages/pages.ce
 CHROME="$chrome" PROFILE="$profile" OUT="$out" cesia run --allow "net=127.0.0.1,read=tools/docshots,read=examples/hello,read=examples/pages,exec,env=CHROME,env=OUT,env=PROFILE,env=ONLY,read=$profile,write=$profile,write=$out" tools/docshots/shoot.ce

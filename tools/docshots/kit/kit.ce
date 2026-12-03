@@ -1,0 +1,50 @@
+(** The pages of the pictures of the elements of the kit (docs/book/elements.md and a page for each element): one route
+    for each, in the theme of the system, so that tools/docshots/shoot.ce takes each dark and light. tools/docshots/kit.ce
+    runs them in a browser, compiled to WebAssembly. *)
+use src/web
+use std/dict
+use std/math
+
+remember = web.Signal(true)
+dark = web.Signal(true)
+rows = web.Signal("mixed")
+size = web.Signal("M")
+volume = web.Signal(40)
+low = web.Signal(20)
+high = web.Signal(80)
+notes = web.Signal("Call Ana about invoice 1017.\nSend the reminder on Monday.")
+open = web.Signal(true)
+fileName = web.Signal("invoice-1017.pdf")
+bold = web.Signal(true)
+picked = web.Signal(dict.Dict())
+clients = ["Martin & Co", "Atelier Brun", "Cave Lemoine", "Garage Roux", "Boulangerie Petit", "Fleurs Morel"]
+invoices = [{N: k, Number: "F-$k", Client: clients[math.Mod(k * 7, 6) + 1], Total: math.Mod(k * 37, 900) + 12.5} for k in 1..100000]
+photo = {Src: "/kit/photo.jpg", Width: 640, Height: 480, BlurHash: "LRAKa2Olk8n,.jTGk7WA%Kt7ovWA", Srcset: "", Sources: []}
+
+defn pad(w)
+  (** A widget with room around it. *)
+  web.Stack([w], pad = 12)
+end
+
+Routes = [
+  web.Route("/checkbox", _ -> pad(web.Stack([web.Checkbox(remember, "Remember me", note = "On this computer only"), web.Checkbox(rows, "All rows"),
+    web.Checkbox(web.Signal(false), "Locked", disabled = true)], gap = 8))),
+  web.Route("/switch", _ -> pad(web.Stack([web.Switch(dark, "Dark mode"), web.Switch(web.Signal(false), "Send a weekly summary", note = "Mondays, 8:00")], gap = 8))),
+  web.Route("/radio", _ -> pad(web.RadioGroup(size, ["S", "M", "L"], o -> o, o -> "Size $o", name = "Size"))),
+  web.Route("/slider", _ -> pad(web.Stack([web.Slider(volume, label = "Volume", say = x -> "$x %"), web.Range(low, high, step = 5, label = "Price", say = x -> "$x €")], gap = 12))),
+  web.Route("/progress", _ -> pad(web.Stack([web.Progress(0.45, label = "Upload"), web.Progress(missing, label = "Sync"), web.Spinner(label = "Loading")], gap = 12))),
+  web.Route("/textarea", _ -> pad(web.TextArea(notes, label = "Notes", rows = 4, width = 360))),
+  web.Route("/dialog", _ -> web.Stack([web.Button("Rename", () -> web.Set(open, true)), web.Dialog(open, "Rename the file", web.Input(fileName, label = "New name", width = 280),
+    actions = [web.Button("Cancel", () -> web.Set(open, false)), web.Button("Rename", () -> web.Set(open, false))])], pad = 12)),
+  web.Route("/menu", _ -> pad(web.Menu("File", [web.MenuItem("Open", () -> missing, key = "C-o", icon = "folder-open"), web.MenuItem("Bold", () -> web.Set(bold, not web.Get(bold)), checked = bold),
+    web.Submenu("Export", [web.MenuItem("PDF", () -> missing), web.MenuItem("CSV", () -> missing)]), web.Divider(), web.MenuItem("Delete", () -> missing, disabled = true)]))),
+  web.Route("/tooltip", _ -> pad(web.Tooltip(web.Button("Save", () -> missing), "Save the file (Ctrl+S)"))),
+  web.Route("/grid", _ -> pad(web.Grid(invoices, [web.Column("Number", r -> r.Number, sort = "Number"), web.Column("Client", r -> r.Client, sort = "Client"),
+    web.Column("Total", r -> web.Money(r.Total, "EUR"), sort = "Total")], r -> r.N, picked = picked, label = "Invoices", height = 260, width = 480))),
+  web.Route("/upload", _ -> pad(web.Stack([web.Upload("/kit/upload", accept = "application/pdf,image/*")], width = 420))),
+  web.Route("/image", _ -> pad(web.Row([web.Image(photo, "A plasma of colors, blurred", width = 240), web.Image(photo, "", width = 120, height = 120, radius = 8)], gap = 12))),
+  web.Route("/selectable", _ -> pad(web.Selectable(web.Stack([web.Title("Invoice 1017"), web.Text("Atelier Brun, due on 13 December"),
+    web.Text("Total 1,240.00 €", font = "strong")], gap = 4)))),
+]
+
+App = web.App(Routes, title = "Ceres — the elements", theme = web.System())

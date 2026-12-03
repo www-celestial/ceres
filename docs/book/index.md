@@ -14,16 +14,19 @@ platform, at three densities: as the pages of a web app on the web, as docked pa
 
 1. [A client list with a form, live from Cepheus](guide.md): the tutorial, from the project to its test.
 2. [Widgets](widgets.md): signals and live parts, then each widget with a page that uses it.
-3. [Forms](forms.md): one set of rules for the page and for the app.
-4. [Live data](live.md): shows, actions and big tables from the app's server, over `std/live`.
-5. [Ceres in a web page](web.md): a page compiled to WebAssembly, in Chrome and Firefox, then the invoices page live.
-6. [Layout like a desktop tool](desk.md): a dock of panels with tabs, an outliner, details, a console, a toolbar and a
+3. [Elements of a web app](elements.md): a box to check, a switch, radios, a slider and a range, a progress, a text
+   area, a dialog, a menu, a tip, a data grid, an upload, a picture and texts to copy, each on its own page, from the
+   keys, a finger and a screen reader, dark and light.
+4. [Forms](forms.md): one set of rules for the page and for the app.
+5. [Live data](live.md): shows, actions and big tables from the app's server, over `std/live`.
+6. [Ceres in a web page](web.md): a page compiled to WebAssembly, in Chrome and Firefox, then the invoices page live.
+7. [Layout like a desktop tool](desk.md): a dock of panels with tabs, an outliner, details, a console, a toolbar and a
    status bar; what a fresh app shows; the keyboard; the dark and light themes and their contrast.
-7. [Pages of a web app](pages.md): a side bar of the pages, each at its address, the details in a sheet, the palette of
+8. [Pages of a web app](pages.md): a side bar of the pages, each at its address, the details in a sheet, the palette of
    Ctrl+K, chips, rows checked, a board of graphs that share a crosshair, three densities, a phone.
-8. [Back-ends](backends.md): the draw list and the semantics tree; headless for tests, SDL3 in a window, and the
+9. [Back-ends](backends.md): the draw list and the semantics tree; headless for tests, SDL3 in a window, and the
    browser.
-9. [Speed](speed.md): what a frame costs, a live change, a table of 100,000 rows, the memory and the time at rest, in a
+10. [Speed](speed.md): what a frame costs, a live change, a table of 100,000 rows, the memory and the time at rest, in a
    window and in a browser, beside Flutter and SolidJS.
 
 The reference of the packages, every public name with its parameters, is under [Reference](ref/index.html).

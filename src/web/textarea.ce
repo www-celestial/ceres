@@ -1,0 +1,475 @@
+(* web.TextArea: a field of many lines, a widget of the kit of plus.ce. Its text breaks between words at its width (a
+   word too long for a line breaks between letters), scrolls inside its rows, and is edited as a field of a desktop's:
+   the caret and the selection move by letters, words (Ctrl), lines, pages and to the ends, Shift extends the
+   selection, a double click selects a word and a triple click a line, Ctrl+A all; Ctrl+Z undoes (typing in a row is
+   undone at once) and Ctrl+Y or Ctrl+Shift+Z does again. In a browser a real <textarea> under the canvas holds the
+   text and the selection: there the browser types, an IME composes, a screen reader reads, and copy, cut and paste
+   work as everywhere. *)
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabled = missing, readOnly = false, most = missing)
+  (** A field of many lines bound to a signal v of a text: label names it for a screen reader, placeholder shows,
+      muted, while it is empty; rows is its height in lines, width its width in pixels (the width it is given by
+      default); most, the most letters it takes; readOnly, its text can be selected and copied, not changed; disabled
+      greys it out.
+
+        TextArea(Signal(""), label = "Notes").Is --> "textarea" *)
+  {Kind: "control", Is: "textarea", Value: v, Label: label, Placeholder: placeholder, Rows: rows, Width: width, Disabled: disabled, ReadOnly: readOnly,
+    Most: most, Pack: "plus", Kit: plus, Fns: areaTextFns}
+end
+
+areaTextFns() = {Lay: layTextArea, Sem: semTextArea, Down: textDown, Drag: textDrag, Up: (d, e, ui) -> ui, Key: textKey, Typed: textTyped,
+  Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "text"}, Scroll: textScroll, From: textFrom, Act: (id, ui) -> ui}   (* The functions of a text area. *)
+
+padX = 8   (* The room at the left and the right of a text area's text. *)
+padY = 6   (* The room over and under its text. *)
+
+defn editOf(id, ui)
+  (** What a text area keeps between frames: {C, A, Top, Undo, Redo, Goal, Last, At}, the caret and the other end of
+      the selection (letters before them), the pixels scrolled, what Ctrl+Z and Ctrl+Y bring back, the x that Up and
+      Down keep, and the kind and time of the last edit. *)
+  e = dict.Get(id, dict.GetOr("Edits", dict.Dict(), ui.Plus))
+  if value.IsSome(e) e else {C: 0, A: 0, Top: 0, Undo: [], Redo: [], Goal: missing, Last: "", At: -10} end
+end
+
+defn withEdit(id, e, ui)
+  (** The page with what the text area id keeps. *)
+  u = ui
+  all = dict.GetOr("Edits", dict.Dict(), u.Plus)
+  all[id] = e
+  u.Plus.Edits = all
+  u
+end
+
+textOfArea(n) = if value.IsMissing(nowOf1(n.Value)) "" else value.Text(nowOf1(n.Value)) end   (* A text area's text, read without being followed. *)
+
+defn paraLines(p, start, maxW, size, ui)
+  (** The lines of a paragraph p whose first letter is the start-th of the text (from 0), broken between words to fit
+      in maxW: [{S, T}], S the first letter of each. A break between words takes the space there. *)
+  if widthOf(p, size, "body", ui) <= maxW
+    return [{S: start, T: p}]
+  end
+  out = []
+  line = ""
+  s = start
+  first = true
+  for w in text.Split(" ", p)
+    next = if first w else "$line $w" end
+    if not first and widthOf(next, size, "body", ui) > maxW
+      out = list.Append({S: s, T: line}, out)
+      s += value.Len(line) + 1
+      line = w
+    else
+      line = next
+    end
+    first = false
+    while value.Len(line) > 1 and widthOf(line, size, "body", ui) > maxW
+      (* a word longer than the line: as many of its letters as fit *)
+      lo = 1
+      hi = value.Len(line) - 1
+      while lo < hi
+        mid = math.Div(lo + hi + 1, 2)
+        if widthOf(head(line, mid), size, "body", ui) <= maxW
+          lo = mid
+        else
+          hi = mid - 1
+        end
+      end
+      out = list.Append({S: s, T: head(line, lo)}, out)
+      s += lo
+      line = tail(line, lo + 1)
+    end
+  end
+  list.Append({S: s, T: line}, out)
+end
+
+defn linesOf(s, maxW, size, ui)
+  (** The lines of a text area's text at maxW: its paragraphs, each broken to fit. *)
+  out = []
+  start = 0
+  for p in text.Split("\n", s)
+    out = list.Concat(out, paraLines(p, start, maxW, size, ui))
+    start += value.Len(p) + 1
+  end
+  out
+end
+
+defn lineAt(lines, c)
+  (** The line of the caret c: the last that starts at it or before. *)
+  lo = 1
+  hi = value.Len(lines)
+  while lo < hi
+    mid = math.Div(lo + hi + 1, 2)
+    if lines[mid].S <= c
+      lo = mid
+    else
+      hi = mid - 1
+    end
+  end
+  lo
+end
+
+defn offsetAt(line, x, size, ui)
+  (** The letter of a line nearest x pixels into it. *)
+  m = value.Len(line.T)
+  lo = 0
+  hi = m
+  while lo < hi
+    mid = math.Div(lo + hi + 1, 2)
+    if widthOf(head(line.T, mid), size, "body", ui) <= x
+      lo = mid
+    else
+      hi = mid - 1
+    end
+  end
+  if lo < m and x - widthOf(head(line.T, lo), size, "body", ui) > widthOf(head(line.T, lo + 1), size, "body", ui) - x lo + 1 + line.S else lo + line.S end
+end
+
+defn layTextArea(id, maxW, ui)
+  (** A text area: its field, the lines in sight, the selection behind them, the caret, its bar when it scrolls. Cache
+      keeps the lines, for the keys and the mouse. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> {Text: if value.IsMissing(valueOf(n.Value)) "" else value.Text(valueOf(n.Value)) end, Off: off(n), Label: shown(n.Label)}, ui)
+  u = got.Ui
+  t = u.Theme
+  k = dict.Get("Tokens", t)
+  s = got.Value.Text
+  size = t.Size
+  lh = lineOf(size, u)
+  w = list.Min(maxW, if value.IsSome(n.Width) n.Width else maxW end)
+  inner = list.Max(20, w - 2 * padX - 8)
+  lines = linesOf(s, inner, size, u)
+  h = n.Rows * lh + 2 * padY
+  view = h - 2 * padY
+  full = value.Len(lines) * lh
+  ed = editOf(id, u)
+  m = value.Len(s)
+  c = list.Min(ed.C, m)
+  a = list.Min(ed.A, m)
+  top = list.Max(0, list.Min(ed.Top, full - view))
+  if u.Focus == id and c != dict.GetOr("Seen", -1, ed)
+    (* the caret moved: in sight *)
+    cy = (lineAt(lines, c) - 1) * lh
+    top = if cy < top cy else if cy + lh > top + view cy + lh - view else top end
+  end
+  if top != ed.Top or c != ed.C or a != ed.A or c != dict.GetOr("Seen", -1, ed)
+    ed.Seen = if u.Focus == id c else -1 end
+    ed.Top = top
+    ed.C = c
+    ed.A = a
+    u = withEdit(id, ed, u)
+  end
+  field = if value.IsDict(k) k.Input else role("Paper", t) end
+  edge = if u.Focus == id role("Accent", t) else edgeOf(id, n, u) end
+  r = dict.GetOr("Radius", 4, t)
+  out = [rect(0, 0, w, h, field, r), frame(0, 0, w, h, edge, r)]
+  ink = if got.Value.Off role("Disabled", t) else t.Ink end
+  first = math.Div(top, lh) + 1
+  last = list.Min(value.Len(lines), math.Div(top + view + lh - 1, lh) + 1)
+  lo = list.Min(a, c)
+  hi = list.Max(a, c)
+  sel = if u.Focus == id role("Chosen", t) else role("Soft", t) end
+  shown1 = []
+  for i in first..last
+    l = lines[i]
+    y = padY + (i - 1) * lh - top
+    e = l.S + value.Len(l.T)
+    if hi > lo and lo <= e and hi >= l.S
+      x0 = widthOf(head(l.T, list.Max(0, lo - l.S)), size, "body", u)
+      x1 = if hi > e widthOf(l.T, size, "body", u) + 6 else widthOf(head(l.T, hi - l.S), size, "body", u) end
+      if x1 > x0
+        shown1 = list.Append({Kind: "rect", X: padX + x0, Y: y, W: x1 - x0, H: lh, Color: sel, Radius: 0, Alpha: if u.Focus == id 110 else 255 end}, shown1)
+      end
+    end
+    if l.T != ""
+      shown1 = list.Append(words(padX, y, l.T, size, ink), shown1)
+    end
+  end
+  if s == "" and shown(n.Placeholder) != ""
+    shown1 = list.Append(words(padX, padY, shown(n.Placeholder), size, t.Muted), shown1)
+  end
+  if u.Focus == id and not got.Value.Off
+    ci = lineAt(lines, c)
+    cl = lines[ci]
+    cx = padX + widthOf(head(cl.T, c - cl.S), size, "body", u)
+    shown1 = list.Append(rect(cx, padY + (ci - 1) * lh - top, 1, lh, t.Ink), shown1)
+  end
+  out = list.Append(group(0, 0, w, h, true, shown1), out)
+  if full > view
+    bar = list.Max(16, math.Div(view * view, full))
+    out = list.Append(rect(w - 6, padY + math.Div((view - bar) * top, full - view), 4, bar, t.Muted, 2), out)
+  end
+  if u.Focus == id and u.Ring
+    out = list.Concat(out, [moved1(one, -2, -2) for one in ringItems(w + 4, h + 4, t, r = r)])
+  end
+  cached(id, w, h, out, {Lines: lines, Line: lh, Top: top, View: view, Full: full, Text: got.Value.Label, Value: s, Size: size}, u)
+end
+
+defn semTextArea(b, x, y, ui, inner)
+  (** A text area's node: a textarea (a <textarea> in a browser), its text its value, Sel its selection, Font the size
+      of its letters, its lines and its room, for the browser's IME. *)
+  n = b.Node
+  ed = editOf(b.Id, ui)
+  one = semNode("textarea", b.Cache.Text, b, x, y, ui, v = b.Cache.Value)
+  one.Sel = [list.Min(ed.A, ed.C), list.Max(ed.A, ed.C)]
+  one.Font = [b.Cache.Size, b.Cache.Line, padY, padX]
+  if n.ReadOnly
+    one.ReadOnly = true
+  end
+  if shown(n.Placeholder) != ""
+    one.Desc = shown(n.Placeholder)
+  end
+  [one]
+end
+
+(* ---- Edits *)
+
+defn changed(id, s, c, a, kind, ui)
+  (** The text area id with the text s, the caret at c and the selection from a, as the edit kind did: an edit of
+      another kind than the last, or after a pause of a second, can be undone apart. *)
+  n = ui.Boxes[id].Node
+  ed = editOf(id, ui)
+  was = textOfArea(n)
+  now = clock(ui)
+  if s != was
+    if kind != ed.Last or now - ed.At > 1 or kind == "other"
+      ed.Undo = list.TakeLast(200, list.Append({T: was, C: ed.C, A: ed.A}, ed.Undo))
+    end
+    ed.Redo = []
+    ed.Last = kind
+    ed.At = now
+    Set(n.Value, s)
+  end
+  ed.C = c
+  ed.A = a
+  ed.Goal = missing
+  touch(id, withEdit(id, ed, ui))
+end
+
+defn caretMoved(id, c, extend, ui, goal = missing)
+  (** The caret of the text area id at c; extend keeps the other end of the selection. *)
+  ed = editOf(id, ui)
+  ed.C = c
+  if not extend
+    ed.A = c
+  end
+  ed.Goal = goal
+  ed.Last = ""
+  touch(id, withEdit(id, ed, ui))
+end
+
+defn replaced(id, words, kind, ui)
+  (** The selection of the text area id replaced by words (the text typed or pasted), the caret after them. *)
+  n = ui.Boxes[id].Node
+  if off(n) or n.ReadOnly
+    return ui
+  end
+  s = textOfArea(n)
+  ed = editOf(id, ui)
+  lo = list.Min(list.Min(ed.A, ed.C), value.Len(s))
+  hi = list.Min(list.Max(ed.A, ed.C), value.Len(s))
+  put = words
+  if value.IsSome(n.Most)
+    room = list.Max(0, n.Most - (value.Len(s) - (hi - lo)))
+    put = head(words, room)
+  end
+  if put == "" and hi == lo
+    return ui
+  end
+  changed(id, "$(head(s, lo))$put$(tail(s, hi + 1))", lo + value.Len(put), lo + value.Len(put), kind, ui)
+end
+
+isWord(ch) = ch != "" and not text.Contains(ch, " \t\n.,;:!?()[]{}<>\"'`/\\|-+=*&^%$#@~")   (* Is a letter part of a word? *)
+
+defn wordLeft(s, c)
+  (** Where Ctrl+Left goes from c: the start of the word before. *)
+  k = c
+  while k > 0 and not isWord(text.Slice(k, k, s))
+    k -= 1
+  end
+  while k > 0 and isWord(text.Slice(k, k, s))
+    k -= 1
+  end
+  k
+end
+
+defn wordRight(s, c)
+  (** Where Ctrl+Right goes from c: the end of the word after. *)
+  m = value.Len(s)
+  k = c
+  while k < m and not isWord(text.Slice(k + 1, k + 1, s))
+    k += 1
+  end
+  while k < m and isWord(text.Slice(k + 1, k + 1, s))
+    k += 1
+  end
+  k
+end
+
+defn textKey(e, ui)
+  (** The keys of a text area in focus. *)
+  id = ui.Focus
+  n = ui.Boxes[id].Node
+  if off(n)
+    return ui
+  end
+  b = ui.Boxes[id]
+  c0 = b.Cache
+  s = textOfArea(n)
+  m = value.Len(s)
+  ed = editOf(id, ui)
+  ctrl = dict.GetOr("Ctrl", false, e)
+  shift = dict.GetOr("Shift", false, e)
+  k = e.Key
+  c = list.Min(ed.C, m)
+  lo = list.Min(ed.A, c)
+  hi = list.Max(ed.A, c)
+  lines = c0.Lines
+  size = c0.Size
+  if ctrl and k == "a"
+    ed.A = 0
+    ed.C = m
+    return touch(id, withEdit(id, ed, ui))
+  else if ctrl and (k == "z" and not shift)
+    if value.IsEmpty(ed.Undo)
+      return ui
+    end
+    back = ed.Undo[value.Len(ed.Undo)]
+    ed.Undo = list.DropLast(1, ed.Undo)
+    ed.Redo = list.Append({T: s, C: ed.C, A: ed.A}, ed.Redo)
+    ed.C = back.C
+    ed.A = back.A
+    ed.Last = ""
+    Set(n.Value, back.T)
+    return touch(id, withEdit(id, ed, ui))
+  else if ctrl and (k == "y" or k == "z" and shift)
+    if value.IsEmpty(ed.Redo)
+      return ui
+    end
+    again = ed.Redo[value.Len(ed.Redo)]
+    ed.Redo = list.DropLast(1, ed.Redo)
+    ed.Undo = list.Append({T: s, C: ed.C, A: ed.A}, ed.Undo)
+    ed.C = again.C
+    ed.A = again.A
+    ed.Last = ""
+    Set(n.Value, again.T)
+    return touch(id, withEdit(id, ed, ui))
+  else if k == "left"
+    to = if hi > lo and not shift lo else if ctrl wordLeft(s, c) else list.Max(0, c - 1) end
+    return caretMoved(id, to, shift, ui)
+  else if k == "right"
+    to = if hi > lo and not shift hi else if ctrl wordRight(s, c) else list.Min(m, c + 1) end
+    return caretMoved(id, to, shift, ui)
+  else if k == "up" or k == "down" or k == "pageup" or k == "pagedown"
+    i = lineAt(lines, c)
+    l = lines[i]
+    goal = if value.IsSome(ed.Goal) ed.Goal else widthOf(head(l.T, c - l.S), size, "body", ui) end
+    page = list.Max(1, math.Div(c0.View, c0.Line) - 1)
+    step = if k == "up" (-1) else if k == "down" 1 else if k == "pageup" (-page) else page end
+    j = i + step
+    to = if j < 1 0 else if j > value.Len(lines) m else offsetAt(lines[j], goal, size, ui) end
+    return caretMoved(id, to, shift, ui, goal = goal)
+  else if k == "home" or k == "end"
+    if ctrl
+      return caretMoved(id, if k == "home" 0 else m end, shift, ui)
+    end
+    l = lines[lineAt(lines, c)]
+    return caretMoved(id, if k == "home" l.S else l.S + value.Len(l.T) end, shift, ui)
+  end
+  if n.ReadOnly
+    return ui
+  end
+  if k == "enter"
+    return replaced(id, "\n", "other", ui)
+  else if k == "backspace" or k == "delete"
+    if hi > lo
+      return changed(id, "$(head(s, lo))$(tail(s, hi + 1))", lo, lo, "cut", ui)
+    end
+    if k == "backspace" and c > 0
+      from = if ctrl wordLeft(s, c) else c - 1 end
+      return changed(id, "$(head(s, from))$(tail(s, c + 1))", from, from, "back", ui)
+    else if k == "delete" and c < m
+      to = if ctrl wordRight(s, c) else c + 1 end
+      return changed(id, "$(head(s, c))$(tail(s, to + 1))", c, c, "delete", ui)
+    end
+  end
+  ui
+end
+
+textTyped(words, ui) = replaced(ui.Focus, words, "type", ui)   (* A text typed, at the caret, over the selection. *)
+
+defn textFrom(m, ui)
+  (** What the browser's <textarea> did: ["edit", id, text, start, end], its whole text and selection after the
+      browser typed, an IME wrote or a paste landed. *)
+  id = boxOfNode(m[2])[1]
+  if m[1] != "edit" or off(ui.Boxes[id].Node) or ui.Boxes[id].Node.ReadOnly
+    return ui
+  end
+  s = value.Text(m[3])
+  n = ui.Boxes[id].Node
+  if value.IsSome(n.Most) and value.Len(s) > n.Most and value.Len(s) > value.Len(textOfArea(n))
+    return touch(id, ui)
+  end
+  changed(id, s, m[5], m[4], "type", ui)
+end
+
+(* ---- The mouse *)
+
+defn caretUnder(id, x, y, ui)
+  (** The letter of the text area id nearest x, y in its box. *)
+  c = ui.Boxes[id].Cache
+  i = list.Max(1, list.Min(value.Len(c.Lines), math.Div(y - padY + c.Top, c.Line) + 1))
+  offsetAt(c.Lines[i], x - padX, c.Size, ui)
+end
+
+defn textDown(h, e, ui)
+  (** A press puts the caret there (Shift keeps the other end of the selection); a second selects the word, a third
+      the paragraph. *)
+  id = h.Id
+  if off(ui.Boxes[id].Node)
+    return ui
+  end
+  u = pressed(id, e, ui)
+  n = u.Drag.Clicks
+  at1 = caretUnder(id, h.X, h.Y, u)
+  s = textOfArea(u.Boxes[id].Node)
+  if n == 2
+    ed = editOf(id, u)
+    ed.A = wordLeft(s, list.Min(value.Len(s), at1 + 1))
+    ed.C = wordRight(s, at1)
+    return touch(id, withEdit(id, ed, u))
+  else if n >= 3
+    ed = editOf(id, u)
+    before = head(s, at1)
+    start = value.Len(before) - value.Len(lastPart(before))
+    rest = tail(s, at1 + 1)
+    stop = at1 + value.Len(text.Split("\n", rest)[1])
+    ed.A = start
+    ed.C = stop
+    return touch(id, withEdit(id, ed, u))
+  end
+  caretMoved(id, at1, dict.GetOr("Shift", false, e), u)
+end
+
+lastPart(s) = list.Last(text.Split("\n", s))   (* The text after the last line break of s. *)
+
+defn textDrag(d, e, ui)
+  (** The mouse drags the end of the selection. *)
+  p = at(d.Box, ui)
+  caretMoved(d.Box, caretUnder(d.Box, e.X - p.X, e.Y - p.Y, ui), true, ui)
+end
+
+defn textScroll(id, by, ui)
+  (** The wheel scrolls a text area that has more lines than it shows; at its top or its bottom, the page: missing. *)
+  c = ui.Boxes[id].Cache
+  if c.Full <= c.View or c.Top == 0 and by < 0 or c.Top >= c.Full - c.View and by > 0
+    return missing
+  end
+  ed = editOf(id, ui)
+  ed.Top = list.Max(0, list.Min(c.Full - c.View, c.Top + by))
+  touch(id, withEdit(id, ed, ui))
+end

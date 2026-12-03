@@ -1,0 +1,247 @@
+(* web.Image: a picture, a widget of the kit of plus.ce. It takes an address, or a picture of a Centauri app as
+   images.Picture gives it ({Width, Height, BlurHash, Src, Srcset, Sources}): the browser chooses among its sources the
+   first format it reads (AVIF, then WebP, then the fallback) and the smallest width that fills the box at the
+   screen's density, decodes and scales it off the page's thread, and the page's WebGL draws it among the other items.
+   Until it comes, its BlurHash shows (its colours as a few waves, a grid of 8 by 6 cells here), or a flat tone; a
+   picture far from the window loads only when the page comes near it (lazy). A screen reader says alt; a picture
+   with alt "" only adorns, and says nothing. *)
+use std/dict
+use std/json
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn Image(src, alt, width = missing, height = missing, fit = "cover", radius = 0, lazy = true)
+  (** A picture from src, an address or a picture of a Centauri app (its Src, Srcset, Sources, Width, Height and
+      BlurHash): alt is what a screen reader says of it, "" for one that only adorns. width and height are its box in
+      pixels: one of them missing follows the picture's own proportions (Width and Height of a Centauri picture, else
+      4:3), both missing take the width given. fit is "cover" (it fills the box, cut at its edges) or "contain" (all
+      of it, in the middle of the box); radius rounds its corners; lazy = false loads it at once, even out of sight.
+
+        Image("/logo.png", "Celestial", width = 120, height = 40).Is --> "image" *)
+  {Kind: "view", Is: "image", Src: src, Alt: alt, Width: width, Height: height, Fit: fit, Radius: radius, Lazy: lazy, Pack: "plus", Kit: plus,
+    Fns: imageFns}
+end
+
+imageFns() = {Lay: layImage, Sem: semImage, From: imageFrom}   (* The functions of a picture. *)
+
+defn picOf(id, ui)
+  (** What the page keeps of a picture: {N, State, Width, Height}, its number for web/plus.js, "waiting", "asked",
+      "loaded" or "failed", and its own size once loaded. *)
+  got = dict.Get(id, dict.GetOr("Pics", dict.Dict(), ui.Plus))
+  if value.IsSome(got) got else {N: 0, State: "waiting", Width: 0, Height: 0, Url: ""} end
+end
+
+defn withPic(id, p, ui)
+  (** The page with what it keeps of the picture id. *)
+  u = ui
+  all = dict.GetOr("Pics", dict.Dict(), u.Plus)
+  all[id] = p
+  u.Plus.Pics = all
+  u
+end
+
+defn layImage(id, maxW, ui)
+  (** A picture's box: its size from width, height and the picture's proportions; its BlurHash or a tone until it
+      comes, then the picture (cut to the box, or whole in its middle). *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> valueOf(n.Src), ui)
+  u = got.Ui
+  src = got.Value
+  p = picOf(id, u)
+  own = if value.IsDict(src) and value.IsNumber(dict.Get("Width", src)) and value.IsNumber(dict.Get("Height", src)) [src.Width, src.Height]
+    else if p.Width > 0 [p.Width, p.Height] else [4, 3] end
+  w = if value.IsSome(n.Width) list.Min(maxW, n.Width) else if value.IsSome(n.Height) math.Div(n.Height * own[1], own[2]) else maxW end
+  h = if value.IsSome(n.Height) n.Height else math.Div(w * own[2], list.Max(1, own[1])) end
+  w = list.Min(w, maxW)
+  url = urlOf(src)
+  if url != p.Url and p.N > 0
+    (* another picture in the same box: the last one's texture goes *)
+    if inBrowser(u)
+      _ = callJs("Drop", [p.N])
+    end
+    p = {N: 0, State: "waiting", Width: 0, Height: 0, Url: url}
+    u = withPic(id, p, u)
+  end
+  t = u.Theme
+  out = []
+  if p.State == "loaded"
+    box = if n.Fit == "contain" contained(p.Width, p.Height, w, h) else [0, 0, w, h] end
+    out = [{Kind: "image", X: box[1], Y: box[2], W: box[3], H: box[4], N: p.N, Radius: n.Radius, Alpha: 255,
+      Enc: text.FromNumbers("f32", [10, box[1], box[2], box[3], box[4], p.N, n.Radius, 255])}]
+  else
+    hash = if value.IsDict(src) dict.Get("BlurHash", src) else missing end
+    cells = if value.IsText(hash) blurCells(hash, 8, 6) else missing end
+    if value.IsSome(cells)
+      cw = w / 8
+      ch = h / 6
+      for j in 0..5
+        for i in 0..7
+          out = list.Append(rect(math.Floor(i * cw), math.Floor(j * ch), math.Ceil(cw) + 1, math.Ceil(ch) + 1, cells[j * 8 + i + 1]), out)
+        end
+      end
+    else
+      out = [rect(0, 0, w, h, role("Soft", t), n.Radius)]
+    end
+    if p.State == "failed"
+      out = list.Append(iconItem(math.Div(w - 16, 2), math.Div(h - 16, 2), "eye-off", 16, t.Muted), out)
+    end
+  end
+  cached(id, w, h, out, {Alt: shown(n.Alt), Url: url, W: w, H: h}, u)
+end
+
+defn contained(pw, ph, w, h)
+  (** The place of a picture pw by ph shown whole in a box w by h, in its middle: [x, y, w, h]. *)
+  k = list.Min(w / list.Max(1, pw), h / list.Max(1, ph))
+  dw = math.Round(pw * k)
+  dh = math.Round(ph * k)
+  [math.Div(w - dw, 2), math.Div(h - dh, 2), dw, dh]
+end
+
+defn urlOf(src)
+  (** The address of a picture, or for a Centauri picture the JSON of its sources, which web/plus.js chooses among. *)
+  if value.IsText(src)
+    return src
+  end
+  if not value.IsDict(src)
+    return ""
+  end
+  json.Text({Src: dict.GetOr("Src", "", src), Srcset: dict.GetOr("Srcset", "", src), Sources: dict.GetOr("Sources", [], src)})
+end
+
+defn semImage(b, x, y, ui, inner)
+  (** A picture's node: an image named by alt; none for a picture that only adorns. *)
+  if b.Cache.Alt == ""
+    return []
+  end
+  [node("img", b.Cache.Alt, b, x, y, ui)]
+end
+
+defn imageFrom(m, ui)
+  (** What web/plus.js tells of a picture: ["loaded", id, n, width, height] or ["failed", id, n]. *)
+  id = boxOfNode(m[2])[1]
+  p = picOf(id, ui)
+  if m[3] != p.N
+    return ui
+  end
+  p.State = m[1]
+  if m[1] == "loaded"
+    p.Width = m[4]
+    p.Height = m[5]
+  end
+  touch(id, withPic(id, p, ui))
+end
+
+defn imagesDue(ui)
+  (** The pictures of the page that should load now, asked of web/plus.js: those near the window (a window's height
+      above or under it), or all those not lazy. The textures of the pictures gone are dropped. *)
+  if not inBrowser(ui) or value.IsMissing(dict.Get("Pics", ui.Plus))
+    return ui
+  end
+  u = ui
+  for id in dict.Keys(u.Plus.Pics)
+    p = u.Plus.Pics[id]
+    if not (id in u.Boxes)
+      if p.N > 0
+        _ = callJs("Drop", [p.N])
+      end
+      u.Plus.Pics = dict.Drop(id, u.Plus.Pics)
+    else if p.State == "waiting" and value.IsDict(u.Boxes[id].Cache) and u.Boxes[id].Cache.Url != ""
+      b = u.Boxes[id]
+      a = at(id, u)
+      near = not b.Node.Lazy or a.Y + b.H > -u.Height and a.Y < 2 * u.Height
+      if near
+        u.Plus.Seq += 1
+        p.N = u.Plus.Seq
+        p.State = "asked"
+        p.Url = b.Cache.Url
+        _ = callJs("Load", [id, p.N, b.Cache.Url, b.Cache.W, b.Cache.H, b.Node.Fit])
+        u.Plus.Pics[id] = p
+      end
+    end
+  end
+  u
+end
+
+(* ---- BlurHash (blurha.sh, Wolt's): a picture's colours as numX by numY waves of cosines, in 20 + 2 numX numY
+   letters of base 83. *)
+
+b83 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~"   (* The letters of base 83, in order. *)
+
+defn d83(s, from, to)
+  (** The number that the letters from to to of s (from 1) write in base 83, or missing for a letter outside it. *)
+  v = 0
+  for k in from..to
+    i = text.Find(text.Slice(k, k, s), b83)
+    if value.IsMissing(i)
+      return missing
+    end
+    v = v * 83 + i - 1
+  end
+  v
+end
+
+defn toLinear(c)
+  (** A channel of sRGB, 0 to 255, in linear light, 0 to 1. *)
+  x = c / 255
+  if x <= 0.04045 x / 12.92 else ((x + 0.055) / 1.055) ^ (2.4) end
+end
+
+defn toSrgb(x)
+  (** A channel in linear light back to sRGB, 0 to 255. *)
+  v = list.Max(0, list.Min(1, x))
+  math.Div(math.Round(if v <= 0.0031308 v * 12.92 * 255 + 0.5 else (1.055 * (v) ^ (1 / 2.4) - 0.055) * 255 + 0.5 end), 1)
+end
+
+signPow(x, e) = if x < 0 0 - ((0 - x) ^ e) else x ^ e end   (* x to the power e, its sign kept. *)
+
+defn blurCells(hash, w, h)
+  (** The colours of a BlurHash at the middles of w by h cells, row by row, as 0xRRGGBB; missing when it is not one. *)
+  if value.Len(hash) < 6
+    return missing
+  end
+  size = d83(hash, 1, 1)
+  if value.IsMissing(size)
+    return missing
+  end
+  ny = math.Div(size, 9) + 1
+  nx = math.Mod(size, 9) + 1
+  if value.Len(hash) != 4 + 2 * nx * ny
+    return missing
+  end
+  qmax = d83(hash, 2, 2)
+  dc = d83(hash, 3, 6)
+  if value.IsMissing(qmax) or value.IsMissing(dc)
+    return missing
+  end
+  most = (qmax + 1) / 166
+  colors = [[toLinear(math.Div(dc, 65536)), toLinear(math.Mod(math.Div(dc, 256), 256)), toLinear(math.Mod(dc, 256))]]
+  for i in 1..(nx * ny - 1)
+    v = d83(hash, 5 + 2 * (i - 1), 6 + 2 * (i - 1))
+    if value.IsMissing(v)
+      return missing
+    end
+    colors = list.Append([signPow((math.Div(v, 361) - 9) / 9, 2) * most, signPow((math.Mod(math.Div(v, 19), 19) - 9) / 9, 2) * most,
+      signPow((math.Mod(v, 19) - 9) / 9, 2) * most], colors)
+  end
+  out = []
+  for y in 0..(h - 1)
+    for x in 0..(w - 1)
+      r = 0
+      g = 0
+      b = 0
+      for j in 0..(ny - 1)
+        for i in 0..(nx - 1)
+          basis = math.Cos(math.Pi * (x + 0.5) * i / w) * math.Cos(math.Pi * (y + 0.5) * j / h)
+          c = colors[j * nx + i + 1]
+          r += c[1] * basis
+          g += c[2] * basis
+          b += c[3] * basis
+        end
+      end
+      out = list.Append(toSrgb(r) * 65536 + toSrgb(g) * 256 + toSrgb(b), out)
+    end
+  end
+  out
+end

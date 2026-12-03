@@ -64,7 +64,7 @@ sdlSpecs = {Version: ["SDL_GetVersion", [], "i32"], Init: ["SDL_Init", ["u32"], 
   Read: ["SDL_RenderReadPixels", ["ptr", "ptr"], "ptr"], Convert: ["SDL_ConvertSurface", ["ptr", "u32"], "ptr"],
   DestroySurface: ["SDL_DestroySurface", ["ptr"], "void"], DestroyRenderer: ["SDL_DestroyRenderer", ["ptr"], "void"],
   DestroyWindow: ["SDL_DestroyWindow", ["ptr"], "void"], Quit: ["SDL_QuitSubSystem", ["u32"], "void"], SetTitle: ["SDL_SetWindowTitle", ["ptr", "text"], "bool"],
-  SystemTheme: ["SDL_GetSystemTheme", [], "i32"]}
+  SystemTheme: ["SDL_GetSystemTheme", [], "i32"], SetClipboard: ["SDL_SetClipboardText", ["text"], "bool"]}
 
 ttfSpecs = {Init: ["TTF_Init", [], "bool"], Engine: ["TTF_CreateRendererTextEngine", ["ptr"], "ptr"], Open: ["TTF_OpenFont", ["text", "f32"], "ptr"],
   Make: ["TTF_CreateText", ["ptr", "ptr", "text", "u64"], "ptr"], Color: ["TTF_SetTextColor", ["ptr", "u8", "u8", "u8", "u8"], "bool"],
@@ -499,6 +499,7 @@ defn Run(app, origin = missing, title = missing, width = 1100, height = 860, pat
   w = Open(if value.IsMissing(title) app.Title else title end, width, height, fonts = fonts, driver = driver, hidden = hidden)?
   ui = web.Start(app, width, height, Measure(w), origin = origin, path = path, dark = dark(w))
   rest = 50 if value.IsSome(app.Live) and value.IsSome(origin) else 250
+  copies = 0
   while true
     events = Events(w)
     if list.Any([e.Kind == "quit" for e in events])
@@ -517,11 +518,18 @@ defn Run(app, origin = missing, title = missing, width = 1100, height = 860, pat
       end
     end
     ui = web.Update(ui)
+    now = if value.IsSome(dict.Get("Plus", ui)) dict.GetOr("Copies", 0, ui.Plus) else 0 end
+    if now != copies
+      (* what a page copied (the texts chosen, the rows of a grid) goes to the system's clipboard *)
+      _ = w.Sdl.SetClipboard(ui.Plus.Copied)
+      copies = now
+    end
     if web.Changed(ui) or window
       _ = Paint(web.Frame(ui), w)
       ui = web.Painted(ui)
     else
-      _ = w.Sdl.Wait(missing, rest)
+      (* a timer of the page (a tip shown after a pause, a spinner's next step) ends the wait when it is due *)
+      _ = w.Sdl.Wait(missing, if value.IsMissing(ui.Due) rest else list.Max(0, list.Min(rest, whole((ui.Due - sys.Now()) * 1000))) end)
       sys.Sleep(0.000001)
     end
   end

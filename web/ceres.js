@@ -64,6 +64,8 @@ void main() {
   if (vr.y > 0.0) k *= clamp(d + vr.y + 0.5, 0.0, 1.0);
   o = vec4(vc.rgb, vc.a * k);
 }`
+// What web/plus.js, the glue of the controls, adds to the painter (op) and to the hidden DOM (put) when a page has them.
+export const more = {}
 const STRIDE = 18 // floats a vertex: p 2, c 4, t 2, b 4, r 2, k 4
 const ATLAS = 2048
 
@@ -295,7 +297,7 @@ export function painter(canvas) {
         depth--
         if (mine) scissor()
         k += 1
-      } else throw new Error('Ceres: no draw item ' + op)
+      } else if (more.op) { flush(); k = more.op(f, k, dx, dy, k0, k1, k2, k3) } else throw new Error('Ceres: no draw item ' + op)
     }
     flush()
     if (iconsMissed) iconsWanted()
@@ -335,9 +337,9 @@ export function painter(canvas) {
 // or null, X and Y those of the tree less those of the nearest node above it that has a width (an element sits in the
 // element of that node), as they are when W is 0; a list of kids is [Id, [Ids of its kids, in order]], and a kid that
 // leaves it leaves the tree, with its own kids.
-const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li' }
+export const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li' }
 const NAMED = { text: true, heading: true, cell: true, columnheader: true } // roles whose element holds its name as text
-const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected']
+export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected']
 const FOCUSED = { tree: true, tablist: true, table: true } // roles of widgets that take the focus, on a <div>
 const NONE = [undefined, undefined, undefined, undefined, undefined, undefined, 0, undefined, false, null]
 const field = (e, name) => e[9] ? e[9][name] : undefined
@@ -393,6 +395,7 @@ export function mirror(layer, host) {
       if (index !== field(o, 'Index')) { if (index) el.setAttribute('aria-rowindex', index); else el.removeAttribute('aria-rowindex') }
       if (count !== field(o, 'Count')) { if (count !== undefined) el.setAttribute('aria-rowcount', count); else el.removeAttribute('aria-rowcount') }
     }
+    if (more.put) more.put(el, e, o, host)
     if (tag === 'input') { const type = field(e, 'Secret') ? 'password' : 'text'; if (el.type !== type) el.type = type }
     if (e[6] > 0) {
       const was = o[6] > 0, s = el.style
@@ -493,7 +496,8 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 // Sets up the canvas of the page (the first <canvas> of the document): it fills its parent, the events go to the page
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
 const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
-  : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : ['resize', e.Width, e.Height]
+  : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
+  : ['resize', e.Width, e.Height]
 // The route in the address, after its # (page.html#/users/42), or null when it holds none.
 const routeOf = () => location.hash.startsWith('#/') ? decodeURIComponent(location.hash.slice(1)) : null
 // Alt+Left and Alt+Right stay the browser's: Back and Forward, which the page follows by the address.
@@ -507,6 +511,7 @@ export function Start(events, form, net) {
   canvas.parentNode.style.position = 'relative'
   canvas.parentNode.appendChild(layer)
   const send = form !== undefined && text(form) === 'lists' ? e => events.send(listed(e)) : e => events.send(JSON.stringify(e))
+  more.tell = m => send({ Kind: 'told', Message: m }) // a message of the controls' glue (web/plus.js), when a page has them
   const mirrored = mirror(layer, { event: send })
   let asked = false
   const r = canvas.parentNode.getBoundingClientRect()

@@ -1,0 +1,634 @@
+(* The controls of a form beside a field of text: web.Checkbox, web.RadioGroup, web.Switch, web.Slider, web.Range,
+   web.Progress and web.Spinner. Each is a widget of the kit of plus.ce: a page that makes none holds none of their code.
+   Each is at least 24 pixels high, the target size of WCAG 2.2 (2.5.8), takes the focus from Tab with its ring, works
+   from the keyboard as the ARIA Authoring Practices say, and gives a screen reader its role and its state. *)
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+(* ---- What the controls share *)
+
+rowOf(t) = list.Max(24, (t.Row if "Row" in t else 22) - 6)   (* The height of a control's row, at least 24 pixels. *)
+
+defn inkOf(n, t)
+  (** The color of a control's label: the theme's ink, or its color of a disabled widget. *)
+  if off(n) role("Disabled", t) else t.Ink end
+end
+
+defn edgeOf(id, n, ui)
+  (** The edge of a control's box: the theme's line, lighter under the mouse, the accent while pressed. *)
+  t = ui.Theme
+  if off(n)
+    return role("Disabled", t)
+  end
+  k = dict.Get("Tokens", t)
+  if value.IsDict(k)
+    if ui.Hover == id k.InputLineHover else k.InputLineHigh end
+  else
+    t.Line
+  end
+end
+
+defn labelItems(x, y, label, note, w, ink, ui)
+  (** A control's label at x, y in w pixels, broken between words, and its note under it, muted: {Items, W, H}. *)
+  t = ui.Theme
+  lh = lineOf(t.Size, ui)
+  lines = if label == "" [] else wrapped(label, w, t.Size, "body", ui) end
+  out = [words(x, y + (k - 1) * lh, lines[k], t.Size, ink) for k in 1..value.Len(lines)]
+  wide = list.Max(list.Concat([0], [widthOf(l, t.Size, "body", ui) for l in lines]))
+  h = lh * value.Len(lines)
+  if value.IsSome(note) and note != ""
+    small = t.Size - 1.5
+    sl = lineOf(small, ui)
+    more = wrapped(note, w, small, "body", ui)
+    out = list.Concat(out, [words(x, y + h + (k - 1) * sl, more[k], small, t.Muted) for k in 1..value.Len(more)])
+    wide = list.Max(list.Concat([wide], [widthOf(l, small, "body", ui) for l in more]))
+    h += sl * value.Len(more)
+  end
+  {Items: out, W: wide, H: h}
+end
+
+defn ringed(id, items, w, h, ui, r = 4)
+  (** A control's items with the ring of the focus around w by h, while the keyboard gave it the focus. *)
+  if ui.Focus == id and ui.Ring list.Concat(items, [moved1(one, -2, -2) for one in ringItems(w + 4, h + 4, ui.Theme, r = r)]) else items end
+end
+
+defn tick(x, y, s, color)
+  (** The mark of a box checked, a stroke of two lines inside s by s at x, y. *)
+  {Kind: "line", Points: [x + s * 0.22, y + s * 0.52, x + s * 0.42, y + s * 0.72, x + s * 0.78, y + s * 0.3], Color: color, Width: 2}
+end
+
+hoverOf(h, ui) = {Id: h.Id, Part: missing, Cursor: if off(ui.Boxes[h.Id].Node) "default" else "pointer" end}   (* A control lit under the mouse. *)
+
+defn semNode(role, name, b, x, y, ui, v = missing)
+  (** A control's semantic node, its value v, with Disabled when it is. *)
+  one = node(role, name, b, x, y, ui, v = v)
+  if off(b.Node)
+    one.Disabled = true
+  end
+  one
+end
+
+defn noted(one, n)
+  (** A semantic node with the note of its widget as its description. *)
+  out = one
+  if value.IsSome(dict.Get("Note", n)) and n.Note != ""
+    out.Desc = n.Note
+  end
+  out
+end
+
+(* ---- Checkbox and Switch *)
+
+defn Checkbox(v, label, disabled = missing, note = missing)
+  (** A box to check, bound to a signal v of true, false or "mixed" (some of what it stands for are checked, as the
+      box over a list's rows): a click or Space checks it, or clears it; a mixed box becomes checked. label says what it
+      is, beside it; note, a line under it, muted, which a screen reader reads as its description. disabled, true or a
+      signal or a function of it, greys it out: it takes neither the mouse nor the focus.
+
+        Checkbox(Signal(false), "Remember me").Is --> "checkbox" *)
+  {Kind: "control", Is: "checkbox", Value: v, Label: label, Note: note, Disabled: disabled, Pack: "plus", Kit: plus, Fns: checkFns}
+end
+
+defn Switch(v, label, disabled = missing, note = missing)
+  (** A switch, on or off, bound to a signal v of true or false, for a setting that takes effect at once: a click,
+      Space or Enter turns it. The rest is as for web.Checkbox.
+
+        Switch(Signal(true), "Dark mode").Is --> "switch" *)
+  {Kind: "control", Is: "switch", Value: v, Label: label, Note: note, Disabled: disabled, Pack: "plus", Kit: plus, Fns: checkFns}
+end
+
+checkFns() = {Lay: layCheck, Sem: semCheck, Down: checkDown, Up: checkUp, Key: checkKey, Hover: hoverOf, Act: checkAct}   (* The functions of a checkbox and a switch. *)
+
+defn layCheck(id, maxW, ui)
+  (** A checkbox, its box then its label, or a switch, its track then its label. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> {On: valueOf(n.Value), Label: shown(n.Label), Off: off(n), Note: if value.IsSome(n.Note) shown(n.Note) else missing end}, ui)
+  u = got.Ui
+  t = u.Theme
+  k = dict.Get("Tokens", t)
+  on = got.Value.On
+  sw = n.Is == "switch"
+  bw = if sw 32 else 16 end
+  bh = if sw 18 else 16 end
+  row = rowOf(t)
+  lab = labelItems(bw + 8, 0, got.Value.Label, got.Value.Note, list.Max(40, maxW - bw - 8), inkOf(n, t), u)
+  h = list.Max(row, lab.H)
+  w = if got.Value.Label == "" bw else bw + 8 + lab.W end
+  lh = lineOf(t.Size, u)
+  by = if lab.H > lh math.Div(lh - bh, 2) else math.Div(h - bh, 2) end
+  ly = if lab.H > lh 0 else math.Div(h - lh, 2) end
+  edge = edgeOf(id, n, u)
+  accent = if got.Value.Off role("Disabled", t) else if value.IsDict(k) k.Primary else t.Ink end
+  mark = if value.IsDict(k) k.SelectInk else t.Paper end
+  field = if value.IsDict(k) k.Input else t.Paper end
+  out = []
+  if sw
+    lit = on == true
+    out = [rect(0, by, bw, bh, accent if lit else (role("Disabled", t) if got.Value.Off else t.Muted), 9),
+      rect(if lit bw - 16 else 2 end, by + 2, 14, 14, mark if lit else field, 7)]
+  else if on == true or on == "mixed"
+    out = [rect(0, by, bw, bh, accent, 3)]
+    out = list.Append(if on == "mixed" rect(4, by + 7, 8, 2, mark) else tick(0, by, bw, mark) end, out)
+  else
+    out = [rect(0, by, bw, bh, field, 3), frame(0, by, bw, bh, edge, 3)]
+  end
+  if u.Focus == id and u.Ring
+    out = list.Concat(out, [moved1(one, -2, by - 2) for one in ringItems(bw + 4, bh + 4, t, r = 10 if sw else 4)])
+  end
+  out = list.Concat(out, [moved1(one, 0, ly) for one in lab.Items])
+  cached(id, w, h, out, {Text: got.Value.Label, On: on}, u)
+end
+
+defn semCheck(b, x, y, ui, inner)
+  (** A checkbox's or a switch's node: its label, and Checked, true, false or "mixed". *)
+  n = b.Node
+  one = noted(semNode(n.Is, b.Cache.Text, b, x, y, ui), n)
+  one.Checked = if b.Cache.On == "mixed" "mixed" else b.Cache.On == true end
+  [one]
+end
+
+defn flipped(id, ui)
+  (** A checkbox or a switch turned: checked becomes clear, clear or mixed becomes checked. *)
+  n = ui.Boxes[id].Node
+  if not off(n)
+    Set(n.Value, nowOf1(n.Value) != true)
+  end
+  touch(id, ui)
+end
+
+nowOf1(v) = if isSignal(v) nowOf(v) else valueOf(v) end   (* A signal's value read without being followed, or a value. *)
+
+checkDown(h, e, ui) = if off(ui.Boxes[h.Id].Node) ui else pressed(h.Id, e, ui) end   (* A press on a checkbox: held until it comes up. *)
+
+checkUp(d, e, ui) = if isOver(d.Box, e, ui) flipped(d.Box, ui) else touch(d.Box, ui) end   (* Released on it: turned. *)
+
+defn checkKey(e, ui)
+  (** Space turns a checkbox; Space or Enter turns a switch. *)
+  n = ui.Boxes[ui.Focus].Node
+  if e.Key == "space" or e.Key == "enter" and n.Is == "switch"
+    return flipped(ui.Focus, ui)
+  end
+  ui
+end
+
+checkAct(id, ui) = flipped(id, ui)   (* A screen reader's click on it. *)
+
+(* ---- RadioGroup *)
+
+defn RadioGroup(v, options, key, label, name = "", row = false, disabled = missing, note = missing)
+  (** One choice among options, each shown with its round mark, bound to a signal v that holds the key of the chosen
+      one, or missing: options is a signal of a list or a list, key(o) gives the key of an option, label(o) its text,
+      as for web.Select. The group takes the focus once, at its chosen option: Up and Down (Left and Right) choose the
+      option before or after, Space chooses the one in focus. name names the group for a screen reader; row puts the
+      options side by side, on the next line when they don't fit; note, a line under each option's text, note(o), or
+      missing.
+
+        RadioGroup(Signal("a"), ["a", "b"], o -> o, o -> o).Is --> "radios" *)
+  {Kind: "control", Is: "radios", Value: v, Options: options, Key: key, Label: label, Name: name, Row: row, Disabled: disabled, Note: note,
+    Cursor: Signal(missing), Pack: "plus", Kit: plus, Fns: radioFns}
+end
+
+radioFns() = {Lay: layRadios, Sem: semRadios, Down: radioDown, Up: radioUp, Key: radioKey, Hover: radioHover, Act: radioAct}   (* The functions of a radio group. *)
+
+defn layRadios(id, maxW, ui)
+  (** The options of a radio group, one under the other or side by side: Cache keeps the box of each, its key and its
+      text, and where the focus is. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> {Options: optionsOf(n), Chosen: valueOf(n.Value), Cursor: Get(n.Cursor), Off: off(n)}, ui)
+  u = got.Ui
+  t = u.Theme
+  k = dict.Get("Tokens", t)
+  opts = got.Value.Options
+  row = rowOf(t)
+  lh = lineOf(t.Size, u)
+  ink = inkOf(n, t)
+  accent = if got.Value.Off role("Disabled", t) else if value.IsDict(k) k.Primary else t.Ink end
+  field = if value.IsDict(k) k.Input else t.Paper end
+  keys = [n.Key(o) for o in opts]
+  chosen = list.IndexOf(got.Value.Chosen, keys)
+  cursor = if value.IsSome(got.Value.Cursor) and got.Value.Cursor <= value.Len(opts) got.Value.Cursor else if value.IsSome(chosen) chosen else 1 end
+  out = []
+  spots = []
+  x = 0
+  y = 0
+  widest = 0
+  lineH = 0
+  for i in 1..value.Len(opts)
+    o = opts[i]
+    note = if value.IsFunction(dict.Get("Note", n)) n.Note(o) else missing end
+    lab = labelItems(24, 0, value.Text(n.Label(o)), note, list.Max(40, maxW - 24), ink, u)
+    w = 24 + lab.W
+    h = list.Max(row, lab.H)
+    if n.Row and x > 0 and x + w > maxW
+      x = 0
+      y += lineH + 4
+      lineH = 0
+    end
+    cy = if lab.H > lh math.Div(lh - 16, 2) else math.Div(h - 16, 2) end
+    ly = if lab.H > lh 0 else math.Div(h - lh, 2) end
+    on = value.IsSome(chosen) and chosen == i
+    mark = if on [rect(x, y + cy, 16, 16, accent, 8), rect(x + 5, y + cy + 5, 6, 6, if value.IsDict(k) k.SelectInk else t.Paper end, 3)]
+      else [rect(x, y + cy, 16, 16, field, 8), frame(x, y + cy, 16, 16, if u.Hover == id and u.HoverPart == i and not got.Value.Off edgeOf(0, n, u) else edgeOf(-1, n, u) end, 8)] end
+    out = list.Concat(out, mark)
+    if u.Focus == id and u.Ring and i == cursor
+      out = list.Concat(out, [moved1(one, x - 2, y + cy - 2) for one in ringItems(20, 20, t, r = 10)])
+    end
+    out = list.Concat(out, [moved1(one, x, y + ly) for one in lab.Items])
+    spots = list.Append([x, y, w, h], spots)
+    widest = list.Max(widest, x + w)
+    lineH = list.Max(lineH, h)
+    if n.Row
+      x += w + 16
+    else
+      y += h
+    end
+  end
+  total = if n.Row y + lineH else y end
+  cached(id, if value.IsEmpty(opts) 0 else widest end, total, out, {Spots: spots, Keys: keys, Texts: [value.Text(n.Label(o)) for o in opts], Chosen: chosen, Cursor: cursor}, u)
+end
+
+defn semRadios(b, x, y, ui, inner)
+  (** A radio group's node, and a radio for each option: Checked the chosen one, Focused the one in focus. *)
+  c = b.Cache
+  n = b.Node
+  kids = []
+  for i in 1..value.Len(c.Spots)
+    s = c.Spots[i]
+    r = {Id: "$(b.Id)r$i", Role: "radio", Name: c.Texts[i], Value: missing, X: x + s[1], Y: y + s[2], W: s[3], H: s[4], Focused: ui.Focus == b.Id and i == c.Cursor,
+      Kids: [], Checked: value.IsSome(c.Chosen) and c.Chosen == i, Index: i, Count: value.Len(c.Spots)}
+    if off(n)
+      r.Disabled = true
+    end
+    kids = list.Append(r, kids)
+  end
+  one = semNode("radiogroup", n.Name, b, x, y, ui)
+  one.Focused = false
+  one.Kids = kids
+  [one]
+end
+
+defn spotAt(c, x, y)
+  (** The option of a radio group at x, y in its box, or missing. *)
+  for i in 1..value.Len(c.Spots)
+    s = c.Spots[i]
+    return i if x >= s[1] and x < s[1] + s[3] and y >= s[2] and y < s[2] + s[4]
+  end
+  missing
+end
+
+radioHover(h, ui) = {Id: h.Id, Part: spotAt(ui.Boxes[h.Id].Cache, h.X, h.Y), Cursor: if off(ui.Boxes[h.Id].Node) "default" else "pointer" end}   (* The option under the mouse, lit. *)
+
+defn radioDown(h, e, ui)
+  (** A press on an option: held until it comes up. *)
+  if off(ui.Boxes[h.Id].Node)
+    return ui
+  end
+  i = spotAt(ui.Boxes[h.Id].Cache, h.X, h.Y)
+  if value.IsMissing(i) focus(h.Id, ui) else pressed(h.Id, e, ui, part = i) end
+end
+
+defn radioUp(d, e, ui)
+  (** Released over the option pressed: it is chosen. *)
+  if value.IsSome(d.Part) and isOver(d.Box, e, ui)
+    p = at(d.Box, ui)
+    if spotAt(ui.Boxes[d.Box].Cache, e.X - p.X, e.Y - p.Y) == d.Part
+      return radioChose(d.Box, d.Part, ui)
+    end
+  end
+  touch(d.Box, ui)
+end
+
+defn radioChose(id, i, ui)
+  (** The option i of a radio group chosen, and in focus. *)
+  n = ui.Boxes[id].Node
+  c = ui.Boxes[id].Cache
+  if i >= 1 and i <= value.Len(c.Keys)
+    Set(n.Value, c.Keys[i])
+    Set(n.Cursor, i)
+  end
+  touch(id, ui)
+end
+
+defn radioKey(e, ui)
+  (** Up and Left choose the option before, Down and Right the one after, around the ends; Space the one in focus. *)
+  id = ui.Focus
+  c = ui.Boxes[id].Cache
+  m = value.Len(c.Keys)
+  if m == 0 or off(ui.Boxes[id].Node)
+    return ui
+  end
+  if e.Key in ["down", "right", "up", "left"]
+    step = if e.Key == "down" or e.Key == "right" 1 else -1 end
+    return radioChose(id, math.Mod(c.Cursor - 1 + step + m, m) + 1, ui)
+  else if e.Key == "space"
+    return radioChose(id, c.Cursor, ui)
+  end
+  ui
+end
+
+defn radioAct(id, ui, part = missing)
+  (** A screen reader's click on an option. *)
+  radioChose(id, if value.IsSome(part) part else ui.Boxes[id].Cache.Cursor end, ui)
+end
+
+(* ---- Slider and Range *)
+
+defn Slider(v, min = 0, max = 100, step = 1, label = "", say = missing, width = missing, disabled = missing, shown = true)
+  (** A value between min and max, by steps of step, bound to a signal v of a number, chosen by a thumb on a track: a
+      press on the track takes the thumb there, a drag moves it; Left and Down take a step off, Right and Up add one,
+      Page Up and Page Down a tenth of the way, Home and End go to min and max. label names it for a screen reader;
+      say(x) gives the text of a value, as "40 %", which a screen reader reads and which shows at its right unless
+      shown is false. width is its width in pixels, 240 by default, at most what it is given.
+
+        Slider(Signal(5), min = 0, max = 10).Is --> "slider" *)
+  {Kind: "control", Is: "slider", Value: v, Min: min, Max: max, Step: step, Label: label, Say: say, Width: width, Disabled: disabled, Shown: shown,
+    Pack: "plus", Kit: plus, Fns: sliderFns}
+end
+
+defn Range(low, high, min = 0, max = 100, step = 1, label = "", say = missing, width = missing, disabled = missing, shown = true)
+  (** Two values between min and max, low never past high, each bound to its signal of a number, as a filter of prices:
+      two thumbs on one track, each as web.Slider's. Tab goes from the first thumb to the second; a press on the track
+      takes the nearer thumb there. A screen reader reads two sliders, label's minimum and maximum.
+
+        Range(Signal(10), Signal(90)).Is --> "range" *)
+  {Kind: "control", Is: "range", Value: low, High: high, Min: min, Max: max, Step: step, Label: label, Say: say, Width: width, Disabled: disabled,
+    Shown: shown, Part: Signal(1), Pack: "plus", Kit: plus, Fns: sliderFns}
+end
+
+sliderFns() = {Lay: laySlider, Sem: semSlider, Down: sliderDown, Drag: sliderDrag, Up: sliderUp, Key: sliderKey, Hover: hoverOf, Tab: sliderTab, Act: (id, ui) -> ui}   (* The functions of a slider and a range. *)
+
+defn decimalsOf(step)
+  (** The digits after the point of a step: 0 for 1, 2 for 0.25. *)
+  s = value.Text(step * 1.0)
+  if not text.Contains(".", s) or text.EndsWith(".0", s) 0 else value.Len(text.Split(".", s)[2]) end
+end
+
+defn saidValue(n, x)
+  (** The text of a value of a slider: say's, or the number with the digits of its step. *)
+  if value.IsFunction(dict.Get("Say", n)) value.Text(n.Say(x)) else if value.IsInt(x) value.Text(x) else text.Decimals(decimalsOf(n.Step), x) end
+end
+
+defn snapped(n, x)
+  (** A value moved to the nearest step between min and max. *)
+  q = math.Round((x - n.Min) / n.Step)
+  v = n.Min + q * n.Step
+  v = list.Max(n.Min, list.Min(n.Max, v))
+  if value.IsInt(n.Min) and value.IsInt(n.Step) math.Div(math.Round(v), 1) else v end
+end
+
+defn laySlider(id, maxW, ui)
+  (** The track, the part of it chosen in the accent, the thumb or the two thumbs, and the value at the right. Cache
+      keeps where the track starts and how long it is. *)
+  n = ui.Boxes[id].Node
+  two = n.Is == "range"
+  got = watched(id, () -> {A: valueOf(n.Value), B: if two valueOf(n.High) else missing end, Off: off(n), Part: if two Get(n.Part) else 1 end}, ui)
+  u = got.Ui
+  t = u.Theme
+  k = dict.Get("Tokens", t)
+  a = if value.IsNumber(got.Value.A) got.Value.A else n.Min end
+  b = if two and value.IsNumber(got.Value.B) got.Value.B else a end
+  row = rowOf(t)
+  tw = if n.Shown list.Max(widthOf(saidValue(n, n.Min), t.Size, "code", u), widthOf(saidValue(n, n.Max), t.Size, "code", u)) else 0 end
+  shownW = if two and n.Shown 2 * tw + widthOf(" – ", t.Size, "body", u) else tw end
+  w = list.Min(maxW, if value.IsSome(n.Width) n.Width else 240 end)
+  track = list.Max(40, w - 16 - (shownW + 12 if n.Shown else 0))
+  h = row
+  cy = math.Div(h, 2)
+  span = list.Max(1e-9, n.Max - n.Min)
+  xa = 8 + math.Round((list.Max(n.Min, list.Min(n.Max, a)) - n.Min) / span * track)
+  xb = 8 + math.Round((list.Max(n.Min, list.Min(n.Max, b)) - n.Min) / span * track)
+  dim = got.Value.Off
+  rail = if value.IsDict(k) k.InputLineHigh else t.Grid end
+  accent = if dim role("Disabled", t) else if value.IsDict(k) k.Primary else t.Ink end
+  thumbFill = if value.IsDict(k) k.FgStrong else t.Paper end
+  out = [rect(8, cy - 2, track, 4, rail, 2)]
+  out = list.Append(if two rect(xa, cy - 2, xb - xa, 4, accent, 2) else rect(8, cy - 2, xa - 8, 4, accent, 2) end, out)
+  thumbs = if two [xa, xb] else [xa] end
+  for i in 1..value.Len(thumbs)
+    x = thumbs[i]
+    lit = u.Hover == id and not dim
+    out = list.Concat(out, [rect(x - 8, cy - 8, 16, 16, thumbFill, 8), frame(x - 8, cy - 8, 16, 16, accent if lit or u.Focus == id else edgeOf(-1, n, u), 8)])
+    if u.Focus == id and u.Ring and i == got.Value.Part
+      out = list.Concat(out, [moved1(one, x - 10, cy - 10) for one in ringItems(20, 20, t, r = 10)])
+    end
+  end
+  if n.Shown
+    s = if two "$(saidValue(n, a)) – $(saidValue(n, b))" else saidValue(n, a) end
+    out = list.Append(words(w - shownW, math.Div(h - lineOf(t.Size, u), 2), s, t.Size, inkOf(n, t), "code"), out)
+  end
+  cached(id, w, h, out, {Left: 8, Track: track, A: a, B: b, Xa: xa, Xb: xb, Part: got.Value.Part, Text: shown(n.Label)}, u)
+end
+
+defn semSlider(b, x, y, ui, inner)
+  (** A slider's node, Now its value, Min, Max, and Says its text; a range's is a group of two. *)
+  n = b.Node
+  c = b.Cache
+  say = dict.Get("Say", ui)
+  if n.Is == "slider"
+    one = semNode("slider", c.Text, b, x, y, ui)
+    one.Now = c.A
+    one.Min = n.Min
+    one.Max = n.Max
+    one.Says = saidValue(n, c.A)
+    return [one]
+  end
+  kids = []
+  for i in [1, 2]
+    v = if i == 1 c.A else c.B end
+    s = {Id: "$(b.Id)t$i", Role: "slider", Name: "$(c.Text) $(said(say, if i == 1 "minimum" else "maximum" end))", Value: missing,
+      X: x + (c.Xa if i == 1 else c.Xb) - 10, Y: y, W: 20, H: b.H, Focused: ui.Focus == b.Id and c.Part == i, Kids: [],
+      Now: v, Min: if i == 1 n.Min else c.A end, Max: if i == 1 c.B else n.Max end, Says: saidValue(n, v)}
+    if off(n)
+      s.Disabled = true
+    end
+    kids = list.Append(s, kids)
+  end
+  one = semNode("group", c.Text, b, x, y, ui)
+  one.Focused = false
+  one.Kids = kids
+  [one]
+end
+
+defn setPart(n, i, x)
+  (** Sets the value of thumb i of a slider or a range, a range's low never past its high. *)
+  if i == 1
+    hi = if n.Is == "range" nowOf1(n.High) else n.Max end
+    Set(n.Value, snapped(n, list.Min(x, hi)))
+  else
+    Set(n.High, snapped(n, list.Max(x, nowOf1(n.Value))))
+  end
+end
+
+defn valueAt(c, n, x)
+  (** The value under x pixels into a slider's box. *)
+  n.Min + list.Max(0, list.Min(1, (x - c.Left) / list.Max(1, c.Track))) * (n.Max - n.Min)
+end
+
+defn sliderDown(h, e, ui)
+  (** A press on the track: the thumb there (the nearer one of a range), held to drag. *)
+  b = ui.Boxes[h.Id]
+  n = b.Node
+  if off(n)
+    return ui
+  end
+  c = b.Cache
+  i = if n.Is == "range" and math.Abs(h.X - c.Xb) < math.Abs(h.X - c.Xa) or n.Is == "range" and h.X > c.Xb 2 else 1 end
+  if n.Is == "range"
+    Set(n.Part, i)
+  end
+  setPart(n, i, valueAt(c, n, h.X))
+  pressed(h.Id, e, ui, part = i)
+end
+
+defn sliderDrag(d, e, ui)
+  (** The mouse drags a thumb: its value follows. *)
+  b = ui.Boxes[d.Box]
+  p = at(d.Box, ui)
+  setPart(b.Node, d.Part, valueAt(b.Cache, b.Node, e.X - p.X))
+  ui
+end
+
+sliderUp(d, e, ui) = touch(d.Box, ui)   (* The drag of a thumb ends. *)
+
+defn sliderKey(e, ui)
+  (** The keys of a slider in focus move its thumb, of a range the thumb in focus. *)
+  b = ui.Boxes[ui.Focus]
+  n = b.Node
+  c = b.Cache
+  if off(n)
+    return ui
+  end
+  i = c.Part
+  now = if i == 1 c.A else c.B end
+  big = list.Max(n.Step, snapped({Min: 0, Max: n.Max - n.Min, Step: n.Step}, (n.Max - n.Min) / 10))
+  x = if e.Key == "left" or e.Key == "down" now - n.Step
+    else if e.Key == "right" or e.Key == "up" now + n.Step
+    else if e.Key == "pagedown" now - big
+    else if e.Key == "pageup" now + big
+    else if e.Key == "home" n.Min
+    else if e.Key == "end" n.Max
+    else missing end
+  if value.IsMissing(x)
+    return ui
+  end
+  setPart(n, i, x)
+  touch(ui.Focus, ui)
+end
+
+defn sliderTab(back, ui)
+  (** Tab from a range's first thumb goes to its second, Shift+Tab from the second to the first; else missing, and the
+      focus goes on as usual. *)
+  n = ui.Boxes[ui.Focus].Node
+  if n.Is != "range"
+    return missing
+  end
+  i = nowOf(n.Part)
+  if not back and i == 1 or back and i == 2
+    Set(n.Part, if back 1 else 2 end)
+    return touch(ui.Focus, ui)
+  end
+  if not back
+    Set(n.Part, 1)
+  end
+  missing
+end
+
+(* ---- Progress and Spinner *)
+
+defn Progress(v, max = 1, label = "", say = missing, width = missing)
+  (** How far a task is, as a bar: v, a number, a signal or a function of one, from 0 to max; missing while the task
+      can't tell, which a moving stripe shows. label names it for a screen reader; say(x) gives the text a screen reader
+      reads, as "45 %" by default.
+
+        Progress(0.5).Is --> "progress"
+        Progress(missing).Value --> missing *)
+  {Kind: "view", Is: "progress", Value: v, Max: max, Label: label, Say: say, Width: width, Pack: "plus", Kit: plus, Fns: progressFns}
+end
+
+defn Spinner(label = "Loading", size = 16)
+  (** A ring that turns while something loads, size pixels wide: label is what a screen reader says of it. With the
+      system's setting of less motion, it stands still.
+
+        Spinner().Is --> "spinner" *)
+  {Kind: "view", Is: "spinner", Label: label, Size: size, Pack: "plus", Kit: plus, Fns: progressFns}
+end
+
+progressFns() = {Lay: layProgress, Sem: semProgress}   (* The functions of a progress and a spinner. *)
+
+defn layProgress(id, maxW, ui)
+  (** A bar of the part done, or a stripe that moves; a spinner's ring with its turning arc. *)
+  n = ui.Boxes[id].Node
+  if n.Is == "spinner"
+    return laySpinner(id, ui)
+  end
+  got = watched(id, () -> valueOf(n.Value), ui)
+  u = got.Ui
+  t = u.Theme
+  k = dict.Get("Tokens", t)
+  x = got.Value
+  w = list.Min(maxW, if value.IsSome(n.Width) n.Width else maxW end)
+  h = 6
+  rail = if value.IsDict(k) k.InputLine else t.Grid end
+  accent = if value.IsDict(k) k.Primary else t.Accent end
+  out = [rect(0, 0, w, h, rail, 3)]
+  if value.IsNumber(x)
+    f = list.Max(0, list.Min(1, x / list.Max(1e-9, n.Max)))
+    out = list.Append(rect(0, 0, math.Round(w * f), h, accent, 3), out)
+    u.Plus.Anim = dict.Drop(id, u.Plus.Anim)
+  else
+    u = moving(id, u)
+    p = if u.Plus.Still 0.35 else phase(u, 1.6) end
+    sw = math.Round(w * 0.3)
+    sx = math.Round((w + sw) * p) - sw
+    x0 = list.Max(0, sx)
+    x1 = list.Min(w, sx + sw)
+    if x1 > x0
+      out = list.Append(rect(x0, 0, x1 - x0, h, accent, 3), out)
+    end
+  end
+  cached(id, w, h, out, {Text: shown(n.Label), Now: x}, u)
+end
+
+defn laySpinner(id, ui)
+  (** A spinner: a faint ring and an arc of a quarter of it, turned by the clock. *)
+  u = moving(id, ui)
+  n = u.Boxes[id].Node
+  t = u.Theme
+  k = dict.Get("Tokens", t)
+  s = n.Size
+  r = s / 2 - 1.5
+  c = s / 2
+  ring = if value.IsDict(k) k.InputLine else t.Grid end
+  accent = if value.IsDict(k) k.Primary else t.Accent end
+  start = if u.Plus.Still 0 else phase(u, 0.9) * 2 * math.Pi end
+  arc = []
+  full = []
+  for j in 0..24
+    a = j / 24 * 2 * math.Pi
+    full = list.Concat(full, [c + r * math.Cos(a), c + r * math.Sin(a)])
+  end
+  for j in 0..8
+    a = start + j / 8 * math.Pi * 0.6
+    arc = list.Concat(arc, [c + r * math.Cos(a), c + r * math.Sin(a)])
+  end
+  cached(id, s, s, [{Kind: "line", Points: full, Color: ring, Width: 2}, {Kind: "line", Points: arc, Color: accent, Width: 2}], {Text: shown(n.Label)}, u)
+end
+
+defn semProgress(b, x, y, ui, inner)
+  (** A progress bar's node: Now, Min, Max and Says when it can tell, none of them while it can't; a spinner's, a
+      progress bar named by its label, busy. *)
+  n = b.Node
+  one = node("progressbar", b.Cache.Text, b, x, y, ui)
+  if n.Is == "progress" and value.IsNumber(b.Cache.Now)
+    one.Now = b.Cache.Now
+    one.Min = 0
+    one.Max = n.Max
+    one.Says = if value.IsFunction(n.Say) value.Text(n.Say(b.Cache.Now)) else "$(math.Round(100 * b.Cache.Now / list.Max(1e-9, n.Max))) %" end
+  else
+    one.Busy = true
+  end
+  [one]
+end

@@ -1,0 +1,381 @@
+(* web.Upload: files chosen or dropped, and sent to an upload endpoint of a Centauri app (api.Upload), a widget of the
+   kit of plus.ce. Its zone takes files dropped on it and opens the system's dialog of files from a click, Enter or
+   Space; each file then shows in its list with its size, the bar of what was sent, and a button to stop it, to send
+   it again after a failure, or to take it off the list. A cut of the network, an error of the server or a 429 waits
+   and resumes from the bytes the app holds (Idempotency-Key, Upload-Offset), as Centauri's client.Upload does. *)
+use std/dict
+use std/json
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn Upload(url, done = missing, accept = "", multiple = true, most = missing, label = "Drop files here or", button = "Choose files", headers = [],
+  biggest = missing)
+  (** A zone that takes files and sends each to url as soon as it has it: done(file) runs when the app took one,
+      file {Name, Size, Type, Status, Body}, the app's answer (for images.Upload, the JSON of its picture). accept is
+      as an <input type=file> takes it ("image/*", ".pdf,.txt"); multiple, more than one at a time; most, the most
+      files the list holds; biggest, the most bytes of a file (a bigger one is refused here, said in its row).
+      headers go with each request ([[name, value]]): the session's cookie goes by itself. label and button are the
+      zone's words.
+
+        Upload("/api/photos").Is --> "upload" *)
+  {Kind: "control", Is: "upload", Url: url, Done: done, Accept: accept, Multiple: multiple, Most: most, Label: label, Button: button,
+    Headers: headers, Biggest: biggest, Part: Signal(0), Pack: "plus", Kit: plus, Fns: uploadFns}
+end
+
+uploadFns() = {Lay: layUpload, Sem: semUpload, Down: uploadDown, Up: (d, e, ui) -> ui, Key: uploadKey, Hover: uploadHover, From: uploadFrom, Act: uploadAct}   (* The functions of an upload. *)
+
+defn upsOf(id, ui)
+  (** The files of the upload id: {Files, Over}, each file {N, Name, Size, Type, Sent, State, Why, Status, Body}, State
+      "sending", "done", "failed" or "stopped"; Over, whether files are dragged over its zone. *)
+  got = dict.Get(id, dict.GetOr("Ups", dict.Dict(), ui.Plus))
+  if value.IsSome(got) got else {Files: [], Over: false} end
+end
+
+defn withUps(id, s, ui)
+  (** The page with the files of the upload id, drawn again. *)
+  u = ui
+  all = dict.GetOr("Ups", dict.Dict(), u.Plus)
+  all[id] = s
+  u.Plus.Ups = all
+  touch(id, u)
+end
+
+defn sizeText(n)
+  (** A size in bytes as a person reads it: 512 B, 3.4 KB, 12 MB. *)
+  if n < 1024 "$n B" else if n < 1048576 "$(text.Decimals(1, n / 1024)) KB" else if n < 1073741824 "$(text.Decimals(1, n / 1048576)) MB" else "$(text.Decimals(2, n / 1073741824)) GB" end
+end
+
+defn stateText(f, say)
+  (** What a file's row says of it. *)
+  if f.State == "sending"
+    return "$(math.Div(math.Round(100 * f.Sent / list.Max(1, f.Size)), 1)) %"
+  else if f.State == "done"
+    return said(say, "Sent")
+  else if f.State == "stopped"
+    return said(say, "Stopped")
+  end
+  "$(said(say, "Failed")): $(f.Why)"
+end
+
+defn actionOf(f)
+  (** The button of a file's row: stop it while it goes, send it again after a failure or a stop, take it off once
+      sent. [icon, words]. *)
+  if f.State == "sending" ["x", "Stop"] else if f.State == "done" ["trash", "Remove"] else ["refresh-cw", "Send again"] end
+end
+
+defn layUpload(id, maxW, ui)
+  (** The zone (a dashed edge, the accent's while files are dragged over it), its words and its button, then a row a
+      file: its name, its size and state, its bar, its button. Cache keeps the places that the mouse and the keys
+      need. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> {Part: Get(n.Part)}, ui)
+  u = got.Ui
+  t = u.Theme
+  say = dict.Get("Say", u)
+  s = upsOf(id, u)
+  w = maxW
+  size = t.Size
+  lh = lineOf(size, u)
+  r = dict.GetOr("Radius", 4, t)
+  zoneH = 72
+  edge = if s.Over role("Accent", t) else role("Edge", t) end
+  out = [rect(0, 0, w, zoneH, if s.Over role("Soft", t) else role("Paper", t) end, r)]
+  (* the dashed edge: short strokes around the zone *)
+  for x in 0..math.Div(w, 10)
+    out = list.Concat(out, [rect(x * 10, 0, 5, 1, edge), rect(x * 10, zoneH - 1, 5, 1, edge)])
+  end
+  for y in 0..math.Div(zoneH, 10)
+    out = list.Concat(out, [rect(0, y * 10, 1, 5, edge), rect(w - 1, y * 10, 1, 5, edge)])
+  end
+  words1 = shown(n.Label)
+  bw = widthOf(shown(n.Button), size, "strong", u) + 20
+  tw = widthOf(words1, size, "body", u)
+  x0 = math.Div(w - (16 + 8 + tw + 8 + bw), 2)
+  cy = math.Div(zoneH - lh, 2)
+  out = list.Concat(out, [iconItem(x0, math.Div(zoneH - 16, 2), "upload", 16, t.Muted), words(x0 + 24, cy, words1, size, t.Ink)])
+  bx = x0 + 24 + tw + 8
+  by = math.Div(zoneH - 28, 2)
+  lit = u.Hover == id and u.HoverPart == 0
+  out = list.Concat(out, [rect(bx, by, bw, 28, if lit role("Hover", t) else role("Raised", t) end, r), frame(bx, by, bw, 28, role("Edge", t), r),
+    words(bx + 10, by + math.Div(28 - lh, 2), shown(n.Button), size, t.Ink, "strong")])
+  part = got.Value.Part
+  focused = u.Focus == id
+  if focused and u.Ring and part == 0
+    out = list.Concat(out, [moved1(one, bx - 2, by - 2) for one in ringItems(bw + 4, 32, t, r = r)])
+  end
+  spots = [[bx, by, bw, 28]]
+  y = zoneH + 8
+  rowH = lh * 2 + 14
+  for i in 1..value.Len(s.Files)
+    f = s.Files[i]
+    act = actionOf(f)
+    out = list.Append(rect(0, y, w, rowH, role("Panel", t), r), out)
+    out = list.Append(iconItem(10, y + 8, "file-text", 16, t.Muted), out)
+    out = list.Append(words(34, y + 6, f.Name, size, t.Ink, "strong"), out)
+    tone = if f.State == "failed" role("Danger", t) else t.Muted end
+    out = list.Append(words(34, y + 6 + lh, "$(sizeText(f.Size)) · $(stateText(f, say))", size - 1, tone), out)
+    barW = list.Max(40, w - 34 - 48)
+    if f.State == "sending" or f.State == "done"
+      out = list.Concat(out, [rect(34, y + rowH - 6, barW, 3, role("Edge", t), 1), rect(34, y + rowH - 6, math.Round(barW * f.Sent / list.Max(1, f.Size)), 3, if f.State == "done" role("Ok", t) else role("Accent", t) end, 1)])
+    end
+    ax = w - 36
+    ay = y + math.Div(rowH - 28, 2)
+    hot = u.Hover == id and u.HoverPart == i
+    if hot
+      out = list.Append(rect(ax, ay, 28, 28, role("Hover", t), r), out)
+    end
+    out = list.Append(iconItem(ax + 6, ay + 6, act[1], 16, t.Ink), out)
+    if focused and u.Ring and part == i
+      out = list.Concat(out, [moved1(one, ax - 2, ay - 2) for one in ringItems(32, 32, t, r = r)])
+    end
+    spots = list.Append([ax, ay, 28, 28], spots)
+    y += rowH + 4
+  end
+  cached(id, w, y - 4 if value.Len(s.Files) > 0 else zoneH, out, {Spots: spots, Zone: zoneH, Files: s.Files, Text: words1, RowH: rowH}, u)
+end
+
+defn semUpload(b, x, y, ui, inner)
+  (** An upload's nodes: the zone, a group named by its words, with its button; a row a file (its name, its size and
+      state, a progress bar) and its button, named by what it does with which file. *)
+  n = b.Node
+  c = b.Cache
+  say = dict.Get("Say", ui)
+  part = nowOf1(n.Part)
+  focused = ui.Focus == b.Id
+  kids = [{Id: "$(b.Id)p0", Role: "button", Name: "$(c.Text) $(shown(n.Button))", Value: missing, X: x + c.Spots[1][1], Y: y + c.Spots[1][2],
+    W: c.Spots[1][3], H: c.Spots[1][4], Focused: focused and part == 0, Kids: [], Popup: "dialog"}]
+  ry = c.Zone + 8
+  for i in 1..value.Len(c.Files)
+    f = c.Files[i]
+    act = actionOf(f)
+    bar = {Id: "$(b.Id)f$i", Role: "progressbar", Name: "$(f.Name), $(sizeText(f.Size))", Value: missing, X: x, Y: y + ry, W: b.W - 40, H: c.RowH, Focused: false,
+      Kids: [], Now: f.Sent, Min: 0, Max: f.Size, Says: stateText(f, say)}
+    s = c.Spots[i + 1]
+    kids = list.Concat(kids, [bar, {Id: "$(b.Id)p$i", Role: "button", Name: "$(said(say, act[2])) $(f.Name)", Value: missing, X: x + s[1], Y: y + s[2], W: s[3], H: s[4],
+      Focused: focused and part == i, Kids: []}])
+    ry += c.RowH + 4
+  end
+  one = node("group", c.Text, b, x, y, ui)
+  one.Focused = false
+  one.Kids = kids
+  [one]
+end
+
+defn partAt(c, x, y)
+  (** The button at x, y in an upload: 0 the zone's, i the file i's, or missing. *)
+  for i in 1..value.Len(c.Spots)
+    s = c.Spots[i]
+    return i - 1 if x >= s[1] and x < s[1] + s[3] and y >= s[2] and y < s[2] + s[4]
+  end
+  missing
+end
+
+defn uploadHover(h, ui)
+  (** The button under the mouse is lit; the zone takes a press anywhere. *)
+  c = ui.Boxes[h.Id].Cache
+  p = partAt(c, h.X, h.Y)
+  {Id: h.Id, Part: p, Cursor: if value.IsSome(p) or h.Y < c.Zone "pointer" else "default" end}
+end
+
+defn uploadDown(h, e, ui)
+  (** A press on the zone opens the dialog of files; on a file's button, it does what the button says. *)
+  c = ui.Boxes[h.Id].Cache
+  p = partAt(c, h.X, h.Y)
+  u = focus(h.Id, ui)
+  if value.IsSome(p) and p > 0
+    Set(u.Boxes[h.Id].Node.Part, p)
+    return acted(h.Id, p, u)
+  end
+  if h.Y < c.Zone
+    Set(u.Boxes[h.Id].Node.Part, 0)
+    return acted(h.Id, 0, u)
+  end
+  u
+end
+
+defn uploadKey(e, ui)
+  (** Enter or Space does what the button in focus says; Up and Down move between the zone's button and the files'. *)
+  id = ui.Focus
+  n = ui.Boxes[id].Node
+  m = value.Len(upsOf(id, ui).Files)
+  p = list.Min(nowOf1(n.Part), m)
+  if e.Key == "enter" or e.Key == "space"
+    return acted(id, p, ui)
+  else if e.Key == "down" or e.Key == "up"
+    Set(n.Part, math.Mod(p + (1 if e.Key == "down" else m) , m + 1))
+    return touch(id, ui)
+  end
+  ui
+end
+
+defn uploadAct(id, ui, part = missing)
+  (** A screen reader's click on a button of the upload ("12p3"). *)
+  p = if value.IsSome(part) text.Number(text.Replace("p", "", text.Str(part))) else 0 end
+  acted(id, if value.IsNumber(p) p else 0 end, ui)
+end
+
+defn acted(id, p, ui)
+  (** The button p of the upload id pressed: 0 opens the dialog of files; a file's stops it, sends it again or takes
+      it off. *)
+  n = ui.Boxes[id].Node
+  if p == 0
+    if inBrowser(ui)
+      _ = callJs("Choose", [id, n.Accept, n.Multiple])
+    end
+    return ui
+  end
+  s = upsOf(id, ui)
+  if p > value.Len(s.Files)
+    return ui
+  end
+  f = s.Files[p]
+  if f.State == "sending"
+    if inBrowser(ui)
+      _ = callJs("Cancel", [f.N])
+    end
+    f.State = "stopped"
+    s.Files[p] = f
+    return withUps(id, s, ui)
+  else if f.State == "done"
+    if inBrowser(ui)
+      _ = callJs("Forget", [f.N])
+    end
+    s.Files = list.Concat(list.Take(p - 1, s.Files), list.Skip(p, s.Files))
+    Set(n.Part, list.Min(p, value.Len(s.Files)))
+    return withUps(id, s, ui)
+  end
+  upSent(id, f, p, s, ui)
+end
+
+defn upSent(id, f, p, s, ui)
+  (** The file f, the p-th of the upload id, sent (again) from its start. *)
+  n = ui.Boxes[id].Node
+  one = f
+  if value.IsSome(n.Biggest) and f.Size > n.Biggest
+    one.State = "failed"
+    one.Why = "$(said(dict.Get("Say", ui), "bigger than")) $(sizeText(n.Biggest))"
+  else
+    one.State = "sending"
+    one.Sent = 0
+    if inBrowser(ui)
+      _ = callJs("Send", [id, f.N, n.Url, json.Text(n.Headers)])
+    end
+  end
+  out = s
+  out.Files[p] = one
+  withUps(id, out, ui)
+end
+
+defn uploadFrom(m, ui)
+  (** What web/plus.js tells of an upload: ["files", id, list] or ["dropped", id, x, y, list] the files had, each
+      [n, name, size, type]; ["over", id, x, y] files dragged over it; ["progress", id, n, sent, total]; ["done", id,
+      n, status, body]; ["failed", id, n, status, why]. *)
+  id = boxOfNode(m[2])[1]
+  n = ui.Boxes[id].Node
+  s = upsOf(id, ui)
+  k = m[1]
+  if k == "over"
+    s.Over = m[3] >= 0
+    return withUps(id, s, ui)
+  end
+  if k == "files" or k == "dropped"
+    given = if k == "files" m[3] else m[5] end
+    took = if n.Multiple given else list.Take(1, given) end
+    s.Over = false
+    u = ui
+    for g in took
+      full = value.IsSome(n.Most) and value.Len(s.Files) >= n.Most
+      gone = if full indexWhere(f -> f.State == "done", s.Files) else missing end
+      if full and value.IsMissing(gone)
+        (* the list is full of files not yet sent: this one is not taken *)
+        if inBrowser(u)
+          _ = callJs("Forget", [g[1]])
+        end
+      else
+        if full
+          (* the list is full: the oldest file sent leaves it *)
+          s.Files = list.Concat(list.Take(gone - 1, s.Files), list.Skip(gone, s.Files))
+        end
+        s.Files = list.Append({N: g[1], Name: g[2], Size: g[3], Type: g[4], Sent: 0, State: "waiting", Why: "", Status: 0, Body: ""}, s.Files)
+        u = upSent(id, s.Files[value.Len(s.Files)], value.Len(s.Files), s, u)
+        s = upsOf(id, u)
+      end
+    end
+    return u
+  end
+  i = indexWhere(f -> f.N == m[3], s.Files)
+  if value.IsMissing(i)
+    return ui
+  end
+  f = s.Files[i]
+  if k == "progress" and f.State == "sending"
+    f.Sent = m[4]
+  else if k == "done"
+    f.State = "done"
+    f.Sent = f.Size
+    f.Status = m[4]
+    f.Body = m[5]
+    if value.IsFunction(n.Done)
+      n.Done({Name: f.Name, Size: f.Size, Type: f.Type, Status: f.Status, Body: f.Body})
+    end
+  else if k == "failed" and f.State == "sending"
+    f.State = "failed"
+    f.Status = m[4]
+    f.Why = if m[4] > 0 "HTTP $(m[4])" else value.Text(m[5]) end
+  end
+  s.Files[i] = f
+  withUps(id, s, ui)
+end
+
+defn dropOn(m, ui)
+  (** Files dragged over the page or dropped on it, at m[3], m[4] of the window (-1 when they left it): the upload
+      under them lights its zone and takes those dropped; the zones they left go plain; files dropped elsewhere are
+      forgotten. *)
+  h = if m[3] >= 0 hit(m[3], m[4], ui) else missing end
+  id = if value.IsSome(h) uploadAbove(h.Id, ui) else missing end
+  u = ui
+  for k in dict.Keys(dict.GetOr("Ups", dict.Dict(), u.Plus))
+    if k != id and k in u.Boxes and upsOf(k, u).Over
+      s = upsOf(k, u)
+      s.Over = false
+      u = withUps(k, s, u)
+    end
+  end
+  if value.IsMissing(id)
+    if m[1] == "dropped" and inBrowser(u)
+      for g in m[5]
+        _ = callJs("Forget", [g[1]])
+      end
+    end
+    return u
+  end
+  if m[1] == "over" and upsOf(id, u).Over
+    return u
+  end
+  uploadFrom(list.Concat([m[1], id], list.Skip(2, m)), u)
+end
+
+defn uploadAbove(id, ui)
+  (** The upload that holds the box id, or is it; missing when none does. *)
+  k = id
+  while k != 0 and k in ui.Boxes
+    if dict.Get("Is", ui.Boxes[k].Node) == "upload"
+      return k
+    end
+    k = ui.Boxes[k].Parent
+  end
+  missing
+end
+
+defn fileOn(m, ui)
+  (** What web/plus.js tells of the file m[3] as it goes ("progress", "done", "failed"), to the upload that holds it,
+      whichever it is: a file's number is its own in the page. *)
+  for id in dict.Keys(dict.GetOr("Ups", dict.Dict(), ui.Plus))
+    if id in ui.Boxes and value.IsSome(indexWhere(f -> f.N == m[3], upsOf(id, ui).Files))
+      return uploadFrom(list.Concat([m[1], id], list.Skip(2, m)), ui)
+    end
+  end
+  ui
+end

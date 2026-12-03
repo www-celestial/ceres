@@ -1,0 +1,234 @@
+(* web.Selectable: texts that the mouse chooses and Ctrl+C copies, as on a page of the web, a widget of the kit of
+   plus.ce. Its texts are those its widgets draw, read in the order of their lines (top to bottom, then left to right),
+   whatever widget drew them: a title, a paragraph, the cells of a table. The choice runs from one letter to another
+   across them; it shows in the color of the choice over the letters. *)
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn Selectable(item)
+  (** item, its texts chosen by the mouse: a press and a drag chooses from one letter to another across all of them in
+      the order they are read; a double click chooses a word, a triple click a line; Shift and a press stretch the
+      choice. While it holds the focus, Ctrl+C copies the texts chosen (a tab between two on the same line, a new line
+      between lines), Ctrl+A chooses all of them, Escape none. A widget in it (a button, a field) keeps its own mouse.
+
+        Selectable(Text("Invoice 42")).Is --> "selectable" *)
+  {Kind: "area", Is: "selectable", Kids: [item], Pack: "plus", Kit: plus, Fns: selFns}
+end
+
+selFns() = {Lay: laySel, Sem: semArea, Down: selDown, Drag: selDrag, Up: (d, e, ui) -> ui, Key: selKey, Tabs: (id, ui) -> false,
+  Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "text"}}   (* The functions of a region of texts to choose. *)
+
+defn laySel(id, maxW, ui)
+  (** The region: its widgets one under the other; its texts, kept in Cache.Runs in the order they are read; the
+      texts chosen, lit in the color of the choice. *)
+  u = ui
+  b = u.Boxes[id]
+  y = 0
+  w = 0
+  for c in b.Kids
+    u = layout(c, maxW, true, u)
+    u = place(c, 0, y, u)
+    y += u.Boxes[c].H
+    w = list.Max(w, u.Boxes[c].W)
+  end
+  kids = kidGroups(u.Boxes[id], u)
+  found = list.SortBy(r -> r.Y * 100000 + r.X, runsOf(kids, 0, 0, u))
+  runs = [r for r in found if r.Text != ""]
+  sel = dict.Get("Sel", u.Plus)
+  lit = if value.IsSome(sel) and sel.Box == id litItems(runs, sel, u) else [] end
+  boxed(id, w, y, list.Concat(kids, lit), {Runs: runs}, u)
+end
+
+defn runsOf(items, x, y, ui)
+  (** The texts among items moved by x, y, and among those of their groups: [{X, Y, W, H, Text, Size, Font}]. *)
+  out = []
+  for one in items
+    k = dict.Get("Kind", one)
+    if k == "text" and dict.GetOr("Font", "body", one) != "icon" and dict.GetOr("Angle", 0, one) == 0
+      font = dict.GetOr("Font", "body", one)
+      out = list.Append({X: x + one.X, Y: y + one.Y, W: widthOf(one.Text, one.Size, font, ui), H: lineOf(one.Size, ui), Text: one.Text, Size: one.Size, Font: font}, out)
+    else if k == "group"
+      out = list.Concat(out, runsOf(one.Items, x + one.X, y + one.Y, ui))
+    end
+  end
+  out
+end
+
+defn letterAt(r, x, ui)
+  (** The place between two letters of the run r nearest x: 0 before its first, its length after its last. *)
+  n = value.Len(r.Text)
+  if x <= r.X
+    return 0
+  end
+  if x >= r.X + r.W
+    return n
+  end
+  lo = 0
+  hi = n
+  while hi - lo > 1
+    mid = math.Div(lo + hi, 2)
+    if r.X + widthOf(text.Slice(1, mid, r.Text), r.Size, r.Font, ui) <= x
+      lo = mid
+    else
+      hi = mid
+    end
+  end
+  a = r.X + widthOf(text.Slice(1, lo, r.Text), r.Size, r.Font, ui)
+  b = r.X + widthOf(text.Slice(1, hi, r.Text), r.Size, r.Font, ui)
+  if x - a <= b - x lo else hi end
+end
+
+defn selSpot(runs, x, y, ui)
+  (** The place in the texts nearest x, y of the region: [run, letter]; on a line, its run under x or the nearest;
+      above the first line, the start; under the last, the end. *)
+  if value.IsEmpty(runs)
+    return [1, 0]
+  end
+  best = 0
+  far = 1000000000
+  for i in 1..value.Len(runs)
+    r = runs[i]
+    dy = if y < r.Y r.Y - y else if y >= r.Y + r.H y - r.Y - r.H + 1 else 0 end
+    dx = if x < r.X r.X - x else if x > r.X + r.W x - r.X - r.W else 0 end
+    d = dy * 10000 + dx
+    if d < far
+      far = d
+      best = i
+    end
+  end
+  [best, letterAt(runs[best], x, ui)]
+end
+
+before(a, b) = a[1] < b[1] or a[1] == b[1] and a[2] < b[2]   (* Is the place a before the place b? *)
+
+defn ordered(sel)
+  (** The two ends of a choice, the first first. *)
+  if before(sel.To, sel.From) [sel.To, sel.From] else [sel.From, sel.To] end
+end
+
+defn litItems(runs, sel, ui)
+  (** A rectangle in the color of the choice, three quarters see-through, over the letters chosen of each run. *)
+  ends = ordered(sel)
+  a = ends[1]
+  b = ends[2]
+  t = ui.Theme
+  out = []
+  for i in a[1]..b[1]
+    if i >= 1 and i <= value.Len(runs)
+      r = runs[i]
+      k0 = if i == a[1] a[2] else 0 end
+      k1 = if i == b[1] b[2] else value.Len(r.Text) end
+      if k1 > k0
+        x0 = r.X + widthOf(text.Slice(1, k0, r.Text), r.Size, r.Font, ui)
+        x1 = r.X + widthOf(text.Slice(1, k1, r.Text), r.Size, r.Font, ui)
+        out = list.Append({Kind: "rect", X: x0, Y: r.Y, W: x1 - x0, H: r.H, Color: role("Accent", t), Radius: 0, Alpha: 80}, out)
+      end
+    end
+  end
+  out
+end
+
+defn chosenText(runs, sel)
+  (** The texts chosen: a tab between two runs on the same line, a new line between two lines. *)
+  ends = ordered(sel)
+  a = ends[1]
+  b = ends[2]
+  out = ""
+  for i in a[1]..b[1]
+    if i >= 1 and i <= value.Len(runs)
+      r = runs[i]
+      k0 = if i == a[1] a[2] else 0 end
+      k1 = if i == b[1] b[2] else value.Len(r.Text) end
+      if i > a[1]
+        out = out + (if math.Abs(r.Y - runs[i - 1].Y) < 2 "\t" else "\n" end)
+      end
+      out = out + text.Slice(k0 + 1, k1, r.Text)
+    end
+  end
+  out
+end
+
+defn wordAround(r, k)
+  (** The word of the run r around the place k: [start, end], letters that are not spaces. *)
+  n = value.Len(r.Text)
+  a = k
+  while a > 0 and text.Slice(a, a, r.Text) != " "
+    a -= 1
+  end
+  b = k
+  while b < n and text.Slice(b + 1, b + 1, r.Text) != " "
+    b += 1
+  end
+  [a, b]
+end
+
+defn withSel(id, sel, ui)
+  (** The page with the choice sel in the region id, drawn again. *)
+  u = ui
+  u.Plus.Sel = sel
+  touch(id, u)
+end
+
+defn selCleared(ui)
+  (** The page with no texts chosen. *)
+  s = ui.Plus.Sel
+  u = ui
+  u.Plus.Sel = missing
+  if s.Box in u.Boxes touch(s.Box, u) else u end
+end
+
+defn selDown(h, e, ui)
+  (** A press in the region: one starts a choice where it is (or stretches the one there with Shift), two choose a
+      word, three a line. *)
+  id = h.Id
+  runs = ui.Boxes[id].Cache.Runs
+  spot = selSpot(runs, h.X, h.Y, ui)
+  old = dict.Get("Sel", ui.Plus)
+  u = pressed(id, e, ui)
+  n = u.Drag.Clicks
+  if dict.GetOr("Shift", false, e) and value.IsSome(old) and old.Box == id
+    return withSel(id, {Box: id, From: old.From, To: spot}, u)
+  end
+  if n == 2 and not value.IsEmpty(runs)
+    w = wordAround(runs[spot[1]], spot[2])
+    return withSel(id, {Box: id, From: [spot[1], w[1]], To: [spot[1], w[2]]}, u)
+  end
+  if n >= 3 and not value.IsEmpty(runs)
+    return withSel(id, {Box: id, From: [spot[1], 0], To: [spot[1], value.Len(runs[spot[1]].Text)]}, u)
+  end
+  withSel(id, {Box: id, From: spot, To: spot}, u)
+end
+
+defn selDrag(d, e, ui)
+  (** The mouse held moves: the choice runs from where the press started to the letter under it. *)
+  id = d.Box
+  sel = dict.Get("Sel", ui.Plus)
+  if value.IsMissing(sel) or sel.Box != id or d.Clicks > 1
+    return ui
+  end
+  p = at(id, ui)
+  spot = selSpot(ui.Boxes[id].Cache.Runs, e.X - p.X, e.Y - p.Y, ui)
+  if value.Equal(spot, sel.To)
+    return ui
+  end
+  withSel(id, {Box: id, From: sel.From, To: spot}, ui)
+end
+
+defn selKey(e, ui)
+  (** Ctrl+C copies the texts chosen, Ctrl+A chooses them all, Escape none. *)
+  id = ui.Focus
+  runs = ui.Boxes[id].Cache.Runs
+  sel = dict.Get("Sel", ui.Plus)
+  ctrl = dict.GetOr("Ctrl", false, e)
+  if ctrl and e.Key == "c" and value.IsSome(sel) and sel.Box == id
+    return clip(chosenText(runs, sel), ui)
+  else if ctrl and e.Key == "a" and not value.IsEmpty(runs)
+    return withSel(id, {Box: id, From: [1, 0], To: [value.Len(runs), value.Len(runs[value.Len(runs)].Text)]}, ui)
+  else if e.Key == "escape" and value.IsSome(sel)
+    return selCleared(ui)
+  end
+  ui
+end

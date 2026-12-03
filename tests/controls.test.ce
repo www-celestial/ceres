@@ -1,0 +1,95 @@
+(* The controls of the kit on the headless back-end: a checkbox, a switch, a radio group, a slider, a range, a progress
+   and a spinner, from the mouse and from the keyboard, with what a screen reader is told of them. *)
+use src/web
+use src/headless
+use std/io
+use std/list
+use std/text
+use std/value
+
+defn formPage(s)
+  p -> web.Stack([web.Checkbox(s.Remember, "Remember me", note = "On this computer only"), web.Switch(s.Dark, "Dark mode"),
+    web.Checkbox(s.All, "All rows"), web.Checkbox(s.Off, "Locked", disabled = true),
+    web.RadioGroup(s.Size, ["S", "M", "L"], o -> o, o -> "Size $o", name = "Size"),
+    web.Slider(s.Volume, min = 0, max = 10, label = "Volume"), web.Range(s.Low, s.High, min = 0, max = 100, step = 5, label = "Price"),
+    web.Progress(0.25, label = "Upload"), web.Progress(missing, label = "Sync"), web.Spinner(label = "Loading")], pad = 10)
+end
+
+defn state()
+  {Remember: web.Signal(false), Dark: web.Signal(true), All: web.Signal("mixed"), Off: web.Signal(false), Size: web.Signal("M"), Volume: web.Signal(5),
+    Low: web.Signal(20), High: web.Signal(80)}
+end
+
+defn isEachControlToldToAScreenReader()
+  s = state()
+  p = headless.Open(web.App([web.Route("/", formPage(s))]), width = 600, height = 700)
+  tree = headless.Tree(p)
+  wanted = ["checkbox \"Remember me\"", "switch \"Dark mode\"", "radiogroup \"Size\"", "radio \"Size M\"", "slider \"Volume\"", "slider \"Price minimum\"",
+    "slider \"Price maximum\"", "progressbar \"Upload\"", "progressbar \"Sync\"", "progressbar \"Loading\""]
+  got = [w for w in wanted if not text.Contains(w, tree)]
+  if not value.IsEmpty(got)
+    io.Print(tree)
+    io.Print(text.Join(", ", got))
+  end
+  value.IsEmpty(got)
+end
+
+defn isACheckboxTurnedByMouseAndSpace()
+  s = state()
+  p = headless.Open(web.App([web.Route("/", formPage(s))]), width = 600, height = 700)
+  p = headless.ClickOn("Remember me", p)
+  first = web.Get(s.Remember)
+  p = headless.Press("space", p)
+  second = web.Get(s.Remember)
+  p = headless.ClickOn("All rows", p)
+  mixed = web.Get(s.All)
+  p = headless.ClickOn("Locked", p)
+  list.All([first == true, second == false, mixed == true, web.Get(s.Off) == false])
+end
+
+defn isARadioChosenByArrows()
+  s = state()
+  p = headless.Open(web.App([web.Route("/", formPage(s))]), width = 600, height = 700)
+  p = headless.ClickOn("Size S", p)
+  a = web.Get(s.Size)
+  p = headless.Press("down", p)
+  b = web.Get(s.Size)
+  p = headless.Press("up", p)
+  p = headless.Press("up", p)
+  c = web.Get(s.Size)
+  list.All([a == "S", b == "M", c == "L"])
+end
+
+defn isASliderMovedByKeys()
+  s = state()
+  p = headless.Open(web.App([web.Route("/", formPage(s))]), width = 600, height = 700)
+  p = headless.ClickOn("Volume", p)
+  v0 = web.Get(s.Volume)
+  p = headless.Press("right", p)
+  v1 = web.Get(s.Volume)
+  p = headless.Press("end", p)
+  v2 = web.Get(s.Volume)
+  p = headless.Press("home", p)
+  list.All([v1 == v0 + 1, v2 == 10, web.Get(s.Volume) == 0])
+end
+
+defn isARangeKeptInOrder()
+  s = state()
+  p = headless.Open(web.App([web.Route("/", formPage(s))]), width = 600, height = 700)
+  p = headless.ClickOn("Volume", p)
+  p = headless.Press("tab", p)
+  p = headless.Press("end", p)
+  low = web.Get(s.Low)
+  p = headless.Press("tab", p)
+  p = headless.Press("home", p)
+  list.All([low == 80, web.Get(s.High) == 80])
+end
+
+defn isTheSpinnerTurning()
+  s = state()
+  p = headless.Open(web.App([web.Route("/", formPage(s))]), width = 600, height = 700)
+  a = headless.Draw(p)
+  p = headless.Pass(0.2, p)
+  b = headless.Draw(p)
+  a != b and value.IsSome(p.Due)
+end

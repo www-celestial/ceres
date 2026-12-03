@@ -18,6 +18,7 @@ use std/js
 use std/json
 use std/list
 use std/result
+use std/sys
 use std/value
 
 defn Measure()
@@ -43,7 +44,7 @@ defn Run(app, origin = missing, path = missing)
   first = if value.IsMissing(path) page[4] else path end
   ui = web.Start(app, page[1], page[2], Measure(), origin = if value.IsMissing(origin) page[3] else origin end,
     path = first, wake = events, net = net, dark = dark, store = Store(),
-    clip = {Put: route -> js.Call("../../web/ceres.js", "Copy", [route])}, telemetry = told)
+    clip = {Put: route -> js.Call("../../web/ceres.js", "Copy", [route])}, telemetry = told, host = "browser")
   fiber.Spawn(() -> Telemetry(told, app, first))   (* waits for the app's settings, and does nothing unless they ask *)
   shown = first
   check = value.Len(page) >= 5 and page[5] == true
@@ -60,12 +61,14 @@ defn Run(app, origin = missing, path = missing)
       js.Call("../../web/ceres.js", "Wake", [])
       asked = true
     end
-    got = fiber.Receive(events)
-    if result.IsErr(got)
+    (* a timer of the page (a tip shown after a pause, a spinner's next step) wakes the loop when it is due *)
+    got = if value.IsMissing(ui.Due) fiber.Receive(events) else fiber.Receive(events, timeout = list.Max(0, ui.Due - sys.Now())) end
+    if result.IsErr(got) and got.Error.Kind != "timeout"
       return missing
     end
     frame = false
-    for x in list.Prepend(got.Value, drain(events))
+    came = if result.IsOk(got) list.Prepend(got.Value, drain(events)) else drain(events) end
+    for x in came
       if not value.IsText(x)
         if x[1] == "nav"
           synced = x[2]
@@ -133,6 +136,8 @@ defn event(x)
     {Kind: k, Dark: x[2] == true}
   else if k == "nav"
     {Kind: k, Path: x[2]}
+  else if k == "told"
+    {Kind: k, Message: x[2]}
   else
     {Kind: k, Width: x[2], Height: x[3]}
   end

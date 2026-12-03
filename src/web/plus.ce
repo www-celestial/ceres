@@ -1,0 +1,892 @@
+(* The kit of the controls, the dialogs, the menus, the tips and the views that a web app needs beside the plain
+   widgets: web.Checkbox, web.RadioGroup, web.Switch, web.Slider, web.Range, web.Progress, web.Spinner, web.TextArea,
+   web.Dialog, web.Menu, web.ContextMenu, web.Tooltip, web.Grid, web.Image, web.Upload and web.Selectable. Each of them
+   carries plus, the kit, and the functions of its own kind (Fns): a page takes the kit as it mounts the first of them,
+   and the functions of a kind as it lays out the first widget of that kind. So a page that makes none of them holds
+   none of their code, and one that makes a checkbox holds a checkbox's code, not a grid's: the build of WebAssembly
+   links only what a page can reach.
+
+   Three kinds of boxes: "control", a widget that takes the mouse and the keys; "view", one that only shows (a progress,
+   a picture, the place of a dialog in the page); "area", one that holds others (a region whose text can be selected,
+   the trigger of a tip, the region of a context menu). A layer is a box over the page, of the kind "layer", whose
+   parent is 0: a dialog with its content, a menu, a tip. Its X and Y are those of the page (the window's plus the
+   page's scroll), as for any box, so web.at gives its place in the window.
+
+   ui.Plus keeps what the kit needs in a page: {Fns, Layers, Want, Timers, Anim, Clicks, Link, Still, Tip}: the
+   functions of each kind laid out so far, the layers from the bottom up, what the dialogs in the page want (open or
+   not), the timers by name ({At, Fn}), the boxes that move (a spinner), the last presses of the mouse (a double
+   click), the link to web/plus.js in a browser, whether the system asks for less motion, and the state of the tip. *)
+use std/dict
+use std/fiber
+use std/js
+use std/json
+use std/list
+use std/math
+use std/sys
+use std/text
+use std/value
+
+defn plus()
+  (** The functions of the kit, as the page calls them. *)
+  {Packs: {plus: true}, Join: joinPlus, Lay: layPlus, Sem: semPlus, Patch: patchPlus, Down: downPlus, Key: keyPlus, Typed: typedPlus,
+    Hover: hoverPlus, Wheel: wheelPlus, Drag: dragPlus, Up: upPlus, Modal: modalPlus, Hit: hitPlus, Turn: turnPlus, Layered: layeredPlus, Told: fromJs,
+    LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes, Tabs: tabsPlus, Reveal: revealPlus, Fold: u -> false,
+    Pane: (back, u) -> missing, Popup: u -> [], Drop: u -> []}
+end
+
+ours(k) = k == "control" or k == "view" or k == "area" or k == "layer"   (* Is a box of this kind one of the kit's? *)
+
+defn joinPlus(other)
+  (** The kit's functions joined to another kit's, a desktop tool's: each widget is handled by its own kit's. *)
+  {Packs: {plus: true, desk: true}, Join: joinPlus,
+    Lay: (id, w, ui) -> if ours(ui.Boxes[id].Node.Kind) layPlus(id, w, ui) else other.Lay(id, w, ui) end,
+    Sem: (b, x, y, ui, inner) -> if ours(b.Node.Kind) semPlus(b, x, y, ui, inner) else other.Sem(b, x, y, ui, inner) end,
+    Patch: (id, at, since, ui) -> if ours(ui.Boxes[id].Node.Kind) patchPlus(id, at, since, ui) else other.Patch(id, at, since, ui) end,
+    Down: (h, e, u) -> if ours(u.Boxes[h.Id].Node.Kind) downPlus(h, e, u) else other.Down(h, e, u) end,
+    Key: (e, u) -> if ours(u.Boxes[u.Focus].Node.Kind) keyPlus(e, u) else other.Key(e, u) end,
+    Typed: typedPlus,
+    Hover: (h, ui) -> if ours(ui.Boxes[h.Id].Node.Kind) hoverPlus(h, ui) else other.Hover(h, ui) end,
+    Wheel: (id, by, ui) -> if ours(ui.Boxes[id].Node.Kind) wheelPlus(id, by, ui) else other.Wheel(id, by, ui) end,
+    Drag: (d, e, ui) -> if d.Kind == "plus" dragPlus(d, e, ui) else other.Drag(d, e, ui) end,
+    Up: (d, e, ui) -> if d.Kind == "plus" upPlus(d, e, ui) else other.Up(d, e, ui) end,
+    Modal: defn (e, u)
+      m = modalPlus(e, u)
+      if value.IsSome(m) or e.Kind == "mouse" and e.Action != "down" or value.IsMissing(dict.Get("Modal", other))
+        return m
+      end
+      other.Modal(e, u)
+    end,
+    Hit: hitPlus, Turn: turnPlus, Layered: layeredPlus, Told: fromJs, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes, Tabs: tabsPlus,
+    Reveal: (id, u) -> revealPlus(id, other.Reveal(id, u)), Fold: other.Fold, Pane: other.Pane, Popup: other.Popup, Drop: other.Drop,
+    Mounted: other.Mounted}
+end
+
+(* ---- The state of the kit in a page *)
+
+defn plusOf(ui)
+  (** The page with the kit's state, made at the first widget of the kit laid out. In a browser the kit links to
+      web/plus.js, the glue of its widgets, which the build puts beside the page only when one is in it. *)
+  if value.IsSome(ui.Plus)
+    return ui
+  end
+  u = ui
+  link = missing
+  still = false
+  if dict.Get("Host", u) == "browser"
+    got = js.Call("../../web/plus.js", "Link", [])
+    still = value.IsArray(got) and got[1] == true
+    link = {On: true}
+  end
+  u.Plus = {Fns: dict.Dict(), Layers: [], Want: dict.Dict(), Timers: dict.Dict(), Anim: dict.Dict(), Clicks: {At: -10, X: -100, Y: -100, N: 0, Box: 0},
+    Link: link, Still: still or dict.GetOr("Motion", true, u.Theme) == false, Tip: missing, Seq: 0}
+  u
+end
+
+inBrowser(ui) = value.IsSome(ui.Plus) and value.IsSome(ui.Plus.Link)   (* Does the page run in a browser, with web/plus.js? *)
+
+defn callJs(name, args)
+  (** A function of web/plus.js, the glue of the kit in a browser. *)
+  js.Call("../../web/plus.js", name, args)
+end
+
+clock(ui) = if value.IsSome(ui.Now) ui.Now else sys.Now() end   (* The page's clock, in seconds: the system's, or a test's. *)
+
+defn fnsOf(n, ui)
+  (** The functions of a widget of the kit, made once a page for each kind: those its node gives. *)
+  got = if value.IsSome(ui.Plus) dict.Get(n.Is, ui.Plus.Fns) else missing end
+  if value.IsSome(got) got else n.Fns() end
+end
+
+defn hook(n, name, ui)
+  (** One function of a widget's kind, or missing when its kind has none. *)
+  dict.Get(name, fnsOf(n, ui))
+end
+
+defn later(key, after, f, ui)
+  (** The page with a timer: f(ui) runs once, after seconds, at the first turn past it; a timer of the same key is
+      replaced. *)
+  u = ui
+  u.Plus.Timers[key] = {At: clock(u) + after, Fn: f}
+  due(u)
+end
+
+defn cancel(key, ui)
+  (** The page without the timer key. *)
+  if not (key in ui.Plus.Timers)
+    return ui
+  end
+  u = ui
+  u.Plus.Timers = dict.Drop(key, u.Plus.Timers)
+  due(u)
+end
+
+defn due(ui)
+  (** The page with Due, the time of its next timer, which the back-end waits for, or missing. *)
+  u = ui
+  at = missing
+  for k in dict.Keys(u.Plus.Timers)
+    t = u.Plus.Timers[k]
+    if value.IsMissing(at) or t.At < at
+      at = t.At
+    end
+  end
+  u.Due = at
+  u
+end
+
+(* ---- The dispatch to each kind *)
+
+defn layPlus(id, maxW, ui)
+  (** Lays out a box of the kit: its kind's Lay, its functions taken by the page the first time. *)
+  u = plusOf(ui)
+  n = u.Boxes[id].Node
+  if not (n.Is in u.Plus.Fns)
+    u.Plus.Fns[n.Is] = n.Fns()
+  end
+  u.Plus.Fns[n.Is].Lay(id, maxW, u)
+end
+
+defn semPlus(b, x, y, ui, inner)
+  (** The semantic nodes of a box of the kit at x, y: its kind's Sem, or for one without, those of its children. *)
+  f = hook(b.Node, "Sem", ui)
+  if value.IsMissing(f) inner else f(b, x, y, ui, inner) end
+end
+
+defn downPlus(h, e, ui)
+  (** A press on a box of the kit. *)
+  f = hook(ui.Boxes[h.Id].Node, "Down", ui)
+  if value.IsMissing(f) ui else f(h, e, ui) end
+end
+
+defn keyPlus(e, ui)
+  (** A key for the box of the kit in focus. *)
+  n = ui.Boxes[ui.Focus].Node
+  if not ours(n.Kind)
+    return ui
+  end
+  f = hook(n, "Key", ui)
+  if value.IsMissing(f) ui else f(e, ui) end
+end
+
+defn typedPlus(words, ui)
+  (** A text typed while a box of the kit has the focus. *)
+  n = ui.Boxes[ui.Focus].Node
+  f = if ours(n.Kind) hook(n, "Typed", ui) else missing end
+  if value.IsMissing(f) ui else f(words, ui) end
+end
+
+defn hoverPlus(h, ui)
+  (** What the mouse is over in a box of the kit: {Id, Part, Cursor}; a table's row in a page of this kit alone. *)
+  n = ui.Boxes[h.Id].Node
+  if not ours(n.Kind)
+    return if n.Kind == "table" and value.IsSome(dict.Get("Tokens", ui.Theme)) hoverRow(h, ui) else {Id: 0, Part: missing, Cursor: "default"} end
+  end
+  f = hook(n, "Hover", ui)
+  if value.IsMissing(f) {Id: 0, Part: missing, Cursor: "default"} else f(h, ui) end
+end
+
+defn wheelPlus(id, by, ui)
+  (** The wheel over a box of the kit: whether it took it (a grid, a text area, a dialog that scrolls). *)
+  k = id
+  while k != 0 and k in ui.Boxes
+    n = ui.Boxes[k].Node
+    if ours(n.Kind)
+      f = hook(n, "Wheel", ui)
+      if value.IsSome(f) and f(k, by, ui)
+        return true
+      end
+    end
+    k = ui.Boxes[k].Parent
+  end
+  false
+end
+
+defn dragPlus(d, e, ui)
+  (** The mouse moves while a press on a box of the kit holds it. *)
+  if not (d.Box in ui.Boxes)
+    return ui
+  end
+  f = hook(ui.Boxes[d.Box].Node, "Drag", ui)
+  if value.IsMissing(f) ui else f(d, e, ui) end
+end
+
+defn upPlus(d, e, ui)
+  (** The button of the mouse comes up after a press on a box of the kit. *)
+  if not (d.Box in ui.Boxes)
+    return ui
+  end
+  f = hook(ui.Boxes[d.Box].Node, "Up", ui)
+  if value.IsMissing(f) ui else f(d, e, ui) end
+end
+
+defn tabsPlus(id, ui)
+  (** Does the control id take the focus, from Tab? Not while it is disabled. *)
+  n = ui.Boxes[id].Node
+  f = hook(n, "Tabs", ui)
+  if value.IsSome(f) f(id, ui) else not off(n) end
+end
+
+defn off(n)
+  (** Is a widget disabled: its Disabled true, or a signal or a function that gives true. *)
+  d = dict.Get("Disabled", n)
+  value.IsSome(d) and valueOf(d) == true
+end
+
+defn pressed(id, e, ui, part = missing)
+  (** A press on the control id: it takes the focus, and holds the mouse until it comes up (Up of its kind). *)
+  u = focus(id, ui)
+  u.Drag = {Kind: "plus", Box: id, Part: part, X: e.X, Y: e.Y, Clicks: clicks(e, id, u)}
+  u.Plus.Clicks = {At: clock(u), X: e.X, Y: e.Y, N: u.Drag.Clicks, Box: id}
+  touch(id, u)
+end
+
+defn clicks(e, id, ui)
+  (** How many presses in a row this one is, 1 for a single, 2 for a double: within half a second and 4 pixels of the
+      last one on the same box. *)
+  c = ui.Plus.Clicks
+  if c.Box == id and clock(ui) - c.At < 0.5 and math.Abs(e.X - c.X) <= 4 and math.Abs(e.Y - c.Y) <= 4 c.N + 1 else 1 end
+end
+
+defn isOver(id, e, ui)
+  (** Is the mouse at e over the box id? *)
+  p = at(id, ui)
+  b = ui.Boxes[id]
+  e.X >= p.X and e.X < p.X + b.W and e.Y >= p.Y and e.Y < p.Y + b.H
+end
+
+defn indexWhere(f, xs)
+  (** The place of the first element of xs for which f is true, from 1, or missing. *)
+  for k in 1..value.Len(xs)
+    return k if f(xs[k])
+  end
+  missing
+end
+
+lastWhere(f, xs) = list.FindFirst(f, list.Reverse(xs))   (* The last element of xs for which f is true, or missing. *)
+
+(* ---- Semantics *)
+
+baseFields = {Id: true, Role: true, Name: true, Value: true, X: true, Y: true, W: true, H: true, Focused: true, Kids: true}   (* The fields every semantic node has. *)
+
+defn extraOf(n)
+  (** The other fields of a semantic node, as a patch sends them, or missing. *)
+  out = dict.Dict()
+  for k in dict.Keys(n)
+    if not (k in baseFields) and value.IsSome(n[k])
+      out[k] = n[k]
+    end
+  end
+  if value.IsEmpty(out) missing else out end
+end
+
+defn entries(n, ax, ay, out)
+  (** The JSON of a semantic node and of those under it, each placed from the nearest node above it that has a width
+      (ax, ay), and the lists of their kids: {Nodes, Kids}. *)
+  x = n.X - ax if n.W > 0 else n.X
+  y = n.Y - ay if n.W > 0 else n.Y
+  nodes = list.Append(json.Text([n.Id, n.Role, n.Name, n.Value, x, y, n.W, n.H, n.Focused, extraOf(n)]), out.Nodes)
+  kids = out.Kids
+  kids = list.Append(json.Text([n.Id, [c.Id for c in n.Kids]]), kids)
+  got = {Nodes: nodes, Kids: kids}
+  nax = n.X if n.W > 0 else ax
+  nay = n.Y if n.W > 0 else ay
+  for c in n.Kids
+    got = entries(c, nax, nay, got)
+  end
+  got
+end
+
+defn patchPlus(id, at, since, ui)
+  (** The patch of a box of the kit: a control's or a view's nodes, sent again when they changed; an area's children,
+      walked as a stack's; a layer's own node and its children. *)
+  b = ui.Boxes[id]
+  n = b.Node
+  if n.Kind == "area" and value.IsMissing(hook(n, "Sem", ui))
+    return walkKids(id, at, since, ui)
+  end
+  if n.Kind == "layer" and value.IsSome(hook(n, "Holds", ui))
+    return layerWalk(id, at, since, ui)
+  end
+  x = at[3]
+  y = at[4]
+  inner = if n.Kind == "area" kidsSem(b, x, y, ui) else [] end
+  nodes = semPlus(b, x, y, ui, inner)
+  ax = x - at[1]
+  ay = y - at[2]
+  got = {Nodes: [], Kids: []}
+  for one in nodes
+    got = entries(one, ax, ay, got)
+  end
+  joined = "$(text.Join(",", got.Nodes))|$(text.Join(",", got.Kids))"
+  was = if value.IsSome(b.Sem) b.Sem.Node else missing end
+  if joined != was
+    for e in got.Nodes
+      fiber.Send(e, semNodes)
+    end
+    for k in got.Kids
+      fiber.Send(k, semKids)
+    end
+  end
+  kept(id, at, b.W <= 0 or list.Any([one.W <= 0 for one in nodes]), [one.Id for one in nodes], joined, ui)
+end
+
+defn kidsSem(b, x, y, ui)
+  (** The semantic nodes of the children of a box at x, y. *)
+  list.FlatMap(c -> semOf(c, x, y, ui), b.Kids)
+end
+
+defn walkKids(id, at, since, ui)
+  (** The patch of a box that only holds others, as a stack's: its children's nodes, given to the node above. *)
+  b = ui.Boxes[id]
+  u = ui
+  sids = []
+  loose = false
+  ax = at[3] - at[1]
+  ay = at[4] - at[2]
+  for c in b.Kids
+    u = semWalk(c, ax, ay, at[3], at[4], since, u)
+    s = u.Boxes[c].Sem
+    sids = list.Concat(sids, s.Sids)
+    loose = loose or s.Loose
+  end
+  kept(id, at, loose, sids, missing, u)
+end
+
+defn layerWalk(id, at, since, ui)
+  (** The patch of a layer that holds widgets, a dialog: its own node, then its children walked inside it. *)
+  b = ui.Boxes[id]
+  n = b.Node
+  x = at[3]
+  y = at[4]
+  own = hook(n, "Own", ui)
+  one = own(b, x, y, ui)
+  e = json.Text([one.Id, one.Role, one.Name, one.Value, at[1], at[2], one.W, one.H, one.Focused, extraOf(one)])
+  was = if value.IsSome(b.Sem) b.Sem.Node else missing end
+  if e != was
+    fiber.Send(e, semNodes)
+  end
+  u = ui
+  sids = []
+  for c in b.Kids
+    u = semWalk(c, x, y, x, y, since, u)
+    sids = list.Concat(sids, u.Boxes[c].Sem.Sids)
+  end
+  ks = json.Text([one.Id, sids])
+  if value.IsMissing(b.Sem) or ks != b.Sem.Kids
+    fiber.Send(ks, semKids)
+  end
+  kept(id, at, false, [one.Id], e, u, kids = ks)
+end
+
+(* ---- Layers: dialogs, menus and tips over the page *)
+
+defn layer(key, is, anchor, node, modal, ui, data = missing)
+  (** The page with a layer opened over it: node mounted as its root, whose parent is 0. The focus it had is kept, to
+      come back to when the layer closes. *)
+  u = ui
+  made = mount(node, 0, u)
+  u = made.Ui
+  u.Plus.Layers = list.Append({Key: key, Is: is, Anchor: anchor, Root: made.Id, Modal: modal, Back: u.Focus, Data: data}, u.Plus.Layers)
+  u.Changed = true
+  touch(made.Id, u)
+end
+
+layerOf(key, ui) = list.FindFirst(l -> l.Key == key, ui.Plus.Layers)   (* The layer of a key, or missing. *)
+
+defn closeLayer(key, ui, back = true)
+  (** The page without the layer of key, and those over it; with back, the focus goes back where it was before it
+      opened, when that widget is still there. *)
+  u = ui
+  i = indexWhere(l -> l.Key == key, u.Plus.Layers)
+  if value.IsMissing(i)
+    return u
+  end
+  gone = list.Skip(i - 1, u.Plus.Layers)
+  u.Plus.Layers = list.Take(i - 1, u.Plus.Layers)
+  for l in list.Reverse(gone)
+    if l.Root in u.Boxes
+      u = unmount(l.Root, u)
+    end
+  end
+  first = gone[1]
+  if back and value.IsSome(first.Back) and (first.Back == 0 or first.Back in u.Boxes) and (u.Focus == 0 or not (u.Focus in u.Boxes) or inLayer(u.Focus, first.Root, ui))
+    u = focus(first.Back, u, ring = u.Ring)
+  end
+  u.Changed = true
+  u
+end
+
+defn rootOf(id, ui)
+  (** The box at the top of the box id: the page's root, or a layer's. *)
+  k = id
+  while k in ui.Boxes and ui.Boxes[k].Parent != 0
+    k = ui.Boxes[k].Parent
+  end
+  k
+end
+
+inLayer(id, root, ui) = id in ui.Boxes and rootOf(id, ui) == root   (* Is the box id inside the layer of root? *)
+
+topModal(ui) = lastWhere(l -> l.Modal, ui.Plus.Layers)   (* The modal layer on top, or missing. *)
+
+defn hitPlus(x, y, ui)
+  (** The widget under x, y of the window: in the layers from the top, or in the page when no modal layer covers it. *)
+  for l in list.Reverse(ui.Plus.Layers)
+    if l.Root in ui.Boxes
+      p = at(l.Root, ui)
+      k = hitIn(l.Root, x - p.X, y - p.Y, ui)
+      while k != 0 and not (ui.Boxes[k].Node.Kind in active)
+        k = ui.Boxes[k].Parent
+      end
+      if k != 0
+        q = at(k, ui)
+        return {Id: k, X: x - q.X, Y: y - q.Y}
+      end
+      if l.Modal
+        return missing
+      end
+    end
+  end
+  pageHit(x, y, ui)
+end
+
+defn deepest(x, y, ui)
+  (** The deepest box under x, y of the window, in the layers from the top, then in the page; or 0. *)
+  for l in list.Reverse(ui.Plus.Layers)
+    if l.Root in ui.Boxes
+      p = at(l.Root, ui)
+      k = hitIn(l.Root, x - p.X, y - p.Y, ui)
+      if k != 0 or l.Modal
+        return k
+      end
+    end
+  end
+  root = ui.Boxes[ui.Root]
+  if y >= seenHeight(ui) 0 else hitIn(ui.Root, x - root.X, y + ui.ScrollY - root.Y, ui) end
+end
+
+defn upTo(id, kind, is, ui)
+  (** The nearest box at or above the box id of a kind and an Is (missing for any), or 0. *)
+  k = id
+  while k != 0 and k in ui.Boxes
+    n = ui.Boxes[k].Node
+    if n.Kind == kind and (value.IsMissing(is) or dict.Get("Is", n) == is)
+      return k
+    end
+    k = ui.Boxes[k].Parent
+  end
+  0
+end
+
+defn layeredPlus(ui)
+  (** The draw items of the layers, over the page: a modal layer dims what is under it. *)
+  out = []
+  for l in ui.Plus.Layers
+    if l.Root in ui.Boxes
+      b = ui.Boxes[l.Root]
+      if l.Modal
+        out = list.Append({Kind: "rect", X: 0, Y: 0, W: ui.Width, H: ui.Height, Color: 0x000000, Radius: 0, Alpha: 115}, out)
+      end
+      out = list.Append(group(b.X, b.Y - ui.ScrollY, b.W, b.H, false, b.Items), out)
+    end
+  end
+  out
+end
+
+defn layerBytes(under, ui)
+  (** The bytes of under (the page's scroll bar), then of the layers, each kept in its root's Enc as a box's are:
+      {Ui, Nums, Count, Texts}. *)
+  first = encoded(under, 0, seq = true)
+  nums = [text.Join("", first.Chunks)]
+  ts = [text.Join("", first.Texts)]
+  count = first.Count
+  u = ui
+  for l in u.Plus.Layers
+    if l.Root in u.Boxes
+      if l.Modal
+        dim = encoded([{Kind: "rect", X: 0, Y: 0, W: u.Width, H: u.Height, Color: 0x000000, Radius: 0, Alpha: 115}], 0, seq = true)
+        nums = list.Append(text.Join("", dim.Chunks), nums)
+        count += dim.Count
+      end
+      u = chunked(l.Root, u)
+      b = u.Boxes[l.Root]
+      nums = list.Append(text.Str(text.FromNumbers("f32", [6, b.X, b.Y - u.ScrollY, b.W, b.H, 0]), b.Enc.Nums, text.FromNumbers("f32", [7])), nums)
+      ts = list.Append(b.Enc.Texts, ts)
+      count += 6 + b.Enc.Count + 1
+    end
+  end
+  {Ui: u, Nums: text.Join("", nums), Count: count, Texts: text.Join("", ts)}
+end
+
+defn layerSem(ui)
+  (** The semantic nodes of the layers, after the page's. *)
+  list.FlatMap(l -> if l.Root in ui.Boxes semOf(l.Root, 0, -ui.ScrollY, ui) else [] end, ui.Plus.Layers)
+end
+
+defn layerPatch(since, ui)
+  (** The patch of the layers: {Ui, Sids}, the ids of their nodes, for the page's list. *)
+  u = ui
+  sids = []
+  for l in u.Plus.Layers
+    if l.Root in u.Boxes
+      u = semWalk(l.Root, 0, 0, 0, -u.ScrollY, since, u)
+      sids = list.Concat(sids, u.Boxes[l.Root].Sem.Sids)
+    end
+  end
+  {Ui: u, Sids: sids}
+end
+
+(* ---- The turn: timers, the glue's events, the layers *)
+
+defn turnPlus(ui)
+  (** What the kit does at each update, after the page is laid out: the timers due run, what web/plus.js sent is
+      taken in (a file dropped, an upload's progress, a picture loaded, a text area's text), the dialogs open or close
+      as their signals say, the layers are laid out, and Due says when the next timer is. *)
+  u = ui
+  now = clock(u)
+  ran = false
+  for k in dict.Keys(u.Plus.Timers)
+    t = dict.Get(k, u.Plus.Timers)
+    if value.IsSome(t) and t.At <= now
+      u.Plus.Timers = dict.Drop(k, u.Plus.Timers)
+      u = t.Fn(u)
+      ran = true
+    end
+  end
+  if ran
+    u = flush(u)
+    if u.Boxes[u.Root].Dirty
+      u = layout(u.Root, u.Width, false, u)
+      u = scrolled(u.ScrollY, u)
+    end
+  end
+  u = wanted(u)
+  u = flush(u)
+  for l in u.Plus.Layers
+    (* each layer laid out in the window as it is now, then put in its place: under its widget, in the middle *)
+    if l.Root in u.Boxes
+      u = layout(l.Root, u.Width, false, u, h = seenHeight(u))
+      f = hook(u.Boxes[l.Root].Node, "Place", u)
+      if value.IsSome(f)
+        u = f(l, u)
+      end
+    end
+  end
+  if value.IsSome(dict.Get("Pics", u.Plus))
+    u = imagesDue(u)
+  end
+  u = animated(u)
+  due(u)
+end
+
+defn fromJs(m, ui)
+  (** A message of web/plus.js, [kind, node, ...], that comes as the event {Kind: "told", Message}: "act", a screen reader's click on the node of a widget (its Id, as
+      12, or a part of it, as "12r3"), given to its kind's Act; the others to its kind's From, while the box is still
+      there. *)
+  if (m[1] == "over" or m[1] == "dropped") and m[2] == 0
+    return dropOn(m, ui)
+  end
+  if m[1] == "progress" or m[1] == "done" or m[1] == "failed"
+    return fileOn(m, ui)
+  end
+  got = boxOfNode(m[2])
+  id = got[1]
+  if not (id in ui.Boxes)
+    return ui
+  end
+  f = hook(ui.Boxes[id].Node, if m[1] == "act" "Act" else "From" end, ui)
+  if value.IsMissing(f)
+    return ui
+  end
+  if m[1] != "act"
+    return f(m, ui)
+  end
+  u = if ui.Boxes[id].Node.Kind == "control" focus(id, ui) else ui end
+  if value.IsSome(got[2]) f(id, u, part = got[2]) else f(id, u) end
+end
+
+defn boxOfNode(sid)
+  (** The box of a semantic node's Id and the part of it: [12, missing] for 12, [12, 3] for "12r3". *)
+  if value.IsNumber(sid)
+    return [sid, missing]
+  end
+  s = value.Text(sid)
+  k = 1
+  while k <= value.Len(s) and text.Contains(text.Slice(k, k, s), "0123456789")
+    k += 1
+  end
+  id = if k > 1 text.Number(text.Slice(1, k - 1, s)) else 0 end
+  j = k + 1
+  part = if j <= value.Len(s) text.Number(text.Slice(j, value.Len(s), s)) else missing end
+  [id, part]
+end
+
+defn wanted(ui)
+  (** The layers that the widgets of the page want: a dialog whose signal opened is mounted, one closed or whose
+      place left the page is taken away. *)
+  u = ui
+  for l in u.Plus.Layers
+    if not (l.Anchor in u.Boxes) or l.Anchor in u.Plus.Want and u.Plus.Want[l.Anchor] == false
+      u = closeLayer(l.Key, u)
+      u.Plus.Want = dict.Drop(l.Anchor, u.Plus.Want)
+    end
+  end
+  for a in dict.Keys(u.Plus.Want)
+    if u.Plus.Want[a] == true and a in u.Boxes and value.IsMissing(layerOf("d$a", u))
+      f = hook(u.Boxes[a].Node, "Open", u)
+      u = f(a, u)
+    end
+  end
+  u
+end
+
+defn animated(ui)
+  (** The boxes that move (a spinner, a progress that can't tell how far it is): each one in sight drawn again at the
+      next step, 30 a second, while it is there; none when the system asks for less motion. *)
+  if value.IsEmpty(ui.Plus.Anim) or ui.Plus.Still or value.IsSome(dict.Get("anim", ui.Plus.Timers))
+    return ui
+  end
+  u = ui
+  any = false
+  for id in dict.Keys(u.Plus.Anim)
+    if id in u.Boxes
+      any = true
+    else
+      u.Plus.Anim = dict.Drop(id, u.Plus.Anim)
+    end
+  end
+  if not any
+    return u
+  end
+  later("anim", 1 / 30, stepped, u)
+end
+
+defn stepped(ui)
+  (** The next step of the boxes that move: those in the window are drawn again. *)
+  u = ui
+  for id in dict.Keys(u.Plus.Anim)
+    if id in u.Boxes
+      p = at(id, u)
+      b = u.Boxes[id]
+      if p.Y + b.H > 0 and p.Y < u.Height and p.X + b.W > 0 and p.X < u.Width
+        u = touch(id, u)
+      end
+    end
+  end
+  u
+end
+
+defn moving(id, ui)
+  (** The page with the box id among those that move. *)
+  if id in ui.Plus.Anim
+    return ui
+  end
+  u = ui
+  u.Plus.Anim[id] = true
+  u
+end
+
+phase(ui, period) = math.Mod(clock(ui), period) / period   (* Where a move of period seconds is now, from 0 to 1. *)
+
+(* ---- Events before the widgets: the layers, the context menus, the tips *)
+
+defn modalPlus(e, ui)
+  (** What the kit does with an event before the widgets: the page after, or missing when it goes on as usual. A menu
+      or a dialog on top takes its keys and the presses outside it; a right press, the key Menu or Shift+F10 opens
+      the context menu of the region it is in; the tips show and hide as the mouse moves. *)
+  u = ui
+  moved = false
+  if e.Kind == "mouse" and e.Action == "move"
+    u = tipMoved(e, u)
+    moved = true
+    under = lastWhere(l -> l.Root in u.Boxes and isOver(l.Root, e, u), u.Plus.Layers)
+    f = if value.IsSome(under) hook(u.Boxes[under.Root].Node, "Move", u) else missing end
+    if value.IsSome(f)
+      u = f(under, e, u)
+    end
+  end
+  top = lastWhere(l -> l.Root in u.Boxes and value.IsSome(hook(u.Boxes[l.Root].Node, "Modal", u)), u.Plus.Layers)
+  if value.IsSome(top)
+    f = hook(u.Boxes[top.Root].Node, "Modal", u)
+    if value.IsSome(f)
+      m = f(top, e, u)
+      if value.IsSome(m)
+        return m
+      end
+    end
+  end
+  if e.Kind == "key"
+    if e.Key == "menu" or e.Key == "f10" and dict.GetOr("Shift", false, e)
+      a = if u.Focus != 0 and u.Focus in u.Boxes upTo(u.Focus, "area", "context", u) else 0 end
+      if a != 0
+        p = at(u.Focus, u)
+        open = hook(u.Boxes[a].Node, "Open", u)
+        return open(a, p.X + 8, p.Y + u.Boxes[u.Focus].H, u)
+      end
+    end
+    if value.IsSome(u.Plus.Tip) and e.Key == "escape"
+      (* Esc hides a tip, and goes no further *)
+      return tipHidden(u)
+    end
+    if (dict.GetOr("Ctrl", false, e) or dict.GetOr("Alt", false, e) or text.StartsWith("f", e.Key) and value.Len(e.Key) > 1) and value.IsMissing(topModal(u))
+      (* a key of an item of a menu, from anywhere in the page *)
+      m = pageMenuKey(e, u)
+      if value.IsSome(m)
+        return m
+      end
+    end
+    if e.Key == "tab" and u.Focus != 0 and u.Focus in u.Boxes
+      f = hook(u.Boxes[u.Focus].Node, "Tab", u)
+      if value.IsSome(f)
+        m = f(dict.GetOr("Shift", false, e), u)
+        if value.IsSome(m)
+          return m
+        end
+      end
+    end
+    return missing
+  end
+  if e.Kind == "mouse" and e.Action == "down" and e.Button == 3
+    a = upTo(deepest(e.X, e.Y, u), "area", "context", u)
+    if a != 0
+      open = hook(u.Boxes[a].Node, "Open", u)
+      return open(a, e.X, e.Y, u)
+    end
+  end
+  if e.Kind == "mouse" and (e.Action == "down" or e.Action == "wheel") and value.IsSome(u.Plus.Tip)
+    u = tipHidden(u)
+    moved = true
+  end
+  if e.Kind == "mouse" and e.Action == "down" and value.IsSome(dict.Get("Sel", u.Plus)) and not (u.Plus.Sel.Box in u.Boxes and isOver(u.Plus.Sel.Box, e, u))
+    (* a press out of the texts chosen lets them go, as on a page of the web *)
+    u = selCleared(u)
+    moved = true
+  end
+  m = modalBlock(e, u)
+  if value.IsSome(m)
+    return m
+  end
+  if e.Kind == "mouse" and e.Action == "wheel"
+    (* the wheel over a widget of the kit that scrolls inside itself (a text area, a grid) *)
+    h = hitPlus(e.X, e.Y, u)
+    k = if value.IsSome(h) h.Id else 0 end
+    while k != 0 and k in u.Boxes
+      f = if ours(u.Boxes[k].Node.Kind) hook(u.Boxes[k].Node, "Scroll", u) else missing end
+      got = if value.IsSome(f) f(k, math.Round(-e.Amount * 48), u) else missing end
+      if value.IsSome(got)
+        return got
+      end
+      k = u.Boxes[k].Parent
+    end
+  end
+  (* the tips' part done, the event goes on from the page as it is now *)
+  if moved mouseOn(e, u) else missing end
+end
+
+defn modalBlock(e, ui)
+  (** Under a modal layer the page takes no press and no wheel: missing when the event is for the layer. *)
+  m = topModal(ui)
+  if value.IsMissing(m) or e.Kind != "mouse" or not (e.Action == "down" or e.Action == "wheel")
+    return missing
+  end
+  if not (m.Root in ui.Boxes)
+    return missing
+  end
+  p = at(m.Root, ui)
+  b = ui.Boxes[m.Root]
+  inside = e.X >= p.X and e.X < p.X + b.W and e.Y >= p.Y and e.Y < p.Y + b.H
+  if inside
+    return missing
+  end
+  for l in list.Skip(indexWhere(x -> x.Key == m.Key, ui.Plus.Layers), ui.Plus.Layers)
+    (* a menu or a tip over the modal layer takes its presses itself *)
+    if l.Root in ui.Boxes and isOver(l.Root, e, ui)
+      return missing
+    end
+  end
+  f = hook(b.Node, "Outside", ui)
+  if value.IsSome(f) and e.Action == "down" f(m, ui) else ui end
+end
+
+defn revealPlus(id, ui)
+  (** The focus moved to the box id by the keyboard: the tip of its trigger shows at once, a dialog that scrolls
+      shows it, and a tip of another trigger hides. *)
+  u = ui
+  if not (id in u.Boxes) or value.IsMissing(u.Plus)
+    return u
+  end
+  t = upTo(id, "area", "tip", u)
+  if t != 0
+    u = tipShown(t, u)
+  else if value.IsSome(u.Plus.Tip)
+    u = tipHidden(u)
+  end
+  r = rootOf(id, u)
+  l = list.FindFirst(x -> x.Root == r, u.Plus.Layers)
+  if value.IsSome(l)
+    f = hook(u.Boxes[r].Node, "Reveal", u)
+    if value.IsSome(f)
+      u = f(id, u)
+    end
+  end
+  u
+end
+
+(* ---- Tips: the mouse over a trigger shows its tip after a pause, and it stays while the mouse is over the trigger or
+   over the tip itself (WCAG 2.2, 1.4.13: hoverable, dismissable with Esc, persistent). *)
+
+defn tipMoved(e, ui)
+  (** The mouse moved: over a trigger, its tip shows after 0.5 s (at once when a tip was just shown); away from the
+      trigger and from its tip, it hides after 0.1 s. *)
+  u = ui
+  d = deepest(e.X, e.Y, u)
+  t = upTo(d, "area", "tip", u)
+  tip = u.Plus.Tip
+  if value.IsSome(tip) and (t == tip.Area or d != 0 and value.IsSome(tip.Root) and rootOf(d, u) == tip.Root)
+    return cancel("tip-hide", u)
+  end
+  if t != 0
+    if value.IsSome(tip) and tip.Area == t
+      return u
+    end
+    quick = value.IsSome(tip) or clock(u) - dict.GetOr("TipGone", -10, u.Plus) < 0.5
+    u = cancel("tip-hide", u)
+    return later("tip-show", if quick 0.05 else 0.5 end, x -> tipShown(t, x), u)
+  end
+  u = cancel("tip-show", u)
+  if value.IsSome(tip) and value.IsMissing(dict.Get("tip-hide", u.Plus.Timers))
+    u = later("tip-hide", 0.1, tipHidden, u)
+  end
+  u
+end
+
+defn tipShown(t, ui)
+  (** The tip of the trigger t shown, under it (above it when there is no room under), as a layer. *)
+  u = cancel("tip-show", cancel("tip-hide", ui))
+  if not (t in u.Boxes)
+    return u
+  end
+  if value.IsSome(u.Plus.Tip)
+    if u.Plus.Tip.Area == t
+      return u
+    end
+    u = tipHidden(u)
+  end
+  n = u.Boxes[t].Node
+  u = layer("tip$t", "tip", t, {Kind: "layer", Is: "tip", Text: n.Text, For: t, Kids: [], Pack: "plus", Kit: plus, Fns: tipFns}, false, u)
+  l = layerOf("tip$t", u)
+  u.Plus.Tip = {Area: t, Root: l.Root}
+  u
+end
+
+defn tipHidden(ui)
+  (** The tip shown hidden. *)
+  u = cancel("tip-show", cancel("tip-hide", ui))
+  if value.IsMissing(u.Plus.Tip)
+    return u
+  end
+  t = u.Plus.Tip
+  u.Plus.Tip = missing
+  u.Plus.TipGone = clock(u)
+  closeLayer("tip$(t.Area)", u, back = false)
+end

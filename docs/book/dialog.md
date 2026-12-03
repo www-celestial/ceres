@@ -1,0 +1,52 @@
+# Dialog
+
+A dialog asks something over the page and keeps the page from the mouse and the keys until it is answered: rename a
+file, confirm that an invoice goes. A question that changes nothing yet is better asked inline.
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+```
+
+`web.Dialog(open, title, body, actions = [])` shows while the signal `open` is true: its title, `body` (a widget) and
+`actions` (buttons, at its foot, at the right). The page under it is dimmed. The focus goes to the first widget of
+`body`, else of `actions`, and comes back where it was when it closes. With `close` (true by default), a button at its
+top right, Escape and a press outside close it; `alert = true`, for a question that must be answered (Delete this
+invoice?), keeps it open until an action closes it, and a screen reader says it at once. `width` is its width, 480
+pixels by default; a body taller than the window scrolls inside it.
+
+```cesia
+open = web.Signal(false)
+name = web.Signal("a.txt")
+dialog = web.Dialog(open, "Rename the file", web.Input(name, label = "New name", width = 200),
+  actions = [web.Button("Cancel", () -> web.Set(open, false)), web.Button("Rename", () -> web.Set(open, false))])
+page = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Button("Rename…", () -> web.Set(open, true)), dialog]))]), width = 700, height = 400)
+page = headless.ClickOn("Rename…", page)
+page = headless.Type("b.txt", page)
+web.Get(name) --> "a.txtb.txt"
+page = headless.Press("escape", page)
+web.Get(open) --> false
+```
+
+The field took the focus as the dialog opened, its caret at the end of its text; Escape closed it.
+
+![The dialog Rename the file over the dimmed page: its title, a close button at its top right, the field New name holding invoice-1017.pdf in focus, and the buttons Cancel and Rename at its foot.](images/elements-dialog-dark.png)
+
+## Keys
+
+| Key | What it does |
+|---|---|
+| Tab, Shift+Tab | the next, the last widget of the dialog, around: never the page under it |
+| Escape | closes it, unless `alert` |
+| Enter | the field's or the button's own |
+
+## What a screen reader hears
+
+A node `dialog` (`alertdialog` with `alert`) with `aria-modal`, named by its title; the page under it is out of the
+tree while it is open, as `inert` makes it in HTML.
+
+## Beside HTML and Flutter
+
+`<dialog>` with `showModal()` does the same: the page inert, Escape, the focus inside; its focus comes back only in the
+newest browsers, and a press outside closes it only with a script. Flutter's `showDialog` with an `AlertDialog` is the
+same widget.

@@ -15,7 +15,7 @@ defn newUi(width, height, measure, theme)
     Measure: measure, Theme: theme, Focus: 0, Ring: false, Caret: 0, Pressed: 0, Popup: 0, Drag: missing, ScrollY: 0, Changed: true,
     Screens: [], Nav: missing, Memos: dict.Dict(), SemSeq: 0, SemPage: "", SemKids: "", Hover: 0, HoverPart: missing, Drop: missing,
     Store: missing, Cursor: "default", Choice: theme, Dark: missing, Kit: missing, Router: missing, SemHeld: "",
-    Foldable: 0}
+    Foldable: 0, Plus: missing, Due: missing, Now: missing, Host: missing}
 end
 
 defn mount(node, parent, ui)
@@ -26,9 +26,11 @@ defn mount(node, parent, ui)
   u.Boxes[id] = {Id: id, Parent: parent, Node: n, Kids: [], W: 0, H: 0, X: 0, Y: 0, Cw: -1, Fit: false, Dirty: true, Items: [], Cache: missing, Laid: 0, Sem: missing, Enc: missing,
     Gh: missing, Over: 0, Wrap: false}
   k = n.Kind
-  if value.IsMissing(u.Kit) and value.IsSome(dict.Get("Kit", n))
-    (* the first widget of a desktop tool: the page takes their functions, which a page without them never holds *)
-    u.Kit = n.Kit()
+  kf = dict.Get("Kit", n)
+  if value.IsSome(kf) and (value.IsMissing(u.Kit) or not (dict.GetOr("Pack", "desk", n) in dict.GetOr("Packs", deskPack, u.Kit)))
+    (* the first widget of a kit, a desktop tool's or the controls': the page takes its functions, which a page without
+       them never holds; the first of a second kit joins its functions to those of the first *)
+    u.Kit = if value.IsMissing(u.Kit) kf() else if value.IsSome(dict.Get("Join", u.Kit)) u.Kit.Join(kf()) else kf().Join(u.Kit) end
   end
   if k == "shell"
     u.Shell = id
@@ -54,7 +56,8 @@ defn mount(node, parent, ui)
   {Id: id, Ui: u}
 end
 
-holders = ["stack", "row", "split", "scroll", "tabs", "dock", "toolbar", "statusbar", "shell", "side", "inset", "narrow", "sheet", "pop", "header", "strip"]   (* The kinds whose Kids are widgets. *)
+holders = ["stack", "row", "split", "scroll", "tabs", "dock", "toolbar", "statusbar", "shell", "side", "inset", "narrow", "sheet", "pop", "header", "strip", "area", "layer"]   (* The kinds whose Kids are widgets. *)
+deskPack = {desk: true}   (* The kits of a page whose kit doesn't name them: a desktop tool's. *)
 
 defn partNode(v)
   (** What a live part gave, as one widget: a list is stacked, missing is an empty stack. *)

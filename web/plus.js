@@ -1,0 +1,272 @@
+// The glue of the controls of Ceres in a browser (src/web/plus.ce): only a page that has one of them loads it. It adds
+// to the hidden DOM of web/ceres.js what their nodes say to a screen reader (aria-checked, aria-valuenow...), and a
+// screen reader's click on one; a real <textarea> for web.TextArea, where the browser's typing, IME, dictation and
+// paste happen; pictures drawn by the page's WebGL; files chosen or dropped, and sent to a Centauri app with their
+// progress, resumed after a cut. What happens comes to the page as [kind, node, ...] on the channel that Link gives,
+// and wakes it.
+import { more, TAGS, EXTRAS } from './ceres.js'
+
+const tell = (...m) => { if (more.tell) more.tell(m) }
+const textOf = b => typeof b === 'string' ? b : new TextDecoder().decode(b)
+
+// The attributes that the controls' nodes give, by the field of the node: [attribute, its value from the field's].
+const ARIA = { Checked: 'aria-checked', Disabled: 'aria-disabled', Now: 'aria-valuenow', Min: 'aria-valuemin', Max: 'aria-valuemax', Says: 'aria-valuetext',
+  Desc: 'aria-description', Busy: 'aria-busy', Modal: 'aria-modal', Popup: 'aria-haspopup', Keys: 'aria-keyshortcuts', Multi: 'aria-multiselectable',
+  Col: 'aria-colindex', Cols: 'aria-colcount', Sort: 'aria-sort', ReadOnly: 'aria-readonly', Required: 'aria-required', Orientation: 'aria-orientation',
+  Live: 'aria-live', Current: 'aria-current', Pressed: 'aria-pressed' }
+// The roles whose element takes the focus (the page moves it there) and that a screen reader's click acts on.
+const FOCUS = { checkbox: 1, switch: 1, radio: 1, slider: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, menu: 1, dialog: 1, alertdialog: 1,
+  grid: 1, gridcell: 1, row: 1, columnheader: 1, option: 1, listbox: 1, region: 1, group: 0 }
+const ACTS = { checkbox: 1, switch: 1, radio: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, option: 1, gridcell: 1, columnheader: 1 }
+const field = (e, name) => e[9] ? e[9][name] : undefined
+
+// The keys a text area sends to the page, as web/ceres.js names them; the others type in it.
+const KEYS = { Enter: 'enter', Escape: 'escape', Backspace: 'backspace', Tab: 'tab', Delete: 'delete', Home: 'home', End: 'end', PageUp: 'pageup',
+  PageDown: 'pagedown', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
+function keyOf(ev) {
+  if (ev.isComposing || ev.keyCode === 229) return null
+  let k = KEYS[ev.key] || (/^F\d\d?$/.test(ev.key) ? ev.key.toLowerCase() : null)
+  if (!k && ev.key.length === 1 && (ev.ctrlKey || ev.metaKey) && !ev.altKey && 'azyb'.includes(ev.key.toLowerCase())) k = ev.key.toLowerCase()
+  return k ? { Kind: 'key', Key: k, Ctrl: ev.ctrlKey || ev.metaKey, Alt: ev.altKey, Shift: ev.shiftKey } : null
+}
+
+// A node of the hidden DOM given to its element, after web/ceres.js wrote its role, name and place: the controls'
+// attributes, a letter typed on a menu's item (to find an item), a screen reader's click, and a text area's text.
+function put(el, e, o, host) {
+  const role = e[1]
+  el._id = e[0]
+  if (role !== o[1]) {
+    if (FOCUS[role]) el.tabIndex = -1
+    if (ACTS[role] && !el._acts) { el._acts = true; el.addEventListener('click', ev => { if (ev.isTrusted && ev.detail === 0) tell('act', el._id) }) }
+    if (role.startsWith('menu') && !el._types) {
+      el._types = true
+      el.addEventListener('keydown', ev => { if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) host.event({ Kind: 'text', Text: ev.key }) })
+    }
+  }
+  if (e[9] || o[9]) for (const f in ARIA) {
+    const v = field(e, f)
+    if (v !== field(o, f)) { if (v === undefined || v === null) el.removeAttribute(ARIA[f]); else el.setAttribute(ARIA[f], v) }
+  }
+  if (el.tagName === 'TEXTAREA') area(el, e, host)
+}
+
+// A text area: the whole text and its selection are the page's, kept here so that a screen reader reads them and the
+// browser's IME writes at the right place; what the browser types or pastes goes back to the page whole, with the
+// selection after it. The keys that move or edit go to the page, which does them as on every back-end.
+function area(el, e, host) {
+  if (!el._area) {
+    el._area = true
+    el.style.resize = 'none'
+    el.style.whiteSpace = 'pre-wrap'
+    el.spellcheck = true
+    const sent = () => tell('edit', el._id, el.value, el.selectionStart, el.selectionEnd)
+    el.addEventListener('input', ev => { if (!ev.isComposing) sent() })
+    el.addEventListener('compositionend', sent)
+    el.addEventListener('keydown', ev => {
+      ev.stopPropagation()
+      const k = keyOf(ev)
+      if (k) { ev.preventDefault(); host.event(k) }
+    })
+  }
+  const v = e[3] === null || e[3] === undefined ? '' : String(e[3])
+  if (el.value !== v) el.value = v
+  const sel = field(e, 'Sel'), font = field(e, 'Font')
+  if (sel && document.activeElement === el && (el.selectionStart !== sel[0] || el.selectionEnd !== sel[1])) el.setSelectionRange(sel[0], sel[1])
+  if (font && el._font !== font.join()) {
+    el._font = font.join()
+    Object.assign(el.style, { fontSize: font[0] + 'px', lineHeight: font[1] + 'px', padding: font[2] + 'px ' + font[3] + 'px', fontFamily: font[4] || 'sans-serif' })
+  }
+}
+
+// ---- Pictures: each a texture, drawn by op 10 of the draw list [10, x, y, w, h, n, radius, alpha] in the page's own
+// WebGL, at its place among the other items; n is the picture's number, which Load gave.
+const pics = new Map() // n -> {tex, w, h} once loaded
+let gl = null, prog = null, vbo = null, vao = null, uS, uB, uR
+const VS = `#version 300 es
+in vec2 p; in vec2 t; uniform vec2 s; out vec2 vt; out vec2 vp;
+void main() { vt = t; vp = p; gl_Position = vec4(p.x / s.x * 2.0 - 1.0, 1.0 - p.y / s.y * 2.0, 0.0, 1.0); }`
+const FS = `#version 300 es
+precision mediump float;
+in vec2 vt; in vec2 vp; uniform sampler2D a; uniform vec4 b; uniform vec2 r; out vec4 o;
+void main() {
+  vec2 q = abs(vp - b.xy) - b.zw + r.x;
+  float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r.x;
+  vec4 c = texture(a, vt);
+  o = vec4(c.rgb, c.a * r.y * clamp(0.5 - d, 0.0, 1.0));
+}`
+function setup() {
+  gl = document.querySelector('canvas').getContext('webgl2')
+  prog = gl.createProgram()
+  for (const [kind, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
+    const sh = gl.createShader(kind); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(prog, sh)
+  }
+  gl.linkProgram(prog)
+  vao = gl.createVertexArray(); gl.bindVertexArray(vao)
+  vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
+  for (const [name, at] of [['p', 0], ['t', 2]]) {
+    const l = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 16, at * 4)
+  }
+  gl.bindVertexArray(null)
+  uS = gl.getUniformLocation(prog, 's'); uB = gl.getUniformLocation(prog, 'b'); uR = gl.getUniformLocation(prog, 'r')
+}
+function draw(f, k, dx, dy, k0, k1, k2, k3) {
+  const pic = pics.get(f[k + 5])
+  if (pic) {
+    if (!gl) setup()
+    const x = f[k + 1] + dx, y = f[k + 2] + dy, w = f[k + 3], h = f[k + 4]
+    const was = gl.getParameter(gl.CURRENT_PROGRAM), tex = gl.getParameter(gl.TEXTURE_BINDING_2D), buf = gl.getParameter(gl.ARRAY_BUFFER_BINDING)
+    const dpr = window.devicePixelRatio || 1
+    gl.useProgram(prog)
+    gl.bindVertexArray(vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x, y, 0, 0, x + w, y, 1, 0, x + w, y + h, 1, 1, x, y, 0, 0, x + w, y + h, 1, 1, x, y + h, 0, 1]), gl.STREAM_DRAW)
+    gl.uniform2f(uS, gl.canvas.width / dpr, gl.canvas.height / dpr)
+    gl.uniform4f(uB, x + w / 2, y + h / 2, w / 2, h / 2)
+    gl.uniform2f(uR, f[k + 6], f[k + 7] / 255)
+    gl.bindTexture(gl.TEXTURE_2D, pic.tex)
+    if (k0 > -1e8) { gl.enable(gl.SCISSOR_TEST); gl.scissor(k0, k1, k2, k3) }
+    gl.drawArrays(gl.TRIANGLES, 0, 6)
+    gl.disable(gl.SCISSOR_TEST)
+    gl.bindVertexArray(null)
+    gl.useProgram(was); gl.bindTexture(gl.TEXTURE_2D, tex); gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+  }
+  return k + 8
+}
+
+// The address that fills w css pixels at the screen's density, among a Centauri picture's sources (JSON of {Src, Srcset,
+// Sources: [{Type, Srcset}]}): the first format (AVIF, then WebP, which every browser of WebGL2 reads), the smallest
+// width that is enough, else the widest.
+function chosen(p, w) {
+  const set = (p.Sources && p.Sources.length ? p.Sources[0].Srcset : p.Srcset) || ''
+  const want = w * (window.devicePixelRatio || 1)
+  const all = set.split(',').map(x => x.trim().split(/\s+/)).filter(x => x[0]).map(x => [x[0], parseInt(x[1]) || 0]).sort((a, b) => a[1] - b[1])
+  if (!all.length) return p.Src
+  return (all.find(x => x[1] >= want) || all[all.length - 1])[0]
+}
+// Loads the picture src (an address, or a Centauri picture's JSON) as number n, for the node id, at w by h css pixels:
+// the browser decodes and scales it off the page's thread, cut to the box's proportions for fit "cover". Tells
+// ['loaded', id, n, width, height] with its own size, or ['failed', id, n].
+export function Load(id, n, src, w, h, fit) {
+  const dpr = window.devicePixelRatio || 1, s = textOf(src)
+  const url = s.startsWith('{') ? chosen(JSON.parse(s), w) : s
+  fetch(url, { credentials: 'same-origin' }).then(r => { if (!r.ok) throw new Error(r.status); return r.blob() })
+    .then(b => createImageBitmap(b)).then(full => {
+      const fw = full.width, fh = full.height
+      let sx = 0, sy = 0, sw = fw, sh = fh
+      if (textOf(fit || '') !== 'contain' && w > 0 && h > 0) { const k = Math.min(fw / w, fh / h); sw = Math.round(w * k); sh = Math.round(h * k); sx = (fw - sw) >> 1; sy = (fh - sh) >> 1 }
+      const k = textOf(fit || '') === 'contain' ? Math.min(w / fw, h / fh) : w / Math.max(1, sw)
+      const rw = Math.max(1, Math.round(sw * k * dpr)), rh = Math.max(1, Math.round(sh * k * dpr))
+      return createImageBitmap(full, sx, sy, sw, sh, rw < sw ? { resizeWidth: rw, resizeHeight: rh, resizeQuality: 'high' } : {}).then(bm => { full.close(); return [bm, fw, fh] })
+    })
+    .then(([bm, fw, fh]) => {
+      if (!gl) setup()
+      const tex = gl.createTexture(), was = gl.getParameter(gl.TEXTURE_BINDING_2D)
+      gl.bindTexture(gl.TEXTURE_2D, tex)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bm)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      gl.bindTexture(gl.TEXTURE_2D, was)
+      bm.close()
+      pics.set(n, { tex })
+      tell('loaded', id, n, fw, fh)
+    }).catch(() => tell('failed', id, n))
+}
+// Forgets the picture n: its texture leaves the GPU's memory.
+export function Drop(n) { const p = pics.get(n); if (p) { if (gl) gl.deleteTexture(p.tex); pics.delete(n) } }
+
+// ---- Files: those chosen in the browser's dialog or dropped on the page, kept here by their number; the page has
+// their names, sizes and types, and sends them with Send.
+const files = new Map()
+let fileCount = 0
+const listed = list => Array.from(list).map(f => { const n = ++fileCount; files.set(n, f); return [n, f.name, f.size, f.type || 'application/octet-stream'] })
+// Opens the browser's dialog of files for the node id: accept as an <input type=file> takes it, multiple or one; tells
+// ['files', id, [[n, name, size, type]...]].
+export function Choose(id, accept, multiple) {
+  const input = document.createElement('input')
+  input.type = 'file'
+  if (accept) input.accept = textOf(accept)
+  input.multiple = !!multiple
+  input.addEventListener('change', () => { if (input.files.length) tell('files', id, listed(input.files)) })
+  input.click()
+}
+let over = null
+function drops(canvas) {
+  const at = ev => { const r = canvas.getBoundingClientRect(); return [Math.floor(ev.clientX - r.left), Math.floor(ev.clientY - r.top)] }
+  const has = ev => ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes('Files')
+  canvas.addEventListener('dragover', ev => { if (has(ev)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; const p = at(ev); if (!over || over[0] !== p[0] || over[1] !== p[1]) { over = p; tell('over', 0, p[0], p[1]) } } })
+  canvas.addEventListener('dragleave', () => { over = null; tell('over', 0, -1, -1) })
+  canvas.addEventListener('drop', ev => { if (has(ev)) { ev.preventDefault(); over = null; const p = at(ev); tell('dropped', 0, p[0], p[1], listed(ev.dataTransfer.files)) } })
+}
+// Sends the file n to url as a Centauri app's upload takes it (api.Upload): POST, its bytes from the offset that the
+// app holds, with an Idempotency-Key, its length and its offset; a cut, a 5xx or a 429 waits (full jitter, a quarter
+// of a second up to 8), asks HEAD how far the app got, and sends the rest. Tells ['progress', id, n, sent, total] as it
+// goes, then ['done', id, n, status, body] or ['failed', id, n, status, why].
+const sending = new Map() // n -> {xhr, stop}
+export function Send(id, n, url, headers) {
+  const f = files.get(n)
+  if (!f) { tell('failed', id, n, 0, 'gone'); return }
+  const u = textOf(url), key = crypto.randomUUID(), hs = JSON.parse(textOf(headers) || '[]')
+  let offset = 0, bound = 0.25, tries = 0
+  const job = { stop: false, xhr: null, timer: 0 }
+  sending.set(n, job)
+  const header = (x, name) => { const v = x.getResponseHeader(name); return v === null ? null : Number(v) }
+  const again = () => {
+    if (job.stop) return
+    if (++tries > 30) { sending.delete(n); tell('failed', id, n, 0, 'tries'); return }
+    bound = Math.min(8, bound * 2)
+    job.timer = setTimeout(() => {
+      const h = new XMLHttpRequest()
+      h.open('HEAD', u)
+      for (const [k, v] of hs) h.setRequestHeader(k, v)
+      h.setRequestHeader('Idempotency-Key', key)
+      h.onloadend = () => { const at = header(h, 'Upload-Offset'); if (at !== null && at >= 0) offset = at; go() }
+      job.xhr = h
+      h.send()
+    }, Math.random() * bound * 1000)
+  }
+  const go = () => {
+    if (job.stop) return
+    const x = new XMLHttpRequest()
+    job.xhr = x
+    x.open('POST', u)
+    for (const [k, v] of hs) x.setRequestHeader(k, v)
+    x.setRequestHeader('Idempotency-Key', key)
+    x.setRequestHeader('Content-Type', f.type || 'application/octet-stream')
+    x.setRequestHeader('Upload-Length', String(f.size))
+    x.setRequestHeader('Upload-Offset', String(offset))
+    const from = offset
+    x.upload.onprogress = ev => tell('progress', id, n, from + ev.loaded, f.size)
+    x.onload = () => {
+      const s = x.status, at = header(x, 'Upload-Offset')
+      if (s >= 200 && s < 300) { sending.delete(n); tell('done', id, n, s, x.responseText); return }
+      if (s === 409 && at !== null) { offset = at; go(); return }
+      if (s >= 500 || s === 429 || s === 409 || (s === 400 && at !== null)) { again(); return }
+      sending.delete(n); tell('failed', id, n, s, x.responseText.slice(0, 500))
+    }
+    x.onerror = again
+    x.send(f.slice(offset))
+  }
+  go()
+}
+// Stops sending the file n; the app forgets what it got of it after its own time.
+export function Cancel(n) { const j = sending.get(n); if (j) { j.stop = true; clearTimeout(j.timer); if (j.xhr) j.xhr.abort(); sending.delete(n) } }
+// Forgets the file n.
+export function Forget(n) { Cancel(n); files.delete(n) }
+
+// ---- The clipboard: a text put there, as Ctrl+C copies a selection of the page.
+export function Copy(t) { try { navigator.clipboard.writeText(textOf(t)).catch(() => { }) } catch (e) { } }
+
+// Links the controls of the page to the browser: what happens comes to the page among its events (more.tell), as
+// {Kind: "told", Message}. Gives [whether the system asks for less motion].
+export function Link() {
+  more.put = put
+  more.op = draw
+  TAGS.textarea = 'textarea'
+  for (const f in ARIA) if (!EXTRAS.includes(f)) EXTRAS.push(f)
+  EXTRAS.push('Sel', 'Font')
+  const canvas = document.querySelector('canvas')
+  if (canvas) drops(canvas)
+  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  return [still]
+}
