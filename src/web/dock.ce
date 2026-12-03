@@ -28,7 +28,8 @@ end
 
 defn Scroll(item, height = missing)
   (** A widget in a place of a given height, a panel's or height pixels, that the wheel scrolls when it is taller:
-      a thin bar at its right shows where it is.
+      a thin bar at its right shows where it is, and takes the mouse as a system's does: its thumb dragged, a press
+      above or under it moves by what it shows; under the mouse it widens on its track.
 
         Scroll(Text("a")).Kind --> "scroll" *)
   {Kind: "scroll", Kids: [kid(item)], Offset: Signal(0), Height: height, Kit: kit}
@@ -425,12 +426,17 @@ defn layScroll(id, maxW, ui)
   off = list.Max(0, list.Min(most, got.Value))
   u = place(c, 0, -off, u)
   over = []
+  bar = [0, 0]
   if most > 0
-    bar = list.Max(20, math.Div(h * h, ch))
-    over = [rect(maxW - 6, math.Div((h - bar) * off, most), 4, bar, t.Line, radius = 2)]
+    (* its bar: a thin thumb; under the mouse or dragged, wider on its track, in the color of the text *)
+    bh = list.Max(20, math.Div(h * h, ch))
+    bar = [math.Div((h - bh) * off, most), bh]
+    hot = dict.GetOr("BarHot", 0, u) == id or value.IsSome(u.Drag) and dict.Get("Kind", u.Drag) == "scrollbar" and u.Drag.Box == id
+    over = if hot [{Kind: "rect", X: maxW - 12, Y: 0, W: 12, H: h, Color: t.Ink, Radius: 0, Alpha: 20}, rect(maxW - 10, bar[1], 8, bh, t.Ink, radius = 4)]
+      else [rect(maxW - 6, bar[1], 4, bh, t.Line, radius = 2)] end
   end
   wrap = group(0, 0, maxW, h, true, [group(0, -off, u.Boxes[c].W, ch, false, u.Boxes[c].Items)])
-  boxed(id, maxW, h, list.Concat([wrap], over), {Most: most, Offset: off, Seen: h}, u, over = value.Len(over), wrap = true)
+  boxed(id, maxW, h, list.Concat([wrap], over), {Most: most, Offset: off, Seen: h, Bar: bar}, u, over = value.Len(over), wrap = true)
 end
 
 defn layTabs(id, maxW, ui)
@@ -843,13 +849,7 @@ defn paneKey(e, u)
   (** PgUp and PgDn while a button or a section of a panel has the focus: the panel scrolls by what it shows, less a
       line; the page does when no panel holds it. *)
   s = scrollAbove(u.Focus, u)
-  if s == 0
-    return pageKey(e, u)
-  end
-  c = u.Boxes[s].Cache
-  by = (c.Seen - 48) * (1 if e.Key == "pagedown" else -1)
-  Set(u.Boxes[s].Node.Offset, list.Max(0, list.Min(c.Most, c.Offset + by)))
-  u
+  if s == 0 pageKey(e, u) else scrollKey(e, s, u) end
 end
 
 defn dropAt(x, y, src, u)

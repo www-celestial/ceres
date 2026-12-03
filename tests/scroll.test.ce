@@ -1,0 +1,72 @@
+(* Scrolling on the headless back-end: the page's bar and a scroll's, taken by the mouse as a system's are; the wheel
+   by its pixels; the keys of a page and of a web.Shell; a table as tall as its rows that makes only the rows near the
+   window. *)
+use src/web
+use src/headless
+use std/dict
+use std/list
+use std/value
+use std/text
+
+defn nodeOf(name, n)
+  (** The first node of the semantics tree n with this name. *)
+  if n.Name == name
+    return n
+  end
+  for c in n.Kids
+    got = nodeOf(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+defn tall(n)
+  (** A page of n lines of text. *)
+  p -> web.Stack([web.Text("Line $k") for k in 1..n])
+end
+
+defn isThePageBarTakenByTheMouse()
+  p = headless.Open(web.App([web.Route("/", tall(200))]), width = 400, height = 300)
+  (* a press under the thumb moves the page by a window less a line *)
+  p = headless.Click(396, 280, p)
+  paged = p.ScrollY
+  (* the thumb dragged down by 20 pixels moves the page as much as its track stands for *)
+  p = headless.Drag(396, 10, 396, 30, headless.Open(web.App([web.Route("/", tall(200))]), width = 400, height = 300))
+  dragged = p.ScrollY
+  list.All([paged > 200, paged < 300, dragged > 100, dragged < 300])
+end
+
+defn isTheWheelByItsPixels()
+  p = headless.Open(web.App([web.Route("/", tall(200))]), width = 400, height = 300)
+  p = headless.Wheel(200, 150, -2.5, p)
+  p.ScrollY == 120
+end
+
+defn isAScrollBarTakenByTheMouse()
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Text("Top"), web.Scroll(web.Stack([web.Text("Row $k") for k in 1..100]), height = 200)]))]),
+    width = 400, height = 400)
+  s = list.FindFirst(k -> p.Boxes[k].Node.Kind == "scroll", dict.Keys(p.Boxes))
+  top = nodeOf("Top", web.Semantics(p))
+  y0 = top.Y + top.H
+  p = headless.Click(396, y0 + 190, p)
+  paged = web.Get(p.Boxes[s].Node.Offset)
+  p = headless.Drag(396, y0 + 10, 396, y0 + 50, headless.Press("home", headless.Click(200, y0 + 100, p)))
+  list.All([paged == 200 - 48, web.Get(p.Boxes[s].Node.Offset) > 0])
+end
+
+(* 100,000 lines, made once. *)
+lines = [{N: k, Says: "Said $k"} for k in 1..100000]
+
+defn isATallTableMadeNearTheWindowOnly()
+  page = p -> web.Stack([web.Title("Log"), web.Table(lines, [web.Column("N", r -> r.N), web.Column("Says", r -> r.Says)], height = missing, label = "Log")])
+  p = headless.Open(web.App([web.Route("/", page)], theme = web.Dark), width = 800, height = 600)
+  t = list.FindFirst(k -> p.Boxes[k].Node.Kind == "table", dict.Keys(p.Boxes))
+  made = p.Boxes[t].Cache.Seen
+  first = headless.Draw(p)
+  p = headless.Press("end", p)
+  last = headless.Draw(p)
+  p = headless.Wheel(400, 300, 40, p)
+  back = headless.Draw(p)
+  list.All([made < 200, p.Boxes[t].Cache.Seen < 200, text.Contains("Said 1\"", first), not text.Contains("Said 500\"", first), text.Contains("Said 100000\"", last),
+    not text.Contains("Said 50000\"", last), text.Contains("Said 9", back)])
+end

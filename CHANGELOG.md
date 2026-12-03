@@ -5,6 +5,20 @@
 The first release: a `[deps]` table at `v0.1.0`, as the README's Install says. Ceres needs Cesia 1.3. Versions below
 v1.0.0 are experimental: the API may still change with what real apps teach.
 
+### Scrolling as a system's
+
+- The bar of the page and the bar of a `web.Scroll` (the page of a `web.Shell`, a panel) take the mouse as a system's
+  bar: the thumb dragged, a press on the track a window up or down; under the mouse the bar widens and its thumb darkens.
+- The wheel scrolls by its pixels, as fine as a touchpad gives them (`Amount` is in notches of 48 pixels, with their
+  fractions); a finger drags the page, a tap is a click, and a fling goes on, slower each frame.
+- The keys of a page scroll the main `web.Scroll` of a `web.Shell` when nothing else takes them: Up, Down, Page Up,
+  Page Down, Home, End.
+- A `web.Table` with `height = missing`, as tall as its rows, makes only its rows near the window, made again as the
+  window comes near their end: a log of 100,000 lines costs as one of a hundred.
+- In the browser, the painter skips what lies outside its clip, so that only the texts in sight go into the atlas, and
+  a full atlas starts again between two frames; a new size of the window is painted in the frame that brings it, with
+  no frame cleared or stretched.
+
 ### Telemetry of the pages
 
 - A page in the browser tells its app what it sees, when the settings of its live screen ask (Centauri's

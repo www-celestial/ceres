@@ -214,9 +214,13 @@ export function painter(canvas) {
   // The groups of the draw list: at each depth, its offset, and its clip if it has one, else the one above.
   let ox = [0], oy = [0], has = [false], kx = [0], ky = [0], kw = [0], kh = [0], own = [false], depth = 0
   // The clip of the vertices that follow: that of the group at depth, in pixels of the canvas as a scissor takes it.
+  // With it, sx0 sy0 sx1 sy1, what of the canvas the clip lets show, in css pixels: an item wholly outside is skipped,
+  // so a page of thousands of rows costs the rows in sight, and only their texts go into the atlas.
+  let sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0
   function scissor() {
-    if (!has[depth]) { k0 = k1 = -1e9; k2 = k3 = 4e9; return }
+    if (!has[depth]) { k0 = k1 = -1e9; k2 = k3 = 4e9; sx0 = sy0 = 0; sx1 = width; sy1 = height; return }
     k0 = Math.floor(kx[depth] * dpr); k1 = Math.floor((height - ky[depth] - kh[depth]) * dpr); k2 = Math.ceil(kw[depth] * dpr); k3 = Math.ceil(kh[depth] * dpr)
+    sx0 = Math.max(0, kx[depth]); sy0 = Math.max(0, ky[depth]); sx1 = Math.min(width, kx[depth] + kw[depth]); sy1 = Math.min(height, ky[depth] + kh[depth])
   }
   // A byte offset into the texts -> the place of its character in their string, for the texts of one frame, decoded
   // at once; texts that aren't all UTF-8 are decoded one by one.
@@ -239,22 +243,27 @@ export function painter(canvas) {
     gl.clearColor(1, 1, 1, 1)
     gl.clear(gl.COLOR_BUFFER_BIT)
     depth = 0; ox[0] = 0; oy[0] = 0; has[0] = false; own[0] = false
+    if (shelfY > ATLAS * 0.75) restart() // a full atlas starts again between frames, not in the middle of one
     let next = 0 // where the text of the next 9 starts
     scissor()
     let k = 0
     while (k < f.length) {
       const op = f[k], dx = ox[depth], dy = oy[depth]
       if (op === 1 || op === 2) {
-        color(f[k + 5], f[k + 6])
-        quad(f[k + 1] + dx, f[k + 2] + dy, f[k + 3], f[k + 4], f[k + 7], op === 2 ? 1 : 0, 0, 0, 0, 0)
+        const x = f[k + 1] + dx, y = f[k + 2] + dy
+        if (x < sx1 && y < sy1 && x + f[k + 3] > sx0 && y + f[k + 4] > sy0) {
+          color(f[k + 5], f[k + 6])
+          quad(x, y, f[k + 3], f[k + 4], f[k + 7], op === 2 ? 1 : 0, 0, 0, 0, 0)
+        }
         k += 8
       } else if (op === 3 || op === 9) {
-        const len = f[k + (op === 3 ? 8 : 7)], start = op === 3 ? f[k + 7] : next
-        const text = whole ? all.substring(place[start], place[start + len]) : dec.decode(tb.subarray(start, start + len))
-        if (f[k + 6] !== 3 || iconsReady()) {
-          const e = run(text, f[k + 3], f[k + 6])
+        const len = f[k + (op === 3 ? 8 : 7)], start = op === 3 ? f[k + 7] : next, x = f[k + 1] + dx, y = f[k + 2] + dy, size = f[k + 3]
+        if (x >= sx1 || y - size >= sy1 || y + 2 * size <= sy0) { } // out of sight: its text isn't even read
+        else if (f[k + 6] !== 3 || iconsReady()) {
+          const text = whole ? all.substring(place[start], place[start + len]) : dec.decode(tb.subarray(start, start + len))
+          const e = run(text, size, f[k + 6])
           color(f[k + 4], f[k + 5])
-          quad(f[k + 1] + dx - 1 / dpr, f[k + 2] + dy - e.y, e.w, e.h, -1, 0, e.u0, e.v0, e.u1, e.v1)
+          quad(x - 1 / dpr, y - e.y, e.w, e.h, -1, 0, e.u0, e.v0, e.u1, e.v1)
         } else iconsMissed = true
         if (op === 9) next += len
         k += op === 3 ? 10 : 9
@@ -303,10 +312,11 @@ export function painter(canvas) {
     if (iconsMissed) iconsWanted()
   }
 
-  function resize(w, h, ratio) {
+  // The canvas at w by h css pixels, dw by dh of the device when the browser tells them (else w and h times ratio).
+  function resize(w, h, ratio, dw, dh) {
     width = w; height = h
     if (ratio !== dpr) { dpr = ratio; restart() }
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr)
+    canvas.width = dw || Math.round(w * dpr); canvas.height = dh || Math.round(h * dpr)
     canvas.style.width = w + 'px'; canvas.style.height = h + 'px'
   }
   // The width of a text, measured once for each font and size: whole pixels, as SDL3_ttf measures, which the layout
@@ -480,6 +490,33 @@ function keyName(ev, typing) {
   return typing && (ev.ctrlKey || ev.metaKey) && 'cvx'.includes(k) ? null : k
 }
 
+// A finger on the canvas: a tap is a press and its release where it was; a drag of more than 8 pixels scrolls what is
+// under it, as the wheel does, and goes on after the finger leaves, slower each frame (the fling of a phone's list).
+function touch(canvas, at, send) {
+  let start = null, last = null, panning = false, v = 0, fling = 0
+  const wheel = (x, y, dy) => send({ Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: dy / 48 })
+  canvas.addEventListener('pointerdown', ev => {
+    if (ev.pointerType !== 'touch') return
+    cancelAnimationFrame(fling); start = last = [...at(ev), performance.now()]; panning = false; v = 0
+  })
+  canvas.addEventListener('pointermove', ev => {
+    if (ev.pointerType !== 'touch' || !start) return
+    const p = at(ev), now = performance.now()
+    if (!panning && Math.abs(p[1] - start[1]) + Math.abs(p[0] - start[0]) > 8) panning = true
+    if (panning) { const dy = p[1] - last[1]; if (dy) wheel(start[0], start[1], dy); v = dy / Math.max(1, now - last[2]); last = [...p, now] }
+  })
+  canvas.addEventListener('pointerup', ev => {
+    if (ev.pointerType !== 'touch' || !start) return
+    const [x, y] = start
+    start = null
+    if (!panning) { send({ Kind: 'mouse', Action: 'down', X: x, Y: y, Button: 1, Amount: 0 }); send({ Kind: 'mouse', Action: 'up', X: x, Y: y, Button: 1, Amount: 0 }); return }
+    let t = performance.now()
+    const step = now => { const dt = now - t; t = now; v *= Math.pow(0.995, dt); if (Math.abs(v) < 0.02) return; wheel(x, y, v * dt); fling = requestAnimationFrame(step) }
+    fling = requestAnimationFrame(step)
+  })
+  canvas.addEventListener('pointercancel', () => { start = null })
+}
+
 // The glue of the page: one canvas, its painter, its hidden DOM, and the channel of the page's events.
 let glue = null
 
@@ -518,11 +555,14 @@ export function Start(events, form, net) {
   glue = { p, mirrored, events, asked: 0, called: 0, wake () { if (!asked) { asked = true; requestAnimationFrame(t => { asked = false; glue.asked = t; glue.called = performance.now(); events.send('frame') }) } } }
   p.resize(r.width, r.height, window.devicePixelRatio || 1)
   Object.assign(layer.style, { width: r.width + 'px', height: r.height + 'px' })
+  // A new size: the page lays itself out and paints at once, in this same frame (the observer runs before the browser
+  // paints, and the page answers in the microtasks after it); the canvas takes the size as that paint comes (Paint), so
+  // that no frame shows it cleared or stretched.
   let first = true
-  new ResizeObserver(() => {
+  new ResizeObserver(entries => {
     if (first) { first = false; return }
-    const r = canvas.parentNode.getBoundingClientRect()
-    p.resize(r.width, r.height, window.devicePixelRatio || 1)
+    const r = canvas.parentNode.getBoundingClientRect(), d = entries[0].devicePixelContentBoxSize
+    glue.size = [r.width, r.height, window.devicePixelRatio || 1, d ? d[0].inlineSize : 0, d ? d[0].blockSize : 0]
     Object.assign(layer.style, { width: r.width + 'px', height: r.height + 'px' })
     send({ Kind: 'resize', Width: r.width, Height: r.height })
   }).observe(canvas.parentNode)
@@ -546,12 +586,17 @@ export function Start(events, form, net) {
   })
   for (const [name, action] of [['pointerdown', 'down'], ['pointerup', 'up'], ['pointermove', 'move']])
     canvas.addEventListener(name, ev => {
+      if (ev.pointerType === 'touch') return
       if (opened && action !== 'move') { if (action === 'up') opened = false; return }
       const [x, y] = at(ev); send({ Kind: 'mouse', Action: action, X: x, Y: y, Button: ev.button + 1, Amount: 0 })
     })
   addEventListener('popstate', () => { const p = routeOf(); send({ Kind: 'nav', Path: p === null ? (canvas.dataset.path || '/') : p }) })
   addEventListener('beforeunload', ev => { if (unsaved) { ev.preventDefault(); ev.returnValue = '' } })
-  canvas.addEventListener('wheel', ev => { ev.preventDefault(); const [x, y] = at(ev); send({ Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: -Math.sign(ev.deltaY) }) }, { passive: false })
+  // The wheel by its pixels (a notch is 48 as Amount 1), as fine as a touchpad gives them; a finger drags the page.
+  const unit = ev => ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? canvas.clientHeight : 1
+  canvas.addEventListener('wheel', ev => { ev.preventDefault(); const [x, y] = at(ev); send({ Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: -ev.deltaY * unit(ev) / 48 }) }, { passive: false })
+  canvas.style.touchAction = 'none'
+  touch(canvas, at, send)
   if (net) {
     // The network as the browser sees it, for the live screen: offline at once, online and a tab shown again try now.
     addEventListener('online', () => net.send('online'))
@@ -600,6 +645,7 @@ export const Keep = (name, value) => { try { localStorage.setItem('ceres ' + tex
 export const Kept = name => { try { return localStorage.getItem('ceres ' + text(name)) || '' } catch (e) { return '' } }
 export function Paint(bytes) {
   const start = performance.now()
+  if (glue.size) { glue.p.resize(...glue.size); glue.size = null }
   glue.p.paint(bytes)
   const now = performance.now()
   if (stats.firstPaint === null) stats.firstPaint = now

@@ -10,7 +10,8 @@ A back-end keeps the page's state and calls four functions of `web`:
 - `web.Start(app, width, height, measure, origin = ..., path = ...)` mounts the app, its texts measured by
   `measure`, `{Width: (text, size, font) -> pixels, Line: size -> pixels}`;
 - `web.Handle(event, page)` for each event: `{Kind: "mouse", Action, X, Y, Amount}`, `{Kind: "key", Key, Ctrl, Alt,
-  Shift}`, `{Kind: "text", Text}`, `{Kind: "resize", Width, Height}`;
+  Shift}`, `{Kind: "text", Text}`, `{Kind: "resize", Width, Height}`; `Amount` is the turn of the wheel in notches of
+  48 pixels, up above 0, and a fraction of one for the fine moves of a touchpad or a finger;
 - `web.Update(page)` once each turn of its loop: it takes in what the live screen pushed and runs the live parts whose
   signals changed;
 - `web.Frame(page)`, the draw list, only when `web.Changed(page)`; then `web.Painted(page)`.
@@ -79,7 +80,9 @@ What WebAssembly can't reach, the canvas, WebGL2, the events and the DOM, goes t
 written by hand, no dependency, 9.3 KB in brotli, which `cesia build` copies beside the page's module. It never decides
 anything about the page. The page calls it by `js.Call("../../web/ceres.js", name, args)` of `std/js`:
 
-- `Start(events, form)` sets the canvas up and sends each event on `events`, a channel of `std/fiber`, as the JSON of
+- `Start(events, form)` sets the canvas up and sends each event on `events` (the wheel by its pixels; a finger that
+  drags scrolls, a tap clicks; a new size of the window is painted in the frame that shows it, the canvas taking its
+  size in device pixels as that paint comes, so that no frame shows it cleared), a channel of `std/fiber`, as the JSON of
   what `web.Handle` takes, `{Kind: "mouse", Action, X, Y, Button, Amount}`, `{Kind: "key", Key, Ctrl, Alt, Shift}`,
   `{Kind: "text", Text}` or `{Kind: "resize", Width, Height}`, or, with `form` `"lists"`, as the list of its fields,
   `["mouse", Action, X, Y, Button, Amount]`, `["key", Key, Ctrl, Alt, Shift]`, `["text", Text]`, `["resize", Width,
@@ -91,7 +94,8 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   and whose clips are a box in each vertex, which the shader cuts as a scissor would; texts are drawn once by the
   browser's own text engine into an atlas, a texture that the GPU copies, so no font is downloaded: the texts that a
   frame shows for the first time go into one strip, side by side, which goes up to the atlas once. It reads the numbers
-  where they are and writes the vertices into a buffer it keeps: nothing is made for an item;
+  where they are and writes the vertices into a buffer it keeps: nothing is made for an item. An item out of its clip
+  or of the window is skipped, its text not even read: a page of 500 rows costs the rows in sight;
 - `Patch(json)` keeps the hidden DOM of the semantics tree, an element for each node, kept by its `Id`, transparent,
   over the canvas: screen readers read it, Cmd-F finds its texts, and each field is a real `<input>`, where typing, IME,
   paste and autofill happen, the text going to the page as it comes. It takes what `web.Patch(page)` gives, the nodes
