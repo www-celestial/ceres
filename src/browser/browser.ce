@@ -42,7 +42,7 @@ defn Run(app, origin = missing, path = missing)
   dark = if value.Len(page) >= 6 and value.IsBool(page[6]) page[6] else missing end
   first = if value.IsMissing(path) page[4] else path end
   ui = web.Start(app, page[1], page[2], Measure(), origin = if value.IsMissing(origin) page[3] else origin end,
-    path = first, wake = events, net = net, dark = dark, store = Store(),
+    path = first, wake = events, net = net, dark = dark, store = Store(), native = if value.Len(page) >= 7 page[7] else 0 end,
     clip = {Put: route -> js.Call("../../web/ceres.js", "Copy", [route])}, telemetry = told)
   fiber.Spawn(() -> Telemetry(told, app, first))   (* waits for the app's settings, and does nothing unless they ask *)
   shown = first
@@ -55,10 +55,15 @@ defn Run(app, origin = missing, path = missing)
   cursor = "default"
   synced = web.Path(ui)
   guarded = false
+  later = false
   while true
     if web.Changed(ui) and not asked
       js.Call("../../web/ceres.js", "Wake", [])
       asked = true
+    else if web.Pending(ui) and not web.Changed(ui) and not later
+      (* what the page put off until its frame is shown, in a task of its own after it (web.Ahead) *)
+      js.Call("../../web/ceres.js", "Later", [])
+      later = true
     end
     got = fiber.Receive(events)
     if result.IsErr(got)
@@ -76,6 +81,9 @@ defn Run(app, origin = missing, path = missing)
         ui = web.Handle(event(x), ui)
       else if x == "frame"
         frame = true
+      else if x == "later"
+        later = false
+        ui = web.Ahead(ui)
       end
     end
     ui = web.Update(ui)
@@ -136,6 +144,8 @@ defn event(x)
     {Kind: k, Dark: x[2] == true}
   else if k == "nav"
     {Kind: k, Path: x[2]}
+  else if k == "scrolled"
+    {Kind: k, Id: x[2], Y: x[3]}
   else
     {Kind: k, Width: x[2], Height: x[3]}
   end

@@ -1,4 +1,5 @@
 (* The draw list as bytes, for the glue of the browser, web/ceres.js: what it paints with WebGL2 in one pass. *)
+use std/dict
 use std/list
 use std/math
 use std/text
@@ -97,10 +98,15 @@ defn Encoded(ui)
   head = encoded([rect(0, 0, u.Width, u.Height, t.Back)], 0, seq = true)
   rest = barItems(u)
   tail = encoded(list.Concat(list.Concat(list.Concat(rest, popupItems(u)), dropped(u)), bandItems(u)), 0, seq = true)
-  nums = text.Str(text.Join("", head.Chunks), text.FromNumbers("f32", [6, 0, -u.ScrollY, root.W, root.H, 0]), c.Nums,
-    text.FromNumbers("f32", [7]), text.Join("", tail.Chunks))
+  seen = seenHeight(u)
+  (* a back-end that scrolls by itself has the page as a scroller, its items where they are in the page *)
+  native = u.Native and root.H > seen
+  open = if native [12, 0, 0, 0, u.Width, seen, root.H, u.ScrollY, u.ScrollAsk, 6 + c.Count + 1, text.ByteLength(c.Texts), t.Back, t.Muted, 6, 0, 0, root.W, root.H, 0]
+    else [6, 0, -u.ScrollY, root.W, root.H, 0] end
+  takers = if u.Native wheelTakers(u) else [] end
+  nums = text.Str(text.Join("", head.Chunks), text.FromNumbers("f32", open), c.Nums, text.FromNumbers("f32", list.Concat([7], takers)), text.Join("", tail.Chunks))
   words = text.Str(text.Join("", head.Texts), c.Texts, text.Join("", tail.Texts))
-  count = head.Count + 6 + c.Count + 1 + tail.Count
+  count = head.Count + value.Len(open) + c.Count + 1 + value.Len(takers) + tail.Count
   {Ui: u, Bytes: text.Str(text.FromNumbers("u32", [count, text.ByteLength(words)]), nums, words)}
 end
 
@@ -121,11 +127,15 @@ defn chunked(id, ui)
   ts = [text.Join("", mine.Texts)]
   count = mine.Count
   wrap = if b.Wrap b.Items[own + 1] else missing end
-  if b.Wrap
+  native = if b.Wrap dict.Get("Native", wrap) else missing end
+  if b.Wrap and value.IsMissing(native)
     (* the groups of the children inside one that cuts them *)
     nums = list.Append(text.FromNumbers("f32", [6, wrap.X, wrap.Y, wrap.W, wrap.H, 1 if wrap.Clip else 0]), nums)
     count += 7
   end
+  inner = []
+  innerTexts = []
+  inCount = 0
   j = 0
   for c in b.Kids
     j += 1
@@ -133,11 +143,21 @@ defn chunked(id, ui)
     k = u.Boxes[c]
     e = k.Enc
     g = if b.Wrap wrap.Items[j] else b.Items[own + j] end
-    nums = list.Append(text.Str(text.FromNumbers("f32", [6, g.X, g.Y, g.W, g.H, 1 if g.Clip else 0]), e.Nums, text.FromNumbers("f32", [7])), nums)
-    ts = list.Append(e.Texts, ts)
-    count += 6 + e.Count + 1
+    inner = list.Append(text.Str(text.FromNumbers("f32", [6, g.X, g.Y, g.W, g.H, 1 if g.Clip else 0]), e.Nums, text.FromNumbers("f32", [7])), inner)
+    innerTexts = list.Append(e.Texts, innerTexts)
+    inCount += 6 + e.Count + 1
   end
-  if b.Wrap
+  if value.IsSome(native)
+    (* a scroller that the back-end scrolls by itself: its children where they are in it, after its head *)
+    texts = text.Join("", innerTexts)
+    nums = list.Append(text.FromNumbers("f32", [12, native.Id, wrap.X, wrap.Y, wrap.W, wrap.H, native.Content, native.AskY, native.Ask, inCount,
+      text.ByteLength(texts), native.Back, native.Thumb]), nums)
+    count += 13
+  end
+  nums = list.Concat(nums, inner)
+  ts = list.Concat(ts, innerTexts)
+  count += inCount
+  if b.Wrap and value.IsMissing(native)
     nums = list.Append(text.FromNumbers("f32", [7]), nums)
   end
   if over > 0
@@ -148,4 +168,48 @@ defn chunked(id, ui)
   end
   u.Boxes[id].Enc = {Laid: b.Laid, Nums: text.Join("", nums), Count: count, Texts: text.Join("", ts)}
   u
+end
+
+defn wheelTakers(ui)
+  (** The places that take the wheel themselves, a table or a panel that holds more than it shows: [13, scroller, x, y,
+      w, h, up, down] for each, x and y in the scroller of the back-end that holds it, up and down 1 when it can go
+      that way; scroller -1, x and y in the window, for one in no scroller, and for those over the scrollers that the
+      kit says (its Takers, the layers of a dialog or a menu: [{X, Y, W, H}]). The wheel there is the page's, elsewhere
+      the back-end's. *)
+  u = ui
+  out = []
+  if value.IsSome(u.Kit) and value.IsFunction(dict.Get("Takers", u.Kit))
+    for r in u.Kit.Takers(u)
+      out = list.Concat(out, [13, -1, r.X, r.Y, r.W, r.H, 1, 1])
+    end
+  end
+  for id in dict.Keys(u.Takers)
+    b = if id in u.Boxes u.Boxes[id] else missing end
+    c = if value.IsSome(b) b.Cache else missing end
+    if not value.IsDict(c) or dict.GetOr("Native", false, c)
+      u.Takers = dict.Drop(id, u.Takers)
+    else if dict.GetOr("Most", 0, c) > 0
+      s = scrollerOf(id, u)
+      p = at(id, u)
+      up = 1 if c.Offset > 0 else 0
+      down = 1 if c.Offset < c.Most else 0
+      out = list.Concat(out, if value.IsSome(s) [13, s.Id, p.X - s.X, p.Y - s.Y + s.Offset, b.W, b.H, up, down] else [13, -1, p.X, p.Y, b.W, b.H, up, down] end)
+    end
+  end
+  out
+end
+
+defn scrollerOf(id, ui)
+  (** The scroller of the back-end that holds the box id: {Id, X, Y, Offset}, its place in the window and where it
+      stands; or missing. *)
+  k = ui.Boxes[id].Parent
+  while k != 0 and k in ui.Boxes
+    c = ui.Boxes[k].Cache
+    if value.IsDict(c) and dict.GetOr("Native", false, c)
+      p = at(k, ui)
+      return {Id: k, X: p.X, Y: p.Y, Offset: c.Offset}
+    end
+    k = ui.Boxes[k].Parent
+  end
+  if ui.Native and ui.Boxes[ui.Root].H > seenHeight(ui) {Id: 0, X: 0, Y: 0, Offset: ui.ScrollY} else missing end
 end

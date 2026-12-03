@@ -6,12 +6,13 @@
 // The page calls it by js.Call("./ceres.js", name, args), from src/browser (docs/book/backends.md); a text comes as the
 // Uint8Array of its bytes, a channel as a handle whose send(value) gives the page a value:
 //   Start(events, form, net) the canvas of the page set up, each event sent on events as JSON text, {Kind: 'mouse'|
-//                            'key'|'text'|'resize'|'scheme', ...} as web.Handle takes it, or with form "lists" as a list
-//                            of its fields: ['mouse', Action, X, Y, Button, Amount], ['key', Key, Ctrl, Alt, Shift],
-//                            ['text', Text], ['resize', Width, Height], ['scheme', Dark], which the page reads with no
-//                            JSON; gives [width, height, origin, path, check, dark], check true when the page's address
-//                            holds ceres-check, dark whether the system's colors are dark (prefers-color-scheme), whose
-//                            changes come as 'scheme'; net, a channel, gets the browser's 'online' and 'offline', and
+//                            'key'|'text'|'resize'|'scheme'|'scrolled', ...} as web.Handle takes it, or with form
+//                            "lists" as a list of its fields: ['mouse', Action, X, Y, Button, Amount], ['key', Key,
+//                            Ctrl, Alt, Shift], ['text', Text], ['resize', Width, Height], ['scheme', Dark],
+//                            ['scrolled', Id, Y], which the page reads with no JSON; gives [width, height, origin, path,
+//                            check, dark, bar], check true when the page's address holds ceres-check, dark whether the
+//                            system's colors are dark (prefers-color-scheme), whose changes come as 'scheme', bar the
+//                            width of the browser's scroll bars; net, a channel, gets the browser's 'online' and 'offline', and
 //                            'now' when the tab is shown
 //   Measure(text, size, font)  the width of a text in pixels, font 'body', 'strong', 'code' or 'icon'; Line(size) a
 //                            line's height, the letters of every font in its middle; Base(size, font) where the
@@ -67,9 +68,11 @@ void main() {
 const STRIDE = 18 // floats a vertex: p 2, c 4, t 2, b 4, r 2, k 4
 const ATLAS = 2048
 
-export function painter(canvas) {
+// The painter of a canvas: the page's, whose holes show the scrollers under it (alpha), or an OffscreenCanvas whose
+// frames become the tiles of a scroller (transfer).
+export function painter(canvas, alpha = true) {
   // a test page (ceres-check in its address) keeps what the canvas drew, so that it can read its pixels
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: /[?&]ceres-check\b/.test(location.search) })
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha, preserveDrawingBuffer: /[?&]ceres-check\b/.test(location.search) })
   if (!gl) throw new Error('Ceres needs WebGL2.')
   const prog = gl.createProgram()
   for (const [kind, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
@@ -92,7 +95,8 @@ export function painter(canvas) {
   }
   const uS = gl.getUniformLocation(prog, 's')
   gl.enable(gl.BLEND)
-  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+  // colors premultiplied by their alpha as they land, as the compositor takes a canvas that isn't opaque
+  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
   const tex = gl.createTexture()
   gl.bindTexture(gl.TEXTURE_2D, tex)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS, ATLAS, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
@@ -225,27 +229,31 @@ export function painter(canvas) {
   let place = new Int32Array(4096)
   const dec = new TextDecoder()
 
-  // Paints the bytes of a draw list, web.Encode's or web.Encoded's: one buffer of vertices and one draw call, the clips
-  // in the vertices. Nothing is made for an item: its numbers are read where they are, its vertices written into a
-  // buffer kept from frame to frame.
-  function paint(bytes) {
+  let f = new Float32Array(0), tb = new Uint8Array(0), all = '', whole = true
+  // The bytes of a draw list taken in: its numbers, its texts and where each of their characters is.
+  function load(bytes) {
     const head = new Uint32Array(bytes.buffer, bytes.byteOffset, 2)
-    const f = new Float32Array(bytes.buffer, bytes.byteOffset + 8, head[0])
-    const tb = new Uint8Array(bytes.buffer, bytes.byteOffset + 8 + head[0] * 4, head[1])
-    const all = dec.decode(tb)
+    f = new Float32Array(bytes.buffer, bytes.byteOffset + 8, head[0])
+    tb = new Uint8Array(bytes.buffer, bytes.byteOffset + 8 + head[0] * 4, head[1])
+    all = dec.decode(tb)
     if (place.length < tb.length + 1) place = new Int32Array(tb.length * 2 + 1)
     for (let i = 0, j = 0; i <= tb.length; i++) { place[i] = j; const b = tb[i]; if ((b & 0xc0) !== 0x80) j += b >= 0xf0 ? 2 : 1 }
-    const whole = place[tb.length] === all.length
+    whole = place[tb.length] === all.length
+  }
+  // A frame begins: cleared to the color c (r, g, b, a from 0 to 1), the items moved by x0, y0.
+  function begin(c, x0, y0) {
     gl.viewport(0, 0, canvas.width, canvas.height)
     gl.uniform2f(uS, width, height)
-    gl.clearColor(1, 1, 1, 1)
+    gl.clearColor(c[0], c[1], c[2], c[3])
     gl.clear(gl.COLOR_BUFFER_BIT)
-    depth = 0; ox[0] = 0; oy[0] = 0; has[0] = false; own[0] = false
+    depth = 0; ox[0] = x0; oy[0] = y0; has[0] = false; own[0] = false
     if (shelfY > ATLAS * 0.75) restart() // a full atlas starts again between frames, not in the middle of one
-    let next = 0 // where the text of the next 9 starts
     scissor()
-    let k = 0
-    while (k < f.length) {
+  }
+  let on = null, on13 = null
+  // The items of the numbers from k to end, the texts of their 9s from next.
+  function items(k, end, next) {
+    while (k < end) {
       const op = f[k], dx = ox[depth], dy = oy[depth]
       if (op === 1 || op === 2) {
         const x = f[k + 1] + dx, y = f[k + 2] + dy
@@ -299,6 +307,13 @@ export function painter(canvas) {
           scissor()
         } else { has[d] = has[d - 1]; kx[d] = kx[d - 1]; ky[d] = ky[d - 1]; kw[d] = kw[d - 1]; kh[d] = kh[d - 1]; own[d] = false }
         k += 6
+      } else if (op === 12) {
+        // a scroller: the page's canvas leaves a hole where it shows (on), its tiles paint what it holds (in its own
+        // painter); drawn in place, as a group, where no one takes it (a tile of another scroller)
+        if (on) { const r = on(f, k, next, dx, dy); k = r[0]; next = r[1] } else k += 13
+      } else if (op === 13) {
+        if (on13) on13(f, k)
+        k += 8
       } else if (op === 7) {
         const mine = own[depth]
         depth--
@@ -306,17 +321,48 @@ export function painter(canvas) {
         k += 1
       } else throw new Error('Ceres: no draw item ' + op)
     }
+  }
+  // Paints the bytes of a draw list, web.Encode's or web.Encoded's: one buffer of vertices and one draw call, the clips
+  // in the vertices. Nothing is made for an item: its numbers are read where they are, its vertices written into a
+  // buffer kept from frame to frame. scroller(f, k, next, dx, dy) takes each scroller and says where its items end,
+  // [k, next]; nested(f, k) each place of a scroller that takes the wheel itself.
+  function paint(bytes, scroller = null, nested = null) {
+    load(bytes)
+    begin([1, 1, 1, 1], 0, 0)
+    on = scroller; on13 = nested
+    items(0, f.length, 0)
+    on = on13 = null
     flush()
     if (iconsMissed) iconsWanted()
+  }
+  // Paints the items from k to end of the draw list loaded last, moved by x0, y0, on the color c: a tile of a scroller.
+  function part(k, end, next, x0, y0, c) {
+    begin(c, x0, y0)
+    items(k, end, next)
+    flush()
+    if (iconsMissed) iconsWanted()
+  }
+  // The rectangle x, y, w, h (css pixels) made transparent, over what was painted before: where a scroller shows.
+  function hole(x, y, w, h) {
+    flush()
+    gl.enable(gl.SCISSOR_TEST)
+    gl.scissor(Math.round(x * dpr), Math.round((height - y - h) * dpr), Math.round(w * dpr), Math.round(h * dpr))
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.disable(gl.SCISSOR_TEST)
   }
 
   // The canvas at w by h css pixels, dw by dh of the device when the browser tells them (else w and h times ratio).
   function resize(w, h, ratio, dw, dh) {
     width = w; height = h
     if (ratio !== dpr) { dpr = ratio; restart() }
-    canvas.width = dw || Math.round(w * dpr); canvas.height = dh || Math.round(h * dpr)
-    canvas.style.width = w + 'px'; canvas.style.height = h + 'px'
+    const cw = dw || Math.round(w * dpr), ch = dh || Math.round(h * dpr)
+    if (canvas.width !== cw) canvas.width = cw
+    if (canvas.height !== ch) canvas.height = ch
+    if (canvas.style) { canvas.style.width = w + 'px'; canvas.style.height = h + 'px' }
   }
+  // What an OffscreenCanvas painted, taken out of it as a bitmap (a tile's).
+  const transfer = () => canvas.transferToImageBitmap()
   // The width of a text, measured once for each font and size: whole pixels, as SDL3_ttf measures, which the layout
   // divides.
   function measure(text, size, name) {
@@ -333,7 +379,7 @@ export function painter(canvas) {
     bySize.set(text, w)
     return w
   }
-  return { paint, resize, measure, line: lineOf, base }
+  return { canvas, paint, load, part, hole, transfer, resize, measure, line: lineOf, base }
 }
 
 // The hidden DOM: one element for each node of the semantics tree, kept by its Id, at its place over the canvas,
@@ -385,7 +431,9 @@ export function mirror(layer, host) {
       el = k.el = made; k.tag = tag; o = NONE
     }
     if (o[1] !== role) {
-      if (!TAGS[role] && role !== 'text') el.setAttribute('role', role); else el.removeAttribute('role')
+      if (!TAGS[role] && role !== 'text' && role !== 'scroller') el.setAttribute('role', role); else el.removeAttribute('role')
+      // a scroller's nodes are in it (place), where the browser scrolls them with what it shows; the mouse is the page's
+      if (role === 'scroller') { el.id = 'ceres-scroller-' + e[0]; el.style.pointerEvents = 'none' }
       if (FOCUSED[role]) el.tabIndex = -1; else if (el.hasAttribute('tabindex') && tag === 'div') el.removeAttribute('tabindex')
     }
     if (o[2] !== e[2] || o[1] !== role) {
@@ -405,9 +453,9 @@ export function mirror(layer, host) {
     }
     if (tag === 'input') { const type = field(e, 'Secret') ? 'password' : 'text'; if (el.type !== type) el.type = type }
     if (e[6] > 0) {
-      const was = o[6] > 0, s = el.style
-      if (!was || o[4] !== e[4]) s.left = e[4] + 'px'
-      if (!was || o[5] !== e[5]) s.top = e[5] + 'px'
+      const was = o[6] > 0, s = el.style, inside = role === 'scroller' && k.ph // at the top of its scroller, in it
+      if (!was || o[4] !== e[4] || inside) s.left = inside ? '0px' : e[4] + 'px'
+      if (!was || o[5] !== e[5] || inside) s.top = inside ? '0px' : e[5] + 'px'
       if (!was || o[6] !== e[6]) s.width = e[6] + 'px'
       if (!was || o[7] !== e[7]) s.height = e[7] + 'px'
     }
@@ -421,7 +469,7 @@ export function mirror(layer, host) {
     kept.delete(k.e[0])
     if (focus === k) focus = null
   }
-  function drop(k) { forget(k); k.el.remove() }
+  function drop(k) { forget(k); k.el.remove(); if (k.ph) k.ph.remove() }
   // The kids of a kept node, in order: their elements are put in its element where they aren't yet, those that left
   // are dropped.
   function place(k, ids) {
@@ -434,9 +482,18 @@ export function mirror(layer, host) {
       const c = kept.get(id)
       if (!c) continue
       c.up = k
+      // a scroller's node goes into the scroller the page painted, a stand-in at its place that owns it for a screen
+      // reader, so that it reads the page in the order of its tree
+      const box = c.e[1] === 'scroller' && host.scroller ? host.scroller(c.e[0]) : null
+      if (box && c.el.parentNode !== box) {
+        box.appendChild(c.el)
+        if (!c.ph) { c.ph = element('div'); c.ph.setAttribute('aria-owns', c.el.id) }
+        c.el.style.left = c.el.style.top = '0px'
+      }
+      const el = box ? c.ph : c.el
       const want = prev ? prev.nextSibling : k.el.firstChild
-      if (c.el !== want) k.el.insertBefore(c.el, want)
-      prev = c.el
+      if (el !== want) k.el.insertBefore(el, want)
+      prev = el
     }
     k.kids = ids
   }
@@ -489,29 +546,232 @@ function keyName(ev, typing) {
 
 // A finger on the canvas: a tap is a press and its release where it was; a drag of more than 8 pixels scrolls what is
 // under it, as the wheel does, and goes on after the finger leaves, slower each frame (the fling of a phone's list).
-function touch(canvas, at, send) {
-  let start = null, last = null, panning = false, v = 0, fling = 0
+function touch(canvas, at, send, scrolls) {
+  let start = null, last = null, panning = false, v = 0, fling = 0, native = false
   const wheel = (x, y, dy) => send({ Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: dy / 48 })
   canvas.addEventListener('pointerdown', ev => {
     if (ev.pointerType !== 'touch') return
     cancelAnimationFrame(fling); start = last = [...at(ev), performance.now()]; panning = false; v = 0
+    native = !!scrolls.at(ev.target) // a scroller pans by itself, and a pan there ends the tap (pointercancel)
   })
   canvas.addEventListener('pointermove', ev => {
     if (ev.pointerType !== 'touch' || !start) return
     const p = at(ev), now = performance.now()
     if (!panning && Math.abs(p[1] - start[1]) + Math.abs(p[0] - start[0]) > 8) panning = true
-    if (panning) { const dy = p[1] - last[1]; if (dy) wheel(start[0], start[1], dy); v = dy / Math.max(1, now - last[2]); last = [...p, now] }
+    if (panning && !native) { const dy = p[1] - last[1]; if (dy) wheel(start[0], start[1], dy); v = dy / Math.max(1, now - last[2]); last = [...p, now] }
   })
   canvas.addEventListener('pointerup', ev => {
     if (ev.pointerType !== 'touch' || !start) return
     const [x, y] = start
     start = null
-    if (!panning) { send({ Kind: 'mouse', Action: 'down', X: x, Y: y, Button: 1, Amount: 0 }); send({ Kind: 'mouse', Action: 'up', X: x, Y: y, Button: 1, Amount: 0 }); return }
+    if (!panning) { scrolls.sync(); send({ Kind: 'mouse', Action: 'down', X: x, Y: y, Button: 1, Amount: 0 }); send({ Kind: 'mouse', Action: 'up', X: x, Y: y, Button: 1, Amount: 0 }); return }
+    if (native) return
     let t = performance.now()
     const step = now => { const dt = now - t; t = now; v *= Math.pow(0.995, dt); if (Math.abs(v) < 0.02) return; wheel(x, y, v * dt); fling = requestAnimationFrame(step) }
     fling = requestAnimationFrame(step)
   })
   canvas.addEventListener('pointercancel', () => { start = null })
+}
+
+// The scrollers of a page: a region that the browser scrolls by itself, on its compositor, as it scrolls a page of
+// HTML: the wheel, a finger, the keys of the browser and its bar move what is painted already, without waiting for the
+// page. It holds tiles, each as high as the region, that a painter of its own (an OffscreenCanvas, whose frames are
+// given to the tiles as bitmaps, with no copy) paints from what the page drew there: those in sight at once, a tile
+// above and one under on the next frame. The page's canvas, over it, leaves a hole where it shows. A scroller's place
+// that takes the wheel itself (a table, a panel) keeps it: the wheel there goes to the page. The page hears where each
+// scroller stands ('scrolled'), and asks it to stand elsewhere (a key, a view shown again) by the scroller's ask.
+function scrollers(container, base, send, wheel, bar) {
+  const all = new Map() // id -> {id, el, inner, zone, io, tiles: Map(k -> {c, ctx, sig}), x, y, w, h, H, ask, sigs, sigT, bytes, bg, pf, pt, takers, sent, due}
+  let tp = null, loaded = null, fv = null, tv = null, seen = new Set(), nested = new Map()
+  const ratio = () => window.devicePixelRatio || 1
+  const rgb = c => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255, 1]
+  const hex = c => '#' + (c | 0).toString(16).padStart(6, '0')
+  function make(id) {
+    const el = document.createElement('div')
+    el.style.cssText = 'position:absolute;z-index:0;overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none'
+    const inner = document.createElement('div')
+    inner.style.cssText = 'position:relative;overflow:hidden;width:100%'
+    el.appendChild(inner)
+    container.insertBefore(el, base.canvas)
+    // No listener of 'scroll': with one, the browser keeps each frame of a scroll for the page's own, so that what the
+    // page moves as it scrolls moves with it, and a busy page slows the scroll. Instead a zone as high as the scroller,
+    // where it stood when it was last told, is watched: a quarter of it out of sight, or all of it, and the page hears
+    // where it stands (and at the end of a scroll).
+    const zone = document.createElement('div')
+    zone.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none'
+    inner.appendChild(zone)
+    const s = { id, el, inner, zone, tiles: new Map(), x: 0, y: 0, w: 0, h: 0, H: 0, ask: -1, sigs: null, sigT: 0, bytes: null, bg: [0, 0, 0, 1], pf: null, pt: null, takers: [], said: '', sent: 0, due: false }
+    s.io = new IntersectionObserver(() => moved(s), { root: el, threshold: [0, 0.25, 0.5, 0.75, 1] })
+    s.io.observe(zone)
+    el.addEventListener('scrollend', () => moved(s), { passive: true })
+    // no listener of the wheel that may stop it over a scroller (the browser would wait for the page before it
+    // scrolls), but on the places that take it themselves
+    all.set(id, s)
+    return s
+  }
+  // Where the scroller stands, told to the page, its zone there; the tiles it now shows painted.
+  function moved(s) {
+    const y = s.el.scrollTop
+    if (y !== s.sent) { s.sent = y; send({ Kind: 'scrolled', Id: s.id, Y: y }) }
+    zoned(s, y)
+    tiles(s, false)
+  }
+  function zoned(s, y) { const z = s.zone.style; z.top = y + 'px'; z.height = Math.max(1, s.h) + 'px' }
+  // What each tile of the scroller s shows, as a number: its items (their numbers where they are, their texts) and
+  // the clips over it, mixed in the order they paint. A tile whose number stays keeps its pixels when the page drew
+  // again: a table that made its rows near the window again paints only the tiles where rows came.
+  function signed(s) {
+    const f = s.pf, tb = s.pt, u = new Uint32Array(f.buffer, f.byteOffset, f.length), T = s.h
+    const n = Math.max(1, Math.ceil(s.H / T)), sig = new Uint32Array(n).fill(2166136261)
+    const mix = (h, x) => Math.imul(h ^ x, 16777619) >>> 0
+    const span = (y0, y1, h) => { const a = Math.max(0, Math.floor(y0 / T)), b = Math.min(n - 1, Math.floor(y1 / T)); for (let i = a; i <= b; i++) sig[i] = mix(sig[i], h) }
+    const ox = [0], oy = [0]
+    let k = 0, next = 0, d = 0
+    const item = (k0, k1, dx, dy) => { let h = mix(mix(2166136261, Math.round(dx * 64)), Math.round(dy * 64)); for (let i = k0; i < k1; i++) h = mix(h, u[i]); return h }
+    while (k < f.length) {
+      const op = f[k], dx = ox[d], dy = oy[d]
+      if (op === 1 || op === 2) { span(f[k + 2] + dy, f[k + 2] + dy + f[k + 4] - 0.01, item(k, k + 8, dx, dy)); k += 8 }
+      else if (op === 3 || op === 9) {
+        const len = f[k + (op === 3 ? 8 : 7)], start = op === 3 ? f[k + 7] : next, size = f[k + 3]
+        let h = item(k, k + (op === 3 ? 10 : 9), dx, dy)
+        for (let i = start; i < start + len; i++) h = mix(h, tb[i])
+        span(f[k + 2] + dy - 2 - 0.1 * size, f[k + 2] + dy + 1.4 * size + 2, h) // its line, from its top (run)
+        if (op === 9) next += len
+        k += op === 3 ? 10 : 9
+      } else if (op === 4 || op === 5) {
+        const m = f[k + 1], p = k + (op === 4 ? 5 : 4), w = op === 4 ? f[k + 2] : 0
+        let y0 = Infinity, y1 = -Infinity
+        for (let j = 1; j < 2 * m; j += 2) { y0 = Math.min(y0, f[p + j]); y1 = Math.max(y1, f[p + j]) }
+        span(y0 + dy - w, y1 + dy + w, item(k, p + 2 * m, dx, dy)); k = p + 2 * m
+      } else if (op === 6) {
+        d++; ox[d] = f[k + 1] + dx; oy[d] = f[k + 2] + dy
+        if (f[k + 5]) span(oy[d], oy[d] + f[k + 4], item(k, k + 6, dx, dy)) // a clip: where it cuts
+        k += 6
+      } else if (op === 7) { d--; k += 1 }
+      else k += op === 13 ? 8 : 1
+    }
+    s.sigs = sig; s.sigT = T
+  }
+  function tile(s, k) {
+    let t = s.tiles.get(k)
+    if (!s.sigs || s.sigT !== s.h) signed(s)
+    if (t && t.sig === s.sigs[k]) return
+    const T = s.h, w = Math.max(1, s.w - bar) // beside the bar, as the page laid its items out
+    if (!t) {
+      const c = document.createElement('canvas')
+      c.style.cssText = `position:absolute;left:0;top:${k * T}px;width:${w}px;height:${T}px`
+      t = { c, ctx: c.getContext('bitmaprenderer'), sig: -1 }
+      s.inner.appendChild(c); s.tiles.set(k, t)
+    }
+    if (!tp) tp = painter(new OffscreenCanvas(1, 1), false)
+    tp.resize(w, T, ratio())
+    if (loaded !== s.bytes) { tp.load(s.bytes); loaded = s.bytes }
+    tp.part(0, s.pf.length, 0, 0, -k * T, s.bg)
+    t.ctx.transferFromImageBitmap(tp.transfer())
+    t.sig = s.sigs[k]
+  }
+  // The tiles of the scroller: those in sight now, those a window above and under now with ahead, else on the next
+  // frame; those further away leave.
+  function tiles(s, ahead) {
+    if (!s.bytes || s.h <= 0 || s.w <= 0) return
+    const T = s.h, top = s.el.scrollTop, n = Math.max(1, Math.ceil(s.H / T))
+    const v0 = Math.min(n - 1, Math.floor(top / T)), v1 = Math.min(n - 1, Math.floor((top + s.h - 1) / T))
+    const a = Math.max(0, v0 - 1), b = Math.min(n - 1, v1 + 1)
+    for (let k = v0; k <= v1; k++) tile(s, k)
+    let later = false
+    if (!s.sigs || s.sigT !== s.h) signed(s)
+    for (let k = a; k <= b; k++) if (k < v0 || k > v1) { const t = s.tiles.get(k); if (!t || t.sig !== s.sigs[k]) { if (ahead) tile(s, k); else later = true } }
+    for (const [k, t] of s.tiles) if (k < a - 1 || k > b + 1) { t.c.remove(); s.tiles.delete(k) }
+    if (later && !s.due) { s.due = true; requestAnimationFrame(() => { s.due = false; tiles(s, true) }) }
+  }
+  const same = (a, b) => { if (!a || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true }
+  // A frame of the page begins: its bytes, whose scrollers' items are compared with what their tiles show.
+  function frame(bytes) {
+    const head = new Uint32Array(bytes.buffer, bytes.byteOffset, 2)
+    fv = new Float32Array(bytes.buffer, bytes.byteOffset + 8, head[0]); tv = new Uint8Array(bytes.buffer, bytes.byteOffset + 8 + head[0] * 4, head[1])
+    seen = new Set(); nested = new Map()
+    return bytes
+  }
+  // A scroller of the draw list, at k of its numbers ([12, id, x, y, w, h, height, askY, ask, numbers, text bytes,
+  // background, thumb], then its items): its hole in the page's canvas, its place, its height, where the page asks it
+  // to stand, and its items, kept when they changed. Where its items end: [k, next].
+  function scroller() {
+    return (f, k, next, dx, dy) => {
+      const id = f[k + 1], x = f[k + 2] + dx, y = f[k + 3] + dy, w = f[k + 4], h = f[k + 5], H = f[k + 6], nf = f[k + 9], nt = f[k + 10]
+      base.hole(x, y, w, h)
+      const s = all.get(id) || make(id)
+      seen.add(id)
+      const st = s.el.style
+      if (s.x !== x || s.y !== y) { st.left = x + 'px'; st.top = y + 'px'; s.x = x; s.y = y }
+      if (s.w !== w || s.h !== h) {
+        st.width = w + 'px'; st.height = h + 'px'; s.w = w; s.h = h; zoned(s, s.sent)
+        for (const t of s.tiles.values()) t.c.remove()
+        s.tiles.clear()
+      }
+      if (s.H !== H) { s.inner.style.height = H + 'px'; s.H = H; s.sigs = null }
+      const bg = f[k + 11], thumb = f[k + 12]
+      if (s.bgc !== bg) { s.bg = rgb(bg); s.bgc = bg; st.background = hex(bg); st.scrollbarColor = hex(thumb) + ' ' + hex(bg) }
+      const k0 = k + 13, k1 = k0 + nf, pf = fv.subarray(k0, k1), pt = tv.subarray(next, next + nt)
+      if (!same(s.pf, pf) || !same(s.pt, pt)) {
+        // its items changed: kept as a draw list of their own (its numbers, its texts), its tiles painted again
+        const own = new Uint8Array(8 + nf * 4 + nt)
+        new Uint32Array(own.buffer, 0, 2).set([nf, nt])
+        s.pf = new Float32Array(own.buffer, 8, nf); s.pf.set(pf)
+        s.pt = new Uint8Array(own.buffer, 8 + nf * 4, nt); s.pt.set(pt)
+        s.bytes = own; s.sigs = null
+      }
+      if (f[k + 8] !== s.ask) { s.ask = f[k + 8]; s.el.scrollTop = f[k + 7]; s.sent = s.el.scrollTop; zoned(s, s.sent) }
+      return [k1, next + nt]
+    }
+  }
+  // A place of a scroller that takes the wheel itself: [13, id, x, y, w, h, up, down], x and y in its items' own.
+  function place13(f, k) {
+    const id = f[k + 1]
+    if (!nested.has(id)) nested.set(id, [])
+    nested.get(id).push([f[k + 2], f[k + 3], f[k + 4], f[k + 5], f[k + 6], f[k + 7]])
+  }
+  // The places of the scroller s that take the wheel themselves, each a box over its tiles, which moves with them:
+  // the wheel there goes to the page when the place can go that way, else the browser scrolls s. Those in the window
+  // (scroller -1: a dialog, a menu, a panel of a page that doesn't scroll), in a box of their own over the scrollers.
+  // Only these boxes have a listener of the wheel, which may stop it: the browser waits for the page there alone, and
+  // elsewhere doesn't even send it the wheel, which it scrolls with on its compositor, as over HTML.
+  const win = { inner: document.createElement('div'), takers: [], said: '' }
+  win.inner.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;z-index:1;pointer-events:none'
+  container.insertBefore(win.inner, base.canvas)
+  function takers(s, ns) {
+    const said = ns.join(';')
+    if (said === s.said) return
+    s.said = said
+    while (s.takers.length > ns.length) s.takers.pop().remove()
+    while (s.takers.length < ns.length) {
+      const d = document.createElement('div')
+      d.style.cssText = 'position:absolute;z-index:1;pointer-events:auto'
+      d.addEventListener('wheel', ev => { const n = d.n; if (!ev.ctrlKey && (ev.deltaY < 0 ? n[4] : n[5])) wheel(ev) }, { passive: false })
+      s.inner.appendChild(d); s.takers.push(d)
+    }
+    ns.forEach((n, i) => { const d = s.takers[i]; d.n = n; Object.assign(d.style, { left: n[0] + 'px', top: n[1] + 'px', width: n[2] + 'px', height: n[3] + 'px' }) })
+  }
+  // The frame painted: the scrollers it no longer holds leave, the tiles of the others are painted as they show.
+  function done() {
+    for (const [id, s] of all) {
+      if (!seen.has(id)) { s.io.disconnect(); s.el.remove(); all.delete(id); continue }
+      takers(s, nested.get(id) || [])
+      tiles(s, false)
+    }
+    takers(win, nested.get(-1) || [])
+  }
+  // The scroller an event is in, or null.
+  function at(target) { for (const s of all.values()) if (s.el === target || s.el.contains(target)) return s; return null }
+  // Each scroller's place told to the page before a press of the mouse or a key, so that it finds what is under it,
+  // and a key moves from where the page stands.
+  function sync() { for (const s of all.values()) if (s.el.scrollTop !== s.sent) moved(s) }
+  // Is the press on a scroller's own bar, the browser's?
+  const onBar = (s, ev) => ev.target === s.el && ev.offsetX >= s.el.clientWidth
+  // The tiles painted again at the next frame, their items the same: the icons came, which they lacked.
+  const stale = () => { for (const s of all.values()) { s.pf = null; s.pt = null; for (const t of s.tiles.values()) t.sig = -1 } }
+  // The box of the scroller whose node is sid ('s' and its id) that holds what the page mirrors of it, or null.
+  const holder = sid => { const s = all.get(Number(String(sid).slice(1))); return s ? s.inner : null }
+  return { frame, scroller, place13, done, at, sync, onBar, stale, holder }
 }
 
 // The glue of the page: one canvas, its painter, its hidden DOM, and the channel of the page's events.
@@ -530,7 +790,8 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 // Sets up the canvas of the page (the first <canvas> of the document): it fills its parent, the events go to the page
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
 const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
-  : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : ['resize', e.Width, e.Height]
+  : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path]
+  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : ['resize', e.Width, e.Height]
 // The route in the address, after its # (page.html#/users/42), or null when it holds none.
 const routeOf = () => location.hash.startsWith('#/') ? decodeURIComponent(location.hash.slice(1)) : null
 // Alt+Left and Alt+Right stay the browser's: Back and Forward, which the page follows by the address.
@@ -540,14 +801,30 @@ export function Start(events, form, net) {
   canvas.style.display = 'block'
   const p = early && early.canvas === canvas ? early.p : painter(canvas)
   const layer = document.createElement('div')
-  layer.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;overflow:hidden'
-  canvas.parentNode.style.position = 'relative'
-  canvas.parentNode.appendChild(layer)
+  layer.style.cssText = 'position:absolute;left:0;top:0;z-index:2;pointer-events:none;overflow:hidden'
+  // the events are the container's: the canvas, over the scrollers, lets them through to them
+  const box = canvas.parentNode
+  box.style.position = 'relative'
+  box.style.touchAction = 'none'
+  Object.assign(canvas.style, { position: 'relative', zIndex: 1, pointerEvents: 'none' })
+  box.appendChild(layer)
   const send = form !== undefined && text(form) === 'lists' ? e => events.send(listed(e)) : e => events.send(JSON.stringify(e))
-  const mirrored = mirror(layer, { event: send })
+  // what is under the canvas, but the scrollers: what the mouse presses there
+  const under = document.createElement('div')
+  under.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;z-index:0'
+  box.insertBefore(under, canvas)
+  // the width of the browser's scroll bars, which the page is laid out beside (0 where they float over it)
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:absolute;visibility:hidden;overflow-y:scroll;width:100px;height:50px'
+  box.appendChild(probe)
+  const bar = probe.offsetWidth - probe.clientWidth
+  probe.remove()
+  const scrolls = scrollers(box, p, send, ev => wheel(ev), bar)
+  // a key goes to the page after where each scroller stands, which the browser may have moved since it last told
+  const mirrored = mirror(layer, { event: e => { if (e.Kind === 'key') scrolls.sync(); send(e) }, scroller: sid => scrolls.holder(sid) })
   let asked = false
-  const r = canvas.parentNode.getBoundingClientRect()
-  glue = { p, mirrored, events, asked: 0, called: 0, wake () { if (!asked) { asked = true; requestAnimationFrame(t => { asked = false; glue.asked = t; glue.called = performance.now(); events.send('frame') }) } } }
+  const r = box.getBoundingClientRect()
+  glue = { p, mirrored, events, box, scrolls, asked: 0, called: 0, wake () { if (!asked) { asked = true; requestAnimationFrame(t => { asked = false; glue.asked = t; glue.called = performance.now(); events.send('frame') }) } } }
   p.resize(r.width, r.height, window.devicePixelRatio || 1)
   Object.assign(layer.style, { width: r.width + 'px', height: r.height + 'px' })
   // A new size: the page lays itself out and paints at once, in this same frame (the observer runs before the browser
@@ -562,7 +839,8 @@ export function Start(events, form, net) {
     send({ Kind: 'resize', Width: r.width, Height: r.height })
   }).observe(canvas.parentNode)
   const at = ev => { const r = canvas.getBoundingClientRect(); return [Math.floor(ev.clientX - r.left), Math.floor(ev.clientY - r.top)] }
-  canvas.addEventListener('mousedown', ev => ev.preventDefault()) // the input in focus keeps it: the page moves focus
+  // the input in focus keeps it: the page moves focus; a scroller's bar is the browser's
+  box.addEventListener('mousedown', ev => { const s = scrolls.at(ev.target); if (!s || !scrolls.onBar(s, ev)) ev.preventDefault() })
   // A link (or a row of an outliner that is one) pressed with Ctrl, Cmd or the middle button opens in a new tab, as a
   // link of a web page does; the page doesn't see that press.
   const linkAt = ev => {
@@ -573,25 +851,33 @@ export function Start(events, form, net) {
     return null
   }
   let opened = false
-  canvas.addEventListener('pointerdown', ev => {
+  box.addEventListener('pointerdown', ev => {
     opened = false
     if (ev.button !== 1 && !ev.ctrlKey && !ev.metaKey) return
     const a = linkAt(ev)
     if (a) { opened = true; ev.preventDefault(); ev.stopImmediatePropagation(); window.open(a.href, '_blank', 'noopener') }
   })
   for (const [name, action] of [['pointerdown', 'down'], ['pointerup', 'up'], ['pointermove', 'move']])
-    canvas.addEventListener(name, ev => {
+    box.addEventListener(name, ev => {
       if (ev.pointerType === 'touch') return
       if (opened && action !== 'move') { if (action === 'up') opened = false; return }
+      const s = scrolls.at(ev.target)
+      if (s && action === 'down' && scrolls.onBar(s, ev)) return
+      scrolls.sync()
       const [x, y] = at(ev); send({ Kind: 'mouse', Action: action, X: x, Y: y, Button: ev.button + 1, Amount: 0 })
     })
   addEventListener('popstate', () => { const p = routeOf(); send({ Kind: 'nav', Path: p === null ? (canvas.dataset.path || '/') : p }) })
   addEventListener('beforeunload', ev => { if (unsaved) { ev.preventDefault(); ev.returnValue = '' } })
-  // The wheel by its pixels (a notch is 48 as Amount 1), as fine as a touchpad gives them; a finger drags the page.
+  // The wheel by its pixels (a notch is 48 as Amount 1), as fine as a touchpad gives them, over a place that takes it
+  // and can go that way (scrollers()): the browser scrolls nothing under it. Elsewhere the browser scrolls its
+  // scrollers, or nothing; Ctrl and the wheel zoom the page, as over HTML.
   const unit = ev => ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? canvas.clientHeight : 1
-  canvas.addEventListener('wheel', ev => { ev.preventDefault(); const [x, y] = at(ev); send({ Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: -ev.deltaY * unit(ev) / 48 }) }, { passive: false })
-  canvas.style.touchAction = 'none'
-  touch(canvas, at, send)
+  function wheel(ev) {
+    if (ev.cancelable) ev.preventDefault()
+    scrolls.sync()
+    const [x, y] = at(ev); send({ Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: -ev.deltaY * unit(ev) / 48 })
+  }
+  touch(box, at, send, scrolls)
   if (net) {
     // The network as the browser sees it, for the live screen: offline at once, online and a tab shown again try now.
     addEventListener('online', () => net.send('online'))
@@ -601,15 +887,21 @@ export function Start(events, form, net) {
   window.addEventListener('keydown', ev => {
     if (ev.target.tagName === 'INPUT' || browsers(ev)) return
     const k = keyName(ev, false)
-    if (k) { ev.preventDefault(); send(keyOf(k, ev)) }
+    if (k) { ev.preventDefault(); scrolls.sync(); send(keyOf(k, ev)) }
   })
   // the icons left out while their font loaded: the same size sent again, which paints the page again
-  const again = () => { if (iconsMissed) { iconsMissed = false; const r = canvas.parentNode.getBoundingClientRect(); send({ Kind: 'resize', Width: r.width, Height: r.height }) } }
+  const again = () => { if (iconsMissed) { iconsMissed = false; scrolls.stale(); const r = canvas.parentNode.getBoundingClientRect(); send({ Kind: 'resize', Width: r.width, Height: r.height }) } }
   addEventListener('ceres-icons', again)
   const scheme = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
   if (scheme) scheme.addEventListener('change', () => send({ Kind: 'scheme', Dark: scheme.matches }))
-  return [Math.floor(r.width), Math.floor(r.height), location.origin, routeOf() || canvas.dataset.path || '/', /[?&]ceres-check\b/.test(location.search), scheme ? scheme.matches : null]
+  return [Math.floor(r.width), Math.floor(r.height), location.origin, routeOf() || canvas.dataset.path || '/', /[?&]ceres-check\b/.test(location.search), scheme ? scheme.matches : null, bar]
 }
+
+// What the page put off until its frame is shown (web.Ahead): 'later' sent in a task of its own, which runs after the
+// browser's frame when it is asked for in the page's.
+const lately = typeof MessageChannel === 'function' ? new MessageChannel() : null
+if (lately) lately.port1.onmessage = () => glue.events.send('later')
+export const Later = () => { if (lately) lately.port2.postMessage(0); else setTimeout(() => glue.events.send('later'), 0) }
 
 // The route the page went to: a new entry of the browser's history, its address the page's own with the route after
 // its #. A page whose view has changes not saved (web.Unsaved) makes the browser ask before it is left.
@@ -633,7 +925,7 @@ export const Check = json => dispatchEvent(new CustomEvent('ceres-check', { deta
 export const Wake = () => glue.wake()
 export const Begin = () => { glue.asked = glue.called = performance.now() }
 let cursor = 'default'
-export const Cursor = name => { const c = text(name); if (c !== cursor) { cursor = c; document.querySelector('canvas').style.cursor = c } }
+export const Cursor = name => { const c = text(name); if (c !== cursor) { cursor = c; glue.box.style.cursor = c } }
 // The address of a route, the page's own with the route after its #, in the clipboard (web.CopyLink).
 export const Copy = route => { try { navigator.clipboard.writeText(location.origin + location.pathname + location.search + '#' + text(route)).catch(() => { }) } catch (e) { } }
 export const Keep = (name, value) => { try { localStorage.setItem('ceres ' + text(name), text(value)) } catch (e) { } }
@@ -641,7 +933,9 @@ export const Kept = name => { try { return localStorage.getItem('ceres ' + text(
 export function Paint(bytes) {
   const start = performance.now()
   if (glue.size) { glue.p.resize(...glue.size); glue.size = null }
-  glue.p.paint(bytes)
+  const sc = glue.scrolls
+  glue.p.paint(sc.frame(bytes), sc.scroller(), sc.place13)
+  sc.done()
   const now = performance.now()
   if (stats.firstPaint === null) stats.firstPaint = now
   stats.frames.push(now - glue.asked)

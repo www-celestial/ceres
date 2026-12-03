@@ -5,22 +5,53 @@ groups that move and clip them. Every back-end paints that list, and nothing els
 window, in a test and in a browser, compiled to WebAssembly. Beside it, the *semantics tree* says what each
 widget is for a screen reader: its role, its name, its value, its place, the focus.
 
-A back-end keeps the page's state and calls four functions of `web`:
+A back-end keeps the page's state and calls these functions of `web`:
 
-- `web.Start(app, width, height, measure, origin = ..., path = ...)` mounts the app, its texts measured by
-  `measure`, `{Width: (text, size, font) -> pixels, Line: size -> pixels}`;
+- `web.Start(app, width, height, measure, origin = ..., path = ..., native = missing)` mounts the app, its texts
+  measured by `measure`, `{Width: (text, size, font) -> pixels, Line: size -> pixels}`; `native`, the width of its
+  scroll bars in pixels (0 where they float over the page), says that the back-end scrolls the page by itself (below,
+  *Scrolling by the back-end*);
 - `web.Handle(event, page)` for each event: `{Kind: "mouse", Action, X, Y, Amount}`, `{Kind: "key", Key, Ctrl, Alt,
   Shift}`, `{Kind: "text", Text}`, `{Kind: "resize", Width, Height}`; `Amount` is the turn of the wheel in notches of
   48 pixels, up above 0, and a fraction of one for the fine moves of a touchpad or a finger;
 - `web.Update(page)` once each turn of its loop: it takes in what the live screen pushed and runs the live parts whose
   signals changed;
-- `web.Frame(page)`, the draw list, only when `web.Changed(page)`; then `web.Painted(page)`.
+- `web.Frame(page)`, the draw list, only when `web.Changed(page)`; then `web.Painted(page)`;
+- `web.Ahead(page)` once a frame is shown and nothing else waits, while `web.Pending(page)`: the work that the page
+  put off until then, so that the frame came at once (a table as tall as its rows makes the rows around the window,
+  the window near the end of those it made); a frame follows when it changed something.
 
 `web.Semantics(page)` gives the tree, `web.Keys(page)` the keys of the band. A back-end that keeps what it painted
 and what it mirrored takes only what changed, as the browser's does: `web.Encoded(page)` gives the bytes of the frame,
 which paint what `web.Encode(web.Frame(page))` paints, made again only for the boxes laid out since the last frame, and
 `web.Patch(page)` the nodes of the tree that came, moved or changed since the last patch; each gives the page back, as
 `{Ui, Bytes}` and `{Ui, Text}`, to give to the next one.
+
+### Scrolling by the back-end
+
+A browser scrolls a page of HTML on its *compositor*, the thread that puts the layers of a page together on the GPU:
+the wheel, a finger, the browser's keys and its scroll bar move what is painted already, without waiting for the
+page's own thread, which may be busy. A back-end that can do the same says so with `native`, and Ceres keeps
+the place of what scrolls:
+
+- the page, when it is taller than the window, or else the page of a `web.Shell`, is a *scroller* in the bytes of
+  `web.Encoded`: a head `[12, id, x, y, w, h, height, askY, ask, numbers, text bytes, background, thumb]`, then its
+  items, where they are in it (from its top, not moved by its scroll). `id` is 0 for the page, else the box of the
+  scroll; `height` is all of it; `ask` grows by one each time Ceres moves it (a key, the view shown again), to `askY`;
+- after the page's items, `[13, id, x, y, w, h, up, down]` for each place in a scroller that takes the wheel itself, a
+  table or a panel that holds more than it shows, `up` and `down` 1 when it can go that way, `x` and `y` in the
+  scroller's items; and, `id` -1, `x` and `y` in the window, each such place in no scroller, and each place over the
+  scrollers that takes it, which the kit of widgets says by its `Takers(page)`, `[{X, Y, W, H}]` (a dialog, a menu);
+- the back-end tells where a scroller stands by `{Kind: "scrolled", Id, Y}`: Ceres's place of it follows, so that a
+  press finds what is under it, and a table as tall as its rows makes the rows near the window; nothing is drawn again
+  for it, and nothing of the semantics tree moves: a scroller is a node of its own, `{Id: "s" + id, Role:
+  "scroller", W, H}`, `H` all its height, whose nodes are where they are in it, and a mirror puts them in the
+  scroller, which the back-end scrolls with them;
+- no scroll bar of Ceres's on a scroller: the back-end shows its own, and the scroller's items are laid out beside it,
+  as a browser lays out a page of HTML: the page when it is taller than the window, the page of a shell always, its
+  bar keeping its place.
+
+Headless and SDL don't set `native`: they scroll the page themselves, as before, and their bytes hold no 12 or 13.
 
 ## Headless, for tests
 
@@ -84,9 +115,25 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   drags scrolls, a tap clicks; a new size of the window is painted in the frame that shows it, the canvas taking its
   size in device pixels as that paint comes, so that no frame shows it cleared), a channel of `std/fiber`, as the JSON of
   what `web.Handle` takes, `{Kind: "mouse", Action, X, Y, Button, Amount}`, `{Kind: "key", Key, Ctrl, Alt, Shift}`,
-  `{Kind: "text", Text}` or `{Kind: "resize", Width, Height}`, or, with `form` `"lists"`, as the list of its fields,
-  `["mouse", Action, X, Y, Button, Amount]`, `["key", Key, Ctrl, Alt, Shift]`, `["text", Text]`, `["resize", Width,
-  Height]`, which the page reads without JSON (`src/browser` does); it gives `[width, height, origin, path, check]`;
+  `{Kind: "text", Text}`, `{Kind: "resize", Width, Height}` or `{Kind: "scrolled", Id, Y}`, or, with `form`
+  `"lists"`, as the list of its fields, `["mouse", Action, X, Y, Button, Amount]`, `["key", Key, Ctrl, Alt, Shift]`,
+  `["text", Text]`, `["resize", Width, Height]`, `["scrolled", Id, Y]`, which the page reads without JSON
+  (`src/browser` does); it gives `[width, height, origin, path, check, dark, bar]`, `bar` the width of the browser's
+  scroll bars, beside which a scroller's items are laid out (0 where they float over the page);
+- the scrollers of the bytes (above, *Scrolling by the back-end*) are real `<div>`s that the browser scrolls, under
+  the canvas, which leaves a hole where each one shows: what the page draws over them (a menu, a dialog) stays over
+  them. A scroller holds *tiles*, canvases as high as it is, that a second painter paints from its items, on an
+  `OffscreenCanvas` whose frames go to the tiles as bitmaps, without a copy: the tiles in sight in the frame itself, a
+  tile above and one under at the browser's next frame, the others dropped; a tile is painted again only when what it
+  shows changed, which a number of each tile says (its items where they are, their texts, the clips over it): a table
+  that makes its rows near the window again paints the tiles where rows came, not those it showed. The wheel over a scroller is the browser's, on its compositor, as over HTML, and so is a
+  finger's drag (a tap still clicks); no listener of the wheel that could stop it is set over a scroller, but on the
+  places that take the wheel themselves (the 13s), where the wheel goes to the page when the place can go that way;
+  `scrolled` goes to the page as the browser scrolls, each quarter of the scroller's height, at the end of a scroll,
+  and before each press of the mouse: no listener of `scroll` is set, with which the browser would keep each frame of
+  a scroll for the page's thread, but an `IntersectionObserver` watches a zone of the scroller's height where it last
+  stood. Only the 13s have a listener of the wheel: elsewhere the browser doesn't even send the wheel to the page
+  (Ctrl and the wheel zoom, as over HTML);
 - `Measure(text, size, font)` and `Line(size)`, the width of a text in whole pixels and the height of a line, by the
   browser's own fonts, each text measured once for each font and size;
 - `Paint(bytes)` paints the bytes of `web.Encoded(page)`, or of `web.Encode(web.Frame(page))`, with WebGL2, in one
