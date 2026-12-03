@@ -469,6 +469,13 @@ export const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'inpu
 const NAMED = { text: true, heading: true, cell: true, columnheader: true } // roles whose element holds its name as text
 export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected']
 const FOCUSED = { tree: true, tablist: true, table: true } // roles of widgets that take the focus, on a <div>
+// Where a node stands, by its role: a row among its table's rows (aria-rowindex) and a table's number of rows
+// (aria-rowcount); an item of a set (a radio, an option, a tab...) its place in it and the set's size (aria-posinset,
+// aria-setsize); no other role takes either, which a screen reader would not read and axe calls a mistake.
+const SET = { radio: true, option: true, listitem: true, menuitem: true, menuitemcheckbox: true, menuitemradio: true, tab: true, treeitem: true, article: true }
+const ROWS = { table: true, grid: true, treegrid: true }
+const PLACES = ['aria-rowindex', 'aria-posinset', 'aria-rowcount', 'aria-setsize']
+const places = role => [role === 'row' ? 'aria-rowindex' : SET[role] ? 'aria-posinset' : null, ROWS[role] ? 'aria-rowcount' : SET[role] ? 'aria-setsize' : null]
 const NONE = [undefined, undefined, undefined, undefined, undefined, undefined, 0, undefined, false, null]
 const field = (e, name) => e[9] ? e[9][name] : undefined
 export function mirror(layer, host) {
@@ -524,8 +531,10 @@ export function mirror(layer, host) {
       if (tag === 'a' && href !== field(o, 'Href')) el.href = typeof href === 'string' && href.startsWith('/') ? '#' + href : href
       if (expanded !== field(o, 'Expanded')) { if (expanded !== undefined) el.setAttribute('aria-expanded', expanded); else el.removeAttribute('aria-expanded') }
       if (!invalid !== !field(o, 'Invalid')) { if (invalid) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid') }
-      if (index !== field(o, 'Index')) { if (index) el.setAttribute('aria-rowindex', index); else el.removeAttribute('aria-rowindex') }
-      if (count !== field(o, 'Count')) { if (count !== undefined) el.setAttribute('aria-rowcount', count); else el.removeAttribute('aria-rowcount') }
+      const fresh = o[1] !== role, [ia, ca] = places(role)
+      if (fresh) for (const a of PLACES) if (a !== ia && a !== ca) el.removeAttribute(a)
+      if (ia && (fresh || index !== field(o, 'Index'))) { if (index) el.setAttribute(ia, index); else el.removeAttribute(ia) }
+      if (ca && (fresh || count !== field(o, 'Count'))) { if (count !== undefined) el.setAttribute(ca, count); else el.removeAttribute(ca) }
     }
     if (more.put) more.put(el, e, o, host)
     if (tag === 'input') { const type = field(e, 'Secret') ? 'password' : 'text'; if (el.type !== type) el.type = type }
@@ -936,6 +945,8 @@ export function Start(events, form, net) {
   box.style.position = 'relative'
   box.style.touchAction = 'none'
   Object.assign(canvas.style, { position: 'relative', zIndex: 1, pointerEvents: 'none' })
+  // the canvas shows what the layer says, which a screen reader reads: the canvas itself is no part of the page for it
+  canvas.setAttribute('aria-hidden', 'true')
   box.appendChild(layer)
   const send = form !== undefined && text(form) === 'lists' ? e => events.send(listed(e)) : e => events.send(JSON.stringify(e))
   more.tell = m => send({ Kind: 'told', Message: m }) // a message of the controls' glue (web/plus.js), when a page has them
