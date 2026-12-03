@@ -16,6 +16,7 @@
    functions of each kind laid out so far, the layers from the bottom up, what the dialogs in the page want (open or
    not), the timers by name ({At, Fn}), the boxes that move (a spinner), the last presses of the mouse (a double
    click), the link to web/plus.js in a browser, whether the system asks for less motion, and the state of the tip. *)
+use std/bug
 use std/dict
 use std/fiber
 use std/js
@@ -85,14 +86,24 @@ end
 inBrowser(ui) = value.IsSome(ui.Plus) and value.IsSome(ui.Plus.Link)   (* Does the page run in a browser, with web/plus.js? *)
 
 defn callJs(name, args)
-  (** A function of web/plus.js, the glue of the kit in a browser. *)
-  js.Call("../../web/plus.js", name, args)
+  (** A function of web/plus.js, the glue of the kit in a browser: each one written out, since a page compiled to
+      WebAssembly imports each function of a script by its name. *)
+  if name == "Send" js.Call("../../web/plus.js", "Send", args)
+  else if name == "Load" js.Call("../../web/plus.js", "Load", args)
+  else if name == "Drop" js.Call("../../web/plus.js", "Drop", args)
+  else if name == "Choose" js.Call("../../web/plus.js", "Choose", args)
+  else if name == "Cancel" js.Call("../../web/plus.js", "Cancel", args)
+  else if name == "Forget" js.Call("../../web/plus.js", "Forget", args)
+  else if name == "Copy" js.Call("../../web/plus.js", "Copy", args)
+  else bug.Panic("web/plus.js has no function $name.") end
 end
 
 clock(ui) = if value.IsSome(ui.Now) ui.Now else sys.Now() end   (* The page's clock, in seconds: the system's, or a test's. *)
 
 defn fnsOf(n, ui)
-  (** The functions of a widget of the kit, made once a page for each kind: those its node gives. *)
+  (** The functions of a widget of the kit, made once a page for each kind: those its node gives. They are kept by
+      the node's Is, which names one set of functions: two kinds of node never share an Is (a tip's region is "tip",
+      the layer of its text "tipbox"). *)
   got = if value.IsSome(ui.Plus) dict.Get(n.Is, ui.Plus.Fns) else missing end
   if value.IsSome(got) got else n.Fns() end
 end
@@ -621,7 +632,7 @@ defn fromJs(m, ui)
     return f(m, ui)
   end
   u = if ui.Boxes[id].Node.Kind == "control" focus(id, ui) else ui end
-  if value.IsSome(got[2]) f(id, u, part = got[2]) else f(id, u) end
+  if value.IsSome(got[2]) f(id, u, got[2]) else f(id, u) end
 end
 
 defn boxOfNode(sid)
@@ -705,7 +716,7 @@ defn moving(id, ui)
   u
 end
 
-phase(ui, period) = math.Mod(clock(ui), period) / period   (* Where a move of period seconds is now, from 0 to 1. *)
+phase(ui, period) = clock(ui) / period - math.Floor(clock(ui) / period)   (* Where a move of period seconds is now, from 0 to 1. *)
 
 (* ---- Events before the widgets: the layers, the context menus, the tips *)
 
@@ -892,7 +903,7 @@ defn tipShown(t, ui)
     u = tipHidden(u)
   end
   n = u.Boxes[t].Node
-  u = layer("tip$t", "tip", t, {Kind: "layer", Is: "tip", Text: n.Text, For: t, Kids: [], Pack: "plus", Kit: plus, Fns: tipFns}, false, u)
+  u = layer("tip$t", "tip", t, {Kind: "layer", Is: "tipbox", Text: n.Text, For: t, Kids: [], Pack: "plus", Kit: plus, Fns: tipFns}, false, u)
   l = layerOf("tip$t", u)
   u.Plus.Tip = {Area: t, Root: l.Root}
   u

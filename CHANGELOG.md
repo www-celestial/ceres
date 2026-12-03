@@ -18,6 +18,10 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
 - They are a kit loaded by the first of them a page mounts: a page without them holds none of their code.
 - `headless.Tell` gives a page what the browser's script would tell it (a file dropped, a picture loaded), and
   `headless.Press` takes `ctrl`; on SDL, what a page copies goes to the system's clipboard.
+- `headless.Tree` says what a screen reader hears of a box to check (`checked`, `not checked`, `mixed`) and of a
+  value told in words (`says "50 %"`), and `headless.Draw` lists pictures (`image x,y WxH #n`).
+- The plain theme (`web.Theme`, and a theme made by hand) has `Soft` (its band) and `Strong` (its ink): a table's
+  strong cell and the kit's soft fills no longer need a theme of tokens.
 - The book: Elements of a web app, a page for each, a gallery of each in the dark and the light theme.
 
 ### Scrolling as a system's

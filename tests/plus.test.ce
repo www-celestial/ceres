@@ -114,7 +114,7 @@ defn isATextAreaTypedAndUndone()
   typed = web.Get(v)
   p = headless.Press("backspace", p)
   less = web.Get(v)
-  list.All([typed == "one\ntwo", less == "one\ntw", told(headless.Tree(p), ["textbox \"Notes\""])])
+  list.All([typed == "one\ntwo", less == "one\ntw", told(headless.Tree(p), ["textarea \"Notes\" = \"one\ntw\""])])
 end
 
 defn gridRows(n)
@@ -131,7 +131,7 @@ defn isABigGridVirtualAndMovedByKeys()
   p = headless.ClickOn("Row 1", p)
   p = headless.Press("down", p)
   p = headless.Press("space", p)
-  second = dict.Keys(web.Get(picked)) == [2]
+  second = value.Equal(dict.Keys(web.Get(picked)), [2])
   p = headless.Press("end", p, ctrl = true)
   last = text.Contains("Row 100000", headless.Tree(p))
   list.All([shown, second, last])
@@ -149,7 +149,7 @@ defn isAFileDroppedAndSent()
   p = headless.Tell(["progress", id, 1, 1024, 2048], p)
   half = text.Contains("50 %", headless.Tree(p))
   p = headless.Tell(["done", id, 1, 201, "{}"], p)
-  list.All([zone, listed, half, web.Get(done) == ["a.pdf"], text.Contains("button \"Remove a.pdf\"", headless.Tree(p))])
+  list.All([zone, listed, half, value.Equal(web.Get(done), ["a.pdf"]), text.Contains("button \"Remove a.pdf\"", headless.Tree(p))])
 end
 
 defn isAPictureNamedAndShownWhenLoaded()
@@ -198,20 +198,24 @@ defn isTextChosenAndCopied()
   list.All([dragged == "Invoice 42\nPaid in full", word == "full", all == dragged, gone])
 end
 
-defn kitPage()
-  (** Every element of the kit on one page, as the gallery shows them. *)
+defn kitPage(fill)
+  (** Every element of the kit on one page, as the gallery shows them, on the color fill. *)
   p -> web.Stack([web.Checkbox(web.Signal(true), "Remember me", note = "On this computer only"), web.Switch(web.Signal(false), "Dark mode"),
     web.RadioGroup(web.Signal("M"), ["S", "M"], o -> o, o -> "Size $o", name = "Size"), web.Slider(web.Signal(40), label = "Volume", say = x -> "$x %"),
     web.Progress(0.45, label = "Upload"), web.TextArea(web.Signal("Call Ana"), label = "Notes", rows = 2), web.Menu("File", [web.MenuItem("Open", () -> missing)]),
-    web.Upload("/up"), web.Selectable(web.Text("Invoice 1017"))], gap = 8, pad = 10)
+    web.Upload("/up"), web.Selectable(web.Text("Invoice 1017"))], gap = 8, pad = 10, fill = fill)
 end
 
 defn isEveryTextReadInDarkAndLight()
-  (* WCAG 2.2 AA, 1.4.3: each text 4.5:1 against what is under it, in both themes *)
+  (* WCAG 2.2 AA, 1.4.3: each text 4.5:1 against what is under it, in both themes, where the elements stand: on the
+     page of a web app (web.Shell's ground) and on a panel of a desktop tool (web.Dock). The color of a bare page in
+     web.Light, its desk, is the gap between panels, where the look's muted text is 3.81:1 *)
   bad = []
   for theme in [web.Dark, web.Light]
-    p = headless.Open(web.App([web.Route("/", kitPage())], theme = theme), width = 600, height = 700)
-    bad = list.Concat(bad, [c for c in headless.Contrasts(p) if c.Ratio < 4.5])
+    for fill in [theme.Tokens.Ground, theme.Panel]
+      p = headless.Open(web.App([web.Route("/", kitPage(fill))], theme = theme), width = 600, height = 700)
+      bad = list.Concat(bad, [c for c in headless.Contrasts(p) if c.Ratio < 4.5])
+    end
   end
   if not value.IsEmpty(bad)
     io.Print(bad)

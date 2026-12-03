@@ -34,7 +34,10 @@ HTML and Flutter's Material widget.
   2.5.8), even where the drawing is smaller, as a box to check of 16.
 - **Dark and light**: each takes its colors from the theme, `web.Dark`, `web.Light` or the plain one, and
   `web.System()` follows the system's setting as it changes. Every pair of a text and its background is 4.5:1 at least
-  and every edge that a person must see 3:1 (WCAG 2.2 AA, 1.4.3 and 1.4.11), which `headless.Contrasts` checks.
+  and every edge that a person must see 3:1 (WCAG 2.2 AA, 1.4.3 and 1.4.11), which `headless.Contrasts` checks, where
+  the elements stand: on the page of a web app (the ground of `web.Shell`), on a panel, a card or a dialog. The color
+  of a bare page in `web.Light`, its *desk*, is the gap between the panels of a desktop tool: a muted text on it, a
+  note under a box to check, is 3.81:1 there, as any muted text of the look.
 - **Less motion**: with the system's setting of less motion (`prefers-reduced-motion`), nothing slides or turns: a
   spinner stands still, a progress without its value shows a still stripe.
 - **Zero cost when unused**: the elements are the *kit* of `src/web/plus.ce`, loaded by the first of them that a page
@@ -43,7 +46,8 @@ HTML and Flutter's Material widget.
 
 ## Gallery
 
-Each element in Chrome, dark and light, as `tools/docshots.sh` takes them.
+Each element in Chrome, dark and light, as `tools/docshots.sh` takes them, on the page of a web app (the ground of
+`web.Shell`).
 
 | | Dark | Light |
 |---|---|---|
