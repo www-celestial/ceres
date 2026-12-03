@@ -5,6 +5,21 @@
 The first release: a `[deps]` table at `v0.1.0`, as the README's Install says. Ceres needs Cesia 1.3. Versions below
 v1.0.0 are experimental: the API may still change with what real apps teach.
 
+### Elements of a web app
+
+- `web.Checkbox` (mixed too), `web.Switch`, `web.RadioGroup`, `web.Slider` and `web.Range` (two thumbs),
+  `web.Progress` and `web.Spinner`, `web.TextArea` (its selection, undo, the IME of the browser), `web.Dialog` (modal,
+  the focus kept inside and brought back, Escape), `web.Menu`, `web.Submenu` and `web.ContextMenu`, `web.Tooltip`,
+  `web.Grid` (a data grid: cells from the keys, rows chosen, sorted, copied, columns resized, 100,000 rows and more),
+  `web.Upload` (files chosen or dropped, each with its bar, stopped, sent again, resumed after a cut, to Centauri's
+  `api.Upload`), `web.Image` (the file of the right size and format, lazy, its BlurHash until it comes) and
+  `web.Selectable` (texts chosen with the mouse across widgets and copied). Each from the keys of the ARIA Authoring
+  Practices, a finger, a screen reader (its role and states in the hidden DOM), dark and light.
+- They are a kit loaded by the first of them a page mounts: a page without them holds none of their code.
+- `headless.Tell` gives a page what the browser's script would tell it (a file dropped, a picture loaded), and
+  `headless.Press` takes `ctrl`; on SDL, what a page copies goes to the system's clipboard.
+- The book: Elements of a web app, a page for each, a gallery of each in the dark and the light theme.
+
 ### Scrolling as a system's
 
 - The bar of the page and the bar of a `web.Scroll` (the page of a `web.Shell`, a panel) take the mouse as a system's
