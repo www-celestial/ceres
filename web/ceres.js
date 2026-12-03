@@ -682,7 +682,7 @@ function scrollers(container, base, send, wheel, bar) {
     const s = { id, el, inner, zone, tiles: new Map(), spare: [], down: true, x: 0, y: 0, w: 0, h: 0, H: 0, ask: -1, sigs: null, sigT: 0, bytes: null, bg: [0, 0, 0, 1], pf: null, pt: null, takers: [], said: '', sent: 0, due: false }
     s.io = new IntersectionObserver(() => moved(s), { root: el, threshold: [0, 0.25, 0.5, 0.75, 1] })
     s.io.observe(zone)
-    el.addEventListener('scrollend', () => moved(s), { passive: true })
+    s.end = () => moved(s)
     // no listener of the wheel that may stop it over a scroller (the browser would wait for the page before it
     // scrolls), but on the places that take it themselves
     all.set(id, s)
@@ -875,7 +875,13 @@ function scrollers(container, base, send, wheel, bar) {
       if (!seen.has(id)) { s.io.disconnect(); s.el.remove(); all.delete(id); continue }
       // over the canvas where nothing is painted over it, under it where something is (z-index 2 or 0, the canvas 1)
       const up = cov[s.hole] === false
-      if (s.up !== up) { s.up = up; s.el.style.zIndex = up ? 2 : 0 }
+      // the end of a scroll told to the page only while something is drawn over the scroller (a popup, a menu, which
+      // follow their field): a listener of scrollend makes the browser's thread wait for the page's at each scroll's
+      // end; else the page hears where the scroller stands by the zone, and before each press, key and move
+      if (s.up !== up) {
+        s.up = up; s.el.style.zIndex = up ? 2 : 0
+        if (up) s.el.removeEventListener('scrollend', s.end); else s.el.addEventListener('scrollend', s.end, { passive: true })
+      }
       takers(s, nested.get(id) || [])
       tiles(s)
     }

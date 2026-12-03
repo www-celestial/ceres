@@ -139,10 +139,13 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   scroll 37 ms instead of 19). The wheel over a scroller is the browser's, on its compositor, as over HTML, and so is a
   finger's drag (a tap still clicks); no listener of the wheel that could stop it is set over a scroller, but on the
   places that take the wheel themselves (the 13s), where the wheel goes to the page when the place can go that way;
-  `scrolled` goes to the page as the browser scrolls, each quarter of the scroller's height, at the end of a scroll,
-  and before each press of the mouse: no listener of `scroll` is set, with which the browser would keep each frame of
-  a scroll for the page's thread, but an `IntersectionObserver` watches a zone of the scroller's height where it last
-  stood. Only the 13s have a listener of the wheel: elsewhere the browser doesn't even send the wheel to the page
+  `scrolled` goes to the page as the browser scrolls, each quarter of the scroller's height, and before each move,
+  press and release of the mouse, each key and each turn of the wheel that a place takes: no listener of `scroll` is
+  set, with which the browser would keep each frame of a scroll for the page's thread, but an `IntersectionObserver`
+  watches a zone of the scroller's height where it last stood. The end of a scroll (`scrollend`) is listened to only
+  while something is drawn over the scroller (a menu, a popup that follows its field): its listener makes the
+  browser's end of each scroll wait for the page's thread (the end of a wheel's scroll shown in 17 ms without it, 21
+  with it, in Chrome). Only the 13s have a listener of the wheel: elsewhere the browser doesn't even send the wheel to the page
   (Ctrl and the wheel zoom, as over HTML);
 - `Measure(text, size, font)` and `Line(size)`, the width of a text in whole pixels and the height of a line, by the
   browser's own fonts, each text measured once for each font and size;
