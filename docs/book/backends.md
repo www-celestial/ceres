@@ -126,7 +126,10 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   `OffscreenCanvas` whose frames go to the tiles as bitmaps, without a copy: the tiles in sight in the frame itself, a
   tile above and one under at the browser's next frame, the others dropped; a tile is painted again only when what it
   shows changed, which a number of each tile says (its items where they are, their texts, the clips over it): a table
-  that makes its rows near the window again paints the tiles where rows came, not those it showed. The wheel over a scroller is the browser's, on its compositor, as over HTML, and so is a
+  that makes its rows near the window again paints the tiles where rows came, not those it showed. A scroller is a
+  layer of its own (`will-change: scroll-position`): without it, Chrome on a screen of one device pixel per CSS pixel
+  may keep it in the page's layer and wait for the page's frame to show each turn of the wheel (the first move of a
+  scroll 37 ms instead of 19). The wheel over a scroller is the browser's, on its compositor, as over HTML, and so is a
   finger's drag (a tap still clicks); no listener of the wheel that could stop it is set over a scroller, but on the
   places that take the wheel themselves (the 13s), where the wheel goes to the page when the place can go that way;
   `scrolled` goes to the page as the browser scrolls, each quarter of the scroller's height, at the end of a scroll,

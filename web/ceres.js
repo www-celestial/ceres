@@ -591,7 +591,9 @@ function scrollers(container, base, send, wheel, bar) {
   const hex = c => '#' + (c | 0).toString(16).padStart(6, '0')
   function make(id) {
     const el = document.createElement('div')
-    el.style.cssText = 'position:absolute;z-index:0;overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none'
+    // will-change: without it, Chrome at a device pixel ratio of 1 may keep the scroller in the page's layer and wait for
+    // the page's frame to show each turn of the wheel (the first update of a scroll 37 ms, not 19 as over HTML)
+    el.style.cssText = 'position:absolute;z-index:0;overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain;will-change:scroll-position;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none'
     const inner = document.createElement('div')
     inner.style.cssText = 'position:relative;overflow:hidden;width:100%'
     el.appendChild(inner)
