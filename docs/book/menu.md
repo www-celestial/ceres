@@ -31,7 +31,7 @@ web.Get(picked) --> "pdf"
 The press on File opened the menu with the focus on Open; Down went to Bold, Enter chose it and closed the menu. End
 went to Export, the last item, Right opened its submenu at PDF.
 
-![The menu File open under its button: Open with its icon and its key Ctrl+O, Bold checked, Export with an arrow, its submenu open at its right with PDF and CSV, a line, then Delete greyed out.](images/elements-menu-dark.png)
+![The menu File open under its button: Open with its icon and its key Ctrl O, Bold checked, Export with an arrow, its submenu open at its right with PDF and CSV, a line, then Delete greyed out.](images/elements-menu-dark.png)
 
 ## Keys
 

@@ -28,8 +28,9 @@ HTML and Flutter's Material widget.
   pixels in the accent's color when the keyboard moved it, and not after a click, as a browser's `:focus-visible`.
 - **A screen reader**: each is a node of the semantics tree with its ARIA role, name, value and state, which the
   hidden DOM of the browser gives to the screen reader (NVDA, JAWS, VoiceOver, Orca) as real elements: `checkbox`
-  with `aria-checked`, `slider` with `aria-valuenow` and `aria-valuetext`, `dialog` with `aria-modal`, `grid` with
-  `aria-rowcount` and the `aria-rowindex` of each row in sight. [Back-ends](backends.md) says how.
+  with `aria-checked`, `radio` with its place in its group (`aria-posinset` and `aria-setsize`), `slider` with
+  `aria-valuenow` and `aria-valuetext`, `dialog` with `aria-modal`, `grid` with `aria-rowcount` and the `aria-rowindex`
+  of each row in sight. [Back-ends](backends.md) says how.
 - **A finger**: a tap is a click, a drag scrolls, and the zone that takes a finger is 24 pixels at least (WCAG 2.2,
   2.5.8), even where the drawing is smaller, as a box to check of 16.
 - **Dark and light**: each takes its colors from the theme, `web.Dark`, `web.Light` or the plain one, and
@@ -42,6 +43,22 @@ HTML and Flutter's Material widget.
 - **Zero cost when unused**: the elements are the *kit* of `src/web/plus.ce`, loaded by the first of them that a page
   mounts. A page that has none pays nothing for them, in size or in time: its module holds none of their code, and
   no frame looks for them.
+
+## Heard by a screen reader
+
+Orca 51.1 (AT-SPI 2.62) with Firefox 160 on GNOME's Wayland compositor (mutter 51.1), on the gallery's pages, the keys
+typed one by one. Orca spoke French, the system's language; its words are given here in English. On every page it
+first says the page's title, *Ceres — the elements*, that the page holds one landmark (and one table, on the grid's),
+and *main content*.
+
+| Element | Keys | What Orca says |
+|---|---|---|
+| Checkbox | Tab, Space, Tab, Space, Tab | *Remember me, check box, checked*, then its note *On this computer only*; *not checked*; *All rows, check box, partially checked*; *checked*; *Remember me, check box, not checked* |
+| Slider, Range | Tab, Right, Right, Tab, Left | *Volume, horizontal slider, 40 %*; *41 %*; *42 %*; *Price, panel, Price minimum, horizontal slider, 20 €, 25 percent*; *15 €* |
+| Menu | Tab, Enter, Down, Down, Right, Escape, Escape | *File, collapsed button, opens a menu*; *File menu, Open, Ctrl+O*; *Bold, check menu item, checked*; *Export, collapsed, opens a menu*; *expanded, File menu, PDF*; *File menu, Export, collapsed, opens a menu*; *File, collapsed button, opens a menu* |
+| Grid | Tab, Down, Down, Right, End | *Invoices, Number column header, F-1*; *F-2, row 3*; *F-3, row 4*; *Client column header, Garage Roux, column 2*; *Total column header, 123,50 EUR, column 3* |
+
+The grid's rows count its row of titles: F-2 is row 3 of the table as a screen reader reads it, its header being row 1.
 
 ## Gallery
 
@@ -57,7 +74,7 @@ Each element in Chrome, dark and light, as `tools/docshots.sh` takes them, on th
 | Progress, Spinner | ![A bar Upload at 45 %, a bar Sync whose stripe moves, and a spinner Loading.](images/elements-progress-dark.png) | ![The same bars and spinner in the light theme.](images/elements-progress-light.png) |
 | TextArea | ![The text area Notes of two lines, Call Ana about invoice 1017. and Send the reminder on Monday., in focus, its caret at the end.](images/elements-textarea-dark.png) | ![The same text area in the light theme.](images/elements-textarea-light.png) |
 | Dialog | ![The dialog Rename the file over the dimmed page: its title, a close button at its top right, the field New name holding invoice-1017.pdf in focus, and the buttons Cancel and Rename at its foot.](images/elements-dialog-dark.png) | ![The same dialog in the light theme.](images/elements-dialog-light.png) |
-| Menu | ![The menu File open under its button: Open with its icon and its key Ctrl+O, Bold checked, Export with an arrow, its submenu open at its right with PDF and CSV, a line, then Delete greyed out.](images/elements-menu-dark.png) | ![The same menu in the light theme.](images/elements-menu-light.png) |
+| Menu | ![The menu File open under its button: Open with its icon and its key Ctrl O, Bold checked, Export with an arrow, its submenu open at its right with PDF and CSV, a line, then Delete greyed out.](images/elements-menu-dark.png) | ![The same menu in the light theme.](images/elements-menu-light.png) |
 | Tooltip | ![The button Save, and under it its tip Save the file (Ctrl+S) on the color of a menu.](images/elements-tooltip-dark.png) | ![The same tip in the light theme.](images/elements-tooltip-light.png) |
 | Grid | ![The grid Invoices of 100,000 rows: Number, Client and Total, the rows F-2 to F-4 chosen in the accent's color after Shift and Down twice, the focus on a cell of F-4.](images/elements-grid-dark.png) | ![The same grid in the light theme.](images/elements-grid-light.png) |
 | Upload | ![The zone of an upload, its dashed edge, its icon, Drop files here or, and the button Choose files.](images/elements-upload-dark.png) | ![The same zone in the light theme.](images/elements-upload-light.png) |

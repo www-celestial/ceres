@@ -32,6 +32,12 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
 - `web.Title(x, level)`: the level of a heading, 1 (the page's own) by default, a dialog's title 2; in a browser the
   hidden DOM holds it as `h1` to `h6`, and holds the whole page as its `main` landmark. The page templates say their
   language (`<html lang="en">`).
+- In a browser the canvas is hidden from a screen reader (`aria-hidden`): it draws what the hidden DOM says, which the
+  screen reader reads; axe-core finds no mistake on the page of any element. A radio says its place in its group
+  (`aria-posinset`, `aria-setsize`); only a row takes `aria-rowindex`, only a table or a grid `aria-rowcount`.
+- Fixed: a `web.Menu` or `web.ContextMenu` holding a `web.Divider` failed as it opened and never showed. Up on a
+  menu's button opens its menu on its last item (Enter, Space and Down on its first). A menu item's key reaches a screen reader
+  as ARIA writes it (`aria-keyshortcuts="Control+O"`, which Orca reads as Ctrl+O, not `C-o`).
 
 ### Scrolling as a system's
 
