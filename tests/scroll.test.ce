@@ -27,13 +27,14 @@ end
 
 defn isThePageBarTakenByTheMouse()
   p = headless.Open(web.App([web.Route("/", tall(200))]), width = 400, height = 300)
-  (* a press under the thumb moves the page by a window less a line *)
-  p = headless.Click(396, 280, p)
+  (* a press under the thumb moves the page by a window less a line (the window's last 29 pixels are its band) *)
+  p = headless.Click(396, 260, p)
   paged = p.ScrollY
-  (* the thumb dragged down by 20 pixels moves the page as much as its track stands for *)
+  (* the thumb dragged down by 20 pixels moves the page as much as its track stands for: 20 of 251 of the track, for
+     5,545 pixels that the page holds more than it shows *)
   p = headless.Drag(396, 10, 396, 30, headless.Open(web.App([web.Route("/", tall(200))]), width = 400, height = 300))
   dragged = p.ScrollY
-  list.All([paged > 200, paged < 300, dragged > 100, dragged < 300])
+  list.All([paged > 200, paged < 300, dragged > 430, dragged < 450])
 end
 
 defn isTheWheelByItsPixels()
@@ -46,11 +47,12 @@ defn isAScrollBarTakenByTheMouse()
   p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Text("Top"), web.Scroll(web.Stack([web.Text("Row $k") for k in 1..100]), height = 200)]))]),
     width = 400, height = 400)
   s = list.FindFirst(k -> p.Boxes[k].Node.Kind == "scroll", dict.Keys(p.Boxes))
-  top = nodeOf("Top", web.Semantics(p))
-  y0 = top.Y + top.H
-  p = headless.Click(396, y0 + 190, p)
+  (* the scroll's top is its first row's, its right edge the page's padding of 12 and its width *)
+  y0 = nodeOf("Row 1", web.Semantics(p)).Y
+  x = 12 + p.Boxes[s].W - 4
+  p = headless.Click(x, y0 + 190, p)
   paged = web.Get(p.Boxes[s].Node.Offset)
-  p = headless.Drag(396, y0 + 10, 396, y0 + 50, headless.Press("home", headless.Click(200, y0 + 100, p)))
+  p = headless.Drag(x, y0 + 10, x, y0 + 50, headless.Press("home", headless.Click(200, y0 + 100, p)))
   list.All([paged == 200 - 48, web.Get(p.Boxes[s].Node.Offset) > 0])
 end
 
