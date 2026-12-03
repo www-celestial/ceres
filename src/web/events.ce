@@ -117,7 +117,19 @@ defn hovered(e, ui)
       and the cursor says what a press would do there, as a split's handle that a press drags or a field's text. Only
       the widgets it leaves and enters are laid out again: a move inside one costs no frame, and a page that draws
       no hover (web.Theme's buttons) none. *)
-  h = hit(e.X, e.Y, ui)
+  b = pageBar(ui)
+  bar = if value.IsSome(b) and e.X >= b.X and e.Y < b.Seen (-1) else barBox(e.X, e.Y, ui) end
+  if bar != dict.GetOr("BarHot", 0, ui)
+    (* a scroll bar lit as the mouse comes over it, plain again as it leaves *)
+    u = ui
+    was = dict.GetOr("BarHot", 0, ui)
+    u.BarHot = bar
+    u.Changed = true
+    u = if was > 0 and was in u.Boxes touch(was, u) else u end
+    u = if bar > 0 touch(bar, u) else u end
+    return hovered(e, u)
+  end
+  h = if bar != 0 missing else hit(e.X, e.Y, ui) end
   over = {Id: 0, Part: missing, Cursor: "default"}
   tokens = value.IsSome(dict.Get("Tokens", ui.Theme))
   if value.IsSome(h)
@@ -184,6 +196,14 @@ defn mouse(e, ui)
   else if e.Action == "up"
     return released(e, u)
   end
+  b = pageBar(u)
+  if e.Action == "down" and value.IsSome(b) and e.X >= b.X and e.Y < b.Seen
+    return barDown(e, b, u)
+  end
+  s = if e.Action == "down" barBox(e.X, e.Y, u) else 0 end
+  if s > 0
+    return boxBarDown(e, s, u)
+  end
   o = popup(u)
   if value.IsSome(o)
     return picked(e, o, u)
@@ -210,6 +230,56 @@ defn mouse(e, ui)
     return tableDown(h, focus(h.Id, u))
   end
   u
+end
+
+defn barBox(x, y, ui)
+  (** The scroll (web.Scroll, the page of a web.Shell) whose bar is at x, y of the window: the strip of 12 pixels at its
+      right edge, when it holds more than it shows; or 0. A bar is over what the scroll holds, as a table's rows. *)
+  if y >= seenHeight(ui)
+    return 0
+  end
+  root = ui.Boxes[ui.Root]
+  k = hitIn(ui.Root, x - root.X, y + ui.ScrollY - root.Y, ui)
+  while k != 0 and k in ui.Boxes
+    b = ui.Boxes[k]
+    if b.Node.Kind == "scroll" and value.IsDict(b.Cache) and dict.GetOr("Most", 0, b.Cache) > 0
+      p = at(k, ui)
+      if x >= p.X + b.W - 12 and x < p.X + b.W
+        return k
+      end
+    end
+    k = b.Parent
+  end
+  0
+end
+
+defn boxBarDown(e, s, ui)
+  (** A press on the bar of the scroll s: on its thumb it starts to drag it; above or under it, the scroll moves by
+      what it shows toward the press. *)
+  b = ui.Boxes[s]
+  c = b.Cache
+  y = e.Y - at(s, ui).Y
+  u = ui
+  if y >= c.Bar[1] and y < c.Bar[1] + c.Bar[2]
+    u.Drag = {Kind: "scrollbar", Box: s, Y: e.Y, Top: c.Offset}
+    return touch(s, u)
+  end
+  step = list.Max(48, c.Seen - 48)
+  Set(b.Node.Offset, list.Max(0, list.Min(c.Most, c.Offset + (step if y >= c.Bar[1] + c.Bar[2] else -step))))
+  u
+end
+
+defn barDown(e, b, ui)
+  (** A press on the page's scroll bar: on its thumb it starts to drag it; above or under it, the page moves by a
+      window toward the press, as a scroll bar of the system does. *)
+  if e.Y >= b.Y and e.Y < b.Y + b.H
+    u = ui
+    u.Drag = {Kind: "pagebar", Box: u.Root, Y: e.Y, Top: u.ScrollY}
+    u.Changed = true
+    return u
+  end
+  step = list.Max(48, b.Seen - 48)
+  scrolled(ui.ScrollY + (step if e.Y >= b.Y + b.H else -step), ui)
 end
 
 defn bandDown(e, ui)
@@ -257,6 +327,13 @@ defn released(e, ui)
   u.Drag = missing
   if value.IsSome(d) and dict.Get("Kind", d) in ["split", "tab"]
     return u.Kit.Up(d, e, u)
+  end
+  if value.IsSome(d) and dict.Get("Kind", d) == "pagebar"
+    u.Changed = true
+    return u
+  end
+  if value.IsSome(d) and dict.Get("Kind", d) == "scrollbar"
+    return if d.Box in u.Boxes touch(d.Box, u) else u end
   end
   if u.Pressed == 0
     return u
@@ -372,6 +449,21 @@ defn dragged(e, ui)
   end
   if dict.Get("Kind", d) in ["split", "tab"]
     return ui.Kit.Drag(d, e, ui)
+  end
+  if dict.Get("Kind", d) == "scrollbar"
+    (* the thumb of a scroll follows the mouse *)
+    if not (d.Box in ui.Boxes)
+      return ui
+    end
+    c = ui.Boxes[d.Box].Cache
+    Set(ui.Boxes[d.Box].Node.Offset, list.Max(0, list.Min(c.Most, d.Top + math.Div((e.Y - d.Y) * c.Most, list.Max(1, c.Seen - c.Bar[2])))))
+    return ui
+  end
+  if dict.Get("Kind", d) == "pagebar"
+    (* the thumb follows the mouse: the page moves as much as the thumb's track stands for *)
+    p = pageBar(ui)
+    root = ui.Boxes[ui.Root]
+    return if value.IsMissing(p) ui else scrolled(d.Top + math.Div((e.Y - d.Y) * (root.H - p.Seen), list.Max(1, p.Seen - p.H)), ui) end
   end
   b = ui.Boxes[d.Box]
   c = b.Cache
@@ -518,7 +610,12 @@ defn hinted(id, ui)
 end
 
 defn pageKey(e, ui)
-  (** Keys with no widget in focus scroll the page. *)
+  (** Keys with no widget in focus scroll the page; in a page that doesn't scroll itself, its biggest scroll that
+      holds more than it shows (the page of a web.Shell). *)
+  s = if root(ui).H <= seenHeight(ui) mainScroll(ui) else 0 end
+  if s != 0
+    return scrollKey(e, s, ui)
+  end
   by = if e.Key == "down" 48 else if e.Key == "up" (-48) else if e.Key == "pagedown" seenHeight(ui) - 48 else if e.Key == "pageup" 48 - seenHeight(ui) else if e.Key == "home" (-ui.ScrollY) else if e.Key == "end" 1000000000 else 0 end
   if by == 0 ui else scrolled(ui.ScrollY + by, ui) end
 end
@@ -610,4 +707,29 @@ defn typed(words, ui)
   Set(n.Value, "$(head(s, c))$words$(tail(s, c + 1))")
   u.Caret = c + value.Len(words)
   touch(u.Focus, u)
+end
+
+root(ui) = ui.Boxes[ui.Root]   (* The box of the page. *)
+
+defn mainScroll(ui)
+  (** The biggest scroll of the page that holds more than it shows, or 0. *)
+  best = 0
+  most = 0
+  for k in dict.Keys(ui.Boxes)
+    b = ui.Boxes[k]
+    if b.Node.Kind == "scroll" and value.IsDict(b.Cache) and dict.GetOr("Most", 0, b.Cache) > 0 and b.W * b.H > most
+      best = k
+      most = b.W * b.H
+    end
+  end
+  best
+end
+
+defn scrollKey(e, s, ui)
+  (** Up, Down, Page Up, Page Down, Home and End move the scroll s: a line, what it shows less a line, its ends. *)
+  c = ui.Boxes[s].Cache
+  to = if e.Key == "down" c.Offset + 48 else if e.Key == "up" c.Offset - 48 else if e.Key == "pagedown" c.Offset + c.Seen - 48
+    else if e.Key == "pageup" c.Offset - c.Seen + 48 else if e.Key == "home" 0 else if e.Key == "end" c.Most else c.Offset end
+  Set(ui.Boxes[s].Node.Offset, list.Max(0, list.Min(c.Most, to)))
+  ui
 end

@@ -413,6 +413,10 @@ defn Update(ui)
   if u.Boxes[u.Root].Dirty
     u = layout(u.Root, u.Width, false, u)
     u = scrolled(u.ScrollY, u)
+    if u.Boxes[u.Root].Dirty
+      (* a table that makes only its rows near the window, now in its place: its rows where the page stands *)
+      u = layout(u.Root, u.Width, false, u)
+    end
   end
   u
 end
@@ -431,7 +435,7 @@ defn scrolled(y, ui)
   u = ui
   u.ScrollY = list.Max(0, list.Min(y, u.Boxes[u.Root].H - seenHeight(u)))
   u.Changed = true
-  u
+  if value.IsEmpty(u.Spans) u else spansMoved(u) end
 end
 
 defn Frame(ui)
@@ -445,13 +449,35 @@ defn Frame(ui)
   t = ui.Theme
   root = ui.Boxes[ui.Root]
   seen = seenHeight(ui)
-  page = [rect(0, 0, ui.Width, ui.Height, t.Back), group(0, -ui.ScrollY, root.W, root.H, false, root.Items)]
-  if root.H > seen
-    bar = list.Max(20, math.Div(seen * seen, root.H))
-    y = math.Div((seen - bar) * ui.ScrollY, root.H - seen)
-    page = list.Append(rect(ui.Width - 6, y, 4, bar, t.Muted), page)
-  end
+  page = list.Concat([rect(0, 0, ui.Width, ui.Height, t.Back), group(0, -ui.ScrollY, root.W, root.H, false, root.Items)], barItems(ui))
   list.Concat(list.Concat(list.Concat(page, popupItems(ui)), dropped(ui)), bandItems(ui))
+end
+
+defn pageBar(ui)
+  (** The page's scroll bar when the page is taller than the window: {X, Y, H, Seen}, the left of the strip at the
+      window's right edge that takes the mouse, and the top and the height of its thumb; missing when nothing scrolls. *)
+  root = ui.Boxes[ui.Root]
+  seen = seenHeight(ui)
+  if root.H <= seen
+    return missing
+  end
+  h = list.Max(20, math.Div(seen * seen, root.H))
+  {X: ui.Width - 12, Y: math.Div((seen - h) * ui.ScrollY, root.H - seen), H: h, Seen: seen}
+end
+
+defn barItems(ui)
+  (** The page's scroll bar: a thin thumb at the right edge; under the mouse or dragged, wider on its track, in the
+      color of the text, so that it shows it takes the mouse. *)
+  b = pageBar(ui)
+  if value.IsMissing(b)
+    return []
+  end
+  t = ui.Theme
+  hot = dict.GetOr("BarHot", 0, ui) == -1 or value.IsSome(ui.Drag) and dict.Get("Kind", ui.Drag) == "pagebar"
+  if not hot
+    return [rect(ui.Width - 6, b.Y, 4, b.H, t.Muted)]
+  end
+  [{Kind: "rect", X: ui.Width - 12, Y: 0, W: 12, H: b.Seen, Color: t.Ink, Radius: 0, Alpha: 20}, rect(ui.Width - 10, b.Y, 8, b.H, t.Ink, 4)]
 end
 
 (* The height of the band of keys: none in a web.Shell, which shows each action's key beside it, unless a question of

@@ -13,7 +13,8 @@ defn Table(source, columns, height = 400, rowHeight = missing, width = missing, 
       the rows the app gives a window at a time; columns are web.Column. Only the rows in sight are drawn. A click on
       the title of a column that sorts sorts by it, a second click the other way. The wheel scrolls it, and so do Up,
       Down, Page Up, Page Down, Home and End while it has the focus; a click chooses a row. label names it for a screen
-      reader. height missing makes it as tall as its rows, for a page that scrolls by itself (web.Shell).
+      reader. height missing makes it as tall as its rows, for a page that scrolls by itself (web.Shell): it makes
+      only its rows near the window, so that a million rows cost as a hundred.
 
       key(row) tells its rows apart, for these: checks, a signal of a dictionary of the keys checked, puts a box to
       check before each row and one in the header for all the rows shown (web.Bulk acts on them); open(row) runs when a
@@ -227,6 +228,9 @@ defn layTable(id, maxW, ui)
   if value.IsSome(u.Router)
     put(dict.Put(tableMemory(n, u), {Sort: nowOf(n.Sort), Offset: nowOf(n.Offset), Chosen: nowOf(n.Chosen)}, peek(u.Router.Views)), u.Router.Views)
   end
+  if value.IsMissing(h) and tokens and not (id in u.Spans)
+    u.Spans[id] = true
+  end
   cached(id, w, dict.GetOr("H", h, got.Value), got.Value.Items, got.Value.Cache, u)
 end
 
@@ -328,12 +332,15 @@ defn tokenView(id, n, w, u, height)
   data = if isPages(n.Source) missing else sortedRows(id, n, order, u) end
   count0 = if value.IsMissing(data) dict.Get("Count", peek(n.Source.Store)) else data.Count end
   count = 0 if value.IsMissing(count0) else count0
-  h = if value.IsMissing(height) list.Min(50000, head + list.Max(1, count) * rh + 2) else height end
+  (* as tall as its rows, the page scrolls it: only its rows near the window are made, the window's and a window's
+     height above and under (drawnSpan); a table of a million rows costs as one of a hundred *)
+  h = if value.IsMissing(height) list.Min(16000000, head + list.Max(1, count) * rh + 2) else height end
   body = h - head
   most = list.Max(0, count * rh - body)
   offset = list.Max(0, list.Min(Get(n.Offset), most))
-  first = math.Div(offset, rh) + 1
-  seen = list.Min(math.Div(body, rh) + 2, list.Max(0, count - first + 1))
+  span = if value.IsMissing(height) drawnSpan(id, head, count * rh, u) else [offset, offset + body] end
+  first = math.Div(span[1], rh) + 1
+  seen = list.Min(math.Div(span[2] - span[1], rh) + 2, list.Max(0, count - first + 1))
   slice = if seen <= 0 [] else if value.IsMissing(data) pageRows(n.Source, order, first, seen).Rows else data.Rows[first..(first + seen - 1)] end
   if value.IsMissing(count0) and isPages(n.Source)
     _ = pageRows(n.Source, order, 1, 1)
@@ -417,7 +424,36 @@ defn tokenView(id, n, w, u, height)
   end
   keep = if value.IsMissing(data) missing else {Ver: data.Ver, Order: order, Rows: data.Rows} end
   {Items: items, H: h, Cache: {Sorted: keep, First: first, Seen: seen, Count: count, Most: most, Offset: offset, Widths: cw, Row: rh, Head: head, Box: box,
-    Texts: texts, Lines: lines, Rights: rights, Look: t, Phone: phone, Slice: slice}}
+    Texts: texts, Lines: lines, Rights: rights, Look: t, Phone: phone, Slice: slice, Span: if value.IsMissing(height) span else missing end}}
+end
+
+defn drawnSpan(id, head, total, u)
+  (** The rows that a table as tall as its rows makes, in pixels from the top of its first row: those in the window,
+      and a window's height of them above and under it, so that the wheel and the keys find them made. [top, bottom]. *)
+  seen = seenHeight(u)
+  top = at(id, u).Y + head
+  a = list.Max(0, -top - seen)
+  [a, list.Max(a, list.Min(total, -top + 2 * seen))]
+end
+
+defn spansMoved(ui)
+  (** The tables that make only their rows near the window: one that the window came within half its height of the
+      end of the rows it made is laid out again where the page now stands, before the frame shows it. *)
+  u = ui
+  seen = seenHeight(u)
+  for id in dict.Keys(u.Spans)
+    c = if id in u.Boxes u.Boxes[id].Cache else missing end
+    if not value.IsDict(c) or value.IsMissing(dict.Get("Span", c))
+      u.Spans = dict.Drop(id, u.Spans)
+    else
+      v0 = -(at(id, u).Y + c.Head)
+      near = c.Span[1] > 0 and v0 - c.Span[1] < seen / 2 or c.Span[2] < c.Count * c.Row and c.Span[2] - (v0 + seen) < seen / 2
+      if near and not u.Boxes[id].Dirty
+        u = touch(id, u)
+      end
+    end
+  end
+  u
 end
 
 defn checkItems(x, y, on, t)
