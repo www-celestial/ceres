@@ -668,7 +668,7 @@ function touch(canvas, at, send, scrolls) {
 // scroller stands ('scrolled'), and asks it to stand elsewhere (a key, a view shown again) by the scroller's ask.
 function scrollers(container, base, send, wheel, bar) {
   const all = new Map() // id -> {id, el, inner, zone, io, tiles: Map(k -> {c, ctx, sig}), x, y, w, h, H, ask, sigs, sigT, bytes, bg, pf, pt, takers, sent, due}
-  let tp = null, loaded = null, fv = null, tv = null, seen = new Set(), nested = new Map()
+  let tp = early && early.tp, loaded = null, fv = null, tv = null, seen = new Set(), nested = new Map()
   const ratio = () => window.devicePixelRatio || 1
   const rgb = c => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255, 1]
   const hex = c => '#' + (c | 0).toString(16).padStart(6, '0')
@@ -915,10 +915,15 @@ let glue = null
 
 // The painter of the page's canvas, made as this module loads: the loader imports it while the page's WebAssembly
 // compiles, so that the browser sets up WebGL meanwhile, the longest part of a first paint in Chrome without a GPU.
-// Start makes it if it couldn't be made here, and says why.
+// Start makes it if it couldn't be made here, and says why. So is the painter of the scrollers' tiles, which the first
+// frame of a page with a scroller needs: made in that frame, it cost it 6 to 12 ms (Chrome 153, Intel HD 4600).
 const early = (() => {
   const canvas = typeof document === 'object' ? document.querySelector('canvas') : null
-  try { return canvas ? { canvas, p: painter(canvas) } : null } catch (e) { return null }
+  if (!canvas) return null
+  let p = null, tp = null
+  try { p = painter(canvas) } catch (e) { return null }
+  try { if (typeof OffscreenCanvas === 'function') tp = painter(new OffscreenCanvas(1, 1), false) } catch (e) { }
+  return { canvas, p, tp }
 })()
 const dec = new TextDecoder()
 const text = b => typeof b === 'string' ? b : dec.decode(b)

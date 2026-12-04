@@ -127,7 +127,8 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   itself; under it, Chrome asked the page's thread what was under each turn of the wheel, the canvas being a layer it
   doesn't see through, even without the mouse (12 gestures of 12 asked, 0 since). A scroller holds *tiles*, canvases
   as high as it is, that a second painter paints from its items, on an `OffscreenCanvas` whose frames go to the tiles
-  as bitmaps, without a copy, each placed by a transform, which the browser doesn't lay out again: the tiles in sight
+  as bitmaps, without a copy (made as `web/ceres.js` loads, with the canvas's own, while the page's WebAssembly
+  compiles: made in the first frame, it cost that frame 6 to 12 ms), each placed by a transform, which the browser doesn't lay out again: the tiles in sight
   in the frame itself; then, a task at a time once the page's frame is done (no frame waits for them), the tile the
   scroller goes towards, and the one behind it only if it has no pixels; the others dropped, their canvases emptied
   (their memory given back) and kept for the tiles to come. A tile is painted again only when what it shows changed,
