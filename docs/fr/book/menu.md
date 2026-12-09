@@ -1,0 +1,68 @@
+# Menu et menu contextuel
+
+Un menu tient les actions d'une partie de la page qui ne méritent pas chacune un bouton visible : le menu Fichier d'un
+éditeur, les actions d'une ligne. Un menu contextuel est le même menu, ouvert là où l'on appuie sur le bouton droit.
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+
+one(w) = headless.Open(web.App([web.Route("/", _ -> w)]), width = 600, height = 300)
+```
+
+`web.Menu(label, items)` est un bouton qui ouvre ses éléments sous lui : `web.MenuItem(label, onPick)`,
+`web.Submenu(label, items)` et `web.Divider()`. La `key` d'un élément, comme "C-o" pour un `web.Button`, s'affiche à sa
+droite et le choisit de n'importe où dans la page ; `icon` se place avant son libellé ; `disabled` le grise ; `checked`,
+un signal ou une fonction qui vaut vrai ou faux, montre une coche avant lui, et `onPick` bascule alors ce qu'il
+représente. `web.ContextMenu(item, items)` donne à la région `item` un menu qui s'ouvre là où l'on y appuie sur le
+bouton droit, ou sous le widget qui a le focus avec la touche Menu ou Maj+F10.
+
+```cesia
+bold = web.Signal(false)
+picked = web.Signal("")
+page = one(web.Menu("File", [web.MenuItem("Open", () -> web.Set(picked, "open"), key = "C-o"), web.MenuItem("Bold", () -> web.Set(bold, not web.Get(bold)), checked = bold),
+  web.Submenu("Export", [web.MenuItem("PDF", () -> web.Set(picked, "pdf"))])]))
+page = headless.Press("enter", headless.Press("down", headless.ClickOn("File", page)))
+web.Get(bold) --> true
+page = headless.Press("enter", headless.Press("right", headless.Press("end", headless.ClickOn("File", page))))
+web.Get(picked) --> "pdf"
+```
+
+L'appui sur File a ouvert le menu avec le focus sur Open ; Bas est allé à Bold, Entrée l'a choisi et a fermé le menu.
+Fin est allé à Export, le dernier élément, Droite a ouvert son sous-menu sur PDF.
+
+![Le menu File ouvert sous son bouton : Open avec son icône et sa touche Ctrl O, Bold coché, Export avec une flèche, son sous-menu ouvert à sa droite avec PDF et CSV, un trait, puis Delete grisé.](../../book/images/elements-menu-dark.png)
+
+## Touches
+
+Comme le dit le [menu button des ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) :
+
+| Touche | Ce qu'elle fait |
+|---|---|
+| Entrée, Espace, Bas sur le bouton | ouvre le menu, le focus sur son premier élément |
+| Bas, Haut | l'élément suivant, le précédent, en boucle, en passant les traits et les éléments grisés |
+| Début, Fin | le premier, le dernier élément |
+| Droite | ouvre un sous-menu, le focus sur son premier élément |
+| Gauche | ferme un sous-menu, le focus de retour sur son élément |
+| Entrée, Espace | choisit l'élément, ou ouvre son sous-menu |
+| une lettre | l'élément suivant qui commence par les lettres tapées |
+| Échap | ferme le menu, le focus de retour sur son bouton |
+| Tab | ferme le menu et continue |
+
+La souris ouvre un sous-menu en se posant sur son élément, et le menu reste ouvert pendant qu'elle s'y rend.
+
+## Ce qu'entend un lecteur d'écran
+
+Le bouton est un `button` avec `aria-haspopup` et `aria-expanded` ; le menu un `menu`, ses éléments des `menuitem`, un
+`menuitemcheckbox` avec `aria-checked` pour un élément coché, l'élément d'un sous-menu avec `aria-haspopup`.
+
+## Face à HTML et à Flutter
+
+HTML n'a pas de menu : `<select>` choisit une valeur, et l'attribut `popover` montre une boîte mais laisse les touches à
+un script. Chaque application écrit ses menus, ou prend ceux d'une bibliothèque. Le `MenuAnchor` Material de Flutter
+avec `MenuItemButton` et `SubmenuButton` est ce menu.
+
+Ses touches et ses rôles sont ceux des modèles [Menu Button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) et
+[Menu and Menubar](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/) des ARIA Authoring Practices, et il se comporte
+comme le DropdownMenu et le ContextMenu de [Radix UI](https://www.radix-ui.com/primitives) (MIT) : les lettres tapées
+trouvent un élément, Droite ouvre un sous-menu et Gauche le ferme, Tab ferme le menu.

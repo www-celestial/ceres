@@ -35,6 +35,7 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
   open, a tip shown): a single violation fails; the CI runs it (job browser). axe-core is fetched from npm, its sum
   checked, and is no part of Ceres.
 - Fixed: a BlurHash's colors rounded up once too often (a step of 1 in 255).
+- The book in French: Elements of a web app and the page of each element.
 
 ### Read by everyone
 
