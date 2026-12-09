@@ -11,11 +11,11 @@ headless in your tests. Data that changes lives in signals, and only the parts t
 In a project made with `cesia new`:
 
 ```bash
-cesia pkg add github.com/www-celestial/ceres@v0.1.0 src/web src/form src/browser src/sdl src/headless
+cesia pkg add github.com/www-celestial/ceres@v0.1.0 src/web src/form src/browser src/sdl src/headless web
 ```
 
-It needs Cesia 1.3 or later. A desktop window also needs SDL3 and SDL3_ttf on the machine; a page in a browser and
-the tests need nothing more.
+It needs Cesia 1.3 or later. `web` holds the JavaScript that paints a page in a browser. A desktop window also needs
+SDL3 and SDL3_ttf on the machine; a page in a browser and the tests need nothing more.
 
 ## A first page
 
