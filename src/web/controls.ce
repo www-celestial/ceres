@@ -1,7 +1,12 @@
 (* The controls of a form beside a field of text: web.Checkbox, web.RadioGroup, web.Switch, web.Slider, web.Range,
    web.Progress and web.Spinner. Each is a widget of the kit of plus.ce: a page that makes none holds none of their code.
    Each is at least 24 pixels high, the target size of WCAG 2.2 (2.5.8), takes the focus from Tab with its ring, works
-   from the keyboard as the ARIA Authoring Practices say, and gives a screen reader its role and its state. *)
+   from the keyboard as the ARIA Authoring Practices say, and gives a screen reader its role and its state. Keys and
+   roles: the patterns Checkbox (mixed too), Switch, Radio Group, Slider and Slider (Multi-Thumb) of the ARIA Authoring
+   Practices Guide (W3C, w3.org/WAI/ARIA/apg/patterns), and the role progressbar of WAI-ARIA 1.2. Behaviour: that of
+   Radix UI's primitives (MIT, github.com/radix-ui/primitives, packages/react/): Enter doesn't check a checkbox, a switch
+   is a button that Space and Enter turn, the arrows of a radio group move the choice around its ends, the arrows with
+   Shift skip as Page Up and Page Down, a progress whose value can't be told has no aria-valuenow. *)
 use std/dict
 use std/list
 use std/math
@@ -494,7 +499,9 @@ end
 sliderUp(d, e, ui) = touch(d.Box, ui)   (* The drag of a thumb ends. *)
 
 defn sliderKey(e, ui)
-  (** The keys of a slider in focus move its thumb, of a range the thumb in focus. *)
+  (** The keys of a slider in focus move its thumb, of a range the thumb in focus: an arrow a step, Page Up and Page
+      Down a tenth of the way (a step at least), and so do the arrows with Shift, as Radix UI's Slider skips (MIT,
+      packages/react/slider/src/slider.tsx); Home and End to the ends. *)
   b = ui.Boxes[ui.Focus]
   n = b.Node
   c = b.Cache
@@ -504,8 +511,9 @@ defn sliderKey(e, ui)
   i = c.Part
   now = if i == 1 c.A else c.B end
   big = list.Max(n.Step, snapped({Min: 0, Max: n.Max - n.Min, Step: n.Step}, (n.Max - n.Min) / 10))
-  x = if e.Key == "left" or e.Key == "down" now - n.Step
-    else if e.Key == "right" or e.Key == "up" now + n.Step
+  by = if dict.GetOr("Shift", false, e) big else n.Step end
+  x = if e.Key == "left" or e.Key == "down" now - by
+    else if e.Key == "right" or e.Key == "up" now + by
     else if e.Key == "pagedown" now - big
     else if e.Key == "pageup" now + big
     else if e.Key == "home" n.Min
@@ -626,7 +634,7 @@ defn semProgress(b, x, y, ui, inner)
     one.Now = b.Cache.Now
     one.Min = 0
     one.Max = n.Max
-    one.Says = if value.IsFunction(n.Say) value.Text(n.Say(b.Cache.Now)) else "$(math.Round(100 * b.Cache.Now / list.Max(1e-9, n.Max))) %" end
+    one.Says = if value.IsFunction(n.Say) value.Text(n.Say(b.Cache.Now)) else "$(math.Div(math.Round(100 * b.Cache.Now / list.Max(1e-9, n.Max)), 1)) %" end
   else
     one.Busy = true
   end

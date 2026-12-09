@@ -50,3 +50,7 @@ tree while it is open, as `inert` makes it in HTML.
 `<dialog>` with `showModal()` does the same: the page inert, Escape, the focus inside; its focus comes back only in the
 newest browsers, and a press outside closes it only with a script. Flutter's `showDialog` with an `AlertDialog` is the
 same widget.
+
+Its keys and its roles are those of the ARIA Authoring Practices' [Dialog (Modal)](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
+pattern, and it behaves as the Dialog of [Radix UI](https://www.radix-ui.com/primitives) (MIT): the focus goes to the first widget of its content as it opens
+and back to what opened it as it closes; Escape and a press outside close it.

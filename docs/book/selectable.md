@@ -12,7 +12,8 @@ use deps/www-celestial/ceres/src/headless
 `web.Selectable(item)` makes the texts that `item` draws choosable: a press and a drag chooses from one letter to
 another across all of them, in the order they are read (top to bottom, then left to right), whatever widget drew them,
 a title, a paragraph, the cells of a table. A double click chooses a word, three clicks a line; Shift and a press
-stretch the choice. Ctrl+C copies it, a tab between two texts of the same line and a new line between lines; Ctrl+A
+stretch the choice, and so do Shift and Left or Right (a letter), Home or End (to the ends of the line) once it holds
+the focus. Ctrl+C copies it, a tab between two texts of the same line and a new line between lines; Ctrl+A
 chooses all of it; Escape, or a press out of it, lets it go. A widget in it, a button or a field, keeps its own mouse.
 
 ```cesia
@@ -30,3 +31,6 @@ In a browser, the copy goes to the system's clipboard; on the headless back-end,
 
 Every text of HTML is chosen by the browser, its handles on a phone included. Flutter draws its texts as Ceres does and
 gives them back the same way: `SelectionArea` around them.
+
+It does what Flutter's `SelectionArea` (BSD-3-Clause) does: a drag, a double click for a word, a triple
+click for a line, Shift with a press or with the arrows to stretch the choice, Ctrl+A and Ctrl+C.

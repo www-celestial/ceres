@@ -63,3 +63,8 @@ for each row in sight with its `aria-rowindex` and `aria-selected`, a `gridcell`
 `<table>` shows rows, without keys, choice or sorting: a grid of HTML is a library (AG Grid, the grid of MUI), which
 also draws only the rows in sight. Flutter's `DataTable` lays out every row; a grid of many rows is a package there
 too (`two_dimensional_scrollables`, `pluto_grid`).
+
+Its keys and its roles are those of the data grid of the ARIA Authoring Practices' [Grid](https://www.w3.org/WAI/ARIA/apg/patterns/grid/)
+pattern, and it behaves as [Glide Data Grid](https://github.com/glideapps/glide-data-grid) (MIT), a grid drawn on a
+canvas too: its rows virtual, its cells in sight in a hidden DOM for a screen reader, the rows chosen copied as text
+apart by tabs.

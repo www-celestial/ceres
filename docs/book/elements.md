@@ -44,6 +44,29 @@ HTML and Flutter's Material widget.
   mounts. A page that has none pays nothing for them, in size or in time: its module holds none of their code, and
   no frame looks for them.
 
+## Built on
+
+Each element takes its keys and its roles from a pattern of the ARIA Authoring Practices Guide (W3C), and its behaviour
+from a library of the web whose code is open; its page says more.
+
+| Element | Keys and roles | Behaviour |
+|---|---|---|
+| Checkbox, Switch | [Checkbox](https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/), [Switch](https://www.w3.org/WAI/ARIA/apg/patterns/switch/) | Radix UI's Checkbox, Switch (MIT) |
+| RadioGroup | [Radio Group](https://www.w3.org/WAI/ARIA/apg/patterns/radio/) | Radix UI's RadioGroup (MIT) |
+| Slider, Range | [Slider](https://www.w3.org/WAI/ARIA/apg/patterns/slider/), [Slider (Multi-Thumb)](https://www.w3.org/WAI/ARIA/apg/patterns/slider-multithumb/) | Radix UI's Slider (MIT) |
+| Progress, Spinner | WAI-ARIA's `progressbar` | Radix UI's Progress (MIT) |
+| TextArea | WAI-ARIA's `textbox`, `aria-multiline` | Monaco's hidden `<textarea>`, CodeMirror 6's history (MIT) |
+| Dialog | [Dialog (Modal)](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Radix UI's Dialog (MIT) |
+| Menu, ContextMenu | [Menu Button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/), [Menu and Menubar](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/) | Radix UI's DropdownMenu, ContextMenu (MIT) |
+| Tooltip | [Tooltip](https://www.w3.org/WAI/ARIA/apg/patterns/tooltip/) | Radix UI's Tooltip (MIT) |
+| Grid | [Grid](https://www.w3.org/WAI/ARIA/apg/patterns/grid/), its data grid | Glide Data Grid (MIT) |
+| Upload | WAI-ARIA's `button`, `progressbar` | react-dropzone, Uppy's Dashboard (MIT), tus |
+| Image | WAI-ARIA's `img` | HTML's `<picture>`, BlurHash (MIT) |
+| Selectable | the browser's choice of text | Flutter's `SelectionArea` (BSD-3-Clause) |
+
+The look is the theme's, `web.Dark` or `web.Light`, dense as a web app's page is: a box to check of 16 pixels in a row
+of 24.
+
 ## Heard by a screen reader
 
 Orca 51.1 (AT-SPI 2.62) with Firefox 160 on GNOME's Wayland compositor (mutter 51.1), on the gallery's pages, the keys
@@ -59,6 +82,13 @@ and *main content*.
 | Grid | Tab, Down, Down, Right, End | *Invoices, Number column header, F-1*; *F-2, row 3*; *F-3, row 4*; *Client column header, Garage Roux, column 2*; *Total column header, 123,50 EUR, column 3* |
 
 The grid's rows count its row of titles: F-2 is row 3 of the table as a screen reader reads it, its header being row 1.
+
+## Checked by axe-core
+
+Each page of the gallery is checked by [axe-core](https://github.com/dequelabs/axe-core) in Chrome, for the rules of
+WCAG 2.2 A and AA and the good practices: its hidden DOM as a screen reader finds it, a menu open and a tip shown on
+theirs. `tools/webshot.sh` runs it beside the other tests of the browser and fails on a single violation; it fetches
+axe-core from npm, its sum checked.
 
 ## Gallery
 

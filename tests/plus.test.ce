@@ -143,9 +143,12 @@ defn isATipShownAfterARest()
     width = 600, height = 400)
   p = headless.Move(30, 24, p)
   before = text.Contains("tooltip", headless.Tree(p))
-  p = headless.Pass(0.6, p)
+  (* 700 ms of rest, as Radix UI's Tooltip waits *)
+  p = headless.Pass(0.5, p)
+  early = text.Contains("tooltip", headless.Tree(p))
+  p = headless.Pass(0.3, p)
   after = told(headless.Tree(p), ["tooltip \"Save the file\""])
-  not before and after
+  not before and not early and after
 end
 
 defn isATextAreaTypedAndUndone()
@@ -265,4 +268,174 @@ defn isEveryTextReadInDarkAndLight()
     io.Print(bad)
   end
   value.IsEmpty(bad)
+end
+
+defn isTheFocusInADialogAndBackWhereItWas()
+  (** As a dialog opens, the focus goes to the first widget of its body; as Escape closes it, back to the button that
+      opened it; a press outside it closes it too (ARIA Authoring Practices, Dialog (Modal); Radix UI's Dialog). *)
+  open = web.Signal(false)
+  name = web.Signal("a.txt")
+  saved = web.Signal("")
+  p = headless.Open(web.App([web.Route("/", dialogPage(open, name, saved))]), width = 700, height = 500)
+  p = headless.Press("tab", p)
+  p = headless.Press("enter", p)
+  inside = focusedOn(headless.Tree(p), "textbox \"New name\"") and text.Contains("dialog \"Rename the file\"", headless.Tree(p))
+  p = headless.Press("escape", p)
+  back = focusedOn(headless.Tree(p), "button \"Rename\"") and not text.Contains("dialog", headless.Tree(p))
+  p = headless.Press("enter", p)
+  again = web.Get(open)
+  p = headless.Click(5, 495, p)
+  if not (inside and back)
+    io.Print(headless.Tree(p))
+  end
+  list.All([inside, back, again, web.Get(open) == false, not text.Contains("dialog", headless.Tree(p))])
+end
+
+defn contextPage(picked)
+  p -> web.Stack([web.ContextMenu(web.Button("Row 1", () -> missing), [web.MenuItem("Copy", () -> web.Set(picked, "copy")),
+    web.MenuItem("Delete", () -> web.Set(picked, "delete"))]), web.Text("Body")], pad = 10)
+end
+
+defn isAContextMenuOpenedByKeysAndTheRightButton()
+  (** Shift+F10 or the key Menu opens a context menu under the widget in focus, the focus on its first item; the right
+      button where it is pressed; Escape closes it and the focus goes back. *)
+  picked = web.Signal("")
+  p = headless.Open(web.App([web.Route("/", contextPage(picked))]), width = 600, height = 400)
+  p = headless.Press("tab", p)
+  p = headless.Press("f10", p, shift = true)
+  opened = focusedOn(headless.Tree(p), "menuitem \"Copy\"") and told(headless.Tree(p), ["menu", "menuitem \"Delete\""])
+  p = headless.Press("down", p)
+  p = headless.Press("enter", p)
+  chose = web.Get(picked) == "delete" and not text.Contains("menuitem", headless.Tree(p))
+  p = headless.Press("menu", p)
+  p = headless.Press("escape", p)
+  back = focusedOn(headless.Tree(p), "button \"Row 1\"") and not text.Contains("menuitem", headless.Tree(p))
+  b = nodeOf("Row 1", web.Semantics(p))
+  x = b.X + math.Div(b.W, 2)
+  y = b.Y + math.Div(b.H, 2)
+  p = web.Handle({Kind: "mouse", Action: "up", X: x, Y: y, Button: 3, Amount: 0}, web.Handle({Kind: "mouse", Action: "down", X: x, Y: y, Button: 3, Amount: 0}, p))
+  right = told(headless.Tree(p), ["menuitem \"Copy\""])
+  if not (opened and back)
+    io.Print(headless.Tree(p))
+  end
+  list.All([opened, chose, back, right])
+end
+
+defn isATipShownByTheKeyboardAndHiddenByEscapeOrAPress()
+  (** The focus brought by Tab shows a tip at once, the description of its widget; Escape hides it, the focus staying;
+      a press hides it too. *)
+  p = headless.Open(web.App([web.Route("/", p -> web.Stack([web.Tooltip(web.Button("Save", () -> missing), "Save the file"), web.Text("Body")], pad = 10))]),
+    width = 600, height = 400)
+  p = headless.Press("tab", p)
+  shown = told(headless.Tree(p), ["tooltip \"Save the file\""])
+  described = dict.Get("Desc", nodeOf("Save", web.Semantics(p))) == "Save the file"
+  p = headless.Press("escape", p)
+  hidden = not text.Contains("tooltip", headless.Tree(p)) and focusedOn(headless.Tree(p), "button \"Save\"")
+  p = headless.Pass(0.8, headless.Move(30, 24, p))
+  hovered = text.Contains("tooltip", headless.Tree(p))
+  p = headless.Click(30, 24, p)
+  pressed = not text.Contains("tooltip", headless.Tree(p))
+  list.All([shown, described, hidden, hovered, pressed])
+end
+
+defn isATextAreaUndoneAndRedone()
+  (** Ctrl+Z undoes, the typing of a row at once, and Ctrl+Y does it again; Shift and an arrow choose letters, which
+      what is typed then replaces. *)
+  v = web.Signal("")
+  p = headless.Open(web.App([web.Route("/", p -> web.Stack([web.TextArea(v, label = "Notes", rows = 3)], pad = 10))]), width = 600, height = 400)
+  p = headless.ClickOn("Notes", p)
+  p = headless.Type("one", p)
+  p = headless.Press("enter", p)
+  p = headless.Type("two", p)
+  steps = []
+  for _ in 1..4
+    p = headless.Press("z", p, ctrl = true)
+    steps = list.Append(web.Get(v), steps)
+  end
+  empty = web.Get(v) == ""
+  for _ in 1..4
+    p = headless.Press("y", p, ctrl = true)
+  end
+  redone = web.Get(v)
+  for _ in 1..3
+    p = headless.Press("left", p, shift = true)
+  end
+  p = headless.Type("2", p)
+  if not empty or redone != "one\ntwo"
+    io.Print(steps)
+  end
+  list.All([empty, redone == "one\ntwo", web.Get(v) == "one\n2"])
+end
+
+defn isAGridSortedChosenAndCopied()
+  (** Shift and Down choose a run of rows, Ctrl+C copies them as text apart by tabs, Ctrl+A chooses all, Escape none;
+      Enter on a title sorts by it, the other way the second time, which a screen reader is told (aria-sort). *)
+  picked = web.Signal(dict.Dict())
+  rows = gridRows(50)
+  p = headless.Open(web.App([web.Route("/", p -> web.Stack([web.Grid(rows, [web.Column("N", r -> r.N, sort = "N"), web.Column("Name", r -> r.Name)], r -> r.N,
+    picked = picked, label = "Rows", height = 300)], pad = 10))]), width = 600, height = 400)
+  p = headless.ClickOn("Row 1", p)
+  p = headless.Press("down", p, shift = true)
+  p = headless.Press("down", p, shift = true)
+  run = value.Equal(list.Sort(dict.Keys(web.Get(picked))), [1, 2, 3])
+  p = headless.Press("c", p, ctrl = true)
+  copied = p.Plus.Copied
+  p = headless.Press("a", p, ctrl = true)
+  all = value.Len(dict.Keys(web.Get(picked))) == 50
+  p = headless.Press("escape", p)
+  none = value.IsEmpty(dict.Keys(web.Get(picked)))
+  p = headless.Press("home", p, ctrl = true)
+  p = headless.Press("up", p)
+  p = headless.Press("home", p)
+  p = headless.Press("enter", p)
+  up = dict.Get("Sort", nodeOf("N", web.Semantics(p)))
+  p = headless.Press("enter", p)
+  down = dict.Get("Sort", nodeOf("N", web.Semantics(p)))
+  last = text.Contains("Row 50", headless.Tree(p)) and not text.Contains("Row 1\"", headless.Tree(p))
+  if copied != "1\tRow 1\n2\tRow 2\n3\tRow 3"
+    io.Print(copied)
+  end
+  list.All([run, copied == "1\tRow 1\n2\tRow 2\n3\tRow 3", all, none, up == "ascending", down == "descending", last])
+end
+
+defn isAnUploadStoppedAndSentAgainByKeys()
+  (** Tab takes the zone's button, Down a file's: Enter stops the file being sent, sends it again, and a failure says
+      why, its button sending it again. *)
+  p = headless.Open(web.App([web.Route("/", p -> web.Stack([web.Upload("/api/files")], pad = 10))]), width = 600, height = 400)
+  p = headless.Tell(["dropped", 0, 100, 40, [[1, "a.pdf", 2048, "application/pdf"]]], p)
+  p = headless.Press("tab", p)
+  zone = focusedOn(headless.Tree(p), "button \"Drop files here or Choose files\"")
+  p = headless.Press("down", p)
+  onFile = focusedOn(headless.Tree(p), "button \"Stop a.pdf\"")
+  p = headless.Press("enter", p)
+  stopped = told(headless.Tree(p), ["says \"Stopped\"", "button \"Send again a.pdf\""])
+  p = headless.Press("enter", p)
+  again = told(headless.Tree(p), ["button \"Stop a.pdf\"", "says \"0 %\""])
+  id = idOf("a.pdf, 2.0 KB", web.Semantics(p))
+  p = headless.Tell(["failed", id, 1, 500, ""], p)
+  failed = told(headless.Tree(p), ["says \"Failed: HTTP 500\"", "button \"Send again a.pdf\""])
+  list.All([zone, onFile, stopped, again, failed])
+end
+
+defn isTextStretchedByShiftAndTheArrows()
+  (** Shift and Right stretch the choice by a letter, across the end of a line to the next; Shift and End to the end of
+      the line (Flutter's SelectionArea). *)
+  p = headless.Open(web.App([web.Route("/", p -> web.Stack([web.Selectable(web.Stack([web.Title("Invoice 42"), web.Text("Paid in full")]))], pad = 10))]),
+    width = 600, height = 400)
+  a = nodeOf("Invoice 42", web.Semantics(p))
+  p = headless.Click(a.X + 1, a.Y + math.Div(a.H, 2), p)
+  for _ in 1..3
+    p = headless.Press("right", p, shift = true)
+  end
+  p = headless.Press("c", p, ctrl = true)
+  three = p.Plus.Copied
+  p = headless.Press("end", p, shift = true)
+  p = headless.Press("right", p, shift = true)
+  p = headless.Press("end", p, shift = true)
+  p = headless.Press("c", p, ctrl = true)
+  both = p.Plus.Copied
+  if three != "Inv" or both != "Invoice 42\nPaid in full"
+    io.Print([three, both])
+  end
+  three == "Inv" and both == "Invoice 42\nPaid in full"
 end

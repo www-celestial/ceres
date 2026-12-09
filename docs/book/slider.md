@@ -49,7 +49,8 @@ The first thumb stops at the second: the range is never upside down.
 |---|---|
 | Right, Up | a step more |
 | Left, Down | a step less |
-| Page Up, Page Down | a tenth of the way more, less |
+| Page Up, Page Down | a tenth of the way more, less (a step at least) |
+| Shift with an arrow | as Page Up, Page Down |
 | Home, End | to the least, to the most |
 | Tab | from the first thumb of a range to the second |
 
@@ -66,3 +67,7 @@ headless.Tree(one(web.Range(web.Signal(20), web.Signal(80), label = "Price"))) -
 
 `<input type=range>` has one thumb; two thumbs need two inputs laid over each other, and the keys of each stay its own.
 Flutter's Material `Slider` and `RangeSlider` are these two widgets.
+
+Its keys and its roles are those of the ARIA Authoring Practices' [Slider](https://www.w3.org/WAI/ARIA/apg/patterns/slider/) and
+[Slider (Multi-Thumb)](https://www.w3.org/WAI/ARIA/apg/patterns/slider-multithumb/) patterns, and it behaves as the Slider of [Radix UI](https://www.radix-ui.com/primitives) (MIT): Shift with an
+arrow skips as Page Up and Page Down do.

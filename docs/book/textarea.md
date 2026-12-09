@@ -59,3 +59,7 @@ A node `textbox` with `aria-multiline`, named by `label`, its value the text, it
 
 `<textarea>` is the same field, with the browser's own look; its height doesn't follow its text without a script.
 Flutter's `TextField` with `maxLines` is the same, its IME through the browser's input as here.
+
+It is edited over its own drawing as the editor of VS Code, [Monaco](https://github.com/microsoft/monaco-editor)
+(MIT), is: a hidden `<textarea>` takes the typing and the composition of an IME; its edits are undone in groups as the
+history of [CodeMirror 6](https://codemirror.net) (MIT) groups them, the typing of a row in one.

@@ -1,7 +1,9 @@
 (* web.Selectable: texts that the mouse chooses and Ctrl+C copies, as on a page of the web, a widget of the kit of
    plus.ce. Its texts are those its widgets draw, read in the order of their lines (top to bottom, then left to right),
    whatever widget drew them: a title, a paragraph, the cells of a table. The choice runs from one letter to another
-   across them; it shows in the color of the choice over the letters. *)
+   across them; it shows in the color of the choice over the letters. It does what Flutter's SelectionArea does over
+   the widgets of a canvas (BSD-3-Clause, packages/flutter/lib/src/widgets/selectable_region.dart): a drag, a double
+   click for a word, a triple click for a line, Shift and a press or Shift and the arrows to stretch, Ctrl+A, Ctrl+C. *)
 use std/dict
 use std/list
 use std/math
@@ -11,7 +13,8 @@ use std/value
 defn Selectable(item)
   (** item, its texts chosen by the mouse: a press and a drag chooses from one letter to another across all of them in
       the order they are read; a double click chooses a word, a triple click a line; Shift and a press stretch the
-      choice. While it holds the focus, Ctrl+C copies the texts chosen (a tab between two on the same line, a new line
+      choice. While it holds the focus, Shift with Left or Right stretches it by a letter, with Home or End to the
+      start or the end of its line; Ctrl+C copies the texts chosen (a tab between two on the same line, a new line
       between lines), Ctrl+A chooses all of them, Escape none. A widget in it (a button, a field) keeps its own mouse.
 
         Selectable(Text("Invoice 42")).Is --> "selectable" *)
@@ -215,13 +218,34 @@ defn selDrag(d, e, ui)
   withSel(id, {Box: id, From: sel.From, To: spot}, ui)
 end
 
+defn stretched(runs, at, key)
+  (** The place at, [run, letters before it], moved by key: Left and Right a letter (from the end of a run to the start
+      of the next, which adds the tab or the new line between them), Home and End to the ends of its run. *)
+  r = at[1]
+  k = at[2]
+  n = value.Len(runs[r].Text)
+  if key == "right"
+    if k < n [r, k + 1] else if r < value.Len(runs) [r + 1, 0] else at end
+  else if key == "left"
+    if k > 0 [r, k - 1] else if r > 1 [r - 1, value.Len(runs[r - 1].Text)] else at end
+  else if key == "home"
+    [r, 0]
+  else
+    [r, n]
+  end
+end
+
 defn selKey(e, ui)
-  (** Ctrl+C copies the texts chosen, Ctrl+A chooses them all, Escape none. *)
+  (** Shift with Left, Right, Home or End stretches the choice from where it ends (from the first letter when there is
+      none), Ctrl+C copies the texts chosen, Ctrl+A chooses them all, Escape none. *)
   id = ui.Focus
   runs = ui.Boxes[id].Cache.Runs
   sel = dict.Get("Sel", ui.Plus)
   ctrl = dict.GetOr("Ctrl", false, e)
-  if ctrl and e.Key == "c" and value.IsSome(sel) and sel.Box == id
+  if dict.GetOr("Shift", false, e) and e.Key in ["left", "right", "home", "end"] and not value.IsEmpty(runs)
+    from = if value.IsSome(sel) and sel.Box == id sel else {Box: id, From: [1, 0], To: [1, 0]} end
+    return withSel(id, {Box: id, From: from.From, To: stretched(runs, from.To, e.Key)}, ui)
+  else if ctrl and e.Key == "c" and value.IsSome(sel) and sel.Box == id
     return clip(chosenText(runs, sel), ui)
   else if ctrl and e.Key == "a" and not value.IsEmpty(runs)
     return withSel(id, {Box: id, From: [1, 0], To: [value.Len(runs), value.Len(runs[value.Len(runs)].Text)]}, ui)

@@ -2,6 +2,7 @@
    and a spinner, from the mouse and from the keyboard, with what a screen reader is told of them. *)
 use src/web
 use src/headless
+use std/dict
 use std/io
 use std/list
 use std/text
@@ -92,4 +93,92 @@ defn isTheSpinnerTurning()
   p = headless.Pass(0.2, p)
   b = headless.Draw(p)
   a != b and value.IsSome(p.Due)
+end
+
+defn focusedOn(tree, start)
+  (** Has the line of the tree that starts with start (its indent aside) the focus? *)
+  list.Any([text.StartsWith(start, text.Trim(l)) and text.Contains(" focused", l) for l in text.Split("\n", tree)])
+end
+
+defn isASwitchTurnedByEnterAndABoxNot()
+  (** A switch, a button, turns with Space and with Enter; a box to check with Space only, Enter being the form's
+      (ARIA Authoring Practices, Checkbox; Radix UI's Checkbox). *)
+  s = state()
+  p = headless.Open(web.App([web.Route("/", formPage(s))]), width = 600, height = 700)
+  p = headless.ClickOn("Remember me", p)
+  p = headless.Press("enter", p)
+  box = web.Get(s.Remember)
+  p = headless.ClickOn("Dark mode", p)
+  a = web.Get(s.Dark)
+  p = headless.Press("space", p)
+  b = web.Get(s.Dark)
+  p = headless.Press("enter", p)
+  told = focusedOn(headless.Tree(p), "switch \"Dark mode\"") and text.Contains("switch \"Dark mode\" focused not checked", headless.Tree(p))
+  list.All([box == true, a == false, b == true, web.Get(s.Dark) == false, told])
+end
+
+defn isARadioGroupEnteredAtItsChoice()
+  (** Tab enters a group of radios once, at its chosen option, and the next Tab leaves it for the next widget; Space
+      chooses the option in focus. *)
+  s = state()
+  p = headless.Open(web.App([web.Route("/", formPage(s))]), width = 600, height = 700)
+  p = headless.ClickOn("All rows", p)
+  p = headless.Press("tab", p)
+  m = nodeOf("Size M", web.Semantics(p))
+  at = m.Focused and m.Checked == true
+  p = headless.Press("tab", p)
+  out = focusedOn(headless.Tree(p), "slider \"Volume\"")
+  p = headless.Press("tab", p, shift = true)
+  p = headless.Press("space", p)
+  if not (at and out)
+    io.Print(headless.Tree(p))
+  end
+  list.All([at, out, web.Get(s.Size) == "M"])
+end
+
+defn isASliderSkippedByPagesAndShift()
+  (** Page Up and Page Down move a slider a tenth of its way, and so do the arrows with Shift (Radix UI's Slider); a
+      screen reader is told its value as say writes it. *)
+  v = web.Signal(50)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Slider(v, min = 0, max = 100, label = "Level", say = x -> "$x %")], pad = 10))]),
+    width = 600, height = 300)
+  p = headless.Press("tab", p)
+  p = headless.Press("pageup", p)
+  a = web.Get(v)
+  p = headless.Press("right", p, shift = true)
+  b = web.Get(v)
+  p = headless.Press("left", p, shift = true)
+  p = headless.Press("pagedown", p)
+  c = web.Get(v)
+  p = headless.Press("right", p)
+  told = text.Contains("slider \"Level\" focused says \"51 %\"", headless.Tree(p))
+  if not told
+    io.Print(headless.Tree(p))
+  end
+  list.All([a == 60, b == 70, c == 50, web.Get(v) == 51, told])
+end
+
+defn isAProgressToldItsValueOnlyWhenItHasOne()
+  (** A progress tells a screen reader how far it is (its value and its text); one that can't tell, and a spinner, tell
+      none: they are busy. *)
+  s = state()
+  p = headless.Open(web.App([web.Route("/", formPage(s))]), width = 600, height = 700)
+  tree = web.Semantics(p)
+  up = nodeOf("Upload", tree)
+  sync = nodeOf("Sync", tree)
+  spin = nodeOf("Loading", tree)
+  list.All([up.Role == "progressbar", up.Now == 0.25, up.Max == 1, up.Says == "25 %", sync.Role == "progressbar", value.IsMissing(dict.Get("Now", sync)),
+    dict.GetOr("Busy", false, sync), value.IsMissing(dict.Get("Now", spin)), dict.GetOr("Busy", false, spin)])
+end
+
+defn nodeOf(name, n)
+  (** The first node of the semantics tree n with this name. *)
+  if n.Name == name
+    return n
+  end
+  for c in n.Kids
+    got = nodeOf(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
 end

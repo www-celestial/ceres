@@ -56,3 +56,8 @@ it does and the file's name, "Stop a.pdf".
 `<input type=file>` chooses; the page writes the rest, the drop, the bars, the resume, or takes a library (Uppy, with
 tus for the resume). Flutter's web has no upload widget: a package chooses the files (`file_picker`), and the app sends
 them.
+
+Its zone opens the system's dialog from a click, Enter or Space as the zone of
+[react-dropzone](https://github.com/react-dropzone/react-dropzone) (MIT) does; its list, its bars, its stop and its
+retry are those of the Dashboard of [Uppy](https://uppy.io) (MIT), and it resumes as [tus](https://tus.io) does, from
+the bytes the app holds (`Upload-Offset`).

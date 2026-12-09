@@ -23,6 +23,15 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
 - The plain theme (`web.Theme`, and a theme made by hand) has `Soft` (its band) and `Strong` (its ink): a table's
   strong cell and the kit's soft fills no longer need a theme of tokens.
 - The book: Elements of a web app, a page for each, a gallery of each in the dark and the light theme.
+- Each element names what it is built on: its keys and roles from a pattern of the ARIA Authoring Practices, its
+  behaviour from Radix UI's primitives (the controls, the dialog, the menus, the tip), Glide Data Grid (the grid),
+  Monaco and CodeMirror 6 (the text area), react-dropzone, Uppy and tus (the upload), BlurHash (the picture) and
+  Flutter's `SelectionArea` (the texts chosen); the book's Elements of a web app lists them.
+- A tip shows after 0.7 s of rest, at once within 0.3 s of another, and a press hides it (Radix UI's times); Shift
+  with an arrow moves a slider as Page Up and Page Down do; Shift with Left, Right, Home or End stretches the texts
+  chosen in a `web.Selectable`.
+- Fixed: a `web.Progress` told a screen reader "25.0 %"; it says "25 %".
+- Each element has its test of keys, roles and events (`tests/controls.test.ce`, `tests/plus.test.ce`).
 
 ### Read by everyone
 
