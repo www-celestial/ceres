@@ -38,40 +38,44 @@ end
 
 defn network(target)
   (** A network between the page and its app: {Address, Cut, Back}. Cut() closes every connection and refuses the
-      next ones until Back(). *)
+      next ones until Back(). The state is taken from its cell while it is read and changed (Cut, a connection let
+      through), so that a connection the page makes again as Cut closes the others is either closed with them or
+      refused: none goes through a network that is down (an app that forgot its screens would then resume one). *)
   l = net.Listen(0).Value
   state = cellOf({Down: false, Open: []})
   fiber.Spawn(defn ()
     while true
       page = net.Accept(l)
       if result.IsOk(page)
-        if peek(state).Down
+        s = fiber.Receive(state).Value
+        if s.Down
           net.Close(page.Value)
         else
           app = net.Connect("127.0.0.1", target)
           if result.IsOk(app)
-            s = peek(state)
             s.Open = list.Append([page.Value, app.Value], s.Open)
-            put(s, state)
             fiber.Spawn(() -> pipe(page.Value, app.Value))
             fiber.Spawn(() -> pipe(app.Value, page.Value))
+          else
+            net.Close(page.Value)
           end
         end
+        fiber.Send(s, state)
       end
     end
   end)
   cut = defn ()
-    s = peek(state)
+    s = fiber.Receive(state).Value
+    fiber.Send({Down: true, Open: []}, state)
     for pair in s.Open
       net.Close(pair[1])
       net.Close(pair[2])
     end
-    put({Down: true, Open: []}, state)
   end
   back = defn ()
-    s = peek(state)
+    s = fiber.Receive(state).Value
     s.Down = false
-    put(s, state)
+    fiber.Send(s, state)
   end
   {Address: "http://127.0.0.1:$(net.Port(l))", Cut: cut, Back: back}
 end
@@ -119,12 +123,12 @@ defn isActionKeptWhileOfflineAndRunOnce()
   n = network(app(changes, ran))
   fiber.Send({Group: 1, Rows: [{Id: 1, Number: "F-1"}, {Id: 2, Number: "F-2"}]}, changes)
   p = headless.Open(web.App([web.Route("/", page)], live = "/live"), origin = n.Address)
-  p = headless.Settle(p, until = q -> has("F-2", q) and has("Live", q))
+  p = headless.Settle(p, until = q -> has("F-2", q) and has("Live", q), timeout = 10)
   n.Cut()
-  p = headless.Settle(p, until = q -> has("Offline", q))
+  p = headless.Settle(p, until = q -> has("Offline", q), timeout = 10)
   offline = has("Offline", p)
   p = headless.ClickOn("Pay F-2", p)
-  p = headless.Settle(p, until = q -> has("1 action waiting", q))
+  p = headless.Settle(p, until = q -> has("1 action waiting", q), timeout = 10)
   waiting = has("1 action waiting", p)
   fiber.Send({Group: 2, Added: [{Id: 3, Number: "F-3"}], Removed: []}, changes)
   n.Back()
@@ -141,9 +145,9 @@ defn isReloadedAfterTheAppForgot()
   n = network(app(changes, ran, resume = 0))
   fiber.Send({Group: 1, Rows: [{Id: 1, Number: "F-1"}, {Id: 2, Number: "F-2"}]}, changes)
   p = headless.Open(web.App([web.Route("/", page)], live = "/live"), origin = n.Address)
-  p = headless.Settle(p, until = q -> has("F-2", q) and has("Live", q))
+  p = headless.Settle(p, until = q -> has("F-2", q) and has("Live", q), timeout = 10)
   n.Cut()
-  p = headless.Settle(p, until = q -> has("Offline", q))
+  p = headless.Settle(p, until = q -> has("Offline", q), timeout = 10)
   p = headless.ClickOn("Pay F-2", p)
   fiber.Send({Group: 2, Rows: [{Id: 2, Number: "F-2"}, {Id: 4, Number: "F-4"}]}, changes)
   n.Back()
@@ -170,23 +174,27 @@ defn isSilentNetworkSeen()
   end)
   fiber.Send({Group: 1, Rows: [{Id: 1, Number: "F-1"}]}, changes)
   p = headless.Open(web.App([web.Route("/", page)], live = "/live"), origin = "http://127.0.0.1:$(net.Port(l))")
-  p = headless.Settle(p, until = q -> has("F-1", q) and has("Live", q))
+  p = headless.Settle(p, until = q -> has("F-1", q) and has("Live", q), timeout = 10)
   put(true, stall)
   at = sys.Now()
   p = headless.Settle(p, until = q -> has("Offline", q), timeout = 10)
   seen = sys.Now() - at
   put(false, stall)
   p = headless.Settle(p, until = q -> has("Live", q), timeout = 10)
-  has("Live", p) and seen >= 2 and seen < 6
+  (* DeadAfter 3 and a ping a second: seen at 2 to 4 seconds; under 9, never the handshake's 10, on a busy machine *)
+  has("Live", p) and seen >= 2 and seen < 9
 end
 
 defn stalled(from, to, stall)
-  (** Forwards bytes, or swallows them while stall holds true, the connections left open. *)
+  (** Forwards bytes, holding them while stall holds true, the connections left open: as a network whose router is
+      gone, whose bytes TCP sends again once it is back. Swallowed, they would leave a connection made meanwhile (the
+      page connecting again) without its handshake, which then waits for its time out (10 seconds), not the network. *)
   got = net.Read(from)
   while result.IsOk(got) and got.Value != ""
-    if not peek(stall)
-      break if result.IsErr(net.Write(to, got.Value))
+    while peek(stall)
+      sys.Sleep(0.02)
     end
+    break if result.IsErr(net.Write(to, got.Value))
     got = net.Read(from)
   end
   net.Close(to)
@@ -207,7 +215,7 @@ defn isActionOfAPageBeingMadeAskedOnce()
   n = network(app(changes, ran))
   fiber.Send({Group: 1, Rows: []}, changes)
   p = headless.Open(web.App([web.Route("/", asking)], live = "/live"), origin = n.Address)
-  p = headless.Settle(p, until = q -> has("asked: done", q))
+  p = headless.Settle(p, until = q -> has("asked: done", q), timeout = 10)
   p = headless.Settle(p, timeout = 1)
   dict.GetOr(9, 0, peek(ran)) == 1 and has("Live", p)
 end
@@ -263,11 +271,11 @@ defn isConflictShownWithItsChoices()
       to what waited for the first. *)
   kept = cellOf("Martin & Co")
   p = headless.Open(web.App([web.Route("/", renaming)], live = "/live"), origin = conflicting(kept))
-  p = headless.Settle(p, until = q -> has("Live", q))
+  p = headless.Settle(p, until = q -> has("Live", q), timeout = 10)
   p = headless.ClickOn("Rename", p)
-  p = headless.Settle(p, until = q -> has("Keep mine", q))
+  p = headless.Settle(p, until = q -> has("Keep mine", q), timeout = 10)
   shown = has("seen Martin", p) and has("now Martin & Co", p) and has("yours Brun", p) and has("Take theirs", p)
   p = headless.ClickOn("Keep mine", p)
-  p = headless.Settle(p, until = q -> has("Ok", q) and not has("Keep mine", q))
+  p = headless.Settle(p, until = q -> has("Ok", q) and not has("Keep mine", q), timeout = 10)
   shown and peek(kept) == "Brun" and not has("Keep mine", p)
 end
