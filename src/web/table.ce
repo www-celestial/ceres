@@ -433,11 +433,24 @@ end
 
 defn drawnSpan(id, head, total, u)
   (** The rows that a table as tall as its rows makes, in pixels from the top of its first row: those in the window,
-      and a window's height of them above and under it, so that the wheel and the keys find them made. [top, bottom]. *)
+      and a window's height of them above and under it, so that the wheel and the keys find them made. In a browser,
+      whose page is a scroller painted in tiles a window high (web/ceres.js), at least from the tile above those in
+      sight to the end of the tile under them: the tile painted ahead of the wheel holds all its rows, painted once.
+      [top, bottom]. *)
   seen = seenHeight(u)
   top = at(id, u).Y + head
-  a = list.Max(0, -top - seen)
-  [a, list.Max(a, list.Min(total, -top + 2 * seen))]
+  a = -top - seen
+  b = -top + 2 * seen
+  if u.Native and seen > 0
+    (* the rows' top in the page, and the tiles in sight: the page's own scroller, tiles of seen pixels *)
+    r = top + u.ScrollY
+    k0 = math.Floor(u.ScrollY / seen)
+    k1 = math.Floor((u.ScrollY + seen - 1) / seen)
+    a = list.Min(a, (k0 - 1) * seen - r)
+    b = list.Max(b, (k1 + 2) * seen - r)
+  end
+  a = list.Max(0, a)
+  [a, list.Max(a, list.Min(total, b))]
 end
 
 defn spansMoved(ui, ahead = false)
@@ -456,9 +469,12 @@ defn spansMoved(ui, ahead = false)
       a = c.Span[1]
       b = c.Span[2]
       more = c.Count * c.Row
-      if a > 0 and v0 < a or b < more and v0 + seen > b or ahead and (a > 0 and v0 - a < seen / 2 or b < more and b - (v0 + seen) < seen / 2)
+      (* the span the table would make now: in a browser it moves a tile at a time, once the window is in another *)
+      w = drawnSpan(id, c.Head, more, u)
+      near = a > 0 and v0 - a < seen / 2 or b < more and b - (v0 + seen) < seen / 2 or w[1] < a or w[2] > b
+      if a > 0 and v0 < a or b < more and v0 + seen > b or ahead and near
         u = touch(id, u)
-      else if a > 0 and v0 - a < seen / 2 or b < more and b - (v0 + seen) < seen / 2
+      else if near
         u.Ahead = true
       end
     end

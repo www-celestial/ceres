@@ -65,6 +65,8 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
 - In the browser, the tiles ahead are painted a task at a time once the page's frame is done, the one the scroller
   goes towards first; the tile behind keeps its pixels; a tile that leaves gives its memory back and its canvas serves
   the next one; tiles and the zone that hears the scroll move by a transform, which the browser doesn't lay out again.
+  A table as tall as its rows makes them a tile at a time, from the tile above those in sight to the end of the one
+  under them: the tile painted ahead holds all its rows, painted once.
 - In the browser, the texts go up to the atlas straight from their canvas, with no copy of their pixels in script, into
   an atlas of one byte a pixel (a quarter of the memory); the canvas has no depth nor stencil buffer.
 

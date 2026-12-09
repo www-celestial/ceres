@@ -5,6 +5,7 @@
 use src/web
 use src/headless
 use std/dict
+use std/io
 use std/list
 use std/math
 use std/text
@@ -128,4 +129,29 @@ defn isThePageBesideTheBarOfTheBackEnd()
   shell = framed(web.Start(app, 1100, 700, headless.Measure, native = 15))
   s = list.FindFirst(k -> shell.Boxes[k].Node.Kind == "scroll" and dict.GetOr("Main", false, shell.Boxes[k].Node), dict.Keys(shell.Boxes))
   list.All([long.Boxes[long.Root].W == 385, short.Boxes[short.Root].W == 400, shell.Boxes[shell.Boxes[s].Kids[1]].W == shell.Boxes[s].W - 15])
+end
+
+defn isATallTableMadeATileAtATimeInThePage()
+  (** In a page the back-end scrolls, painted in tiles as high as its window (web/ceres.js), a table as tall as its rows
+      makes them at least from the tile above those in sight to the end of the tile under them: the tile painted ahead
+      of the wheel holds all its rows. *)
+  page = p -> web.Stack([web.Title("Log"), web.Table([{N: k} for k in 1..100000], [web.Column("N", r -> r.N)], height = missing, label = "Rows")])
+  p = framed(web.Start(web.App([web.Route("/", page)], theme = web.Dark), 400, 300, headless.Measure, native = 0))
+  t = list.FindFirst(k -> p.Boxes[k].Node.Kind == "table", dict.Keys(p.Boxes))
+  tile = scrollers(web.Encoded(p).Bytes)[1].H
+  oks = []
+  for y in [0, 1000, 5000, 5000 + math.Div(tile, 2), 20000]
+    q = framed(web.Ahead(framed(web.Handle({Kind: "scrolled", Id: 0, Y: y}, p))))
+    c = q.Boxes[t].Cache
+    r = nodeOf("Rows", web.Semantics(q)).Y + c.Head
+    total = c.Count * c.Row
+    k0 = math.Floor(y / tile)
+    k1 = math.Floor((y + tile - 1) / tile)
+    ok = c.Span[1] <= list.Max(0, (k0 - 1) * tile - r) and c.Span[2] >= list.Min(total, (k1 + 2) * tile - r) and c.Span[2] - c.Span[1] < total
+    if not ok
+      io.Print("y $y tile $tile rows at $r span $(c.Span)")
+    end
+    oks = list.Append(ok, oks)
+  end
+  list.All(oks)
 end

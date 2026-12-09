@@ -133,8 +133,10 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   scroller goes towards, and the one behind it only if it has no pixels; the others dropped, their canvases emptied
   (their memory given back) and kept for the tiles to come. A tile is painted again only when what it shows changed,
   which a number of each tile says (its items where they are, their texts, the clips over it): a table that makes its
-  rows near the window again paints the tiles where rows came, not those it showed; the tile behind keeps the rows it
-  showed, which a table no longer makes, until it is in sight again. A scroller is a
+  rows near the window again paints the tiles where rows came, not those it showed; it makes them from the tile above
+  those in sight to the end of the tile under them, so that the tile painted ahead of the wheel holds all its rows and
+  is painted once; the tile behind keeps the rows it showed, which a table no longer makes, until it is in sight
+  again. A scroller is a
   layer of its own (`will-change: scroll-position`): without it, Chrome on a screen of one device pixel per CSS pixel
   may keep it in the page's layer and wait for the page's frame to show each turn of the wheel (the first move of a
   scroll 37 ms instead of 19). The wheel over a scroller is the browser's, on its compositor, as over HTML, and so is a
