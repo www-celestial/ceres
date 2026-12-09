@@ -43,7 +43,13 @@ fermée, le texte est resté.
 Une application Centauri qui déclare `app.Search` sert `GET /search`, qui trouve les choses du tenant de la personne que
 son rôle peut lire, les classe et marque les mots trouvés. Une ligne y relie un champ de recherche :
 
+```cesia norun hide=code
+(* For the check of this page: the page of the example, unknown here. *)
+use std/json
+p = json.Parse("{}")!
 ```
+
+```cesia norun
 web.SearchBox(web.Searching(p))
 ```
 

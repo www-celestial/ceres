@@ -26,9 +26,7 @@ platform, at three densities: as the pages of a web app on the web, as docked pa
    status bar; what a fresh app shows; the keyboard; the dark and light themes and their contrast.
 8. [Pages of a web app](pages.md): a side bar of the pages, each at its address, the details in a sheet, the palette of
    Ctrl+K, chips, rows checked, a board of graphs that share a crosshair, three densities, a phone.
-9. [Back-ends](backends.md): the draw list and the semantics tree; headless for tests, SDL3 in a window, and the
-   browser.
-10. [Speed](speed.md): what a frame costs, a live change, a table of 100,000 rows, the memory and the time at rest, in a
-   window and in a browser, beside Flutter and SolidJS.
+9. [Under the hood: the back-ends](backends.md): how a page is drawn, the draw list and the semantics tree; headless
+   for tests, SDL3 in a window, and the browser.
 
 The reference of the packages, every public name with its parameters, is under [Reference](ref/index.html).

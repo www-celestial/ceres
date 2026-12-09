@@ -41,7 +41,13 @@ told. Down went to the first, Down again to the second, and Enter chose it: the 
 A Centauri app that declares `app.Search` serves `GET /search`, which finds the things of the person's tenant that
 their role may read, ranks them and marks the words found. One line wires a search box to it:
 
+```cesia norun hide=code
+(* For the check of this page: the page of the example, unknown here. *)
+use std/json
+p = json.Parse("{}")!
 ```
+
+```cesia norun
 web.SearchBox(web.Searching(p))
 ```
 

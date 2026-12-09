@@ -82,8 +82,7 @@ and macOS. `sdl.Run(app, origin = ...)` opens a window and runs the app until it
 drawn while nothing changes. It wakes every 50 ms when it has a live screen, to take in what the app pushed, and every
 250 ms without one. Closing the window ends `sdl.Run`, and so do TERM and INT, as in Cemacs: under `cesia run --watch`,
 a change of the code closes the window and opens it again. `driver = "dummy"` runs it without a screen, and
-`hidden = true` in a window of the screen's own driver, drawn by its GPU, that the screen doesn't show: the measures of
-[Speed](speed.md) are taken so.
+`hidden = true` in a window of the screen's own driver, drawn by its GPU, that the screen doesn't show.
 
 ```cesia norun
 use deps/www-celestial/ceres/src/sdl
@@ -126,10 +125,10 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   the holes that a later item overlaps) goes over the canvas, else under it, so that what the page draws over it (a
   menu, a dialog) stays over it: over the canvas, the browser finds the scroller under the wheel on its compositor by
   itself; under it, Chrome asked the page's thread what was under each turn of the wheel, the canvas being a layer it
-  doesn't see through, even without the mouse (12 gestures of 12 asked, 0 since). A scroller holds *tiles*, canvases
+  doesn't see through, even without the mouse. A scroller holds *tiles*, canvases
   as high as it is, that a second painter paints from its items, on an `OffscreenCanvas` whose frames go to the tiles
   as bitmaps, without a copy (made as `web/ceres.js` loads, with the canvas's own, while the page's WebAssembly
-  compiles: made in the first frame, it cost that frame 6 to 12 ms), each placed by a transform, which the browser doesn't lay out again: the tiles in sight
+  compiles, not in the first frame), each placed by a transform, which the browser doesn't lay out again: the tiles in sight
   in the frame itself; then, a task at a time once the page's frame is done (no frame waits for them), the tile the
   scroller goes towards, and the one behind it only if it has no pixels; the others dropped, their canvases emptied
   (their memory given back) and kept for the tiles to come. A tile is painted again only when what it shows changed,
@@ -139,8 +138,7 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   is painted once; the tile behind keeps the rows it showed, which a table no longer makes, until it is in sight
   again. A scroller is a
   layer of its own (`will-change: scroll-position`): without it, Chrome on a screen of one device pixel per CSS pixel
-  may keep it in the page's layer and wait for the page's frame to show each turn of the wheel (the first move of a
-  scroll 37 ms instead of 19). The wheel over a scroller is the browser's, on its compositor, as over HTML, and so is a
+  may keep it in the page's layer and wait for the page's frame to show each turn of the wheel. The wheel over a scroller is the browser's, on its compositor, as over HTML, and so is a
   finger's drag (a tap still clicks); no listener of the wheel that could stop it is set over a scroller, but on the
   places that take the wheel themselves (the 13s), where the wheel goes to the page when the place can go that way;
   `scrolled` goes to the page as the browser scrolls, each quarter of the scroller's height, and before each move,
@@ -148,8 +146,7 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   set, with which the browser would keep each frame of a scroll for the page's thread, but an `IntersectionObserver`
   watches a zone of the scroller's height where it last stood. The end of a scroll (`scrollend`) is listened to only
   while something is drawn over the scroller (a menu, a popup that follows its field): its listener makes the
-  browser's end of each scroll wait for the page's thread (the end of a wheel's scroll shown in 17 ms without it, 21
-  with it, in Chrome). Only the 13s have a listener of the wheel: elsewhere the browser doesn't even send the wheel to the page
+  browser's end of each scroll wait for the page's thread. Only the 13s have a listener of the wheel: elsewhere the browser doesn't even send the wheel to the page
   (Ctrl and the wheel zoom, as over HTML);
 - `Measure(text, size, font)` and `Line(size)`, the width of a text in whole pixels and the height of a line, by the
   browser's own fonts, each text measured once for each font and size;

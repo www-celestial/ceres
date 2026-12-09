@@ -1,115 +1,75 @@
 # Ceres
 
-Ceres is the user interface of an app written in [Cesia](https://github.com/www-celestial/cesia-lang): one API for
-every platform, the page drawn pixel by pixel by Ceres itself, as Flutter draws, and its data live from the app's
-server. A page is a function that gives widgets. Data that changes lives in **signals**, and a function given where a
-widget goes is a **live part**, run again when a signal it read changes, and only it: there is no virtual DOM, and no
-frame is made while nothing changes.
+Ceres draws the user interface of a [Cesia](https://github.com/www-celestial/cesia-lang) app. You write a page once, as
+a function that gives widgets, and it runs in a browser (compiled to WebAssembly), in a desktop window (SDL3), or
+headless in your tests. Data that changes lives in signals, and only the parts that read a signal are drawn again.
 
-Its look is plain on purpose: ink on paper, edges of one pixel, dense rows, tables with real edges and a header, labels
-beside their fields, every action a button or a key in sight, numbers at the right in the code font, errors in plain
-words beside what they concern. A theme changes all of it.
-
-The family: [Cesia](https://www-celestial.github.io/cesia-lang/) (the language) · [Cemacs](https://www-celestial.github.io/cemacs/) (the editor) ·
-[Cepheus](https://www-celestial.github.io/cepheus/) (the database) · [Ceti](https://www-celestial.github.io/ceti/) (the browser driver).
-
-```cesia
-use deps/www-celestial/ceres/src/form
-use deps/www-celestial/ceres/src/web
-use std/plot
-
-(** The fields of a new invoice and their rules: the page shows them as one types, the server checks them again. *)
-Invoice = {
-  Client: [form.Required("Choose a client.")],
-  Due: [],
-  Amount: [form.Required("Give an amount."), form.Above(0, "More than zero.")],
-}
-
-defn Page(p)
-  (** /invoices: add an invoice, the unpaid ones live, every invoice in a table, the unpaid sum by month. *)
-  clients = web.Live("clients", p)
-  unpaid = web.Live("unpaid", p)
-  months = web.Live("months", p)
-  draft = form.New({Client: missing, Due: missing, Amount: missing}, Invoice)
-  web.Stack([
-    web.Title("Invoices"),
-    form.View(draft, () -> web.Act("addInvoice", form.Values(draft), p), [
-      form.Choice("Client", clients, c -> c.Id, c -> c.Name), form.Date("Due"), form.Number("Amount"), form.Submit("Add"),
-    ]),
-    web.Row([
-      web.Grow(web.Stack([
-        web.Text("Unpaid", font = "strong"),
-        web.Each(unpaid, i -> i.Invoice, i -> web.Row([web.Text(i.Number, font = "code"), web.Text(i.BillTo), web.Spacer(), web.Money(i.Total)])),
-      ])),
-      web.Plot(() -> plot.Of([plot.Bars([m.Month for m in web.Get(months)], [m.Total for m in web.Get(months)])], title = "Unpaid by month"), width = 480, height = 220),
-    ], align = "start", gap = 24),
-    web.Table(web.Pages("all", p), [
-      web.Column("Number", i -> i.Number, sort = "Number", width = 120),
-      web.Column("Client", i -> i.BillTo, sort = "BillTo"),
-      web.Column("Total", i -> web.Money(i.Total), width = 140),
-    ], height = 330, label = "All invoices"),
-  ])
-end
-
-App = web.App([web.Route("/invoices", Page)], live = "/live", title = "Invoices")
-```
-
-![The invoices page in a window of SDL3: the form, the unpaid invoices live, the graph of the unpaid sum by month, and the table of 100,000 invoices.](docs/book/images/invoices.png)
-
-The page names the **shows** and the **actions** of the app's live screen (`std/live`); it writes no question. The
-server writes them, a `cepheus.Watch` for the unpaid invoices for instance, and pushes their changes; the form checks
-its fields as one types with the same rules (`Invoice`) that the server checks again before it writes; the table asks
-the app for a window of 100 rows at a time, so 100,000 rows scroll as 100 do.
-
-## Where it runs
-
-Every back-end paints one **draw list** (rectangles, frames, texts, lines, triangles, groups that move and clip) and
-mirrors one **semantics tree** (roles, names, values, places, focus), which Ceres makes:
-
-- **headless**, for tests: the draw list and the tree as text, checked with `test.Snapshot`, events sent as a person
-  would (`headless.ClickOn("Name", page)`, `headless.Type("Ana", page)`), the live screen against a real server;
-- **SDL3**, a window on Linux, Windows and macOS, as Cemacs draws: `sdl.Run(App, origin = "http://127.0.0.1:8090")`;
-- **the browser**: the page's code compiled from Cesia to WebAssembly (`cesia build --target wasm`), in Chrome 137,
-  Firefox 153 and Safari 27 or later; `web/ceres.js`, 9.3 KB in brotli, paints the draw list with WebGL2 and keeps the
-  tree as a hidden DOM for screen readers, typing and find. See [Ceres in a web page](docs/book/web.md).
+**Documentation: https://www-celestial.github.io/ceres/**
 
 ## Install
 
-Ceres is a dependency like any other: a git repository and a tag, in the `[deps]` of `cesia.toml`.
+In a project made with `cesia new`:
 
-```toml
-[deps.ceres]
-from = "github.com/www-celestial/ceres"
-version = "v0.1.0"
-take = ["src/web", "src/form", "src/serve", "src/sdl", "src/headless"]
+```bash
+cesia pkg add github.com/www-celestial/ceres@v0.1.0 src/web src/form src/browser src/sdl src/headless
 ```
 
-or `cesia pkg add github.com/www-celestial/ceres@v0.1.0 src/web src/form src/serve src/sdl src/headless`. Versions below
-v1.0.0 are experimental: the API may still change with what real apps teach.
+It needs Cesia 1.3 or later. A desktop window also needs SDL3 and SDL3_ttf on the machine; a page in a browser and
+the tests need nothing more.
 
-Ceres needs Cesia 1.3. A window needs SDL3 and SDL3_ttf on the machine, and
-`--allow ffi=SDL3,ffi=SDL3_ttf,read=deps/www-celestial/ceres/src/sdl/fonts`: `ffi=` is total trust, as for any C library.
-The tests need nothing but Cesia.
+## A first page
 
-## Speed
+A button that counts and a field that greets, from [`examples/hello`](https://github.com/www-celestial/ceres/tree/main/examples/hello):
 
-On a laptop of 2015, in a window of SDL3: a frame of the invoices page takes **0.8 to 1.9 ms** (p50), of which Ceres 0.2
-to 1.1 ms and the rest SDL's painting; a notch of the wheel in a table of 100,000 rows **0.9 to 1.2 ms**; a key typed in
-a field **1.0 ms**. In a browser, compiled to WebAssembly, a frame pays for what changed in it: a notch over a table of
-100,000 rows takes **2.6 to 3.3 ms** of the page's work in Chrome without a GPU and in Firefox, a key typed **0.7 to 0.8
-ms**, a click that sorts the 100,000 rows **30 to 49 ms**. At rest the page draws nothing and takes **0.2 %** of a core
-in a window, the wait for what the app pushes, and nothing in a browser; the page itself takes 9 MB.
-[Speed](docs/book/speed.md) has every measure, how it was taken, and where Flutter and SolidJS still do better.
+```cesia
+use src/browser
+use src/web
 
-## More
+n = web.Signal(0)
+name = web.Signal("")
+defn greeter(p)
+  (** A button that counts, a field, and a greeting that follows both. *)
+  web.Stack([
+    web.Title("Hello"),
+    web.Row([web.Button("Add one", () -> web.Set(n, web.Get(n) + 1), key = "C-a"), () -> web.Text("Clicked $(web.Get(n)) times")]),
+    web.Row([web.Text("Your name"), web.Input(name, label = "Your name", width = 200)]),
+    () -> web.Text(if web.Get(name) == "" "Type your name." else "Hello, $(web.Get(name))!" end),
+  ])
+end
+browser.Run(web.App([web.Route("/", greeter)], title = "Hello — Ceres"))
+```
+
+From a clone of this repository, compile it to WebAssembly and serve it:
+
+```bash
+cesia build --target wasm examples/hello/hello.ce
+cesia do hello
+```
+
+Then open http://127.0.0.1:8080/. Each click on **Add one** counts, and the greeting follows what you type. In your
+own project, the two `use` lines are `use deps/www-celestial/ceres/src/browser` and `use deps/www-celestial/ceres/src/web`.
+
+![The page Hello in a browser after two clicks on Add one and Ana typed: Clicked 2 times beside the button, the field Your name holds Ana, and the line under it says Hello, Ana!](docs/book/images/web-hello.png)
+
+Ceres's look is plain on purpose: ink on paper, edges of one pixel, dense tables, labels beside their fields, every
+action a button or a key in sight. `web.Dark` and `web.Light` give the look of a pro tool instead.
+
+## How it fits
+
+Ceres is one piece of a small family that works together. [Cesia](https://www-celestial.github.io/cesia-lang/) is the
+language; [Cepheus](https://www-celestial.github.io/cepheus/) is the database; [Centauri](https://www-celestial.github.io/centauri/)
+is the web framework, whose admin pages are made with Ceres. A page of Ceres talks to its app through live screens:
+the app pushes what changed in Cepheus, and the page shows it. You can write it all in
+[Cemacs](https://www-celestial.github.io/cemacs/), and test the pages in Firefox with
+[Ceti](https://www-celestial.github.io/ceti/).
+
+## Learn more
 
 - [The tutorial](docs/book/guide.md): a client list with a form, live from Cepheus, from the project to its test.
-- [Widgets](docs/book/widgets.md), [Forms](docs/book/forms.md), [Live data](docs/book/live.md),
-  [Ceres in a web page](docs/book/web.md), [Back-ends](docs/book/backends.md), [Speed](docs/book/speed.md).
-- `cesia do demo` opens the invoices page in a window, live from its app served in the same program; `cesia do shots`
-  draws the pictures of `shots/` without a screen; `cesia do bench` and `cesia do still` take the measures;
-  `tools/webshot.sh` plays the invoices page compiled to WebAssembly in Chrome without a window.
-- Not yet: animations, images, text right to left, a screen reader on the desktop, `live.Pages` in `std/live` (a table
-  kept live while it scrolls).
+- [Widgets](docs/book/widgets.md), [elements of a web app](docs/book/elements.md), [forms](docs/book/forms.md) and
+  [live data](docs/book/live.md).
+- [Ceres in a web page](docs/book/web.md), [a desktop tool's layout](docs/book/desk.md) and
+  [the pages of a web app](docs/book/pages.md).
 
-MIT licence.
+Not yet there: animations, text right to left, a screen reader on the desktop. Ceres is young: below 1.0, its API may
+still change with what real apps teach. MIT licence.

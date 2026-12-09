@@ -60,7 +60,7 @@ A browser runs a module only from a server. `examples/hello/serve.ce` serves the
 (* The files of examples/hello on port 8080 of this machine: cesia do hello, then open http://127.0.0.1:8080/. *)
 use std/http
 
-http.Serve(http.App() then http.Static("", "examples/hello"))!
+http.Serve(http.App() then http.Get("/", r -> http.FileResponse("examples/hello/index.html", request = r)) then http.Static("", "examples/hello"))!
 ```
 
 Open <http://127.0.0.1:8080/>. Two clicks on Add one and "Ana" typed in the field give "Clicked 2 times" and "Hello,
@@ -141,4 +141,3 @@ pixels wide in the browser's font. The picture goes in `shots/invoices-webgl.png
 Firefox 160. With `?ceres-check` in its address, it also checks the hidden DOM against the semantics tree after every
 frame, and its line ends with what it found: [Back-ends](backends.md).
 
-[Speed](speed.md#in-the-browser) gives what a frame costs in the page.
