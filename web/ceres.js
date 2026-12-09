@@ -529,7 +529,7 @@ export function mirror(layer, host) {
       const level = field(e, 'Level'), selected = field(e, 'Selected')
       if (level !== field(o, 'Level') && role !== 'heading') { if (level !== undefined) el.setAttribute('aria-level', level); else el.removeAttribute('aria-level') }
       if (selected !== field(o, 'Selected')) { if (selected !== undefined) el.setAttribute('aria-selected', selected); else el.removeAttribute('aria-selected') }
-      if (tag === 'a' && href !== field(o, 'Href')) el.href = typeof href === 'string' && href.startsWith('/') ? '#' + href : href
+      if (tag === 'a' && href !== field(o, 'Href')) el.href = hrefOf(href)
       if (expanded !== field(o, 'Expanded')) { if (expanded !== undefined) el.setAttribute('aria-expanded', expanded); else el.removeAttribute('aria-expanded') }
       if (!invalid !== !field(o, 'Invalid')) { if (invalid) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid') }
       const fresh = o[1] !== role, [ia, ca] = places(role)
@@ -934,13 +934,35 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
   : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
   : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : ['resize', e.Width, e.Height]
-// The route in the address, after its # (page.html#/users/42), or null when it holds none.
-const routeOf = () => location.hash.startsWith('#/') ? decodeURIComponent(location.hash.slice(1)) : null
+// Where the routes are in the address. A page whose canvas says data-base, the path of the page in its site ("" at the
+// root, "/admin" under it), has its routes as the paths under it, with the History API: /admin/users for the route
+// /users, as React Router's BrowserRouter (MIT) does; the server gives the page for each of those paths (Centauri's
+// fronts do). Without data-base, a page opened alone, the route is after the # of the address (page.html#/users/42).
+let base = null
+const inBase = path => base !== null && (path === base || path.startsWith(base + '/'))
+// The route in the address, or null when it holds none.
+const routeOf = () => {
+  if (base === null) return location.hash.startsWith('#/') ? decodeURIComponent(location.hash.slice(1)) : null
+  if (!inBase(location.pathname)) return null
+  let r = location.pathname.slice(base.length)
+  try { r = decodeURIComponent(r) } catch (e) { }
+  if (r.length > 1 && r.endsWith('/')) r = r.slice(0, -1)
+  return (r || '/') + location.search
+}
+// The address of a route: after the base, or after the #.
+const addressOf = route => base === null ? '#' + route : route === '/' && base !== '' ? base : base + encodeURI(route)
+// A link of the hidden DOM: the address of its route, as the browser shows it on hover and opens it in a new tab.
+const hrefOf = href => typeof href === 'string' && href.startsWith('/') ? addressOf(href) : href
 // Alt+Left and Alt+Right stay the browser's: Back and Forward, which the page follows by the address.
 const browsers = ev => ev.altKey && !ev.ctrlKey && !ev.shiftKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')
 export function Start(events, form, net) {
   const canvas = document.querySelector('canvas')
   canvas.style.display = 'block'
+  if (canvas.dataset.base !== undefined) {
+    base = canvas.dataset.base.replace(/\/+$/, '')
+    // an address of before, with its route after a # (/admin#/users), becomes the route's own address
+    if (location.hash.startsWith('#/')) try { history.replaceState(null, '', addressOf(decodeURIComponent(location.hash.slice(1)))) } catch (e) { }
+  }
   const p = early && early.canvas === canvas ? early.p : painter(canvas)
   const layer = document.createElement('div')
   layer.style.cssText = 'position:absolute;left:0;top:0;z-index:2;pointer-events:none;overflow:hidden;contain:strict'
@@ -1014,6 +1036,18 @@ export function Start(events, form, net) {
       const [x, y] = at(ev); send({ Kind: 'mouse', Action: action, X: x, Y: y, Button: ev.button + 1, Amount: 0 })
     })
   addEventListener('popstate', () => { const p = routeOf(); send({ Kind: 'nav', Path: p === null ? (canvas.dataset.path || '/') : p }) })
+  // A link of the hidden DOM that a screen reader follows (a click on it, which the mouse never gives: the layer lets
+  // it through) goes to its route in the page, as a link of a single-page app does, not to the server: one of this
+  // origin, under the base, whose last part names no file (the server's rule for the page's paths).
+  layer.addEventListener('click', ev => {
+    const a = ev.target instanceof Element ? ev.target.closest('a[href]') : null
+    if (base === null || !a || ev.defaultPrevented || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || a.target === '_blank') return
+    const u = new URL(a.href, location.href)
+    if (u.origin !== location.origin || !inBase(u.pathname) || u.pathname.split('/').pop().includes('.')) return
+    ev.preventDefault()
+    if (u.pathname + u.search !== location.pathname + location.search) history.pushState(null, '', u.pathname + u.search)
+    send({ Kind: 'nav', Path: routeOf() || '/' })
+  })
   addEventListener('beforeunload', ev => { if (unsaved) { ev.preventDefault(); ev.returnValue = '' } })
   // The wheel by its pixels (a notch is 48 as Amount 1), as fine as a touchpad gives them, over a place that takes it
   // and can go that way (scrollers()): the browser scrolls nothing under it. Elsewhere the browser scrolls its
@@ -1050,9 +1084,15 @@ const lately = typeof MessageChannel === 'function' ? new MessageChannel() : nul
 if (lately) lately.port1.onmessage = () => glue.events.send('later')
 export const Later = () => { if (lately) lately.port2.postMessage(0); else setTimeout(() => glue.events.send('later'), 0) }
 
-// The route the page went to: a new entry of the browser's history, its address the page's own with the route after
-// its #. A page whose view has changes not saved (web.Unsaved) makes the browser ask before it is left.
-export const Go = path => { const h = '#' + text(path); if (location.hash !== h && !(h === '#/' && !location.hash)) history.pushState(null, '', h) }
+// The route the page went to: a new entry of the browser's history, its address the route's (data-base), or the page's
+// own with the route after its #. A page whose view has changes not saved (web.Unsaved) makes the browser ask before
+// it is left.
+export const Go = path => {
+  const p = text(path)
+  if (base !== null) { if (routeOf() !== p) history.pushState(null, '', addressOf(p)); return }
+  const h = '#' + p
+  if (location.hash !== h && !(h === '#/' && !location.hash)) history.pushState(null, '', h)
+}
 let unsaved = false
 export const Unsaved = flag => { unsaved = flag === true || flag === 1 }
 
@@ -1073,8 +1113,11 @@ export const Wake = () => glue.wake()
 export const Begin = () => { glue.asked = glue.called = performance.now() }
 let cursor = 'default'
 export const Cursor = name => { const c = text(name); if (c !== cursor) { cursor = c; glue.box.style.cursor = c } }
-// The address of a route, the page's own with the route after its #, in the clipboard (web.CopyLink).
-export const Copy = route => { try { navigator.clipboard.writeText(location.origin + location.pathname + location.search + '#' + text(route)).catch(() => { }) } catch (e) { } }
+// The address of a route in the clipboard (web.CopyLink): its own (data-base), or the page's with the route after its #.
+export const Copy = route => {
+  const r = text(route), to = base !== null ? location.origin + addressOf(r) : location.origin + location.pathname + location.search + '#' + r
+  try { navigator.clipboard.writeText(to).catch(() => { }) } catch (e) { }
+}
 export const Keep = (name, value) => { try { localStorage.setItem('ceres ' + text(name), text(value)) } catch (e) { } }
 export const Kept = name => { try { return localStorage.getItem('ceres ' + text(name)) || '' } catch (e) { return '' } }
 export function Paint(bytes) {

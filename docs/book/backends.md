@@ -105,7 +105,8 @@ In the browser, the page's code, Ceres's and the app's, runs in WebAssembly, com
 its window the page's first `<canvas>`: it paints the page's first frame as soon as the page is laid out, before what
 its live screen brings, then waits for the page's events on a channel, handles them, and paints at the browser's next
 frame when the page changed. Its live screen opens at the page's own origin unless `origin` names
-another, and its first route is the canvas's `data-path`, or `/`.
+another, and its first route is the one in the address (its path under the canvas's `data-base`, or after its `#`),
+else the canvas's `data-path`, or `/`.
 
 What WebAssembly can't reach, the canvas, WebGL2, the events and the DOM, goes through `web/ceres.js`: 500 lines
 written by hand, no dependency, 9.3 KB in brotli, which `cesia build` copies beside the page's module. It never decides

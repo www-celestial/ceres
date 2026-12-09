@@ -4,7 +4,8 @@
    into the field Due, "Brun" typed, then Backspace and a space), the hidden DOM and the texts in the middle of their
    boxes checked (ceres-check). Then it opens tests/web/align.html, the page of tests/web/align.ce, with the system's
    colors dark and then light, which reads from its pixels that every text and icon is in the middle of its box, and
-   tests/web/route.html, the page of tests/web/route.ce, which goes through its routes by the address and the history. It
+   tests/web/route.html, the page of tests/web/route.ce, which goes through its routes by the address and the history,
+   after its # and then as the paths of the address (tests/web/paths.html, served for every path under /paths). It
    drives Chrome by its DevTools protocol, over a WebSocket of std/websocket, and writes the picture of the invoices page
    in shots/invoices-webgl.png. Then it checks each page of the gallery of the elements (tools/docshots/kit.ce) with
    axe-core, for the rules of WCAG 2.2 A and AA and its good practices, a menu open and a tip shown on theirs: a single
@@ -138,7 +139,10 @@ defn main()
   chrome = sys.Env("CHROME")
   store = server.Store()
   l = net.Listen(0)?
-  app = http.App() then live.Route("/live", server.Screen(store), actions = server.Actions(store)) then http.Static("/tests", "tests/web") then http.Static("", "examples/invoices")
+  (* the page of real paths for every path under /paths, as a server of a single-page app gives it *)
+  paths = req -> http.FileResponse("tests/web/paths.html")
+  app = http.App() then live.Route("/live", server.Screen(store), actions = server.Actions(store)) then http.Get("/paths", paths) then http.Get("/paths/*", paths)
+    then http.Static("/tests", "tests/web") then http.Static("", "examples/invoices")
   fiber.Spawn(() -> http.Serve(app, listener = l))
   at = "http://127.0.0.1:$(net.Port(l))"
   page = played(chrome, "$at/tests/page.html?ceres-check", "light", "shots/invoices-webgl.png")?
@@ -146,6 +150,9 @@ defn main()
   light = played(chrome, "$at/tests/align.html?ceres-check", "light", missing)?
   routes = played(chrome, "$at/tests/route.html", "light", missing)?
   deep = played(chrome, "$at/tests/route.html#/second", "light", missing)?
+  real = played(chrome, "$at/paths", "light", missing)?
+  realDeep = played(chrome, "$at/paths/second", "light", missing)?
+  realOld = played(chrome, "$at/paths#/second", "light", missing)?
   kit = net.Listen(0)?
   fiber.Spawn(() -> http.Serve(http.App() then http.Static("", "tools/docshots"), listener = kit))
   axe = sys.Read("$profile/axe-core.js")?
@@ -153,10 +160,10 @@ defn main()
   for one in kitPages
     audits = list.Append(audited(chrome, "http://127.0.0.1:$(net.Port(kit))", one[1], one[2], one[3], axe)?, audits)
   end
-  result.Ok(list.Concat([page, dark, light, routes, deep], audits))
+  result.Ok(list.Concat([page, dark, light, routes, deep, real, realDeep, realOld], audits))
 end
 
 got = main()
 io.Print(if result.IsOk(got) text.Join("\n", got.Value) else "webshot: $(got.Error.Message)" end)
-good = result.IsOk(got) and value.Len([t for t in got.Value if text.StartsWith("done", t) and not text.Contains("off:", t)]) == 5 + value.Len(kitPages)
+good = result.IsOk(got) and value.Len([t for t in got.Value if text.StartsWith("done", t) and not text.Contains("off:", t)]) == 8 + value.Len(kitPages)
 sys.Exit(if good 0 else 1 end)

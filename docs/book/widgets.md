@@ -211,13 +211,23 @@ headless.Tree(headless.ClickOn("Invoice 42", headless.Open(app))) -->
 
 ![Before and after: the link Invoice 42, underlined; a click on it shows the route /invoices/:id, the title Invoice 42.](images/widgets-link.png)
 
-In a browser, the address holds the route shown after a `#`, as `page.html#/invoices/42`, the way a web site gives each
-page its address: each route the app goes to is a new entry of the browser's history, so Back and Forward bring the
-pages back; an address kept in a bookmark or sent to someone opens on its route; a link pressed with Ctrl (Cmd on a
-Mac) or the middle button opens in a new tab, and its element of the hidden DOM is a real `<a href="#/invoices/42">`,
-which a screen reader announces as a link. The `#` needs nothing from the server: any server of files serves the
-page, and the route never leaves the browser. In a window, Alt+Left and Alt+Right go back and forward, as in a file
-manager.
+In a browser, the address holds the route shown, the way a web site gives each page its address: each route the app
+goes to is a new entry of the browser's history, so Back and Forward bring the pages back; an address kept in a bookmark
+or sent to someone opens on its route; a link pressed with Ctrl (Cmd on a Mac) or the middle button opens in a new tab,
+and its element of the hidden DOM is a real `<a href>`, which a screen reader announces as a link and follows in the
+page. A page whose canvas says `data-base`, its path in the site (`""` at the root, `"/admin"` under it), has its
+routes as the paths of the address, with the History API, as React Router's `BrowserRouter` does: `/invoices/42`,
+no `#`, the address a search engine and a shared link read. The server then gives the page for each path under the base
+that names no file, as a server of single-page apps does (Netlify's `/* /index.html 200`, Vite's fallback); Centauri's
+fronts do it. An address of before, `/admin#/users`, becomes `/admin/users`.
+
+```html
+<div id="page"><canvas data-base=""></canvas></div>
+```
+
+Without `data-base`, the route is after a `#`, as `page.html#/invoices/42`: that needs nothing from the server, any
+server of files serves the page, and the route never leaves the browser. In a window, Alt+Left and Alt+Right go back
+and forward, as in a file manager.
 
 A view comes back as it was left. A table shown again in its route, by Back, by a link or because a live part made the
 page again, has its order, its scroll and its row chosen of before (a table is known by its route, its label and the

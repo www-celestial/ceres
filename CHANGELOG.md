@@ -5,6 +5,17 @@
 The first release: a `[deps]` table at `v0.1.0`, as the README's Install says. Ceres needs Cesia 1.3. Versions below
 v1.0.0 are experimental: the API may still change with what real apps teach.
 
+### Routes at real paths
+
+- A page whose canvas says `data-base` (its path in the site, `""` at the root) has its routes as the paths of the
+  address with the History API, as React Router's `BrowserRouter` does: `/invoices/42`, no `#`. `web.Go`, Back and
+  Forward, `web.CopyLink`, the links of the hidden DOM (followed in the page when a screen reader clicks them) and an
+  address opened first all use the path; an address of before, `/admin#/users`, becomes `/admin/users`. The server
+  gives the page for every path under the base that names no file (Centauri's fronts and admin do). A page without
+  `data-base` keeps its route after the `#`.
+- `tools/webshot.sh` plays `tests/web/paths.html` too: a link, Back, Forward, the hidden link, a deep path and an old
+  `#` address.
+
 ### Elements of a web app
 
 - `web.Checkbox` (mixed too), `web.Switch`, `web.RadioGroup`, `web.Slider` and `web.Range` (two thumbs),
