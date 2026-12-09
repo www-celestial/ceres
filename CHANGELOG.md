@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- `web.Table(..., height = missing)` in the plain theme (`web.Theme`, without tokens) crashed on the height it lacked;
+  it is now as tall as its rows and makes only those near the window, as in the themes of tokens.
+
 ## 0.1.0 (2026-12-03)
 
 The first release: a `[deps]` table at `v0.1.0`, as the README's Install says. Ceres needs Cesia 1.3. Versions below

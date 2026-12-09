@@ -88,3 +88,19 @@ defn isSaidInTheAppsLanguage()
   list.All([text.Contains("Rien ici", none), text.Contains("Aucune page de cette app à /nope.", none), value.Equal(keys[1], ["Tab", "premier champ"]),
     value.Equal(keys[2], ["PgUp PgDn", "scroll the page"]), value.Equal(web.Keys(headless.Open(web.App([web.Route("/", p -> web.Title("Home"))])))[1], ["Tab", "first field"])])
 end
+
+defn isATallTableInThePlainTheme()
+  (** A table with no height in the plain theme (web.Theme, no tokens) is as tall as its rows, as in a theme of tokens,
+      and makes only those near the window: it crashed on the height it lacked (h - row of missing). *)
+  rows = [{N: k} for k in 1..1000]
+  page = p -> web.Stack([web.Title("Log"), web.Table(rows, [web.Column("N", r -> r.N)], height = missing, label = "Rows")])
+  p = headless.Open(web.App([web.Route("/", page)]), width = 400, height = 300)
+  t = list.FindFirst(k -> p.Boxes[k].Node.Kind == "table", dict.Keys(p.Boxes))
+  c = p.Boxes[t].Cache
+  tall = p.Boxes[t].H == (1001 * c.Row) + 2
+  few = c.Seen < 100 and c.Span[1] == 0
+  q = web.Update(web.Handle({Kind: "scrolled", Id: 0, Y: 20000}, p))
+  d = q.Boxes[t].Cache
+  moved = d.First > 1 and d.First * d.Row <= 20000 + 300
+  list.All([tall, few, moved, text.Contains("\"Rows\"", headless.Tree(p))])
+end
