@@ -6,14 +6,18 @@
    colors dark and then light, which reads from its pixels that every text and icon is in the middle of its box, and
    tests/web/route.html, the page of tests/web/route.ce, which goes through its routes by the address and the history. It
    drives Chrome by its DevTools protocol, over a WebSocket of std/websocket, and writes the picture of the invoices page
-   in shots/invoices-webgl.png. It prints each title and fails when one is off. CHROME names the browser, a Chrome or a
-   chrome-headless-shell; the browser's profile is in /tmp/ceres-webshot. *)
+   in shots/invoices-webgl.png. Then it checks each page of the gallery of the elements (tools/docshots/kit.ce) with
+   axe-core, for the rules of WCAG 2.2 A and AA and its good practices, a menu open and a tip shown on theirs: a single
+   violation is a failure. It prints each title and fails when one is off. CHROME names the browser, a Chrome or a
+   chrome-headless-shell; the browser's profile is in /tmp/ceres-webshot, and axe-core, which tools/webshot.sh fetches
+   from npm, in /tmp/ceres-webshot/axe-core.js. *)
 use examples/invoices/server
 use std/encode
 use std/fiber
 use std/http
 use std/io
 use std/json
+use std/list
 use std/live
 use std/net
 use std/result
@@ -35,9 +39,8 @@ defn ask(conn, id, method, params)
   end
 end
 
-defn played(chrome, url, scheme, shot)
-  (** Opens url in a Chrome of its own, the system's colors dark or light as scheme says, waits until the page's title
-      starts with "done", and writes the picture of the page at shot unless it is missing: an Ok of the title. *)
+defn opened(chrome)
+  (** A Chrome of its own without a window, and the WebSocket of its page: an Ok of {Proc, Conn}. *)
   _ = sys.Remove("$profile/DevToolsActivePort")
   proc = sys.Start(if value.IsMissing(chrome) "chrome" else chrome end, args = ["--headless=new", "--no-sandbox", "--use-angle=swiftshader",
     "--enable-unsafe-swiftshader", "--window-size=1100,860", "--remote-debugging-port=0", "--user-data-dir=$profile", "about:blank"])?
@@ -48,7 +51,16 @@ defn played(chrome, url, scheme, shot)
   port = text.Split("\n", sys.Read("$profile/DevToolsActivePort")?)[1]
   targets = json.Parse(http.Fetch("http://127.0.0.1:$port/json")?.Body)?
   page = [t for t in targets if t["type"] == "page"][1]
-  conn = websocket.Dial(page["webSocketDebuggerUrl"])?
+  result.Ok({Proc: proc, Conn: websocket.Dial(page["webSocketDebuggerUrl"])?})
+end
+
+defn played(chrome, url, scheme, shot)
+  (** Opens url in a Chrome of its own, the system's colors dark or light as scheme says, waits until the page's title
+      starts with "done", and writes the picture of the page at shot unless it is missing: an Ok of the title. *)
+  b = opened(chrome)?
+  proc = b.Proc
+  conn = b.Conn
+  start = sys.Now()
   _ = ask(conn, 1, "Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: scheme}]})?
   _ = ask(conn, 2, "Page.navigate", {url: url})?
   title = ""
@@ -66,9 +78,63 @@ defn played(chrome, url, scheme, shot)
   result.Ok(title)
 end
 
+(* The pages of the gallery of the elements, each with the keys that open what it shows over the page (its menu, its
+   tip), and an element that its hidden DOM must hold: what axe-core checks is there. *)
+kitPages = [["checkbox", [], "[role=checkbox]"], ["switch", [], "[role=switch]"], ["radio", [], "[role=radio]"], ["slider", [], "[role=slider]"],
+  ["progress", [], "[role=progressbar]"], ["textarea", [], "textarea"], ["dialog", [], "[role=dialog]"], ["menu", ["Tab", "Enter"], "[role=menuitem]"],
+  ["tooltip", ["Tab"], "[role=tooltip]"], ["grid", ["Tab", "ArrowDown"], "[role=gridcell]"], ["upload", [], "[role=progressbar], button"],
+  ["image", [], "[role=img]"], ["selectable", [], "h1"]]
+
+codes = {Tab: 9, Enter: 13, ArrowDown: 40}   (** The key codes of the keys the gallery's pages are given. *)
+
+(* The rules axe-core runs: WCAG 2.2 A and AA, and its good practices. *)
+axeRun = text.Str("axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']}})",
+  ".then(r => r.violations.map(v => v.id + ' x' + v.nodes.length + ' (' + v.nodes.slice(0, 2).map(n => n.target.join(' ')).join(', ') + ')').join('; '))")
+
+defn audited(chrome, at, route, keys, want, axe)
+  (** Opens the page of the gallery at route, gives it keys, and runs axe-core on it (its source axe): an Ok of
+      "done axe /route" with ", no violation", or with "off:" and what is wrong. *)
+  b = opened(chrome)?
+  conn = b.Conn
+  n = 1
+  _ = ask(conn, n, "Page.navigate", {url: "$at/kit.html#/$route"})?
+  ready = false
+  start = sys.Now()
+  while not ready and sys.Now() - start < 30
+    sys.Sleep(0.2)
+    n += 1
+    ready = ask(conn, n, "Runtime.evaluate", {expression: "import(new URL('ceres.js', location.href).href).then(m => !!m.Tree()).catch(() => false)",
+      awaitPromise: true, returnByValue: true})?["result"]["value"] == true
+  end
+  sys.Sleep(0.8)
+  for k in keys
+    for kind in ["keyDown", "keyUp"]
+      n += 1
+      _ = ask(conn, n, "Input.dispatchKeyEvent", {type: kind, key: k, code: k, windowsVirtualKeyCode: codes[k]})?
+    end
+    sys.Sleep(0.3)
+  end
+  sys.Sleep(0.5)
+  n += 1
+  held = ask(conn, n, "Runtime.evaluate", {expression: "!!document.querySelector('$want')", returnByValue: true})?["result"]["value"] == true
+  n += 1
+  _ = ask(conn, n, "Runtime.evaluate", {expression: "$axe;0"})?
+  n += 1
+  found = ask(conn, n, "Runtime.evaluate", {expression: axeRun, awaitPromise: true, returnByValue: true})?["result"]["value"]
+  sys.Stop(b.Proc)
+  if not ready
+    return result.Ok("done axe /$route, off: the page never showed")
+  end
+  if not held
+    return result.Ok("done axe /$route, off: no $want in its hidden DOM")
+  end
+  result.Ok(if value.IsText(found) and found == "" "done axe /$route, no violation" else "done axe /$route, off: $found" end)
+end
+
 defn main()
   (** Serves, then plays the invoices page (its picture taken), the page of tests/web/align.ce dark and light, and the
-      routes of tests/web/route.ce in the browser's address and its history: an Ok of their titles, one a line. *)
+      routes of tests/web/route.ce in the browser's address and its history, then checks the pages of the gallery with
+      axe-core: an Ok of their titles, one a line. *)
   chrome = sys.Env("CHROME")
   store = server.Store()
   l = net.Listen(0)?
@@ -80,10 +146,17 @@ defn main()
   light = played(chrome, "$at/tests/align.html?ceres-check", "light", missing)?
   routes = played(chrome, "$at/tests/route.html", "light", missing)?
   deep = played(chrome, "$at/tests/route.html#/second", "light", missing)?
-  result.Ok([page, dark, light, routes, deep])
+  kit = net.Listen(0)?
+  fiber.Spawn(() -> http.Serve(http.App() then http.Static("", "tools/docshots"), listener = kit))
+  axe = sys.Read("$profile/axe-core.js")?
+  audits = []
+  for one in kitPages
+    audits = list.Append(audited(chrome, "http://127.0.0.1:$(net.Port(kit))", one[1], one[2], one[3], axe)?, audits)
+  end
+  result.Ok(list.Concat([page, dark, light, routes, deep], audits))
 end
 
 got = main()
 io.Print(if result.IsOk(got) text.Join("\n", got.Value) else "webshot: $(got.Error.Message)" end)
-good = result.IsOk(got) and value.Len([t for t in got.Value if text.StartsWith("done", t) and not text.Contains("off:", t)]) == 5
+good = result.IsOk(got) and value.Len([t for t in got.Value if text.StartsWith("done", t) and not text.Contains("off:", t)]) == 5 + value.Len(kitPages)
 sys.Exit(if good 0 else 1 end)

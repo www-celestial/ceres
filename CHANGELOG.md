@@ -31,7 +31,10 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
   with an arrow moves a slider as Page Up and Page Down do; Shift with Left, Right, Home or End stretches the texts
   chosen in a `web.Selectable`.
 - Fixed: a `web.Progress` told a screen reader "25.0 %"; it says "25 %".
-- Each element has its test of keys, roles and events (`tests/controls.test.ce`, `tests/plus.test.ce`).
+- `tools/webshot.sh` checks the gallery's page of each element with axe-core in Chrome (WCAG 2.2 A and AA, a menu
+  open, a tip shown): a single violation fails; the CI runs it (job browser). axe-core is fetched from npm, its sum
+  checked, and is no part of Ceres.
+- Fixed: a BlurHash's colors rounded up once too often (a step of 1 in 255).
 
 ### Read by everyone
 

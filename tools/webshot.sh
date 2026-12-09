@@ -2,8 +2,10 @@
 # The test of the pages in a browser: the invoices page and the page of tests/web/align.ce compiled from Cesia to
 # WebAssembly, then served (the invoices with their app's live screen) and played by Chrome without a window, which
 # tools/webshot.ce drives (cesia do webshot): the invoices page as a person uses it, then the texts of the widgets in
-# the middle of their boxes, read from the pixels, dark and light. Writes shots/invoices-webgl.png and prints the title
-# of each page, which says what it showed. CHROME names the browser, chrome by default.
+# the middle of their boxes, read from the pixels, dark and light; then the page of each element of the gallery
+# (tools/docshots/kit.ce), checked by axe-core: no violation. Writes shots/invoices-webgl.png and prints the title of
+# each page, which says what it showed. CHROME names the browser, chrome by default. axe-core (MPL-2.0, Deque Systems)
+# is no part of Ceres: it is fetched from npm once, its sum checked, into the browser's folder /tmp/ceres-webshot.
 set -e
 cd "$(dirname "$0")/.."
 chrome=${CHROME:-chrome}
@@ -11,4 +13,15 @@ command -v "$chrome" > /dev/null || { echo "webshot: no browser $chrome; set CHR
 cesia build --target wasm examples/invoices/browser.ce
 cesia build --target wasm tests/web/align.ce
 cesia build --target wasm tests/web/route.ce
+cesia build --target wasm tools/docshots/kit.ce
+axe=/tmp/ceres-webshot/axe-core.js
+version=4.14.1
+sum=FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==
+if [ "$(head -n 1 "$axe" 2>/dev/null)" != "/*! axe v$version" ]; then
+  mkdir -p /tmp/ceres-webshot
+  curl -fsSL --max-time 60 "https://registry.npmjs.org/axe-core/-/axe-core-$version.tgz" -o /tmp/ceres-webshot/axe-core.tgz
+  [ "$(openssl dgst -sha512 -binary /tmp/ceres-webshot/axe-core.tgz | base64 -w0)" = "$sum" ] || { echo "webshot: axe-core $version from npm has not its sum" >&2; exit 1; }
+  tar -xzOf /tmp/ceres-webshot/axe-core.tgz package/axe.min.js > "$axe"
+  rm /tmp/ceres-webshot/axe-core.tgz
+fi
 CHROME="$chrome" cesia do webshot
