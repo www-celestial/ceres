@@ -520,7 +520,8 @@ export function mirror(layer, host) {
       if (FOCUSED[role]) el.tabIndex = -1; else if (el.hasAttribute('tabindex') && tag === 'div') el.removeAttribute('tabindex')
     }
     if (o[2] !== e[2] || o[1] !== role) {
-      if (e[2]) el.setAttribute('aria-label', e[2]); else el.removeAttribute('aria-label')
+      // a text is named by its text alone: an aria-label is prohibited on an element without a role (ARIA 1.2)
+      if (e[2] && role !== 'text') el.setAttribute('aria-label', e[2]); else el.removeAttribute('aria-label')
       if (NAMED[role]) el.textContent = e[2]
     }
     if (e[9] || o[9]) {

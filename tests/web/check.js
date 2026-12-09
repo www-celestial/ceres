@@ -23,7 +23,7 @@ function mistakes(tree) {
       const tag = n.Role === 'heading' ? 'h' + Math.min(6, Math.max(1, n.Level || 2)) : TAGS[n.Role] || 'div', r = el.getAttribute('role')
       if (el.tagName.toLowerCase() !== tag) say('tag ' + el.tagName)
       if ((!TAGS[n.Role] && n.Role !== 'text' && n.Role !== 'scroller') ? r !== n.Role : r !== null) say('role ' + r)
-      if ((el.getAttribute('aria-label') || '') !== (n.Name || '')) say('label ' + el.getAttribute('aria-label'))
+      if ((el.getAttribute('aria-label') || '') !== (n.Role === 'text' ? '' : n.Name || '')) say('label ' + el.getAttribute('aria-label'))
       if (NAMED[n.Role] && el.textContent !== n.Name) say('text ' + el.textContent)
       if (n.Role === 'link' && el.getAttribute('href') !== n.Href) say('href ' + el.getAttribute('href'))
       if ((n.Expanded === undefined ? null : String(n.Expanded)) !== el.getAttribute('aria-expanded')) say('expanded')

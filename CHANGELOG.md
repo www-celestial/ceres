@@ -37,7 +37,8 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
   (`aria-posinset`, `aria-setsize`); only a row takes `aria-rowindex`, only a table or a grid `aria-rowcount`.
 - Fixed: a `web.Menu` or `web.ContextMenu` holding a `web.Divider` failed as it opened and never showed. Up on a
   menu's button opens its menu on its last item (Enter, Space and Down on its first). A menu item's key reaches a screen reader
-  as ARIA writes it (`aria-keyshortcuts="Control+O"`, which Orca reads as Ctrl+O, not `C-o`).
+  as ARIA writes it (`aria-keyshortcuts="Control+O"`, which Orca reads as Ctrl+O, not `C-o`). A text of the hidden
+  DOM is named by its text alone: no `aria-label` on an element without a role, which ARIA prohibits.
 
 ### Scrolling as a system's
 
