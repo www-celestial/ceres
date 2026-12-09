@@ -16,8 +16,9 @@ platform, at three densities: as the pages of a web app on the web, as docked pa
 2. [Widgets](widgets.md): signals and live parts, then each widget with a page that uses it.
 3. [Elements of a web app](elements.md): [a box to check and a switch](checkbox.md), [radios](radio.md),
    [a slider and a range](slider.md), [a progress](progress.md), [a text area](textarea.md), [a dialog](dialog.md),
-   [a menu](menu.md), [a tip](tooltip.md), [a data grid](grid.md), [an upload](upload.md), [a picture](image.md) and
-   [texts to copy](selectable.md), each on its own page, from the keys, a finger and a screen reader, dark and light.
+   [a menu](menu.md), [a tip](tooltip.md), [a data grid](grid.md), [an upload](upload.md), [a picture](image.md),
+   [texts to copy](selectable.md) and [a search box](searchbox.md), each on its own page, from the keys, a finger and a
+   screen reader, dark and light.
 4. [Forms](forms.md): one set of rules for the page and for the app.
 5. [Live data](live.md): shows, actions and big tables from the app's server, over `std/live`.
 6. [Ceres in a web page](web.md): a page compiled to WebAssembly, in Chrome and Firefox, then the invoices page live.

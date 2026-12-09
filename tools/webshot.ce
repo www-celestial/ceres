@@ -79,12 +79,22 @@ defn played(chrome, url, scheme, shot)
   result.Ok(title)
 end
 
+(* What the hidden DOM of the search box must hold once "brun" was typed in it and Down pressed twice: a real input,
+   a combobox expanded that controls a listbox of options, the second of them its active descendant and selected, and
+   a status that says how many hits came. *)
+searchHeld = text.Str("(() => { const c = document.querySelector('input[role=combobox][aria-autocomplete=list][aria-expanded=true]'); if (!c) return false; ",
+  "const l = document.getElementById(c.getAttribute('aria-controls')), a = document.getElementById(c.getAttribute('aria-activedescendant')); ",
+  "const s = document.querySelector('[role=status]'); return !!l && l.getAttribute('role') === 'listbox' && !!a && a.getAttribute('role') === 'option' && ",
+  "a.getAttribute('aria-selected') === 'true' && a.getAttribute('aria-posinset') === '2' && l.contains(a) && !!s && s.textContent.endsWith(' results') ",
+  "&& document.activeElement === c })()")
+
 (* The pages of the gallery of the elements, each with the keys that open what it shows over the page (its menu, its
    tip), and an element that its hidden DOM must hold: what axe-core checks is there. *)
 kitPages = [["checkbox", [], "[role=checkbox]"], ["switch", [], "[role=switch]"], ["radio", [], "[role=radio]"], ["slider", [], "[role=slider]"],
   ["progress", [], "[role=progressbar]"], ["textarea", [], "textarea"], ["dialog", [], "[role=dialog]"], ["menu", ["Tab", "Enter"], "[role=menuitem]"],
   ["tooltip", ["Tab"], "[role=tooltip]"], ["grid", ["Tab", "ArrowDown"], "[role=gridcell]"], ["upload", [], "[role=progressbar], button"],
-  ["image", [], "[role=img]"], ["selectable", [], "h1"]]
+  ["image", [], "[role=img]"], ["selectable", [], "h1"],
+  ["searchbox", ["Tab", "text:brun", "ArrowDown", "ArrowDown"], text.Str("js:", searchHeld)]]
 
 codes = {Tab: 9, Enter: 13, ArrowDown: 40}   (** The key codes of the keys the gallery's pages are given. *)
 
@@ -109,15 +119,23 @@ defn audited(chrome, at, route, keys, want, axe)
   end
   sys.Sleep(0.8)
   for k in keys
-    for kind in ["keyDown", "keyUp"]
+    if text.StartsWith("text:", k)
+      (* a text typed, as the keyboard's letters land in the input in focus *)
       n += 1
-      _ = ask(conn, n, "Input.dispatchKeyEvent", {type: kind, key: k, code: k, windowsVirtualKeyCode: codes[k]})?
+      _ = ask(conn, n, "Input.insertText", {text: text.ByteSlice(6, text.ByteLength(k), k)})?
+      sys.Sleep(0.6)
+    else
+      for kind in ["keyDown", "keyUp"]
+        n += 1
+        _ = ask(conn, n, "Input.dispatchKeyEvent", {type: kind, key: k, code: k, windowsVirtualKeyCode: codes[k]})?
+      end
     end
     sys.Sleep(0.3)
   end
   sys.Sleep(0.5)
   n += 1
-  held = ask(conn, n, "Runtime.evaluate", {expression: "!!document.querySelector('$want')", returnByValue: true})?["result"]["value"] == true
+  check = if text.StartsWith("js:", want) text.ByteSlice(4, text.ByteLength(want), want) else "!!document.querySelector('$want')" end
+  held = ask(conn, n, "Runtime.evaluate", {expression: check, returnByValue: true})?["result"]["value"] == true
   n += 1
   _ = ask(conn, n, "Runtime.evaluate", {expression: "$axe;0"})?
   n += 1
@@ -127,7 +145,7 @@ defn audited(chrome, at, route, keys, want, axe)
     return result.Ok("done axe /$route, off: the page never showed")
   end
   if not held
-    return result.Ok("done axe /$route, off: no $want in its hidden DOM")
+    return result.Ok("done axe /$route, off: no $(if text.StartsWith("js:", want) "search box wired" else want end) in its hidden DOM")
   end
   result.Ok(if value.IsText(found) and found == "" "done axe /$route, no violation" else "done axe /$route, off: $found" end)
 end
@@ -137,6 +155,11 @@ defn main()
       routes of tests/web/route.ce in the browser's address and its history, then checks the pages of the gallery with
       axe-core: an Ok of their titles, one a line. *)
   chrome = sys.Env("CHROME")
+  only = sys.Env("WEBSHOT_ONLY")
+  if value.IsText(only) and only != ""
+    (* only the pages of the gallery whose route holds it, as while one element is made *)
+    return kitAudits(chrome, [one for one in kitPages if text.Contains(only, one[1])])
+  end
   store = server.Store()
   l = net.Listen(0)?
   (* the page of real paths for every path under /paths, as a server of a single-page app gives it *)
@@ -153,17 +176,25 @@ defn main()
   real = played(chrome, "$at/paths", "light", missing)?
   realDeep = played(chrome, "$at/paths/second", "light", missing)?
   realOld = played(chrome, "$at/paths#/second", "light", missing)?
+  audits = kitAudits(chrome, kitPages)?
+  result.Ok(list.Concat([page, dark, light, routes, deep, real, realDeep, realOld], audits))
+end
+
+defn kitAudits(chrome, pages)
+  (** Serves the gallery and checks each of its pages with axe-core: an Ok of their titles. *)
   kit = net.Listen(0)?
   fiber.Spawn(() -> http.Serve(http.App() then http.Static("", "tools/docshots"), listener = kit))
   axe = sys.Read("$profile/axe-core.js")?
   audits = []
-  for one in kitPages
+  for one in pages
     audits = list.Append(audited(chrome, "http://127.0.0.1:$(net.Port(kit))", one[1], one[2], one[3], axe)?, audits)
   end
-  result.Ok(list.Concat([page, dark, light, routes, deep, real, realDeep, realOld], audits))
+  result.Ok(audits)
 end
 
 got = main()
 io.Print(if result.IsOk(got) text.Join("\n", got.Value) else "webshot: $(got.Error.Message)" end)
-good = result.IsOk(got) and value.Len([t for t in got.Value if text.StartsWith("done", t) and not text.Contains("off:", t)]) == 8 + value.Len(kitPages)
+only = sys.Env("WEBSHOT_ONLY")
+wanted = if value.IsText(only) and only != "" value.Len([one for one in kitPages if text.Contains(only, one[1])]) else 8 + value.Len(kitPages) end
+good = result.IsOk(got) and value.Len([t for t in got.Value if text.StartsWith("done", t) and not text.Contains("off:", t)]) == wanted
 sys.Exit(if good 0 else 1 end)

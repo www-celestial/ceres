@@ -20,6 +20,7 @@ la façon dont il se compare à l'élément de HTML et au widget Material de Flu
 | des fichiers envoyés | `web.Upload` | `<input type=file>` | [Envoi de fichiers](upload.md) |
 | une image | `web.Image` | `<img srcset loading=lazy>` | [Image](image.md) |
 | un texte à copier | `web.Selectable` | tout texte | [Texte sélectionnable](selectable.md) |
+| une recherche pendant qu'on tape | `web.SearchBox` | `<input list>` avec un `<datalist>` | [Champ de recherche](searchbox.md) |
 
 ## Ce que fait chacun
 
@@ -66,6 +67,7 @@ d'une bibliothèque du web dont le code est ouvert ; sa page en dit plus.
 | Envoi de fichiers | `button`, `progressbar` de WAI-ARIA | react-dropzone, le Dashboard d'Uppy (MIT), tus |
 | Image | `img` de WAI-ARIA | `<picture>` de HTML, BlurHash (MIT) |
 | Texte sélectionnable | la sélection de texte du navigateur | `SelectionArea` de Flutter (BSD-3-Clause) |
+| Champ de recherche | [Combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/), sa liste qui complète | DocSearch d'Algolia, les combobox de Radix UI et de Headless UI (MIT) |
 
 L'apparence est celle du thème, `web.Dark` ou `web.Light`, dense comme l'est la page d'une application web : une case à
 cocher de 16 pixels dans une ligne de 24.
@@ -115,6 +117,7 @@ Chaque élément dans Chrome, sombre et clair, tel que les prend `tools/docshots
 | Envoi de fichiers | ![La zone d'un envoi de fichiers, son bord en tirets, son icône, Drop files here or, et le bouton Choose files.](../../book/images/elements-upload-dark.png) | ![La même zone dans le thème clair.](../../book/images/elements-upload-light.png) |
 | Image | ![Une image aux couleurs floues, de 240 pixels de large, à côté de la même image coupée en un carré de 120 aux coins arrondis.](../../book/images/elements-image-dark.png) | ![Les mêmes images dans le thème clair.](../../book/images/elements-image-light.png) |
 | Texte sélectionnable | ![Invoice 1017, Atelier Brun, due on 13 December et Total 1,240.00 €, une partie sélectionnée par un glissement, surlignée de la couleur d'accent.](../../book/images/elements-selectable-dark.png) | ![Les mêmes textes dans le thème clair.](../../book/images/elements-selectable-light.png) |
+| Champ de recherche | ![Le champ qui contient brun, et sous lui quatre factures trouvées, la deuxième éclairée, chacune avec une ligne de son texte dont le mot Brun est en gras ; sous elles, 4 of 11.](../../book/images/elements-searchbox-dark.png) | ![La même recherche dans le thème clair.](../../book/images/elements-searchbox-light.png) |
 
 ## Face à HTML et à Flutter
 

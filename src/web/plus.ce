@@ -1,10 +1,10 @@
 (* The kit of the controls, the dialogs, the menus, the tips and the views that a web app needs beside the plain
    widgets: web.Checkbox, web.RadioGroup, web.Switch, web.Slider, web.Range, web.Progress, web.Spinner, web.TextArea,
-   web.Dialog, web.Menu, web.ContextMenu, web.Tooltip, web.Grid, web.Image, web.Upload and web.Selectable. Each of them
-   carries plus, the kit, and the functions of its own kind (Fns): a page takes the kit as it mounts the first of them,
-   and the functions of a kind as it lays out the first widget of that kind. So a page that makes none of them holds
-   none of their code, and one that makes a checkbox holds a checkbox's code, not a grid's: the build of WebAssembly
-   links only what a page can reach.
+   web.Dialog, web.Menu, web.ContextMenu, web.Tooltip, web.Grid, web.Image, web.Upload, web.Selectable and
+   web.SearchBox. Each of them carries plus, the kit, and the functions of its own kind (Fns): a page takes the kit as
+   it mounts the first of them, and the functions of a kind as it lays out the first widget of that kind. So a page
+   that makes none of them holds none of their code, and one that makes a checkbox holds a checkbox's code, not a
+   grid's: the build of WebAssembly links only what a page can reach.
 
    Three kinds of boxes: "control", a widget that takes the mouse and the keys; "view", one that only shows (a progress,
    a picture, the place of a dialog in the page); "area", one that holds others (a region whose text can be selected,
@@ -29,7 +29,7 @@ use std/value
 
 defn plus()
   (** The functions of the kit, as the page calls them. *)
-  {Packs: {plus: true}, Join: joinPlus, Lay: layPlus, Sem: semPlus, Patch: patchPlus, Down: downPlus, Key: keyPlus, Typed: typedPlus,
+  {Packs: {plus: true}, Join: joinPlus, Lay: layPlus, Sem: semPlus, Patch: patchPlus, Down: downPlus, Key: keyPlus, Field: fieldPlus, Typed: typedPlus,
     Hover: hoverPlus, Wheel: wheelPlus, Drag: dragPlus, Up: upPlus, Modal: modalPlus, Hit: hitPlus, Deepest: deepest, Turn: turnPlus, Layered: layeredPlus, Told: fromJs,
     LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes, Tabs: tabsPlus, Reveal: revealPlus, Fold: u -> false,
     Pane: (back, u) -> missing, Popup: u -> [], Drop: u -> [], Takers: layerTakers}
@@ -45,7 +45,7 @@ defn joinPlus(other)
     Patch: (id, at, since, ui) -> if ours(ui.Boxes[id].Node.Kind) patchPlus(id, at, since, ui) else other.Patch(id, at, since, ui) end,
     Down: (h, e, u) -> if ours(u.Boxes[h.Id].Node.Kind) downPlus(h, e, u) else other.Down(h, e, u) end,
     Key: (e, u) -> if ours(u.Boxes[u.Focus].Node.Kind) keyPlus(e, u) else other.Key(e, u) end,
-    Typed: typedPlus,
+    Field: fieldPlus, Typed: typedPlus,
     Hover: (h, ui) -> if ours(ui.Boxes[h.Id].Node.Kind) hoverPlus(h, ui) else other.Hover(h, ui) end,
     Wheel: (id, by, ui) -> if ours(ui.Boxes[id].Node.Kind) wheelPlus(id, by, ui) else other.Wheel(id, by, ui) end,
     Drag: (d, e, ui) -> if d.Kind == "plus" dragPlus(d, e, ui) else other.Drag(d, e, ui) end,
@@ -177,6 +177,17 @@ defn keyPlus(e, ui)
   end
   f = hook(n, "Key", ui)
   if value.IsMissing(f) ui else f(e, ui) end
+end
+
+defn fieldPlus(e, ui)
+  (** A key for a field (web.Input) in a region of the kit that takes its keys first, a search box's (Up, Down, Enter,
+      Escape): the page after it, or missing when the field takes it. *)
+  a = ui.Boxes[ui.Focus].Parent
+  if a == 0 or not (a in ui.Boxes) or not ours(ui.Boxes[a].Node.Kind)
+    return missing
+  end
+  f = hook(ui.Boxes[a].Node, "Field", ui)
+  if value.IsMissing(f) missing else f(a, e, ui) end
 end
 
 defn typedPlus(words, ui)

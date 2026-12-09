@@ -1,0 +1,95 @@
+# SearchBox
+
+A search box finds as one types: invoices, clients, pages of the app. The hits come in a list under the field, the
+words found in bold, and the keyboard goes through them without leaving the field.
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+use std/text
+
+one(w) = headless.Open(web.App([web.Route("/", _ -> w)]), width = 600, height = 400)
+```
+
+`web.SearchBox(search)` is a field with a magnifier. `search(q)` gives the hits of the text `q`: a list, a page
+`{Rows, Total}`, a result of one, or a signal of one that comes later, as `web.Act` gives. A hit is a dictionary
+`{Title, Snippet, Label}`: its title, a line of its text and what it is; the title and the line are each a text, whose
+words of `q` are found and drawn in bold, or `{Text, Marks}`, the marks that the search gave (the byte ranges of the
+words found, as Centauri's `data.Highlight` gives them). `choose(hit)` runs when a hit is chosen, with Enter or a click.
+The text is asked once typing rests a quarter of a second (`wait`), not at each letter; the list shows the hits that fit
+in the window under the field, at most `most` (8), and how many there are when it shows the first only.
+
+```cesia
+invoices = [{Title: "Invoice 1017", Snippet: "Atelier Brun, due on 13 December", Label: "Invoice"},
+  {Title: "Atelier Brun", Snippet: "Client since 2019", Label: "Client"}]
+find = q -> [x for x in invoices if text.Contains(text.Lower(q), text.Lower("$(x.Title) $(x.Snippet)"))]
+opened = web.Signal("")
+page = headless.Press("tab", one(web.SearchBox(find, choose = hit -> web.Set(opened, hit.Title))))
+page = headless.Pass(0.3, headless.Type("brun", page))
+text.Contains("status \"2 results\"", headless.Tree(page)) --> true
+page = headless.Press("enter", headless.Press("down", headless.Press("down", page)))
+web.Get(opened) --> "Atelier Brun"
+```
+
+Tab brought the focus into the field, "brun" was typed and asked once typing rested; two hits came, which the status
+told. Down went to the first, Down again to the second, and Enter chose it: the list closed, the text stayed.
+
+![The field holding brun, and under it the list of hits: Invoice F-1, Invoice F-7 lit, Invoice F-13 and Invoice F-19, each with what it is at its right, Invoice, and a line of its text under it whose word Brun is in bold; under them, 4 of 11.](images/elements-searchbox-dark.png)
+
+## The search of a Centauri app
+
+A Centauri app that declares `app.Search` serves `GET /search`, which finds the things of the person's tenant that
+their role may read, ranks them and marks the words found. One line wires a search box to it:
+
+```
+web.SearchBox(web.Searching(p))
+```
+
+`web.Searching(p, action, kinds)` asks the app with `web.Act`, one text at a time once typing rests, and a hit chosen
+goes to its `Path`, a route of the page (`web.Go`). `kinds` keeps the search to some kinds, as `["invoice", "client"]`;
+`action = "GET /admin/search"` is the admin's search, across the app. The app checks every text asked and every right:
+the page is never trusted. While the reply hasn't come, the list says *Searching…*; a search refused (too many in a
+minute) or failed says so, in the list and to a screen reader.
+
+## Keys
+
+As the [ARIA Authoring Practices' combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) says of an editable
+combobox whose list autocompletes:
+
+| Key | What it does |
+|---|---|
+| a letter | types in the field; the text is asked once typing rests |
+| Down | opens the list on its first hit, or goes to the next, around |
+| Up | opens the list on its last hit, or goes to the one before, around |
+| Alt+Down | opens the list as it is |
+| Enter | opens the hit active, or the first |
+| Escape | closes the list; a second Escape clears the field |
+| Tab | closes the list and goes on |
+| `/` | brings the focus to the field from anywhere in the page, with `hint = "/"` |
+
+The focus stays in the field while Down and Up move among the hits, so one can go on typing. The mouse over a hit makes
+it active, a click opens it, and a press out of the list closes it.
+
+## What a screen reader hears
+
+The field is a real `<input>` with the role `combobox`, `aria-autocomplete="list"`, `aria-expanded` while the list shows,
+and `aria-controls` naming the list, a `listbox`. Each hit is an `option`, named by its title and what it is, its line
+of text as its description, with its place in the list (`aria-posinset`, `aria-setsize`); the hit active is
+`aria-selected` and the field's `aria-activedescendant`, which a screen reader reads as the focus moves. A `status`,
+polite, says how many hits came, *2 results*, *No results*, or *Search failed* and why: a screen reader hears the count
+without leaving the field.
+
+## Beside HTML and Flutter
+
+HTML's `<input list>` with a `<datalist>` suggests values, but the browser filters them itself, from the words given in
+the page: it can't wait for a server, rank, show a line of text or mark the words found, and each browser draws its
+list its own way. A search box of the web is a script, as Algolia's
+[DocSearch](https://github.com/algolia/docsearch) and [InstantSearch](https://github.com/algolia/instantsearch) (MIT)
+are. Flutter's `SearchAnchor` and `Autocomplete` are the same field and list, drawn by Flutter.
+
+Its keys and its roles are those of the ARIA Authoring Practices'
+[Editable Combobox With List Autocomplete](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-autocomplete-list/).
+It behaves as DocSearch does: the text asked once typing rests, the last hits kept while the next come, the words found
+in bold as the search's highlight gives them (Elasticsearch's highlight, Django's `SearchHeadline`); and as the
+comboboxes of [Radix UI](https://www.radix-ui.com/primitives) and [Headless UI](https://headlessui.com) (MIT): the mouse
+makes the hit under it active.

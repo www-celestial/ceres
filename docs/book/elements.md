@@ -20,6 +20,7 @@ HTML and Flutter's Material widget.
 | files sent | `web.Upload` | `<input type=file>` | [Upload](upload.md) |
 | a picture | `web.Image` | `<img srcset loading=lazy>` | [Image](image.md) |
 | text to copy | `web.Selectable` | any text | [Selectable](selectable.md) |
+| a search as one types | `web.SearchBox` | `<input list>` with a `<datalist>` | [SearchBox](searchbox.md) |
 
 ## What each one does
 
@@ -63,6 +64,7 @@ from a library of the web whose code is open; its page says more.
 | Upload | WAI-ARIA's `button`, `progressbar` | react-dropzone, Uppy's Dashboard (MIT), tus |
 | Image | WAI-ARIA's `img` | HTML's `<picture>`, BlurHash (MIT) |
 | Selectable | the browser's choice of text | Flutter's `SelectionArea` (BSD-3-Clause) |
+| SearchBox | [Combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/), its list autocomplete | Algolia's DocSearch, Radix UI's and Headless UI's comboboxes (MIT) |
 
 The look is the theme's, `web.Dark` or `web.Light`, dense as a web app's page is: a box to check of 16 pixels in a row
 of 24.
@@ -110,6 +112,7 @@ Each element in Chrome, dark and light, as `tools/docshots.sh` takes them, on th
 | Upload | ![The zone of an upload, its dashed edge, its icon, Drop files here or, and the button Choose files.](images/elements-upload-dark.png) | ![The same zone in the light theme.](images/elements-upload-light.png) |
 | Image | ![A picture of blurred colors, 240 pixels wide, beside the same picture cut to a square of 120 with rounded corners.](images/elements-image-dark.png) | ![The same pictures on the light theme.](images/elements-image-light.png) |
 | Selectable | ![Invoice 1017, Atelier Brun, due on 13 December and Total 1,240.00 €, a part of them chosen by a drag, lit in the accent's color.](images/elements-selectable-dark.png) | ![The same texts in the light theme.](images/elements-selectable-light.png) |
+| SearchBox | ![The field holding brun, and under it four invoices found, the second lit, each with a line of its text whose word Brun is in bold; under them, 4 of 11.](images/elements-searchbox-dark.png) | ![The same search in the light theme.](images/elements-searchbox-light.png) |
 
 ## Beside HTML and Flutter
 

@@ -1,0 +1,99 @@
+# Champ de recherche
+
+Un champ de recherche trouve pendant qu'on tape : des factures, des clients, des pages de l'application. Les résultats
+viennent dans une liste sous le champ, les mots trouvés en gras, et le clavier les parcourt sans quitter le champ.
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+use std/text
+
+one(w) = headless.Open(web.App([web.Route("/", _ -> w)]), width = 600, height = 400)
+```
+
+`web.SearchBox(search)` est un champ avec une loupe. `search(q)` donne les résultats du texte `q` : une liste, une page
+`{Rows, Total}`, un résultat de l'une d'elles, ou un signal de l'une d'elles qui vient plus tard, comme le donne
+`web.Act`. Un résultat est un dictionnaire `{Title, Snippet, Label}` : son titre, une ligne de son texte et ce qu'il est ;
+le titre et la ligne sont chacun un texte, dont les mots de `q` sont trouvés et dessinés en gras, ou `{Text, Marks}`,
+les marques que la recherche a données (les plages d'octets des mots trouvés, comme les donne `data.Highlight` de
+Centauri). `choose(hit)` s'exécute quand un résultat est choisi, avec Entrée ou un clic. Le texte est demandé une fois que
+la frappe se repose un quart de seconde (`wait`), pas à chaque lettre ; la liste montre les résultats qui tiennent dans
+la fenêtre sous le champ, au plus `most` (8), et combien il y en a quand elle ne montre que les premiers.
+
+```cesia
+invoices = [{Title: "Invoice 1017", Snippet: "Atelier Brun, due on 13 December", Label: "Invoice"},
+  {Title: "Atelier Brun", Snippet: "Client since 2019", Label: "Client"}]
+find = q -> [x for x in invoices if text.Contains(text.Lower(q), text.Lower("$(x.Title) $(x.Snippet)"))]
+opened = web.Signal("")
+page = headless.Press("tab", one(web.SearchBox(find, choose = hit -> web.Set(opened, hit.Title))))
+page = headless.Pass(0.3, headless.Type("brun", page))
+text.Contains("status \"2 results\"", headless.Tree(page)) --> true
+page = headless.Press("enter", headless.Press("down", headless.Press("down", page)))
+web.Get(opened) --> "Atelier Brun"
+```
+
+Tab a amené le focus dans le champ, « brun » a été tapé et demandé une fois la frappe reposée ; deux résultats sont
+venus, ce que le statut a dit. Bas est allé au premier, Bas encore au second, et Entrée l'a choisi : la liste s'est
+fermée, le texte est resté.
+
+![Le champ qui contient brun, et sous lui la liste des résultats : Invoice F-1, Invoice F-7 éclairé, Invoice F-13 et Invoice F-19, chacun avec ce qu'il est à sa droite, Invoice, et une ligne de son texte dessous dont le mot Brun est en gras ; sous eux, 4 of 11.](../../book/images/elements-searchbox-dark.png)
+
+## La recherche d'une application Centauri
+
+Une application Centauri qui déclare `app.Search` sert `GET /search`, qui trouve les choses du tenant de la personne que
+son rôle peut lire, les classe et marque les mots trouvés. Une ligne y relie un champ de recherche :
+
+```
+web.SearchBox(web.Searching(p))
+```
+
+`web.Searching(p, action, kinds)` demande à l'application avec `web.Act`, un texte à la fois une fois la frappe reposée,
+et un résultat choisi va à son `Path`, une route de la page (`web.Go`). `kinds` restreint la recherche à certaines
+sortes, comme `["invoice", "client"]` ; `action = "GET /admin/search"` est la recherche de l'admin, dans toute
+l'application. L'application vérifie chaque texte demandé et chaque droit : la page n'est jamais crue. Tant que la
+réponse n'est pas venue, la liste dit *Searching…* ; une recherche refusée (trop en une minute) ou échouée le dit, dans
+la liste et à un lecteur d'écran.
+
+## Touches
+
+Comme le dit la [combobox des ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) d'une
+combobox modifiable dont la liste complète :
+
+| Touche | Ce qu'elle fait |
+|---|---|
+| une lettre | tape dans le champ ; le texte est demandé une fois la frappe reposée |
+| Bas | ouvre la liste sur son premier résultat, ou va au suivant, en boucle |
+| Haut | ouvre la liste sur son dernier résultat, ou va au précédent, en boucle |
+| Alt+Bas | ouvre la liste telle qu'elle est |
+| Entrée | ouvre le résultat actif, ou le premier |
+| Échap | ferme la liste ; un second Échap vide le champ |
+| Tab | ferme la liste et continue |
+| `/` | amène le focus au champ de n'importe où dans la page, avec `hint = "/"` |
+
+Le focus reste dans le champ pendant que Bas et Haut parcourent les résultats, si bien qu'on peut continuer à taper. La
+souris sur un résultat le rend actif, un clic l'ouvre, et un appui hors de la liste la ferme.
+
+## Ce qu'entend un lecteur d'écran
+
+Le champ est un vrai `<input>` de rôle `combobox`, avec `aria-autocomplete="list"`, `aria-expanded` tant que la liste
+s'affiche, et `aria-controls` qui nomme la liste, une `listbox`. Chaque résultat est une `option`, nommée par son titre
+et ce qu'il est, sa ligne de texte pour description, avec sa place dans la liste (`aria-posinset`, `aria-setsize`) ; le
+résultat actif est `aria-selected` et l'`aria-activedescendant` du champ, qu'un lecteur d'écran lit à mesure que le focus
+bouge. Un `status`, poli, dit combien de résultats sont venus, *2 results*, *No results*, ou *Search failed* et pourquoi :
+un lecteur d'écran entend le compte sans quitter le champ.
+
+## Face à HTML et à Flutter
+
+L'`<input list>` de HTML avec un `<datalist>` propose des valeurs, mais le navigateur les filtre lui-même, parmi les mots
+donnés dans la page : il ne peut ni attendre un serveur, ni classer, ni montrer une ligne de texte, ni marquer les mots
+trouvés, et chaque navigateur dessine sa liste à sa façon. Un champ de recherche du web est un script, comme le sont
+[DocSearch](https://github.com/algolia/docsearch) et [InstantSearch](https://github.com/algolia/instantsearch) d'Algolia
+(MIT). `SearchAnchor` et `Autocomplete` de Flutter sont le même champ et la même liste, dessinés par Flutter.
+
+Ses touches et ses rôles sont ceux de
+l'[Editable Combobox With List Autocomplete](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-autocomplete-list/)
+des ARIA Authoring Practices. Il se comporte comme DocSearch : le texte demandé une fois la frappe reposée, les derniers
+résultats gardés pendant que viennent les suivants, les mots trouvés en gras comme les donne la mise en évidence de la
+recherche (le highlight d'Elasticsearch, le `SearchHeadline` de Django) ; et comme les combobox de
+[Radix UI](https://www.radix-ui.com/primitives) et de [Headless UI](https://headlessui.com) (MIT) : la souris rend actif
+le résultat qu'elle survole.

@@ -108,6 +108,8 @@ web.Get(pass) --> "hunter2"
 
 ![Two fields: Name holds Ana; Password, in focus with its blue edge and its caret, shows a dot for each of the 7 characters typed.](images/widgets-input.png)
 
+A field that searches as one types, its hits in a list under it, is a [SearchBox](searchbox.md).
+
 ## Select
 
 A choice among options, a list or a signal of rows: the signal it is bound to holds the key of the chosen one. A click

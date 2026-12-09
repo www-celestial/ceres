@@ -1,0 +1,487 @@
+(* web.SearchBox: a field that searches as one types, the hits in a list under it, the words found in bold; and
+   web.Searching, which wires it to the search of a Centauri app (app.Search, GET /search) in one line:
+
+     web.SearchBox(web.Searching(p))
+
+   It is the combobox of the ARIA Authoring Practices whose popup is a list (W3C, w3.org/WAI/ARIA/apg/patterns/combobox,
+   "Editable Combobox With List Autocomplete"): the field is a combobox (aria-autocomplete list, aria-expanded while its
+   list shows, aria-controls the list), the list a listbox of options, and the option active is the field's
+   aria-activedescendant while the focus stays in the field, where one goes on typing. Down and Up open the list and move
+   in it (around its ends), Enter opens the hit active, Escape closes the list and a second Escape clears the field;
+   a status, polite, tells a screen reader how many hits came, or none, or that the search failed. Behaviour: that of
+   Algolia's DocSearch and InstantSearch (MIT, github.com/algolia/docsearch, github.com/algolia/instantsearch): the text
+   asked once typing rests (0.25 s), the last hits kept while the next come, the words found in bold as the search's
+   highlight gives them (Elasticsearch's highlight, Django's SearchHeadline, Centauri's data.Highlight: a text and the
+   byte ranges of its marks); the mouse makes the hit under it active and a click opens it, as Radix UI's and Headless
+   UI's comboboxes do (MIT, github.com/radix-ui/primitives, github.com/tailwindlabs/headlessui). In a browser the field
+   is a real <input role=combobox>, where the browser types, an IME composes and a screen reader reads. *)
+use std/dict
+use std/list
+use std/math
+use std/result
+use std/text
+use std/value
+
+defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wait = 0.25, width = missing, hint = missing, most = 8, query = missing)
+  (** A field that searches as one types. search(q) gives the hits of the text q: a list, a page {Rows, Total}, a
+      result of one (web.Act's Ok or Err), or a signal of one that comes later, as web.Act gives; or search is what
+      web.Searching gives, the search of a Centauri app. A hit is a dictionary {Title, Snippet, Label}: its title, a
+      line of its text and what it is (Invoice), the title and the line each a text or {Text, Marks}, Marks the byte
+      ranges [start, stop] (from 0, stop excluded) of the words found, drawn in bold; the words of q are found in a
+      plain text. choose(hit) runs when a hit is chosen (Enter, a click), by default web.Searching's, which goes to the
+      hit's Path. The text is asked once typing rests wait seconds; the list shows the first most hits, and how many
+      there are. label names the field for a screen reader, placeholder shows while it is empty, width is its width
+      in pixels; hint "/" makes the key / take the page to it, as web.Input's; query, a signal of a text, holds the
+      text typed (a new one by default).
+
+        SearchBox(q -> []).Is --> "searchbox"
+        SearchBox(q -> [], hint = "/").Kids[1].Hint --> "/" *)
+  v = if value.IsMissing(query) Signal("") else query end
+  find = if value.IsDict(search) search.Find else search end
+  pick = if value.IsSome(choose) choose else if value.IsDict(search) dict.Get("Choose", search) else missing end
+  field = Input(v, label = label, placeholder = placeholder, width = width, icon = "search", hint = hint)
+  {Kind: "area", Is: "searchbox", Kids: [field], Value: v, Find: find, Choose: pick, Wait: wait, Label: label, Most: most, Pack: "plus", Kit: plus, Fns: searchFns}
+end
+
+defn Searching(p, action = "GET /search", kinds = missing)
+  (** The search of a Centauri app for a web.SearchBox: each text asked goes to the app's action, by default GET /search
+      (app.Search's, api.Search's contract: {Q, Kinds} in, a page of hits {Rows, Total, After} out; "GET /admin/search"
+      is the admin's), as web.Act asks it, and a hit chosen goes to its Path, a route of the page (web.Go). kinds, the
+      names of the kinds to search ("invoice", or a list), all those of the endpoint by default. The app checks the
+      words, the rights and the walls of the tenant: the page is never trusted.
+
+        Searching(missing).Action --> "GET /search" *)
+  ks = if value.IsArray(kinds) text.Join(",", kinds) else kinds end
+  args = q -> if value.IsMissing(ks) {Q: q} else {Q: q, Kinds: ks} end
+  {Action: action, Find: q -> Act(action, args(q), p, read = true), Choose: hit -> if value.IsDict(hit) and value.IsText(dict.Get("Path", hit)) Go(hit.Path, p) else missing end}
+end
+
+searchFns() = {Lay: laySearch, Sem: semSearch, Field: searchKey, Open: openSearchList}   (* The functions of a search box, the area of its field. *)
+
+searchListFns() = {Lay: laySearchList, Sem: semSearchList, Place: (l, ui) -> anchorBelow(l.Root, l.Anchor, 4, ui), Down: searchListDown, Up: searchListUp, Move: searchListMove,
+  Hover: searchListHover, Act: searchListAct}   (* The functions of its list. *)
+
+(* ---- What a search box keeps: ui.Plus.Search[id] = {Typed, Asked, Reply, Open, Active}, the text typed, the text
+   asked, what search gave for it (a value or a signal), whether its list shows, and the hit active (0 for none). *)
+
+defn stateOf(id, ui)
+  (** What the search box id keeps. *)
+  got = dict.Get(id, dict.GetOr("Search", dict.Dict(), ui.Plus))
+  if value.IsSome(got) got else {Typed: "", Asked: "", Reply: missing, Open: false, Active: 0} end
+end
+
+defn kept1(id, st, ui)
+  (** The page with what the search box id keeps, the box and its list to be drawn again. *)
+  u = ui
+  all = dict.GetOr("Search", dict.Dict(), u.Plus)
+  all[id] = st
+  u.Plus.Search = all
+  l = layerOf("d$id", u)
+  if value.IsSome(l) and l.Root in u.Boxes
+    u = touch(l.Root, u)
+  end
+  touch(id, u)
+end
+
+defn foundOf(st)
+  (** What a search box has to show, its reply read (followed when it is a signal): {Kind, Rows, Total, Error}, Kind
+      "idle" (nothing asked), "wait" (no reply yet), "error", "hits" (Rows, perhaps empty, and Total). *)
+  if st.Asked == ""
+    return {Kind: "idle", Rows: [], Total: 0, Error: ""}
+  end
+  r = st.Reply
+  r = if isSignal(r) Get(r) else r end
+  if value.IsMissing(r)
+    return {Kind: "wait", Rows: [], Total: 0, Error: ""}
+  end
+  if result.IsErr(r)
+    e = r.Error
+    return {Kind: "error", Rows: [], Total: 0, Error: if value.IsDict(e) value.Text(dict.GetOr("Message", "", e)) else value.Text(e) end}
+  end
+  r = if result.IsOk(r) r.Value else r end
+  rows = if value.IsArray(r) r else if value.IsDict(r) dict.GetOr("Rows", [], r) else [] end
+  total = if value.IsDict(r) and value.IsNumber(dict.Get("Total", r)) r.Total else value.Len(rows) end
+  {Kind: "hits", Rows: rows, Total: list.Max(total, value.Len(rows)), Error: ""}
+end
+
+defn saysOf(f, ui)
+  (** What the status of a search box says of what it shows: how many hits, none, the search failed; nothing while it
+      waits. *)
+  say = dict.Get("Say", ui)
+  if f.Kind == "error"
+    return "$(said(say, "Search failed")): $(f.Error)"
+  end
+  if f.Kind != "hits"
+    return ""
+  end
+  if f.Total == 0 said(say, "No results") else if f.Total == 1 "1 $(said(say, "result"))" else "$(f.Total) $(said(say, "results"))" end
+end
+
+(* ---- The field *)
+
+defn laySearch(id, maxW, ui)
+  (** A search box: its field, and what follows a text typed: the search asked once typing rests, the list wanted
+      while the field has the focus and a text was asked. *)
+  b = ui.Boxes[id]
+  n = b.Node
+  f = b.Kids[1]
+  u = layout(f, maxW, true, ui)
+  u = place(f, 0, 0, u)
+  st = stateOf(id, u)
+  q = text.Trim(textOf(nowOf(n.Value)))
+  if q != st.Typed
+    st.Typed = q
+    st.Active = 0
+    if q == ""
+      u = cancel("s$id", u)
+      st.Asked = ""
+      st.Reply = missing
+      st.Open = false
+    else
+      u = later("s$id", n.Wait, x -> asked(id, x), u)
+    end
+  end
+  if u.Focus != f and st.Open
+    (* the focus left the field: its list closes *)
+    st.Open = false
+    st.Active = 0
+  end
+  all = dict.GetOr("Search", dict.Dict(), u.Plus)
+  all[id] = st
+  u.Plus.Search = all
+  got = watched(id, () -> {Text: Get(n.Value), Found: foundOf(st)}, u)
+  u = got.Ui
+  u.Plus.Want[id] = st.Open and st.Asked != ""
+  fb = u.Boxes[f]
+  boxed(id, fb.W, fb.H, kidGroups(u.Boxes[id], u), {Found: got.Value.Found, Says: saysOf(got.Value.Found, u)}, u)
+end
+
+defn asked(id, ui)
+  (** The text typed in the search box id asked, once typing rested: its list opens, while the field has the focus. *)
+  if not (id in ui.Boxes)
+    return ui
+  end
+  n = ui.Boxes[id].Node
+  st = stateOf(id, ui)
+  if st.Typed == "" or ui.Focus != ui.Boxes[id].Kids[1]
+    return ui
+  end
+  st.Asked = st.Typed
+  st.Reply = n.Find(st.Typed)
+  st.Open = true
+  st.Active = 0
+  kept1(id, st, ui)
+end
+
+defn semSearch(b, x, y, ui, inner)
+  (** A search box: its field a combobox, whose list a listbox (aria-controls) while it shows hits, the hit active its
+      aria-activedescendant; and a status that says how many hits came. *)
+  st = stateOf(b.Id, ui)
+  l = layerOf("d$(b.Id)", ui)
+  f = b.Cache.Found
+  shows = value.IsSome(l) and l.Root in ui.Boxes and f.Kind == "hits" and not value.IsEmpty(f.Rows)
+  out = []
+  for one in inner
+    k = one
+    if k.Role == "textbox"
+      k.Role = "combobox"
+      k.Auto = "list"
+      k.Expanded = shows
+      if shows
+        k.Controls = "ceres-$(l.Root)"
+        if st.Active > 0
+          k.Active = "ceres-$(l.Root)o$(st.Active)"
+        end
+      end
+    end
+    out = list.Append(k, out)
+  end
+  list.Append({Id: "$(b.Id)s", Role: "status", Name: b.Cache.Says, Value: missing, X: x, Y: y, W: 0, H: 0, Focused: false, Kids: []}, out)
+end
+
+defn searchKey(a, e, ui)
+  (** A key of the field of the search box a, before the field takes it: Down and Up open its list and move in it,
+      around its ends (Alt+Down opens it as it is); Enter opens the hit active, or the first; Escape closes the list,
+      and a second Escape clears the field. Missing for the others, which edit the field. *)
+  n = ui.Boxes[a].Node
+  st = stateOf(a, ui)
+  k = e.Key
+  if dict.GetOr("Ctrl", false, e) or dict.GetOr("Shift", false, e) or dict.GetOr("Alt", false, e) and k != "down" and k != "up"
+    return missing
+  end
+  if not (k in ["down", "up", "enter", "escape"])
+    return missing
+  end
+  f = foundOf(st)
+  l = layerOf("d$a", ui)
+  m = if value.IsSome(l) and l.Root in ui.Boxes and value.IsDict(ui.Boxes[l.Root].Cache) value.Len(ui.Boxes[l.Root].Cache.Spots) else list.Min(value.Len(f.Rows), n.Most) end
+  if k == "escape"
+    if st.Open and st.Asked != ""
+      st.Open = false
+      st.Active = 0
+      return kept1(a, st, ui)
+    end
+    if st.Typed == "" and textOf(nowOf(n.Value)) == ""
+      return missing
+    end
+    Set(n.Value, "")
+    u = ui
+    u.Caret = 0
+    return touch(u.Focus, u)
+  end
+  if st.Typed == ""
+    return ui
+  end
+  if st.Asked != st.Typed
+    (* typing hasn't rested yet: the text is asked now *)
+    u = cancel("s$a", ui)
+    return asked(a, u)
+  end
+  if k == "enter"
+    if m == 0
+      return ui
+    end
+    return hitPicked(a, if st.Open and st.Active > 0 st.Active else 1 end, ui)
+  end
+  if not st.Open
+    st.Open = true
+    st.Active = if m == 0 or dict.GetOr("Alt", false, e) 0 else if k == "down" 1 else m end
+    return kept1(a, st, ui)
+  end
+  if m > 0
+    st.Active = if k == "down" math.Mod(st.Active, m) + 1 else if st.Active <= 1 m else st.Active - 1 end
+  end
+  kept1(a, st, ui)
+end
+
+defn hitPicked(a, i, ui)
+  (** The hit i of the search box a chosen: its list closes, the text stays, and its choose runs. *)
+  if not (a in ui.Boxes)
+    return ui
+  end
+  n = ui.Boxes[a].Node
+  st = stateOf(a, ui)
+  f = foundOf(st)
+  if i < 1 or i > list.Min(value.Len(f.Rows), n.Most)
+    return ui
+  end
+  st.Open = false
+  st.Active = 0
+  u = kept1(a, st, ui)
+  if value.IsFunction(n.Choose)
+    _ = n.Choose(f.Rows[i])
+  end
+  u
+end
+
+(* ---- Its list *)
+
+defn openSearchList(a, ui)
+  (** The list of the search box a, opened under it; the focus stays in its field. *)
+  layer("d$a", "searchlist", a, {Kind: "layer", Is: "searchlist", Owner: a, Kids: [], Pack: "plus", Kit: plus, Fns: searchListFns}, false, ui)
+end
+
+defn marked(x, q)
+  (** A title or a line of a hit as {Text, Marks}: as the search gave it, or a plain text with the words of q found in
+      it (at the start of a word or inside one, letters of any case). *)
+  if value.IsDict(x) and value.IsText(dict.Get("Text", x))
+    return {Text: x.Text, Marks: [m for m in dict.GetOr("Marks", [], x) if value.IsArray(m) and value.Len(m) == 2]}
+  end
+  s = if value.IsMissing(x) "" else value.Text(x) end
+  low = text.Lower(s)
+  if text.ByteLength(low) != text.ByteLength(s)
+    return {Text: s, Marks: []}
+  end
+  found = []
+  for w in text.Split(" ", text.Lower(q))
+    if w != ""
+      at = text.ByteFind(w, 1, low)
+      while value.IsSome(at)
+        found = list.Append([at - 1, at - 1 + text.ByteLength(w)], found)
+        at = text.ByteFind(w, at + text.ByteLength(w), low)
+      end
+    end
+  end
+  {Text: s, Marks: found}
+end
+
+defn markedWords(x, y, m, size, color, strong, ui)
+  (** The items of a text m ({Text, Marks}) at x, y: its marks in bold, in the color strong, the rest in color. *)
+  s = m.Text
+  n = text.ByteLength(s)
+  out = []
+  at = 0
+  cx = x
+  for one in list.SortBy(r -> r[1], m.Marks)
+    a = one[1]
+    z = list.Min(one[2], n)
+    if value.IsNumber(a) and a >= at and z > a
+      if a > at
+        part = text.ByteSlice(at + 1, a, s)
+        out = list.Append(words(cx, y, part, size, color), out)
+        cx += widthOf(part, size, "body", ui)
+      end
+      part = text.ByteSlice(a + 1, z, s)
+      out = list.Append(words(cx, y, part, size, strong, "strong"), out)
+      cx += widthOf(part, size, "strong", ui)
+      at = z
+    end
+  end
+  if at < n
+    out = list.Append(words(cx, y, text.ByteSlice(at + 1, n, s), size, color), out)
+  end
+  out
+end
+
+defn laySearchList(id, maxW, ui)
+  (** The list of a search box: a row for each hit, its title with the words found in bold and what it is at its right,
+      a line of its text under it, the hit active lit, as many as fit in the window under the field; how many there are
+      when it shows the first only; or a line that says the search waits, failed or found nothing. Cache keeps each
+      row's place. *)
+  b = ui.Boxes[id]
+  a = b.Node.Owner
+  if not (a in ui.Boxes)
+    return cached(id, 0, 0, [], {Spots: [], Found: {Kind: "idle", Rows: [], Total: 0, Error: ""}, Names: [], Lines: [], Says: ""}, ui)
+  end
+  n = ui.Boxes[a].Node
+  st = stateOf(a, ui)
+  got = watched(id, () -> foundOf(st), ui)
+  u = got.Ui
+  f = got.Value
+  t = u.Theme
+  say = dict.Get("Say", u)
+  size = t.Size
+  small = t.Size - 1.5
+  lh = lineOf(size, u)
+  sh = lineOf(small, u)
+  w = list.Max(120, list.Min(maxW - 8, list.Max(u.Boxes[a].W, 320)))
+  r = dict.GetOr("Radius", 4, t)
+  out = [{Kind: "rect", X: 1, Y: 3, W: w, H: 0, Color: 0x000000, Radius: r, Alpha: 60}, rect(0, 0, w, 0, role("Raised", t), r)]
+  spots = []
+  names = []
+  lines = []
+  y = 4
+  rows = list.Take(n.Most, f.Rows)
+  (* the rows that fit in the window under the field, at least one, room left for the line of how many there are *)
+  room = seenHeight(u) - at(a, u).Y - u.Boxes[a].H - 12 - (sh + 8)
+  says = ""
+  if f.Kind == "hits" and not value.IsEmpty(rows)
+    i = 1
+    while i <= value.Len(rows) and (i == 1 or y + 12 + lh + sh + 2 <= room)
+      hit = rows[i]
+      title = marked(if value.IsDict(hit) dict.GetOr("Title", "", hit) else hit end, st.Asked)
+      line = marked(if value.IsDict(hit) dict.Get("Snippet", hit) else missing end, st.Asked)
+      kind = if value.IsDict(hit) shown(dict.GetOr("Label", "", hit)) else "" end
+      rh = 12 + lh + (sh + 2 if line.Text != "" else 0)
+      lit = st.Active == i
+      if lit
+        out = list.Append(rect(4, y, w - 8, rh, role("Chosen", t), r), out)
+      end
+      ink = if lit role("ChosenInk", t) else t.Ink end
+      muted = if lit role("ChosenInk", t) else t.Muted end
+      kw = if kind != "" widthOf(kind, small, "body", u) + 12 else 0 end
+      out = list.Append(group(12, y + 6, w - 24 - kw, lh, true, markedWords(0, 0, title, size, ink, ink, u)), out)
+      if kind != ""
+        out = list.Append(words(w - kw, y + 6 + math.Div(lh - sh, 2), kind, small, muted), out)
+      end
+      if line.Text != ""
+        out = list.Append(group(12, y + 8 + lh, w - 24, sh, true, markedWords(0, 0, line, small, muted, ink, u)), out)
+      end
+      spots = list.Append({Y: y, H: rh}, spots)
+      names = list.Append(if kind != "" "$(title.Text), $kind" else title.Text end, names)
+      lines = list.Append(line.Text, lines)
+      y += rh
+      i += 1
+    end
+    if f.Total > value.Len(spots)
+      more = "$(value.Len(spots)) $(said(say, "of")) $(f.Total)"
+      out = list.Append(words(12, y + 4, more, small, t.Muted), out)
+      y += sh + 8
+    end
+  else
+    says = if f.Kind == "wait" "$(said(say, "Searching"))…" else if f.Kind == "error" saysOf(f, u) else "$(said(say, "No results for")) “$(st.Asked)”" end
+    out = list.Append(words(12, y + 8, says, size, if f.Kind == "error" t.Ink else t.Muted end), out)
+    y += lh + 16
+  end
+  h = y + 4
+  out[1].H = h
+  out[2].H = h
+  out = list.Append(frame(0, 0, w, h, role("Edge", t), r), out)
+  cached(id, w, h, out, {Spots: spots, Found: f, Names: names, Lines: lines, Says: says, Active: st.Active, Label: n.Label}, u)
+end
+
+defn semSearchList(b, x, y, ui, inner)
+  (** The list of a search box: a listbox of its hits, each an option named by its title and what it is, its line of
+      text its description, the one active selected; or, while it shows no hit, the line it says. *)
+  c = b.Cache
+  if value.IsEmpty(c.Spots)
+    return [node("text", c.Says, b, x, y, ui)]
+  end
+  kids = []
+  m = value.Len(c.Spots)
+  for i in 1..m
+    s = c.Spots[i]
+    k = {Id: "$(b.Id)o$i", Role: "option", Name: c.Names[i], Value: missing, X: x, Y: y + s.Y, W: b.W, H: s.H, Focused: false, Kids: [], Index: i, Count: m}
+    if c.Lines[i] != ""
+      k.Desc = c.Lines[i]
+    end
+    if c.Active == i
+      k.Selected = true
+    end
+    kids = list.Append(k, kids)
+  end
+  one = node("listbox", c.Label, b, x, y, ui)
+  one.Focused = false
+  one.Kids = kids
+  [one]
+end
+
+rowAtSpot(spots, y) = indexWhere(s -> y >= s.Y and y < s.Y + s.H, spots)   (* The row of a list at y in it, or missing. *)
+
+defn searchListDown(h, e, ui)
+  (** A press on a hit is held until the button comes up; the focus stays in the field. *)
+  u = ui
+  u.Drag = {Kind: "plus", Box: h.Id, Part: rowAtSpot(ui.Boxes[h.Id].Cache.Spots, h.Y), X: e.X, Y: e.Y, Clicks: 1}
+  u
+end
+
+defn searchListUp(d, e, ui)
+  (** The button comes up over the hit pressed: it is chosen. *)
+  b = ui.Boxes[d.Box]
+  if value.IsMissing(d.Part) or not isOver(d.Box, e, ui)
+    return ui
+  end
+  p = at(d.Box, ui)
+  if rowAtSpot(b.Cache.Spots, e.Y - p.Y) != d.Part
+    return ui
+  end
+  hitPicked(b.Node.Owner, d.Part, ui)
+end
+
+defn searchListMove(l, e, ui)
+  (** The mouse over a hit makes it active. *)
+  b = ui.Boxes[l.Root]
+  p = at(l.Root, ui)
+  i = rowAtSpot(b.Cache.Spots, e.Y - p.Y)
+  a = b.Node.Owner
+  if value.IsMissing(i) or not (a in ui.Boxes)
+    return ui
+  end
+  st = stateOf(a, ui)
+  if st.Active == i
+    return ui
+  end
+  st.Active = i
+  kept1(a, st, ui)
+end
+
+defn searchListAct(id, ui, part = missing)
+  (** A screen reader's click on a hit: it is chosen. *)
+  if value.IsSome(part) hitPicked(ui.Boxes[id].Node.Owner, part, ui) else ui end
+end
+
+defn searchListHover(h, ui)
+  (** What the mouse is over in a search box's list: a hit, which a click opens. *)
+  i = rowAtSpot(ui.Boxes[h.Id].Cache.Spots, h.Y)
+  {Id: 0, Part: missing, Cursor: if value.IsSome(i) "pointer" else "default" end}
+end

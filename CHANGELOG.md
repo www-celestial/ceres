@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Search
+
+- `web.SearchBox(search)`: a field that searches as one types, the ARIA Authoring Practices' editable combobox whose list
+  autocompletes. The text is asked once typing rests (0.25 s); the hits come in a list under the field, each its title,
+  what it is and a line of its text, the words found in bold (the marks the search gave, or the words typed found in a
+  plain text); Down and Up move among them while the focus stays in the field, Enter opens one, Escape closes the list
+  and then clears the field, the mouse makes a hit active and a click opens it. A screen reader finds a real
+  `<input role=combobox>` with `aria-autocomplete`, `aria-expanded`, `aria-controls` and `aria-activedescendant`, a
+  `listbox` of `option`s, and a polite `status` that says how many hits came, none, or that the search failed. While
+  the reply waits the list says so. Its page in the book, in English and French.
+- `web.Searching(p)` wires it to the search of a Centauri app in one line, `web.SearchBox(web.Searching(p))`: the text
+  goes to `GET /search` (`app.Search`) with `web.Act`, a hit chosen to its `Path`; `kinds` and `action` (the admin's
+  `GET /admin/search`) choose what it searches.
+- A field (`web.Input`) in a region of the kit gives Up, Down, Enter and Escape to the region first (`Field` of the
+  kit); the band of keys shows a search box's.
+- `tools/webshot.ce` checks the gallery's search box in Chrome with axe-core, after "brun" typed and Down twice: its
+  input, listbox, active option and status wired as above; `WEBSHOT_ONLY=searchbox cesia do webshot` checks only the
+  pages of the gallery whose route holds the text.
+
 ### Fixes
 
 - `web.Table(..., height = missing)` in the plain theme (`web.Theme`, without tokens) crashed on the height it lacked;

@@ -1,0 +1,180 @@
+(* web.SearchBox on the headless back-end: typed, asked once typing rests, its hits from the keys and the mouse, the
+   words found in bold, and what a screen reader is told (the combobox, its listbox, the option active, the status). *)
+use src/web
+use src/headless
+use std/dict
+use std/io
+use std/list
+use std/result
+use std/text
+use std/value
+
+invoices = [{Title: "Invoice 1017", Snippet: "Atelier Brun, due on 13 December", Label: "Invoice", Path: "/invoices/1017"},
+  {Title: "Invoice 1018", Snippet: "Brasserie du Port, paid", Label: "Invoice", Path: "/invoices/1018"},
+  {Title: "Atelier Brun", Snippet: "Client since 2019, invoices monthly", Label: "Client", Path: "/clients/4"}]
+
+found(q) = [x for x in invoices if text.Contains(text.Lower(q), text.Lower("$(x.Title) $(x.Snippet)"))]   (* The hits of a text, found here. *)
+
+defn told(tree, wanted)
+  (** Does the tree hold each of the wanted texts? It prints those it lacks. *)
+  got = [w for w in wanted if not text.Contains(w, tree)]
+  if not value.IsEmpty(got)
+    io.Print(tree)
+    io.Print(text.Join(", ", got))
+  end
+  value.IsEmpty(got)
+end
+
+defn lined(tree, start, parts = [])
+  (** Has the tree a line that starts with start (its indent aside) and holds each of parts? It prints the tree when
+      it hasn't. *)
+  ok = list.Any([text.StartsWith(start, text.Trim(l)) and list.All([text.Contains(x, l) for x in parts]) for l in text.Split("\n", tree)])
+  if not ok
+    io.Print(tree)
+    io.Print("no line $start with $(text.Join(", ", parts))")
+  end
+  ok
+end
+
+defn recorded(asked, q)
+  (** The hits of q, q kept in the signal asked. *)
+  web.Set(asked, list.Append(q, web.Get(asked)))
+  found(q)
+end
+
+defn nodeOf(n, role)
+  (** The first node of the semantics tree n of a role, or missing. *)
+  if n.Role == role
+    return n
+  end
+  for c in n.Kids
+    got = nodeOf(c, role)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+defn opened(find, chosen, wait = 0.25)
+  (** A page with a search box over a text, the focus in its field. *)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.SearchBox(find, label = "Search", choose = hit -> web.Set(chosen, hit.Title), wait = wait),
+    web.Text("Body")], pad = 10))]), width = 700, height = 500)
+  headless.Press("tab", p)
+end
+
+defn isASearchBoxAskedOnceTypingRests()
+  (** The text is asked once typing rests a quarter of a second, not at each letter; the list opens then, the field a
+      combobox expanded that controls it, the status says how many hits came. *)
+  asked = web.Signal([])
+  chosen = web.Signal("")
+  p = opened(q -> recorded(asked, q), chosen)
+  p = headless.Type("b", p)
+  p = headless.Pass(0.1, p)
+  p = headless.Type("r", p)
+  p = headless.Pass(0.1, p)
+  p = headless.Type("un", p)
+  early = not text.Contains("listbox", headless.Tree(p))
+  p = headless.Pass(0.3, p)
+  tree = headless.Tree(p)
+  combo = nodeOf(web.Semantics(p), "combobox")
+  lb = nodeOf(web.Semantics(p), "listbox")
+  wired = value.IsSome(lb) and combo.Controls == "ceres-$(lb.Id)" and combo.Auto == "list" and combo.Expanded == true and combo.Focused
+  ok = early and value.Len(web.Get(asked)) == 1 and web.Get(asked)[1] == "brun" and wired and told(tree, ["combobox \"Search\" = \"brun\" focused expanded", "status \"2 results\"",
+    "option \"Invoice 1017, Invoice\" of 2 rows #1", "option \"Atelier Brun, Client\" of 2 rows #2"]) and not text.Contains("selected", tree)
+  if not ok
+    io.Print("early $early, asked $(web.Get(asked)), wired $wired")
+  end
+  ok
+end
+
+defn isASearchBoxChosenByKeys()
+  (** Down opens and moves among the hits, around their ends, the one active selected and the field's
+      aria-activedescendant; Up goes back; Enter chooses it and closes the list; Escape closes the list, and a second one
+      clears the field. *)
+  chosen = web.Signal("")
+  p = opened(found, chosen)
+  p = headless.Pass(0.3, headless.Type("brun", p))
+  p = headless.Press("down", p)
+  first = lined(headless.Tree(p), "option \"Invoice 1017, Invoice\"", ["selected"])
+  combo = nodeOf(web.Semantics(p), "combobox")
+  lb = nodeOf(web.Semantics(p), "listbox")
+  active = combo.Active == "ceres-$(lb.Id)o1" and combo.Focused
+  p = headless.Press("down", p)
+  p = headless.Press("down", p)
+  around = lined(headless.Tree(p), "option \"Invoice 1017, Invoice\"", ["selected"])
+  p = headless.Press("up", p)
+  back = lined(headless.Tree(p), "option \"Atelier Brun, Client\"", ["selected"])
+  p = headless.Press("enter", p)
+  picked = web.Get(chosen) == "Atelier Brun" and not text.Contains("listbox", headless.Tree(p)) and lined(headless.Tree(p), "combobox \"Search\" = \"brun\" focused")
+  p = headless.Press("down", p)
+  again = lined(headless.Tree(p), "option \"Invoice 1017, Invoice\"", ["selected"])
+  p = headless.Press("escape", p)
+  closed = not text.Contains("listbox", headless.Tree(p)) and lined(headless.Tree(p), "combobox \"Search\" = \"brun\" focused")
+  p = headless.Press("escape", p)
+  cleared = lined(headless.Tree(p), "combobox \"Search\" = \"\" focused")
+  ok = list.All([first, active, around, back, picked, again, closed, cleared])
+  if not ok
+    io.Print("first $first, active $active, around $around, back $back, picked $picked, again $again, closed $closed, cleared $cleared")
+  end
+  ok
+end
+
+defn isASearchBoxsWordFoundInBold()
+  (** The words of the text found in a hit's title and line are drawn in bold, the marks of the search or, in a plain
+      text, the words of the text asked. *)
+  chosen = web.Signal("")
+  marks = q -> [{Title: {Text: "Invoice 1017", Marks: [[0, 7]]}, Snippet: {Text: "Atelier Brun, due on 13 December", Marks: [[8, 12]]}, Label: "Invoice"}]
+  p = headless.Pass(0.3, headless.Type("brun", opened(marks, chosen)))
+  drawn = headless.Draw(p)
+  given = text.Contains("\"Invoice\" ", drawn) and text.Contains("strong", drawn) and list.Any([text.Contains("\"Brun\"", l) and text.Contains("strong", l) for l in text.Split("\n", drawn)])
+  p2 = headless.Pass(0.3, headless.Type("brun", opened(found, chosen)))
+  plain = list.Any([text.Contains("\"Brun\"", l) and text.Contains("strong", l) for l in text.Split("\n", headless.Draw(p2))])
+  readable = list.All([c.Ratio >= 4.5 for c in headless.Contrasts(p2)])
+  if not (given and plain and readable)
+    io.Print(drawn)
+    io.Print("given $given, plain $plain, readable $readable")
+  end
+  given and plain and readable
+end
+
+defn isASearchBoxToldWhileItWaitsFailsOrFindsNothing()
+  (** While the reply hasn't come the list says so; a page of the first hits says how many there are; a search that
+      failed and one that found nothing say it, in the list and in the status. *)
+  chosen = web.Signal("")
+  reply = web.Signal(missing)
+  p = headless.Pass(0.3, headless.Type("inv", opened(q -> reply, chosen)))
+  waits = told(headless.Tree(p), ["text \"Searching…\""]) and not text.Contains("listbox", headless.Tree(p))
+  web.Set(reply, result.Ok({Rows: [invoices[1], invoices[2]], Total: 57, After: "x"}))
+  p = web.Update(p)
+  page = told(headless.Tree(p), ["status \"57 results\"", "option \"Invoice 1018, Invoice\" of 2 rows #2"]) and text.Contains("\"2 of 57\"", headless.Draw(p))
+  web.Set(reply, result.Err({Kind: "limited", Message: "Too many searches"}))
+  p = web.Update(p)
+  failed = told(headless.Tree(p), ["status \"Search failed: Too many searches\""])
+  web.Set(reply, result.Ok({Rows: [], Total: 0}))
+  p = web.Update(p)
+  none = told(headless.Tree(p), ["status \"No results\"", "text \"No results for “inv”\""])
+  ok = list.All([waits, page, failed, none])
+  if not ok
+    io.Print("waits $waits, page $page, failed $failed, none $none")
+  end
+  ok
+end
+
+defn isASearchBoxsHitChosenByTheMouse()
+  (** The mouse over a hit makes it active; a click on it chooses it, the focus left in the field; a press out of the
+      list closes it. *)
+  chosen = web.Signal("")
+  p = headless.Pass(0.3, headless.Type("brun", opened(found, chosen)))
+  second = [o for o in nodeOf(web.Semantics(p), "listbox").Kids][2]
+  p = headless.Move(second.X + 20, second.Y + 10, p)
+  hovered = lined(headless.Tree(p), "option \"Atelier Brun, Client\"", ["selected"])
+  p = headless.Click(second.X + 20, second.Y + 10, p)
+  picked = web.Get(chosen) == "Atelier Brun" and not text.Contains("listbox", headless.Tree(p))
+  p = headless.Press("down", p)
+  p = headless.Click(600, 450, p)
+  closed = not text.Contains("listbox", headless.Tree(p))
+  ok = hovered and picked and closed
+  if not ok
+    io.Print("hovered $hovered, picked $picked, closed $closed")
+  end
+  ok
+end

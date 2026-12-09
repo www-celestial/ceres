@@ -3,7 +3,10 @@
     runs them in a browser, compiled to WebAssembly. *)
 use src/web
 use std/dict
+use std/list
 use std/math
+use std/text
+use std/value
 
 remember = web.Signal(true)
 dark = web.Signal(true)
@@ -20,6 +23,19 @@ picked = web.Signal(dict.Dict())
 clients = ["Martin & Co", "Atelier Brun", "Cave Lemoine", "Garage Roux", "Boulangerie Petit", "Fleurs Morel"]
 invoices = [{N: k, Number: "F-$k", Client: clients[math.Mod(k * 7, 6) + 1], Total: math.Mod(k * 37, 900) + 12.5} for k in 1..100000]
 photo = {Src: "/kit/photo.jpg", Width: 640, Height: 480, BlurHash: "LRAKa2Olk8n,.jTGk7WA%Kt7ovWA", Srcset: "", Sources: []}
+
+(* What the search box of the gallery finds: invoices and clients, each a title, a line and what it is; the words found
+   are marked by the search box itself, as in a list of the page. *)
+findable = list.Concat([{Title: "Invoice F-$k", Snippet: "$(clients[math.Mod(k * 7, 6) + 1]), $(math.Mod(k * 37, 900) + 12) €, due on $(math.Mod(k, 28) + 1) December",
+  Label: "Invoice"} for k in 1..60], [{Title: c, Snippet: "Client since 20$(10 + value.Len(c))", Label: "Client"} for c in clients])
+
+defn findIn(q)
+  (** The hits of the gallery's search box for q: every word of q in the title or the line, the first 20, and how many
+      there are. *)
+  ws = [w for w in text.Split(" ", text.Lower(q)) if w != ""]
+  all = [x for x in findable if list.All([text.Contains(w, text.Lower("$(x.Title) $(x.Snippet)")) for w in ws])]
+  {Rows: list.Take(20, all), Total: value.Len(all)}
+end
 
 defn pad(w)
   (** A widget with room around it. *)
@@ -45,6 +61,7 @@ Routes = [
   web.Route("/image", _ -> pad(web.Row([web.Image(photo, "A plasma of colors, blurred", width = 240), web.Image(photo, "", width = 120, height = 120, radius = 8)], gap = 12))),
   web.Route("/selectable", _ -> pad(web.Selectable(web.Stack([web.Title("Invoice 1017"), web.Text("Atelier Brun, due on 13 December"),
     web.Text("Total 1,240.00 €", font = "strong")], gap = 4)))),
+  web.Route("/searchbox", _ -> pad(web.SearchBox(findIn, label = "Search invoices and clients", placeholder = "Search invoices and clients", width = 380, hint = "/"))),
 ]
 
 defn onGround(t)

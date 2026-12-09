@@ -13,7 +13,7 @@ const textOf = b => typeof b === 'string' ? b : new TextDecoder().decode(b)
 const ARIA = { Checked: 'aria-checked', Disabled: 'aria-disabled', Now: 'aria-valuenow', Min: 'aria-valuemin', Max: 'aria-valuemax', Says: 'aria-valuetext',
   Desc: 'aria-description', Busy: 'aria-busy', Modal: 'aria-modal', Popup: 'aria-haspopup', Keys: 'aria-keyshortcuts', Multi: 'aria-multiselectable',
   Col: 'aria-colindex', Cols: 'aria-colcount', Sort: 'aria-sort', ReadOnly: 'aria-readonly', Required: 'aria-required', Orientation: 'aria-orientation',
-  Live: 'aria-live', Current: 'aria-current', Pressed: 'aria-pressed' }
+  Live: 'aria-live', Current: 'aria-current', Pressed: 'aria-pressed', Auto: 'aria-autocomplete', Controls: 'aria-controls', Active: 'aria-activedescendant' }
 // The roles whose element takes the focus (the page moves it there) and that a screen reader's click acts on.
 const FOCUS = { checkbox: 1, switch: 1, radio: 1, slider: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, menu: 1, dialog: 1, alertdialog: 1,
   grid: 1, gridcell: 1, row: 1, columnheader: 1, option: 1, listbox: 1, region: 1, group: 0 }
@@ -47,6 +47,12 @@ function put(el, e, o, host) {
     const v = field(e, f)
     if (v !== field(o, f)) { if (v === undefined || v === null) el.removeAttribute(ARIA[f]); else el.setAttribute(ARIA[f], v) }
   }
+  // a search box's list and its hits have ids, which its field's aria-controls and aria-activedescendant name; the
+  // field takes no suggestion of the browser's own; its status is told by its text, which a screen reader reads as it
+  // changes (a live region, polite)
+  if (role === 'listbox' || role === 'option') { if (el.id !== 'ceres-' + e[0]) el.id = 'ceres-' + e[0] }
+  if (role === 'combobox' && el.tagName === 'INPUT' && role !== o[1]) el.setAttribute('autocomplete', 'off')
+  if (role === 'status') { el.removeAttribute('aria-label'); if (el.textContent !== (e[2] || '')) el.textContent = e[2] || '' }
   if (el.tagName === 'TEXTAREA') area(el, e, host)
 }
 

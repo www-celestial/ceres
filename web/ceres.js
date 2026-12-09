@@ -504,8 +504,10 @@ export function mirror(layer, host) {
   // The node e given to its kept node k: only what differs from its last node is written.
   function put(k, e) {
     if (k === root) { root.e = e; return }
-    // a heading is h1 to h6 by its level (web.Title's), h2 without one
-    const role = e[1], tag = role === 'heading' ? 'h' + Math.min(6, Math.max(1, field(e, 'Level') || 2)) : TAGS[role] || (field(e, 'Href') !== undefined ? 'a' : 'div')
+    // a heading is h1 to h6 by its level (web.Title's), h2 without one; a combobox that one types in (web.SearchBox's,
+    // aria-autocomplete) a real <input role=combobox>, the one of a choice only (web.Select's) a <div>
+    const role = e[1], tag = role === 'heading' ? 'h' + Math.min(6, Math.max(1, field(e, 'Level') || 2))
+      : TAGS[role] || (role === 'combobox' && field(e, 'Auto') ? 'input' : field(e, 'Href') !== undefined ? 'a' : 'div')
     let o = k.e || NONE, el = k.el
     if (k.tag !== tag) {
       const made = element(tag)
