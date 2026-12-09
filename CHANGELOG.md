@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (unreleased)
+
+The first release: a `[deps]` table at `v0.1.0`, as the README's Install says. Ceres needs Cesia 1.3. Versions below
+v1.0.0 are experimental: the API may still change with what real apps teach.
 
 ### Search
 
@@ -20,16 +23,6 @@
 - `tools/webshot.ce` checks the gallery's search box in Chrome with axe-core, after "brun" typed and Down twice: its
   input, listbox, active option and status wired as above; `WEBSHOT_ONLY=searchbox cesia do webshot` checks only the
   pages of the gallery whose route holds the text.
-
-### Fixes
-
-- `web.Table(..., height = missing)` in the plain theme (`web.Theme`, without tokens) crashed on the height it lacked;
-  it is now as tall as its rows and makes only those near the window, as in the themes of tokens.
-
-## 0.1.0 (2026-12-03)
-
-The first release: a `[deps]` table at `v0.1.0`, as the README's Install says. Ceres needs Cesia 1.3. Versions below
-v1.0.0 are experimental: the API may still change with what real apps teach.
 
 ### Routes at real paths
 
@@ -254,6 +247,8 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
   place in the window, inside the element of that node, so twice as far; it is now at its place from that node, as the
   tree places it. Rows that came above while scrolling up went at the end; an `aria-label` or an `aria-invalid` that
   went away stayed; the browser's ring of focus of the hidden field showed over the canvas.
+- `web.Table(..., height = missing)` in the plain theme (`web.Theme`, without tokens) crashed on the height it lacked;
+  it is now as tall as its rows and makes only those near the window, as in the themes of tokens.
 
 ### Tests
 
