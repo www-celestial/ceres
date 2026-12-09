@@ -1,5 +1,5 @@
 (* The widgets on the headless back-end: a keyed list that keeps what stays, a memo, a table of 100,000 rows, a graph,
-   the routes of an app. *)
+   the routes of an app, the focus that the browser gives a field. *)
 use src/web
 use src/headless
 use std/dict
@@ -32,6 +32,27 @@ defn isMemoBeforeItsReaders()
   web.Set(n, 5)
   p = web.Update(p)
   text.Contains("\"5 and 10\"", headless.Draw(p))
+end
+
+defn nodeNamed(name, role, n)
+  (** The first node of a semantics tree of this name and role, or missing. *)
+  if n.Name == name and n.Role == role
+    return n
+  end
+  list.FindFirst(x -> value.IsSome(x), [nodeNamed(name, role, c) for c in n.Kids])
+end
+
+defn isFocusGivenByTheBrowser()
+  (* The browser's focus given to the element of a field from outside the page (a screen reader, a script, Ceti's
+     Type): the page's focus goes to the field, and what is typed goes into it; given to a text, it changes nothing. *)
+  name = web.Signal("")
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Title("Hello"), web.Input(name, label = "Your name", width = 200)]))]))
+  title = nodeNamed("Hello", "heading", web.Semantics(p))
+  p = headless.Type("x", web.Handle({Kind: "focus", Id: title.Id}, p))
+  nothing = web.Get(name) == ""
+  field = nodeNamed("Your name", "textbox", web.Semantics(p))
+  p = headless.Type("Ana", web.Handle({Kind: "focus", Id: field.Id}, p))
+  list.All([nothing, web.Get(name) == "Ana", nodeNamed("Your name", "textbox", web.Semantics(p)).Focused])
 end
 
 (* 100,000 rows of invoices, made once. *)

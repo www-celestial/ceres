@@ -6,10 +6,10 @@
 // The page calls it by js.Call("./ceres.js", name, args), from src/browser (docs/book/backends.md); a text comes as the
 // Uint8Array of its bytes, a channel as a handle whose send(value) gives the page a value:
 //   Start(events, form, net) the canvas of the page set up, each event sent on events as JSON text, {Kind: 'mouse'|
-//                            'key'|'text'|'resize'|'scheme'|'scrolled', ...} as web.Handle takes it, or with form
-//                            "lists" as a list of its fields: ['mouse', Action, X, Y, Button, Amount], ['key', Key,
+//                            'key'|'text'|'resize'|'scheme'|'scrolled'|'focus', ...} as web.Handle takes it, or with
+//                            form "lists" as a list of its fields: ['mouse', Action, X, Y, Button, Amount], ['key', Key,
 //                            Ctrl, Alt, Shift], ['text', Text], ['resize', Width, Height], ['scheme', Dark],
-//                            ['scrolled', Id, Y], which the page reads with no JSON; gives [width, height, origin, path,
+//                            ['scrolled', Id, Y], ['focus', Id], which the page reads with no JSON; gives [width, height, origin, path,
 //                            check, dark, bar], check true when the page's address holds ceres-check, dark whether the
 //                            system's colors are dark (prefers-color-scheme), whose changes come as 'scheme', bar the
 //                            width of the browser's scroll bars; net, a channel, gets the browser's 'online' and 'offline', and
@@ -511,6 +511,7 @@ export function mirror(layer, host) {
     let o = k.e || NONE, el = k.el
     if (k.tag !== tag) {
       const made = element(tag)
+      made._kept = k
       if (el) { while (el.firstChild) made.appendChild(el.firstChild); el.replaceWith(made) }
       el = k.el = made; k.tag = tag; o = NONE
     }
@@ -586,6 +587,10 @@ export function mirror(layer, host) {
     }
     k.kids = ids
   }
+  // The browser's focus that comes to an element from outside the page, as a screen reader, a script or a program
+  // that drives the browser gives it (WebDriver's Element Send Keys, Ceti's Type), moves the page's focus to its
+  // widget, so that what is typed there goes to that widget; the focus that the page gives is already its own.
+  layer.addEventListener('focusin', ev => { const k = ev.target._kept; if (k && k !== focus && k.e && kept.get(k.e[0]) === k) host.event({ Kind: 'focus', Id: k.e[0] }) })
   function patch(p) {
     for (const e of p[0]) { let k = kept.get(e[0]); if (!k) { k = { e: null, el: null, tag: null, kids: [], up: null }; kept.set(e[0], k) } put(k, e) }
     for (const [id, ids] of p[1]) { const k = kept.get(id); if (k) place(k, ids) }
@@ -935,7 +940,7 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
 const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
   : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
-  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : ['resize', e.Width, e.Height]
+  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : ['resize', e.Width, e.Height]
 // Where the routes are in the address. A page whose canvas says data-base, the path of the page in its site ("" at the
 // root, "/admin" under it), has its routes as the paths under it, with the History API: /admin/users for the route
 // /users, as React Router's BrowserRouter (MIT) does; the server gives the page for each of those paths (Centauri's

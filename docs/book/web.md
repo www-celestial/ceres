@@ -88,7 +88,10 @@ their catalogue.
 4. An event comes: `web.Handle`, then `web.Update`. When the page changed, it asks the browser for its next frame, and
    paints it then: the draw list, `web.Encoded`'s bytes, made again only for the boxes laid out since, by WebGL2 in one
    draw call, and what changed in the semantics tree, `web.Patch`, in a hidden DOM, where a screen reader reads and
-   where a field is a real `<input>`: a frame costs what changed in it.
+   where a field is a real `<input>`: a frame costs what changed in it. The browser's focus given to an element of it
+   from outside the page, by a screen reader, a script or a program that drives the browser (WebDriver's Element Send
+   Keys, Ceti's `Type`), comes as an event too, `{Kind: "focus", Id}`: the page's focus goes to that widget, and what
+   is typed there goes into it.
 
 The two sides speak by `js.Call` of `std/js`, the page's code calling `ceres.js`, and by that one channel, `ceres.js`
 sending the events: the whole of what crosses is in the header of `web/ceres.js`.

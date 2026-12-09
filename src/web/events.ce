@@ -1,7 +1,8 @@
 (* Events: a back-end gives each one to Handle as {Kind: "mouse", Action: "down", "up", "move" or "wheel", X, Y,
    Amount}, {Kind: "key", Key, Ctrl, Shift, Alt}, {Kind: "text", Text} or {Kind: "resize", Width, Height}, the same on
    every platform; in a browser also {Kind: "told", Message}, what the glue of a widget tells it (a file dropped, an
-   upload's progress, a picture loaded). A move costs no frame unless the mouse drags or enters a widget that it lights. *)
+   upload's progress, a picture loaded), and {Kind: "focus", Id}, the browser's focus given to the element of a widget
+   from outside the page (a screen reader, a script, a program that drives the browser). A move costs no frame unless the mouse drags or enters a widget that it lights. *)
 use std/dict
 use std/list
 use std/math
@@ -19,6 +20,7 @@ defn Handle(e, ui)
   else if e.Kind == "nav" navigated(e.Path, ui)
   else if e.Kind == "told" and value.IsSome(ui.Kit) and value.IsSome(dict.Get("Told", ui.Kit)) ui.Kit.Told(e.Message, ui)
   else if e.Kind == "scrolled" scrolledBy(e, ui)
+  else if e.Kind == "focus" focusedFrom(e.Id, ui)
   else ui end
   Update(u)
 end
@@ -515,8 +517,21 @@ defn focusables(id, ui)
   if k == "narrow" and b.W == 0 or k == "side" and b.X < 0
     return []
   end
-  own = if k in ["input", "select", "button", "table", "tree", "tabs", "section", "nav", "chips"] or k == "control" and ui.Kit.Tabs(id, ui) [id] else [] end
+  own = if takesFocus(id, ui) [id] else [] end
   list.Concat(own, list.FlatMap(c -> focusables(c, ui), b.Kids))
+end
+
+defn takesFocus(id, ui)
+  (** Does the widget of the box id take the focus: a field, a button, a table... *)
+  k = ui.Boxes[id].Node.Kind
+  k in ["input", "select", "button", "table", "tree", "tabs", "section", "nav", "chips"] or k == "control" and ui.Kit.Tabs(id, ui)
+end
+
+defn focusedFrom(id, ui)
+  (** The browser's focus came to the element of the widget id from outside the page: a screen reader, a script, a
+      program that drives the browser (WebDriver's Element Send Keys, Ceti's Type). The page's focus goes to that
+      widget when it takes the focus, so that what is typed there goes into it; an id of no widget changes nothing. *)
+  if value.IsInt(id) and id in ui.Boxes and takesFocus(id, ui) focus(id, ui) else ui end
 end
 
 defn tabbed(back, ui)

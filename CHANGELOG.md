@@ -243,6 +243,9 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
 
 ### Fixes
 
+- In a browser, the focus that comes to a field of the hidden DOM from outside the page (a screen reader, a script, a
+  program that drives the browser, as WebDriver's Element Send Keys or Ceti's `Type`) moves the page's focus to that
+  field, as the event `{Kind: "focus", Id}`: what is typed there goes into it. Before, it went nowhere until a click.
 - The hidden DOM put a node that has a node above it with a width (the rows of a table, the items of a list) at its
   place in the window, inside the element of that node, so twice as far; it is now at its place from that node, as the
   tree places it. Rows that came above while scrolling up went at the end; an `aria-label` or an `aria-invalid` that
