@@ -215,7 +215,7 @@ v1.0.0 are experimental: the API may still change with what real apps teach.
   before and 2.6 to 2.8 now in Chrome, 6.3 to 6.5 and 3.2 to 3.3 in Firefox; a key typed, 2.3 to 3.2 and 0.8, 3.1 to 4.0
   and 0.7 to 0.8; on the invoices page, a notch 4.8 to 4.9 and 2.1 to 2.2, 3.6 to 3.9 and 2.0 to 2.1; in Centauri's
   admin over 100,005 clients, a notch p99 9.6 and 6.0 ms in Chrome, 9.4 and 8.0 in Firefox
-  ([Speed](docs/book/speed.md)).
+  ([Speed](https://github.com/www-celestial/ceres/blob/d428ab9c1eb6/docs/book/speed.md)).
 - The semantics tree goes to the hidden DOM a patch at a time: `web.Patch(page)` gives the nodes that came, moved or
   changed since the last patch and the lists of kids that changed, as JSON, `""` when nothing did. Each box keeps what
   was sent of it and when it was laid out, so the walk doesn't go into a box that wasn't laid out and didn't move; a
