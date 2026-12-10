@@ -1,0 +1,64 @@
+(* The test of the first chapter, docs/book/basics.md: each of its pages, as the chapter writes it, on the headless
+   back-end. *)
+use src/headless
+use src/web
+use std/text
+
+(* A page of the app at /, opened in a window of 400 by 100 pixels. *)
+opened(page) = headless.Open(web.App([web.Route("/", page)]), width = 400, height = 100)
+
+isPageShowsItsText() = text.Contains("text \"Hello, world\"", headless.Tree(opened(p -> web.Text("Hello, world"))))
+
+defn isClickCounts()
+  n = web.Signal(0)
+  counter = p -> web.Stack([
+    web.Button("Add one", () -> web.Set(n, web.Get(n) + 1)),
+    () -> web.Text("Clicked $(web.Get(n)) times"),
+  ])
+  page = headless.ClickOn("Add one", headless.ClickOn("Add one", opened(counter)))
+  web.Get(n) == 2 and text.Contains("text \"Clicked 2 times\"", headless.Tree(page))
+end
+
+defn isGreetedByName()
+  name = web.Signal("")
+  greet = p -> web.Stack([
+    web.Input(name, label = "Name"),
+    () -> web.Text(if web.Get(name) == "" "Type your name." else "Hello, $(web.Get(name))!" end),
+  ])
+  page = opened(greet)
+  before = headless.Tree(page)
+  page = headless.Type("Ana", headless.ClickOn("Name", page))
+  text.Contains("Type your name.", before) and web.Get(name) == "Ana" and text.Contains("text \"Hello, Ana!\"", headless.Tree(page))
+end
+
+clients = [{Id: 1, Name: "Atelier Brun", City: "Lyon"}, {Id: 2, Name: "Cave Lemoine", City: "Nice"}]
+
+defn isListFromData()
+  got = headless.Tree(opened(p -> web.Stack([web.Text("$(c.Name), $(c.City)") for c in clients])))
+  text.Contains("text \"Atelier Brun, Lyon\" at 12,12", got) and text.Contains("text \"Cave Lemoine, Nice\" at 12,41", got)
+end
+
+defn isEachFollowsRows()
+  rows = web.Signal(clients)
+  page = opened(p -> web.Each(rows, c -> c.Id, c -> web.Text(c.Name)))
+  web.Set(rows, [{Id: 3, Name: "Ferme Roux", City: "Brest"}, clients[1]])
+  got = headless.Tree(web.Update(page))
+  text.Contains("text \"Ferme Roux\" at 12,12", got) and text.Contains("text \"Atelier Brun\" at 12,41", got) and not text.Contains("Cave Lemoine", got)
+end
+
+defn isSpacerPushesRight()
+  form = p -> web.Stack([
+    web.Title("New client"),
+    web.Row([web.Text("Name"), web.Input(web.Signal(""), label = "Name", width = 200)], gap = 8),
+    web.Row([web.Spacer(), web.Button("Save", () -> missing)]),
+  ], gap = 12, pad = 8)
+  got = headless.Tree(headless.Open(web.App([web.Route("/", form)]), width = 400, height = 200))
+  text.Contains("textbox \"Name\" = \"\" at 56,62 200x26", got) and text.Contains("button \"Save\" at 336,100", got)
+end
+
+defn isLinkGoesToRoute()
+  home = p -> web.Stack([web.Title("Clients"), web.Link("Atelier Brun", "/clients/1")])
+  client = p -> web.Title("Client $(p.Params.id)")
+  page = headless.ClickOn("Atelier Brun", headless.Open(web.App([web.Route("/", home), web.Route("/clients/:id", client)]), width = 400, height = 100))
+  web.Path(page) == "/clients/1" and text.Contains("heading \"Client 1\"", headless.Tree(page))
+end

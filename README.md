@@ -65,6 +65,8 @@ the app pushes what changed in Cepheus, and the page shows it. You can write it 
 
 ## Learn more
 
+- [Basics](docs/book/basics.md): the simplest things one at a time, a page, a button, a field, a list, rows and
+  columns, a second page, the browser and the desktop, a test.
 - [The tutorial](docs/book/guide.md): a client list with a form, live from Cepheus, from the project to its test.
 - [Widgets](docs/book/widgets.md), [elements of a web app](docs/book/elements.md), [forms](docs/book/forms.md) and
   [live data](docs/book/live.md).
