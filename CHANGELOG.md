@@ -5,6 +5,15 @@
 The first release: a `[deps]` table at `v0.1.0`, as the README's Install says. Ceres needs Cesia 1.3. Versions below
 v1.0.0 are experimental: the API may still change with what real apps teach.
 
+Ceres draws the screens of a Cesia app: a page written once runs in a browser (WebAssembly), in a desktop window (SDL3)
+or headless in your tests.
+
+- Widgets for real apps: checkboxes, switches, sliders, a search box that searches as you type, a web app shell with
+  its side bar, and a desktop-style dock with tabbed panels.
+- Readable by everyone: every text colour of the dark and light looks reaches WCAG 2.2 AA contrast.
+- Routes at real paths, and pages that carry on through a dropped connection.
+- Tests that drive a page headless and check the contrast of each text it draws.
+
 ### Search
 
 - `web.SearchBox(search)`: a field that searches as one types, the ARIA Authoring Practices' editable combobox whose list
