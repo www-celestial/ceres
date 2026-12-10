@@ -68,11 +68,7 @@ d'écran peut cliquer.
 headless.Tree(one(web.Checkbox(web.Signal("mixed"), "All rows"))) -->
 ```
 
-## Face à HTML et à Flutter
-
-`<input type=checkbox>` est le même élément, et `indeterminate` son état mixte, que seul un script peut mettre ; un
-interrupteur est `<input type=checkbox switch>` dans Safari seulement, ailleurs une case à cocher stylée avec
-`role=switch`. Les `Checkbox` et `Switch` Material de Flutter sont les mêmes widgets, avec `tristate` pour l'état mixte.
+## Sources
 
 Ses touches et ses rôles sont ceux des modèles [Checkbox](https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/) et
 [Switch](https://www.w3.org/WAI/ARIA/apg/patterns/switch/) des ARIA Authoring Practices, et il se comporte comme le

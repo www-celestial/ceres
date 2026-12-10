@@ -19,9 +19,9 @@ one(w) = headless.Open(web.App([web.Route("/", _ -> w)]), width = 600, height = 
 
 ## Signals
 
-A *signal* is a value that changes, as in SolidJS: `web.Signal(v)` makes one, `web.Get(s)` reads it, `web.Set(s, v)`
-changes it. A function given where a widget goes is a *live part*: the runtime runs it once, notes the signals it read,
-and runs it again, it alone, when one of them changes. Nothing else of the page is looked at again, and nothing runs at
+A *signal* is a value that changes: `web.Signal(v)` makes one, `web.Get(s)` reads it, `web.Set(s, v)` changes it. A
+function given where a widget goes is a *live part*: the runtime runs it once, notes the signals it read, and runs it
+again, it alone, when one of them changes. Nothing else of the page is looked at again, and nothing runs at
 all while nothing changes: there is no virtual DOM to compare.
 
 ![A page of three widgets: a title, a live part that shows n, and a button. At its first run the live part reads the signal n, which notes it; a click on the button calls web.Set(n, 2), and the live part runs again, it alone, while the title and the button are not looked at again.](images/widgets-signals.svg)
@@ -218,10 +218,9 @@ goes to is a new entry of the browser's history, so Back and Forward bring the p
 or sent to someone opens on its route; a link pressed with Ctrl (Cmd on a Mac) or the middle button opens in a new tab,
 and its element of the hidden DOM is a real `<a href>`, which a screen reader announces as a link and follows in the
 page. A page whose canvas says `data-base`, its path in the site (`""` at the root, `"/admin"` under it), has its
-routes as the paths of the address, with the History API, as React Router's `BrowserRouter` does: `/invoices/42`,
-no `#`, the address a search engine and a shared link read. The server then gives the page for each path under the base
-that names no file, as a server of single-page apps does (Netlify's `/* /index.html 200`, Vite's fallback); Centauri's
-fronts do it. An address of before, `/admin#/users`, becomes `/admin/users`.
+routes as the paths of the address, with the History API: `/invoices/42`, no `#`, the address a search engine and a
+shared link read. The server then gives the page for each path under the base that names no file; Centauri's fronts do
+it. An address of before, `/admin#/users`, becomes `/admin/users`.
 
 ```html
 <div id="page"><canvas data-base=""></canvas></div>

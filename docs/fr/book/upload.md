@@ -54,11 +54,7 @@ La zone est un `group` nommé par ses mots, son bouton un `button` avec `aria-ha
 `progressbar` nommé par son nom et sa taille, sa valeur ce qui a été envoyé ("45 %", "Sent", "Failed: HTTP 413"), et un
 `button` nommé par ce qu'il fait et le nom du fichier, "Stop a.pdf".
 
-## Face à HTML et à Flutter
-
-`<input type=file>` choisit ; la page écrit le reste, le dépôt, les barres, la reprise, ou prend une bibliothèque (Uppy,
-avec tus pour la reprise). Le web de Flutter n'a pas de widget d'envoi : un package choisit les fichiers
-(`file_picker`), et l'application les envoie.
+## Sources
 
 Sa zone ouvre la boîte de dialogue du système sur un clic, Entrée ou Espace comme le fait la zone de
 [react-dropzone](https://github.com/react-dropzone/react-dropzone) (MIT) ; sa liste, ses barres, son arrêt et sa reprise

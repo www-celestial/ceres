@@ -27,10 +27,7 @@ headless.Tree(page) -->
 The tip is the description of its widget (`aria-describedby`): the screen reader says "Save, button, Save the file
 (Ctrl+S)". While it shows, it is a node `tooltip` too.
 
-## Beside HTML and Flutter
-
-`title=""` shows the browser's own tip after a pause, never from the keyboard, never on a phone, and a screen reader
-reads it or not. Flutter's `Tooltip` is this one, a long press showing it on a phone.
+## Sources
 
 Its keys and its roles are those of the ARIA Authoring Practices' [Tooltip](https://www.w3.org/WAI/ARIA/apg/patterns/tooltip/) pattern, and its
 times those of the Tooltip of [Radix UI](https://www.radix-ui.com/primitives) (MIT): 700 ms of rest, none within 300 ms of another tip; it shows at once with

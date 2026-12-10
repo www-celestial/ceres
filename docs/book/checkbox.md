@@ -66,11 +66,7 @@ says that it is greyed out. In a browser, each is an element of the hidden DOM t
 headless.Tree(one(web.Checkbox(web.Signal("mixed"), "All rows"))) -->
 ```
 
-## Beside HTML and Flutter
-
-`<input type=checkbox>` is the same element, and `indeterminate` its mixed state, which only a script can set; a
-switch is `<input type=checkbox switch>` in Safari alone, a styled checkbox with `role=switch` elsewhere. Flutter's
-Material `Checkbox` and `Switch` are the same widgets, with `tristate` for the mixed state.
+## Sources
 
 Its keys and its roles are those of the ARIA Authoring Practices' [Checkbox](https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/) and
 [Switch](https://www.w3.org/WAI/ARIA/apg/patterns/switch/) patterns, and it behaves as the Checkbox and the Switch of [Radix UI](https://www.radix-ui.com/primitives) (MIT): Enter never checks a

@@ -88,18 +88,12 @@ résultat actif est `aria-selected` et l'`aria-activedescendant` du champ, qu'un
 bouge. Un `status`, poli, dit combien de résultats sont venus, *2 results*, *No results*, ou *Search failed* et pourquoi :
 un lecteur d'écran entend le compte sans quitter le champ.
 
-## Face à HTML et à Flutter
-
-L'`<input list>` de HTML avec un `<datalist>` propose des valeurs, mais le navigateur les filtre lui-même, parmi les mots
-donnés dans la page : il ne peut ni attendre un serveur, ni classer, ni montrer une ligne de texte, ni marquer les mots
-trouvés, et chaque navigateur dessine sa liste à sa façon. Un champ de recherche du web est un script, comme le sont
-[DocSearch](https://github.com/algolia/docsearch) et [InstantSearch](https://github.com/algolia/instantsearch) d'Algolia
-(MIT). `SearchAnchor` et `Autocomplete` de Flutter sont le même champ et la même liste, dessinés par Flutter.
+## Sources
 
 Ses touches et ses rôles sont ceux de
 l'[Editable Combobox With List Autocomplete](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-autocomplete-list/)
-des ARIA Authoring Practices. Il se comporte comme DocSearch : le texte demandé une fois la frappe reposée, les derniers
-résultats gardés pendant que viennent les suivants, les mots trouvés en gras comme les donne la mise en évidence de la
-recherche (le highlight d'Elasticsearch, le `SearchHeadline` de Django) ; et comme les combobox de
+des ARIA Authoring Practices. Il se comporte comme [DocSearch](https://github.com/algolia/docsearch) d'Algolia (MIT) : le texte demandé une fois la
+frappe reposée, les derniers résultats gardés pendant que viennent les suivants, les mots trouvés en gras comme les donne
+la mise en évidence de la recherche ; et comme les combobox de
 [Radix UI](https://www.radix-ui.com/primitives) et de [Headless UI](https://headlessui.com) (MIT) : la souris rend actif
 le résultat qu'elle survole.

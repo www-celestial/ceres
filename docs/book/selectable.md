@@ -27,10 +27,7 @@ In a browser, the copy goes to the system's clipboard; on the headless back-end,
 
 ![Invoice 1017, Atelier Brun, due on 13 December and Total 1,240.00 €, a part of them chosen by a drag, lit in the accent's color.](images/elements-selectable-dark.png)
 
-## Beside HTML and Flutter
+## Sources
 
-Every text of HTML is chosen by the browser, its handles on a phone included. Flutter draws its texts as Ceres does and
-gives them back the same way: `SelectionArea` around them.
-
-It does what Flutter's `SelectionArea` (BSD-3-Clause) does: a drag, a double click for a word, a triple
-click for a line, Shift with a press or with the arrows to stretch the choice, Ctrl+A and Ctrl+C.
+Its gestures are those of Flutter's `SelectionArea` (BSD-3-Clause): a drag, a double click for a word, a triple click
+for a line, Shift with a press or with the arrows to stretch the choice, Ctrl+A and Ctrl+C.

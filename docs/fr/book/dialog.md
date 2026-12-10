@@ -47,11 +47,7 @@ Le champ a pris le focus à l'ouverture de la boîte, son curseur à la fin de s
 Un nœud `dialog` (`alertdialog` avec `alert`) avec `aria-modal`, nommé par son titre ; la page en dessous sort de
 l'arbre tant qu'elle est ouverte, comme le fait `inert` en HTML.
 
-## Face à HTML et à Flutter
-
-`<dialog>` avec `showModal()` fait la même chose : la page inerte, Échap, le focus à l'intérieur ; son focus ne revient
-que dans les navigateurs les plus récents, et un appui à l'extérieur ne la ferme qu'avec un script. Le `showDialog` de
-Flutter avec un `AlertDialog` est le même widget.
+## Sources
 
 Ses touches et ses rôles sont ceux du modèle [Dialog (Modal)](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
 des ARIA Authoring Practices, et elle se comporte comme le Dialog de [Radix UI](https://www.radix-ui.com/primitives)

@@ -63,10 +63,7 @@ plage en est deux, nommés par son libellé suivi de "minimum" et de "maximum".
 headless.Tree(one(web.Range(web.Signal(20), web.Signal(80), label = "Price"))) -->
 ```
 
-## Face à HTML et à Flutter
-
-`<input type=range>` a une seule poignée ; deux poignées demandent deux inputs posés l'un sur l'autre, et les touches de
-chacun restent les siennes. Les `Slider` et `RangeSlider` Material de Flutter sont ces deux widgets.
+## Sources
 
 Ses touches et ses rôles sont ceux des modèles [Slider](https://www.w3.org/WAI/ARIA/apg/patterns/slider/) et
 [Slider (Multi-Thumb)](https://www.w3.org/WAI/ARIA/apg/patterns/slider-multithumb/) des ARIA Authoring Practices, et il

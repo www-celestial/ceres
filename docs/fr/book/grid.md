@@ -58,11 +58,7 @@ Un nœud `grid` avec `aria-multiselectable`, `aria-rowcount` (toutes ses lignes 
 `row` pour chaque ligne visible avec son `aria-rowindex` et son `aria-selected`, un `gridcell` pour chaque cellule ; les
 titres sont des `columnheader`. Le lecteur d'écran dit « Row 2, ligne 3 sur 100 001, sélectionnée ».
 
-## Face à HTML et à Flutter
-
-`<table>` montre des lignes, sans touches, sans choix ni tri : une grille en HTML est une bibliothèque (AG Grid, la
-grille de MUI), qui ne dessine elle aussi que les lignes visibles. Le `DataTable` de Flutter met en page chaque ligne ;
-une grille de beaucoup de lignes y est aussi un package (`two_dimensional_scrollables`, `pluto_grid`).
+## Sources
 
 Ses touches et ses rôles sont ceux de la grille de données du modèle
 [Grid](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) des ARIA Authoring Practices, et elle se comporte comme

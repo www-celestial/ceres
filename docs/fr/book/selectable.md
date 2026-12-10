@@ -29,10 +29,7 @@ Dans un navigateur, la copie va au presse-papiers du système ; sur le back-end 
 
 ![Invoice 1017, Atelier Brun, due on 13 December et Total 1,240.00 €, une partie sélectionnée par un glissement, surlignée de la couleur d'accent.](../../book/images/elements-selectable-dark.png)
 
-## Face à HTML et à Flutter
+## Sources
 
-Tout texte de HTML est sélectionné par le navigateur, ses poignées sur un téléphone comprises. Flutter dessine ses
-textes comme le fait Ceres et leur rend cet usage de la même façon : `SelectionArea` autour d'eux.
-
-Il fait ce que fait le `SelectionArea` de Flutter (BSD-3-Clause) : un glissement, un double clic pour un mot, un triple
-clic pour une ligne, Maj avec un appui ou avec les flèches pour étendre la sélection, Ctrl+A et Ctrl+C.
+Ses gestes sont ceux du `SelectionArea` de Flutter (BSD-3-Clause) : un glissement, un double clic pour un mot, un triple clic
+pour une ligne, Maj avec un appui ou avec les flèches pour étendre la sélection, Ctrl+A et Ctrl+C.

@@ -32,10 +32,7 @@ still.
 A node `progressbar` with `aria-valuenow`, `aria-valuemin`, `aria-valuemax` and `aria-valuetext`; without a value,
 none of them, which a screen reader says as busy. A spinner is a `progressbar` named by its label.
 
-## Beside HTML and Flutter
-
-`<progress value max>` is the bar, and `<progress>` without a value the moving one; a spinner is a picture with
-`role=progressbar`. Flutter's `LinearProgressIndicator` and `CircularProgressIndicator` are the same.
+## Sources
 
 Its role is WAI-ARIA's `progressbar`, and it behaves as the Progress of [Radix UI](https://www.radix-ui.com/primitives) (MIT): no `aria-valuenow`
 while the task can't tell how far it is.

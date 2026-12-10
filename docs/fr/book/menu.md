@@ -56,11 +56,7 @@ La souris ouvre un sous-menu en se posant sur son élément, et le menu reste ou
 Le bouton est un `button` avec `aria-haspopup` et `aria-expanded` ; le menu un `menu`, ses éléments des `menuitem`, un
 `menuitemcheckbox` avec `aria-checked` pour un élément coché, l'élément d'un sous-menu avec `aria-haspopup`.
 
-## Face à HTML et à Flutter
-
-HTML n'a pas de menu : `<select>` choisit une valeur, et l'attribut `popover` montre une boîte mais laisse les touches à
-un script. Chaque application écrit ses menus, ou prend ceux d'une bibliothèque. Le `MenuAnchor` Material de Flutter
-avec `MenuItemButton` et `SubmenuButton` est ce menu.
+## Sources
 
 Ses touches et ses rôles sont ceux des modèles [Menu Button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) et
 [Menu and Menubar](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/) des ARIA Authoring Practices, et il se comporte

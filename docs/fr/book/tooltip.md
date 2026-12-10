@@ -28,10 +28,7 @@ headless.Tree(page) -->
 L'infobulle est la description de son widget (`aria-describedby`) : le lecteur d'écran dit « Save, bouton, Save the file
 (Ctrl+S) ». Tant qu'elle s'affiche, c'est aussi un nœud `tooltip`.
 
-## Face à HTML et à Flutter
-
-`title=""` montre l'infobulle propre au navigateur après une pause, jamais depuis le clavier, jamais sur un téléphone,
-et un lecteur d'écran la lit ou non. Le `Tooltip` de Flutter est celle-ci, un appui long la montrant sur un téléphone.
+## Sources
 
 Ses touches et ses rôles sont ceux du modèle [Tooltip](https://www.w3.org/WAI/ARIA/apg/patterns/tooltip/) des ARIA
 Authoring Practices, et ses délais ceux du Tooltip de [Radix UI](https://www.radix-ui.com/primitives) (MIT) : 700 ms de

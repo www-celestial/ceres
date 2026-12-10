@@ -55,10 +55,7 @@ dessine ce que tient l'élément, et l'élément suit ce que la page change.
 
 Un nœud `textbox` avec `aria-multiline`, nommé par `label`, sa valeur le texte, sa sélection celle de l'élément.
 
-## Face à HTML et à Flutter
-
-`<textarea>` est le même champ, avec l'apparence propre au navigateur ; sa hauteur ne suit pas son texte sans script. Le
-`TextField` de Flutter avec `maxLines` est le même, son IME passant par la saisie du navigateur comme ici.
+## Sources
 
 Elle s'édite par-dessus son propre dessin comme l'éditeur de VS Code,
 [Monaco](https://github.com/microsoft/monaco-editor) (MIT) : un `<textarea>` caché prend la frappe et la composition

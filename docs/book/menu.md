@@ -56,11 +56,7 @@ The mouse opens a submenu by resting on its item, and the menu stays open while 
 The button is a `button` with `aria-haspopup` and `aria-expanded`; the menu a `menu`, its items `menuitem`,
 `menuitemcheckbox` with `aria-checked` for a checked one, a submenu's item with `aria-haspopup`.
 
-## Beside HTML and Flutter
-
-HTML has no menu: `<select>` chooses a value, and the `popover` attribute shows a box but leaves the keys to a script.
-Each app writes its menus, or takes a library's. Flutter's Material `MenuAnchor` with `MenuItemButton` and
-`SubmenuButton` is this menu.
+## Sources
 
 Its keys and its roles are those of the ARIA Authoring Practices' [Menu Button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) and
 [Menu and Menubar](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/) patterns, and it behaves as the DropdownMenu and the ContextMenu of [Radix UI](https://www.radix-ui.com/primitives) (MIT):

@@ -45,11 +45,7 @@ The field took the focus as the dialog opened, its caret at the end of its text;
 A node `dialog` (`alertdialog` with `alert`) with `aria-modal`, named by its title; the page under it is out of the
 tree while it is open, as `inert` makes it in HTML.
 
-## Beside HTML and Flutter
-
-`<dialog>` with `showModal()` does the same: the page inert, Escape, the focus inside; its focus comes back only in the
-newest browsers, and a press outside closes it only with a script. Flutter's `showDialog` with an `AlertDialog` is the
-same widget.
+## Sources
 
 Its keys and its roles are those of the ARIA Authoring Practices' [Dialog (Modal)](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
 pattern, and it behaves as the Dialog of [Radix UI](https://www.radix-ui.com/primitives) (MIT): the focus goes to the first widget of its content as it opens

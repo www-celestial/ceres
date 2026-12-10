@@ -51,10 +51,7 @@ screen reader says "Size M, radio button, checked, 2 of 3".
 headless.Tree(one(web.RadioGroup(web.Signal("M"), ["S", "M", "L"], o -> o, o -> "Size $o", name = "Size"))) -->
 ```
 
-## Beside HTML and Flutter
-
-`<input type=radio name=size>` in a `<fieldset>` does the same, and the browser moves the choice with the arrows.
-Flutter's Material `Radio` and `RadioListTile`, in a `RadioGroup` that holds the value as `v` does here, are the same.
+## Sources
 
 Its keys and its roles are those of the ARIA Authoring Practices' [Radio Group](https://www.w3.org/WAI/ARIA/apg/patterns/radio/) pattern, and it
 behaves as the RadioGroup of [Radix UI](https://www.radix-ui.com/primitives) (MIT): the arrows move the choice and go around the ends, and Tab enters the group

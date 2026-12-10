@@ -33,10 +33,7 @@ Un nœud `progressbar` avec `aria-valuenow`, `aria-valuemin`, `aria-valuemax` et
 d'eux, ce qu'un lecteur d'écran annonce comme une attente. Un indicateur d'activité est un `progressbar` nommé par son
 libellé.
 
-## Face à HTML et à Flutter
-
-`<progress value max>` est la barre, et `<progress>` sans valeur celle qui bouge ; un indicateur d'activité est une
-image avec `role=progressbar`. Les `LinearProgressIndicator` et `CircularProgressIndicator` de Flutter sont les mêmes.
+## Sources
 
 Son rôle est le `progressbar` de WAI-ARIA, et elle se comporte comme le Progress de
 [Radix UI](https://www.radix-ui.com/primitives) (MIT) : pas d'`aria-valuenow` tant que la tâche ne peut pas dire où elle

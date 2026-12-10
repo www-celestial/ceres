@@ -42,11 +42,7 @@ quand elle arrive.
 
 Un nœud `img` nommé par `alt` ; une image dont l'`alt` est `""` n'est pas un nœud du tout, comme `<img alt="">`.
 
-## Face à HTML et à Flutter
-
-`<img srcset sizes loading=lazy decoding=async>` fait tout cela sauf l'aperçu, que la page dessine elle-même
-(l'ImageScript de Centauri le fait). Le `Image.network` de Flutter charge une adresse, la décode dans son propre code,
-et laisse la taille et l'aperçu à l'application.
+## Sources
 
 Ses sources sont choisies comme celles de `<picture>`, `srcset` et `loading=lazy` en HTML ; son aperçu est
-[BlurHash](https://blurha.sh) (Wolt, MIT), comme le montre l'`Image` de Next.js avec `placeholder="blur"`.
+[BlurHash](https://blurha.sh) (Wolt, MIT).

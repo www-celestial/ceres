@@ -2,25 +2,24 @@
 
 The elements that a web app takes from HTML, each drawn by Ceres and complete on every platform: from the mouse, the
 keyboard, a finger and a screen reader, in the dark and the light theme, on a phone and on a desktop. Each has its own
-page, with a page that uses it, the keys it takes, what a screen reader hears, and how it stands beside the element of
-HTML and Flutter's Material widget.
+page, with a page that uses it, the keys it takes and what a screen reader hears.
 
-| Element | Ceres | HTML | Page |
-|---|---|---|---|
-| a box to check | `web.Checkbox` | `<input type=checkbox>` | [Checkbox and Switch](checkbox.md) |
-| a switch | `web.Switch` | `<input type=checkbox switch>` (Safari only) | [Checkbox and Switch](checkbox.md) |
-| one choice among a few | `web.RadioGroup` | `<input type=radio>` | [RadioGroup](radio.md) |
-| a value, a range | `web.Slider`, `web.Range` | `<input type=range>` (one thumb) | [Slider and Range](slider.md) |
-| how far a task is | `web.Progress`, `web.Spinner` | `<progress>` | [Progress and Spinner](progress.md) |
-| text of many lines | `web.TextArea` | `<textarea>` | [TextArea](textarea.md) |
-| a dialog | `web.Dialog` | `<dialog>` | [Dialog](dialog.md) |
-| a menu, a context menu | `web.Menu`, `web.ContextMenu` | none (`<select>` is not one) | [Menu and ContextMenu](menu.md) |
-| a tip | `web.Tooltip` | `title=""` | [Tooltip](tooltip.md) |
-| a data grid | `web.Grid` | `<table>`, no keys | [Grid](grid.md) |
-| files sent | `web.Upload` | `<input type=file>` | [Upload](upload.md) |
-| a picture | `web.Image` | `<img srcset loading=lazy>` | [Image](image.md) |
-| text to copy | `web.Selectable` | any text | [Selectable](selectable.md) |
-| a search as one types | `web.SearchBox` | `<input list>` with a `<datalist>` | [SearchBox](searchbox.md) |
+| Element | Ceres | Page |
+|---|---|---|
+| a box to check | `web.Checkbox` | [Checkbox and Switch](checkbox.md) |
+| a switch | `web.Switch` | [Checkbox and Switch](checkbox.md) |
+| one choice among a few | `web.RadioGroup` | [RadioGroup](radio.md) |
+| a value, a range | `web.Slider`, `web.Range` | [Slider and Range](slider.md) |
+| how far a task is | `web.Progress`, `web.Spinner` | [Progress and Spinner](progress.md) |
+| text of many lines | `web.TextArea` | [TextArea](textarea.md) |
+| a dialog | `web.Dialog` | [Dialog](dialog.md) |
+| a menu, a context menu | `web.Menu`, `web.ContextMenu` | [Menu and ContextMenu](menu.md) |
+| a tip | `web.Tooltip` | [Tooltip](tooltip.md) |
+| a data grid | `web.Grid` | [Grid](grid.md) |
+| files sent | `web.Upload` | [Upload](upload.md) |
+| a picture | `web.Image` | [Image](image.md) |
+| text to copy | `web.Selectable` | [Selectable](selectable.md) |
+| a search as one types | `web.SearchBox` | [SearchBox](searchbox.md) |
 
 ## What each one does
 
@@ -113,15 +112,3 @@ Each element in Chrome, dark and light, as `tools/docshots.sh` takes them, on th
 | Image | ![A picture of blurred colors, 240 pixels wide, beside the same picture cut to a square of 120 with rounded corners.](images/elements-image-dark.png) | ![The same pictures on the light theme.](images/elements-image-light.png) |
 | Selectable | ![Invoice 1017, Atelier Brun, due on 13 December and Total 1,240.00 €, a part of them chosen by a drag, lit in the accent's color.](images/elements-selectable-dark.png) | ![The same texts in the light theme.](images/elements-selectable-light.png) |
 | SearchBox | ![The field holding brun, and under it four invoices found, the second lit, each with a line of its text whose word Brun is in bold; under them, 4 of 11.](images/elements-searchbox-dark.png) | ![The same search in the light theme.](images/elements-searchbox-light.png) |
-
-## Beside HTML and Flutter
-
-HTML gives most of these elements for nothing, and a screen reader knows them well: Ceres must do as well before it
-does more. Where it does more, it is because HTML leaves it to each app: a menu, a data grid of many rows, a range of
-two thumbs, a dialog's focus that comes back, an upload that resumes after a cut. Flutter's Material widgets do all of
-this on every platform, drawn by Flutter, as Ceres does; on the web Flutter gives its semantics tree to the browser
-behind a button, *Enable accessibility*, which a screen reader must press first, while Ceres keeps its hidden DOM from
-the first frame.
-
-Each page says what each costs: the bytes of its module and the time of its frame, beside the element of HTML on the
-same machine, measured with Chrome's traces.

@@ -58,11 +58,7 @@ A node `grid` with `aria-multiselectable`, `aria-rowcount` (all its rows and its
 for each row in sight with its `aria-rowindex` and `aria-selected`, a `gridcell` for each cell; the titles are
 `columnheader`. The screen reader says "Row 2, row 3 of 100,001, selected".
 
-## Beside HTML and Flutter
-
-`<table>` shows rows, without keys, choice or sorting: a grid of HTML is a library (AG Grid, the grid of MUI), which
-also draws only the rows in sight. Flutter's `DataTable` lays out every row; a grid of many rows is a package there
-too (`two_dimensional_scrollables`, `pluto_grid`).
+## Sources
 
 Its keys and its roles are those of the data grid of the ARIA Authoring Practices' [Grid](https://www.w3.org/WAI/ARIA/apg/patterns/grid/)
 pattern, and it behaves as [Glide Data Grid](https://github.com/glideapps/glide-data-grid) (MIT), a grid drawn on a

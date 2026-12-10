@@ -41,11 +41,7 @@ Its box is 160 by 120, the picture's own 4:3, before a byte of it came: the page
 
 A node `img` named by `alt`; a picture whose `alt` is `""` is no node at all, as `<img alt="">`.
 
-## Beside HTML and Flutter
-
-`<img srcset sizes loading=lazy decoding=async>` does all of this but the placeholder, which a page draws itself
-(Centauri's ImageScript does). Flutter's `Image.network` loads one address, decodes it in its own code, and leaves the
-size and the placeholder to the app.
+## Sources
 
 Its sources are chosen as those of HTML's `<picture>`, `srcset` and `loading=lazy`; its placeholder is
-[BlurHash](https://blurha.sh) (Wolt, MIT), as Next.js's `Image` shows it with `placeholder="blur"`.
+[BlurHash](https://blurha.sh) (Wolt, MIT).

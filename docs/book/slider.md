@@ -63,10 +63,7 @@ range is two of them, named by its label and "minimum", "maximum".
 headless.Tree(one(web.Range(web.Signal(20), web.Signal(80), label = "Price"))) -->
 ```
 
-## Beside HTML and Flutter
-
-`<input type=range>` has one thumb; two thumbs need two inputs laid over each other, and the keys of each stay its own.
-Flutter's Material `Slider` and `RangeSlider` are these two widgets.
+## Sources
 
 Its keys and its roles are those of the ARIA Authoring Practices' [Slider](https://www.w3.org/WAI/ARIA/apg/patterns/slider/) and
 [Slider (Multi-Thumb)](https://www.w3.org/WAI/ARIA/apg/patterns/slider-multithumb/) patterns, and it behaves as the Slider of [Radix UI](https://www.radix-ui.com/primitives) (MIT): Shift with an

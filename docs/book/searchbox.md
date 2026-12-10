@@ -85,17 +85,11 @@ of text as its description, with its place in the list (`aria-posinset`, `aria-s
 polite, says how many hits came, *2 results*, *No results*, or *Search failed* and why: a screen reader hears the count
 without leaving the field.
 
-## Beside HTML and Flutter
-
-HTML's `<input list>` with a `<datalist>` suggests values, but the browser filters them itself, from the words given in
-the page: it can't wait for a server, rank, show a line of text or mark the words found, and each browser draws its
-list its own way. A search box of the web is a script, as Algolia's
-[DocSearch](https://github.com/algolia/docsearch) and [InstantSearch](https://github.com/algolia/instantsearch) (MIT)
-are. Flutter's `SearchAnchor` and `Autocomplete` are the same field and list, drawn by Flutter.
+## Sources
 
 Its keys and its roles are those of the ARIA Authoring Practices'
 [Editable Combobox With List Autocomplete](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-autocomplete-list/).
-It behaves as DocSearch does: the text asked once typing rests, the last hits kept while the next come, the words found
-in bold as the search's highlight gives them (Elasticsearch's highlight, Django's `SearchHeadline`); and as the
+It behaves as Algolia's [DocSearch](https://github.com/algolia/docsearch) (MIT) does: the text asked once typing rests,
+the last hits kept while the next come, the words found in bold as the search's highlight gives them; and as the
 comboboxes of [Radix UI](https://www.radix-ui.com/primitives) and [Headless UI](https://headlessui.com) (MIT): the mouse
 makes the hit under it active.

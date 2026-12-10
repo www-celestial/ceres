@@ -2,25 +2,24 @@
 
 Les éléments qu'une application web prend à HTML, chacun dessiné par Ceres et complet sur chaque plateforme : à la
 souris, au clavier, au doigt et au lecteur d'écran, dans le thème sombre et le thème clair, sur un téléphone et sur un
-ordinateur. Chacun a sa page, avec une page qui s'en sert, les touches qu'il prend, ce qu'entend un lecteur d'écran, et
-la façon dont il se compare à l'élément de HTML et au widget Material de Flutter.
+ordinateur. Chacun a sa page, avec une page qui s'en sert, les touches qu'il prend et ce qu'entend un lecteur d'écran.
 
-| Élément | Ceres | HTML | Page |
-|---|---|---|---|
-| une case à cocher | `web.Checkbox` | `<input type=checkbox>` | [Case à cocher et interrupteur](checkbox.md) |
-| un interrupteur | `web.Switch` | `<input type=checkbox switch>` (Safari seulement) | [Case à cocher et interrupteur](checkbox.md) |
-| un choix parmi quelques-uns | `web.RadioGroup` | `<input type=radio>` | [Groupe de boutons radio](radio.md) |
-| une valeur, une plage | `web.Slider`, `web.Range` | `<input type=range>` (une seule poignée) | [Curseur et plage](slider.md) |
-| l'avancement d'une tâche | `web.Progress`, `web.Spinner` | `<progress>` | [Barre de progression et indicateur d'activité](progress.md) |
-| un texte de plusieurs lignes | `web.TextArea` | `<textarea>` | [Zone de texte](textarea.md) |
-| une boîte de dialogue | `web.Dialog` | `<dialog>` | [Boîte de dialogue](dialog.md) |
-| un menu, un menu contextuel | `web.Menu`, `web.ContextMenu` | aucun (`<select>` n'en est pas un) | [Menu et menu contextuel](menu.md) |
-| une infobulle | `web.Tooltip` | `title=""` | [Infobulle](tooltip.md) |
-| une grille de données | `web.Grid` | `<table>`, sans touches | [Grille](grid.md) |
-| des fichiers envoyés | `web.Upload` | `<input type=file>` | [Envoi de fichiers](upload.md) |
-| une image | `web.Image` | `<img srcset loading=lazy>` | [Image](image.md) |
-| un texte à copier | `web.Selectable` | tout texte | [Texte sélectionnable](selectable.md) |
-| une recherche pendant qu'on tape | `web.SearchBox` | `<input list>` avec un `<datalist>` | [Champ de recherche](searchbox.md) |
+| Élément | Ceres | Page |
+|---|---|---|
+| une case à cocher | `web.Checkbox` | [Case à cocher et interrupteur](checkbox.md) |
+| un interrupteur | `web.Switch` | [Case à cocher et interrupteur](checkbox.md) |
+| un choix parmi quelques-uns | `web.RadioGroup` | [Groupe de boutons radio](radio.md) |
+| une valeur, une plage | `web.Slider`, `web.Range` | [Curseur et plage](slider.md) |
+| l'avancement d'une tâche | `web.Progress`, `web.Spinner` | [Barre de progression et indicateur d'activité](progress.md) |
+| un texte de plusieurs lignes | `web.TextArea` | [Zone de texte](textarea.md) |
+| une boîte de dialogue | `web.Dialog` | [Boîte de dialogue](dialog.md) |
+| un menu, un menu contextuel | `web.Menu`, `web.ContextMenu` | [Menu et menu contextuel](menu.md) |
+| une infobulle | `web.Tooltip` | [Infobulle](tooltip.md) |
+| une grille de données | `web.Grid` | [Grille](grid.md) |
+| des fichiers envoyés | `web.Upload` | [Envoi de fichiers](upload.md) |
+| une image | `web.Image` | [Image](image.md) |
+| un texte à copier | `web.Selectable` | [Texte sélectionnable](selectable.md) |
+| une recherche pendant qu'on tape | `web.SearchBox` | [Champ de recherche](searchbox.md) |
 
 ## Ce que fait chacun
 
@@ -118,15 +117,3 @@ Chaque élément dans Chrome, sombre et clair, tel que les prend `tools/docshots
 | Image | ![Une image aux couleurs floues, de 240 pixels de large, à côté de la même image coupée en un carré de 120 aux coins arrondis.](../../book/images/elements-image-dark.png) | ![Les mêmes images dans le thème clair.](../../book/images/elements-image-light.png) |
 | Texte sélectionnable | ![Invoice 1017, Atelier Brun, due on 13 December et Total 1,240.00 €, une partie sélectionnée par un glissement, surlignée de la couleur d'accent.](../../book/images/elements-selectable-dark.png) | ![Les mêmes textes dans le thème clair.](../../book/images/elements-selectable-light.png) |
 | Champ de recherche | ![Le champ qui contient brun, et sous lui quatre factures trouvées, la deuxième éclairée, chacune avec une ligne de son texte dont le mot Brun est en gras ; sous elles, 4 of 11.](../../book/images/elements-searchbox-dark.png) | ![La même recherche dans le thème clair.](../../book/images/elements-searchbox-light.png) |
-
-## Face à HTML et à Flutter
-
-HTML donne la plupart de ces éléments pour rien, et un lecteur d'écran les connaît bien : Ceres doit faire aussi bien
-avant de faire plus. Là où il fait plus, c'est que HTML le laisse à chaque application : un menu, une grille de données
-de beaucoup de lignes, une plage à deux poignées, le focus d'une boîte de dialogue qui revient, un envoi qui reprend
-après une coupure. Les widgets Material de Flutter font tout cela sur chaque plateforme, dessinés par Flutter, comme le
-fait Ceres ; sur le web, Flutter donne son arbre sémantique au navigateur derrière un bouton, *Enable accessibility*,
-sur lequel un lecteur d'écran doit d'abord appuyer, alors que Ceres tient son DOM caché dès la première frame.
-
-Chaque page dit ce que coûte chacun : les octets de son module et le temps de sa frame, à côté de l'élément de HTML sur
-la même machine, mesurés avec les traces de Chrome.
