@@ -4,6 +4,11 @@
 
 ### Conversations
 
+- `web.Text` of runs, for a message's body: a list, each run a text or `{Text, Font, Strike, Color}`, its words in bold,
+  italics, struck, in code or in a color of their own. It breaks between words across its runs, never inside a word
+  that spans two, each part in its run's face, and a screen reader reads it as one text. `"italic"`, a new face on every
+  back-end: the browser's, Adwaita Sans Italic in a window of SDL3 (SIL Open Font License), the headless measure's. A
+  plain text is drawn as before. Its page in the book, in English and French.
 - `web.Chat(rows, key, item)`: a list anchored at its end, for a conversation's messages. It opens at the first row not
   read (`start`) or at its end, stays at its end as rows come, and keeps the row at its top where it is when rows come
   below or older ones are added above; a button tells how many came below (`say`). `older()` is called at its top to

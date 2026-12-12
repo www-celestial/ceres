@@ -17,7 +17,8 @@ application web sur le web, comme des panneaux ancrés dans une fenêtre.
 1. [Les bases](basics.md) : les choses les plus simples une à une : une page, un bouton, un champ, une liste, des
    lignes et des colonnes, une deuxième page, la même page dans un navigateur et dans une fenêtre, un test.
 2. [Une liste de clients avec un formulaire, en direct depuis Cepheus](guide.md) : le tutoriel, du projet à son test.
-3. [Widgets](widgets.md) : les signaux et les parties vivantes, puis chaque widget avec une page qui s'en sert.
+3. [Widgets](widgets.md) : les signaux et les parties vivantes, puis chaque widget avec une page qui s'en sert ; et
+   [un texte en segments](text.md), le corps d'un message, ses mots en gras, en italique, barrés ou en code.
 4. [Éléments d'une application web](elements.md) : [une case à cocher et un interrupteur](checkbox.md),
    [des boutons radio](radio.md), [un curseur et une plage](slider.md), [une progression](progress.md),
    [une zone de texte](textarea.md), [un dialogue](dialog.md), [un menu](menu.md), [une bulle d'aide](tooltip.md),

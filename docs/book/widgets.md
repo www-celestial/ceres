@@ -47,8 +47,8 @@ web.IsSignal(taxed) --> true
 ## Text and Title
 
 `web.Text(x)` shows a value, a signal as it changes, or a live function. A long text breaks between words. Numbers and
-amounts are in the code font, whose figures line up; `font` gives "body", "strong" or "code". `web.Title` is a strong,
-larger text: a heading.
+amounts are in the code font, whose figures line up; `font` gives "body", "strong", "italic" or "code". `web.Title` is a
+strong, larger text: a heading. A list is a [text of runs](text.md), each in its face, as the body of a message.
 
 ```cesia
 headless.Tree(one(web.Stack([web.Title("Invoices"), web.Text(42), web.Text("unpaid", font = "strong")]))) -->
