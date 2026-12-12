@@ -11,6 +11,7 @@
 - `web.Screen(p, slot, shows)`: a screen of the app for a part of the page, its shows asked with their arguments, beside
   the page's own; `web.Live` and `web.Act` take it as they take a page. The slot holds one screen: the same shows keep
   it, others replace it.
+- Three icons more in `web.Icons`, from Lucide: `reply`, `smile-plus` and `forward`, for the tools of a message.
 
 ## 0.1.0 (2026-12-10)
 
