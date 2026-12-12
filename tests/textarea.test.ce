@@ -153,3 +153,36 @@ defn isTabGivenToKeys()
   end
   list.All([stayed, left, web.Get(chosen) == 1, web.Get(v) == "Hi @Marc"])
 end
+
+defn areaNode(n)
+  (** The node of the text area in the semantics tree. *)
+  if n.Role == "textarea"
+    return n
+  end
+  for c in n.Kids
+    got = areaNode(c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+defn isStaleEditTypedAtTheCaret()
+  (** The browser's <textarea> still held the text the page replaced (a message sent, the area emptied) when a letter
+      was typed there: only the letter comes, at the caret, not the old text with it. *)
+  v = web.Signal("")
+  p = opened(web.TextArea(v, label = "Message", rows = 3, keys = {"enter": t -> web.Set(v, "")}))
+  p = headless.Type("hello", p)
+  p = headless.Press("enter", p)
+  id = areaNode(web.Semantics(p)).Id
+  p = headless.Tell(["edit", id, "hellox", 6, 6, "hello"], p)
+  web.Get(v) == "x"
+end
+
+defn isEditWithoutBaseWhole()
+  (** An edit that tells no text before it (an older glue) gives its whole text, as before. *)
+  v = web.Signal("abc")
+  p = opened(web.TextArea(v, label = "Message", rows = 3))
+  id = areaNode(web.Semantics(p)).Id
+  p = headless.Tell(["edit", id, "abcd", 4, 4], p)
+  web.Get(v) == "abcd"
+end

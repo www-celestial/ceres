@@ -65,7 +65,8 @@ function area(el, e, host) {
     el.style.resize = 'none'
     el.style.whiteSpace = 'pre-wrap'
     el.spellcheck = true
-    const sent = () => tell('edit', el._id, el.value, el.selectionStart, el.selectionEnd)
+    // with the text the page last gave it, or that went to the page: a page that changed it since sees what was typed
+    const sent = () => { tell('edit', el._id, el.value, el.selectionStart, el.selectionEnd, el._base); el._base = el.value }
     el.addEventListener('input', ev => { if (!ev.isComposing) sent() })
     el.addEventListener('compositionend', sent)
     el.addEventListener('keydown', ev => {
@@ -76,6 +77,7 @@ function area(el, e, host) {
   }
   const v = e[3] === null || e[3] === undefined ? '' : String(e[3])
   if (el.value !== v) el.value = v
+  el._base = v
   const sel = field(e, 'Sel'), font = field(e, 'Font')
   if (sel && document.activeElement === el && (el.selectionStart !== sel[0] || el.selectionEnd !== sel[1])) el.setSelectionRange(sel[0], sel[1])
   if (font && el._font !== font.join()) {

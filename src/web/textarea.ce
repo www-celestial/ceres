@@ -491,8 +491,10 @@ end
 textTyped(words, ui) = replaced(ui.Focus, words, "type", ui)   (* A text typed, at the caret, over the selection. *)
 
 defn textFrom(m, ui)
-  (** What the browser's <textarea> did: ["edit", id, text, start, end], its whole text and selection after the
-      browser typed, an IME wrote or a paste landed. *)
+  (** What the browser's <textarea> did: ["edit", id, text, start, end, before], its whole text and selection after
+      the browser typed, an IME wrote or a paste landed, and the text it held before. When the page changed its text
+      meanwhile (emptied once sent, a mention put in), the <textarea> wasn't told yet: only what was typed there, the
+      difference between before and text, goes in, at the caret, over the selection. *)
   id = boxOfNode(m[2])[1]
   if m[1] != "edit" or off(ui.Boxes[id].Node) or ui.Boxes[id].Node.ReadOnly
     return ui
@@ -502,7 +504,28 @@ defn textFrom(m, ui)
   if value.IsSome(n.Most) and value.Len(s) > n.Most and value.Len(s) > value.Len(textOfArea(n))
     return touch(id, ui)
   end
+  before = if value.Len(m) >= 6 and value.IsText(m[6]) m[6] else missing end
+  if value.IsSome(before) and before != textOfArea(n)
+    return replaced(id, typedIn(before, s), "type", ui)
+  end
   changed(id, s, m[5], m[4], "type", ui)
+end
+
+defn typedIn(before, after)
+  (** What was put in a text to make it after from before: the part of after between what both start with and what
+      both end with. *)
+  a = text.Chars(before)
+  b = text.Chars(after)
+  most = list.Min(value.Len(a), value.Len(b))
+  p = 0
+  while p < most and a[p + 1] == b[p + 1]
+    p += 1
+  end
+  q = 0
+  while q < most - p and a[value.Len(a) - q] == b[value.Len(b) - q]
+    q += 1
+  end
+  if p + 1 > value.Len(b) - q "" else text.Join("", b[p + 1..value.Len(b) - q]) end
 end
 
 (* ---- The mouse *)
