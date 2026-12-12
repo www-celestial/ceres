@@ -14,27 +14,31 @@ use std/math
 use std/text
 use std/value
 
-defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabled = missing, readOnly = false, most = missing)
+defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabled = missing, readOnly = false, most = missing, keys = missing)
   (** A field of many lines bound to a signal v of a text: label names it for a screen reader, placeholder shows,
       muted, while it is empty; rows is its height in lines, width its width in pixels (the width it is given by
       default); most, the most letters it takes; readOnly, its text can be selected and copied, not changed; disabled
-      greys it out.
+      greys it out. keys gives keys to the page: a dictionary of keys named as a button's ("enter", "up", "escape",
+      "tab", "C-enter") to functions of the area's text; a function took its key unless it gives false, and the area
+      then does nothing more with it; a key not taken does what the area does. A key with Shift is the area's:
+      Shift+Enter always makes a new line. When the page sets v, the caret stays before what changed, follows its text
+      after it, and goes after what was put where it was.
 
         TextArea(Signal(""), label = "Notes").Is --> "textarea" *)
   {Kind: "control", Is: "textarea", Value: v, Label: label, Placeholder: placeholder, Rows: rows, Width: width, Disabled: disabled, ReadOnly: readOnly,
-    Most: most, Pack: "plus", Kit: plus, Fns: areaTextFns}
+    Most: most, Keys: keys, Pack: "plus", Kit: plus, Fns: areaTextFns}
 end
 
 areaTextFns() = {Lay: layTextArea, Sem: semTextArea, Down: textDown, Drag: textDrag, Up: (d, e, ui) -> ui, Key: textKey, Typed: textTyped,
-  Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "text"}, Scroll: textScroll, From: textFrom, Act: (id, ui) -> ui}   (* The functions of a text area. *)
+  Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "text"}, Scroll: textScroll, From: textFrom, Act: (id, ui) -> ui, Tab: textTab}   (* The functions of a text area. *)
 
 padX = 8   (* The room at the left and the right of a text area's text. *)
 padY = 6   (* The room over and under its text. *)
 
 defn editOf(id, ui)
-  (** What a text area keeps between frames: {C, A, Top, Undo, Redo, Goal, Last, At}, the caret and the other end of
-      the selection (letters before them), the pixels scrolled, what Ctrl+Z and Ctrl+Y bring back, the x that Up and
-      Down keep, and the kind and time of the last edit. *)
+  (** What a text area keeps between frames: {C, A, Top, Undo, Redo, Goal, Last, At, Had}, the caret and the other
+      end of the selection (letters before them), the pixels scrolled, what Ctrl+Z and Ctrl+Y bring back, the x that
+      Up and Down keep, the kind and time of the last edit, and the text the caret was in. *)
   e = dict.Get(id, dict.GetOr("Edits", dict.Dict(), ui.Plus))
   if value.IsSome(e) e else {C: 0, A: 0, Top: 0, Undo: [], Redo: [], Goal: missing, Last: "", At: -10} end
 end
@@ -49,6 +53,55 @@ defn withEdit(id, e, ui)
 end
 
 textOfArea(n) = if value.IsMissing(nowOf1(n.Value)) "" else value.Text(nowOf1(n.Value)) end   (* A text area's text, read without being followed. *)
+
+defn carried(ed, s)
+  (** What a text area keeps, its caret and the other end of its selection carried into its text s, when the page set
+      it from outside (Had, the text they were in, is another): a place before what changed stays, one after it
+      follows its text, one in it or where a text was put goes after what was put; a selection that the change
+      reaches is let go there. So the caret is at the end of a text emptied once sent, after a word replaced by a
+      mention, after a message put in to be edited. As CodeMirror 6 maps a selection through a change (MIT,
+      github.com/codemirror/state, ChangeDesc.mapPos), what was put at the caret going before it. *)
+  e = ed
+  m = value.Len(s)
+  was = dict.Get("Had", e)
+  e.Had = s
+  if value.IsMissing(was) or was == s
+    if e.C > m or e.A > m
+      e.C = m
+      e.A = m
+    end
+    return e
+  end
+  a = text.Chars(was)
+  b = text.Chars(s)
+  n = value.Len(a)
+  p = 0
+  while p < n and p < m and a[p + 1] == b[p + 1]
+    p += 1
+  end
+  q = 0
+  while q < n - p and q < m - p and a[n - q] == b[m - q]
+    q += 1
+  end
+  lo = list.Min(e.A, e.C)
+  hi = list.Max(e.A, e.C)
+  if hi > lo and p < hi and n - q > lo
+    e.C = m - q
+    e.A = m - q
+  else
+    e.C = mapped(e.C, p, n - q, m - q, m)
+    e.A = mapped(e.A, p, n - q, m - q, m)
+  end
+  e
+end
+
+defn mapped(x, p, stop, put, m)
+  (** A place x of a text whose letters from p to stop became those from p to put, in the new text of m letters. *)
+  y = if x < p or x == p and stop > p x else if x >= stop x + put - stop else put end
+  list.Max(0, list.Min(m, y))
+end
+
+caughtUp(id, ui) = withEdit(id, carried(editOf(id, ui), textOfArea(ui.Boxes[id].Node)), ui)   (* The page with the caret of the text area id in its text now. *)
 
 defn paraLines(p, start, maxW, size, ui)
   (** The lines of a paragraph p whose first letter is the start-th of the text (from 0), broken between words to fit
@@ -150,20 +203,21 @@ defn layTextArea(id, maxW, ui)
   view = h - 2 * padY
   full = value.Len(lines) * lh
   ed = editOf(id, u)
-  m = value.Len(s)
-  c = list.Min(ed.C, m)
-  a = list.Min(ed.A, m)
+  fit = carried(ed, s)
+  c = fit.C
+  a = fit.A
   top = list.Max(0, list.Min(ed.Top, full - view))
   if u.Focus == id and c != dict.GetOr("Seen", -1, ed)
     (* the caret moved: in sight *)
     cy = (lineAt(lines, c) - 1) * lh
     top = if cy < top cy else if cy + lh > top + view cy + lh - view else top end
   end
-  if top != ed.Top or c != ed.C or a != ed.A or c != dict.GetOr("Seen", -1, ed)
+  if top != ed.Top or c != ed.C or a != ed.A or c != dict.GetOr("Seen", -1, ed) or dict.Get("Had", ed) != s
     ed.Seen = if u.Focus == id c else -1 end
     ed.Top = top
     ed.C = c
     ed.A = a
+    ed.Had = s
     u = withEdit(id, ed, u)
   end
   field = if value.IsDict(k) k.Input else role("Paper", t) end
@@ -253,6 +307,7 @@ defn changed(id, s, c, a, kind, ui)
   end
   ed.C = c
   ed.A = a
+  ed.Had = s
   ed.Goal = missing
   touch(id, withEdit(id, ed, ui))
 end
@@ -269,12 +324,13 @@ defn caretMoved(id, c, extend, ui, goal = missing)
   touch(id, withEdit(id, ed, ui))
 end
 
-defn replaced(id, words, kind, ui)
+defn replaced(id, words, kind, ui0)
   (** The selection of the text area id replaced by words (the text typed or pasted), the caret after them. *)
-  n = ui.Boxes[id].Node
+  n = ui0.Boxes[id].Node
   if off(n) or n.ReadOnly
-    return ui
+    return ui0
   end
+  ui = caughtUp(id, ui0)
   s = textOfArea(n)
   ed = editOf(id, ui)
   lo = list.Min(list.Min(ed.A, ed.C), value.Len(s))
@@ -317,13 +373,36 @@ defn wordRight(s, c)
   k
 end
 
-defn textKey(e, ui)
-  (** The keys of a text area in focus. *)
-  id = ui.Focus
+defn pageTook(id, e, ui)
+  (** Did the page take the key e of the text area id, by the function its keys give the key's name? Each key with
+      Shift is the area's. *)
   n = ui.Boxes[id].Node
-  if off(n)
+  if value.IsMissing(n.Keys) or off(n) or dict.GetOr("Shift", false, e)
+    return false
+  end
+  f = dict.Get(chord(e), n.Keys)
+  if value.IsMissing(f)
+    return false
+  end
+  r = f(textOfArea(n))
+  not (value.IsBool(r) and not r)
+end
+
+textTab(back, ui) = if not back and pageTook(ui.Focus, {Key: "tab"}, ui) ui else missing end   (* Tab, when the page takes it: the focus stays. *)
+
+defn textKey(e, ui)
+  (** The keys of a text area in focus: first the page's, by its keys, then its own. *)
+  id = ui.Focus
+  if off(ui.Boxes[id].Node) or pageTook(id, e, ui)
     return ui
   end
+  areaKey(e, caughtUp(id, ui))
+end
+
+defn areaKey(e, ui)
+  (** The keys of a text area in focus that the page left to it. *)
+  id = ui.Focus
+  n = ui.Boxes[id].Node
   b = ui.Boxes[id]
   c0 = b.Cache
   s = textOfArea(n)
@@ -350,6 +429,7 @@ defn textKey(e, ui)
     ed.Redo = list.Append({T: s, C: ed.C, A: ed.A}, ed.Redo)
     ed.C = back.C
     ed.A = back.A
+    ed.Had = back.T
     ed.Last = ""
     Set(n.Value, back.T)
     return touch(id, withEdit(id, ed, ui))
@@ -362,6 +442,7 @@ defn textKey(e, ui)
     ed.Undo = list.Append({T: s, C: ed.C, A: ed.A}, ed.Undo)
     ed.C = again.C
     ed.A = again.A
+    ed.Had = again.T
     ed.Last = ""
     Set(n.Value, again.T)
     return touch(id, withEdit(id, ed, ui))

@@ -1,0 +1,155 @@
+(* A text area whose keys the page takes (keys): a key whose function takes it does nothing more in the area, a key
+   left to the area (its function gives false) does what it did, Shift+Enter always makes a new line; without keys, the
+   area as it was; and its caret and selection when the page sets its text from outside. *)
+use src/web
+use src/headless
+use std/io
+use std/list
+use std/test
+use std/text
+use std/value
+
+defn opened(area)
+  (** A page of this text area and a button after it, the area in focus. *)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([area, web.Button("Send", () -> missing)], pad = 10))]), width = 600, height = 300)
+  headless.ClickOn("Message", p)
+end
+
+defn isAreaWithoutKeysUnchanged()
+  (** Without keys, Enter makes a new line, Up moves the caret a line up, Escape does nothing and Tab leaves the area:
+      it draws as it did. *)
+  v = web.Signal("")
+  p = opened(web.TextArea(v, label = "Message", rows = 3))
+  p = headless.Type("one", p)
+  p = headless.Press("enter", p)
+  p = headless.Type("two", p)
+  p = headless.Press("up", p)
+  p = headless.Type("X", p)
+  p = headless.Press("escape", p)
+  drawn = headless.Draw(p)
+  p = headless.Press("tab", p)
+  if web.Get(v) != "oneX\ntwo"
+    io.Print(web.Get(v))
+  end
+  list.All([web.Get(v) == "oneX\ntwo", test.Snapshot("$drawn\n$(headless.Tree(p))")])
+end
+
+defn isCaretRightAfterTheTextSetFromOutside()
+  (** The page sets the area's text: a caret before what changed stays, one after it follows its text, one where a
+      text was put goes after it, and a selection that the change reaches is let go there; what is typed next goes
+      where the person expects it, never over the page's text. *)
+  v = web.Signal("")
+  p = opened(web.TextArea(v, label = "Message", rows = 3))
+  p = headless.Type("Hi @Ma", p)
+  web.Set(v, "Hi @Marc ")
+  p = headless.Type("how", p)
+  mention = web.Get(v)
+  p = headless.Press("home", p)
+  p = headless.Press("right", headless.Press("right", p))
+  web.Set(v, "Hi @Marc, how")
+  p = web.Update(p)
+  p = headless.Type("!", p)
+  past = web.Get(v)
+  p = headless.Press("end", p)
+  web.Set(v, "Hello! @Marc, how")
+  p = web.Update(p)
+  p = headless.Type("?", p)
+  before = web.Get(v)
+  p = headless.Press("a", p, ctrl = true)
+  web.Set(v, "")
+  p = web.Update(p)
+  p = headless.Type("x", p)
+  emptied = web.Get(v)
+  p = headless.Press("backspace", p)
+  web.Set(v, "Bonjoru")
+  p = web.Update(p)
+  p = headless.Press("backspace", headless.Press("backspace", p))
+  p = headless.Type("ur", p)
+  loaded = web.Get(v)
+  got = [mention, past, before, emptied, loaded]
+  wanted = ["Hi @Marc how", "Hi! @Marc, how", "Hello! @Marc, how?", "x", "Bonjour"]
+  if not value.Equal(got, wanted)
+    io.Print(got)
+  end
+  value.Equal(got, wanted) and text.Contains("textarea \"Message\" = \"Bonjour\"", headless.Tree(p))
+end
+
+defn isEnterGivenToKeys()
+  (** Enter, Ctrl+Enter and Escape whose functions take them: each gets the area's text, and the area does nothing more
+      with them, no new line; the page emptied the area as it sent, and what is typed next starts it again. *)
+  v = web.Signal("")
+  sent = web.Signal([])
+  told = web.Signal([])
+  send = defn (t)
+    web.Set(sent, list.Append(t, web.Get(sent)))
+    web.Set(v, "")
+  end
+  p = opened(web.TextArea(v, label = "Message", rows = 3, keys = {"enter": send, "C-enter": t -> web.Set(told, list.Append("C-enter $t", web.Get(told))),
+    "escape": t -> web.Set(told, list.Append("escape $t", web.Get(told)))}))
+  p = headless.Type("Bonjour", p)
+  p = headless.Press("enter", p)
+  emptied = web.Get(v)
+  p = headless.Type("Encore", p)
+  p = headless.Press("enter", p, ctrl = true)
+  p = headless.Press("escape", p)
+  if not value.Equal([web.Get(sent), emptied, web.Get(v), web.Get(told)], [["Bonjour"], "", "Encore", ["C-enter Encore", "escape Encore"]])
+    io.Print([web.Get(sent), emptied, web.Get(v), web.Get(told)])
+  end
+  list.All([value.Equal(web.Get(sent), ["Bonjour"]), emptied == "", web.Get(v) == "Encore", value.Equal(web.Get(told), ["C-enter Encore", "escape Encore"])])
+end
+
+defn isShiftEnterANewLine()
+  (** Shift+Enter makes a new line even when Enter has a function, which it never calls. *)
+  v = web.Signal("")
+  calls = web.Signal(0)
+  p = opened(web.TextArea(v, label = "Message", rows = 3, keys = {enter: t -> web.Set(calls, web.Get(calls) + 1)}))
+  p = headless.Type("a", p)
+  p = headless.Press("enter", p, shift = true)
+  p = headless.Type("b", p)
+  web.Get(v) == "a\nb" and web.Get(calls) == 0
+end
+
+defn isKeyNotTakenLeftToTheArea()
+  (** Up's function takes it while the text is empty only: then it runs; with a text, it gives false and the caret
+      moves a line up, as without keys. A key that has no function (Enter here) makes its new line. *)
+  v = web.Signal("")
+  asked = web.Signal([])
+  last = defn ()
+    web.Set(asked, list.Append("last", web.Get(asked)))
+    true
+  end
+  p = opened(web.TextArea(v, label = "Message", rows = 3, keys = {up: t -> t == "" and last()}))
+  p = headless.Press("up", p)
+  taken = value.Equal(web.Get(asked), ["last"])
+  p = headless.Type("one", p)
+  p = headless.Press("enter", p)
+  p = headless.Type("two", p)
+  p = headless.Press("up", p)
+  p = headless.Type("X", p)
+  if web.Get(v) != "oneX\ntwo"
+    io.Print(web.Get(v))
+  end
+  list.All([taken, web.Get(v) == "oneX\ntwo", value.Equal(web.Get(asked), ["last"])])
+end
+
+defn isTabGivenToKeys()
+  (** Tab whose function takes it keeps the focus in the area; given false, it leaves the area for the next widget, as
+      without keys. Shift+Tab always goes back. *)
+  v = web.Signal("")
+  chosen = web.Signal(0)
+  choose = defn ()
+    web.Set(chosen, web.Get(chosen) + 1)
+    true
+  end
+  p = opened(web.TextArea(v, label = "Message", rows = 3, keys = {tab: t -> text.EndsWith("@Ma", t) and choose()}))
+  p = headless.Type("Hi @Ma", p)
+  p = headless.Press("tab", p)
+  stayed = text.Contains("textarea \"Message\" = \"Hi @Ma\" focused", headless.Tree(p))
+  p = headless.Type("rc", p)
+  p = headless.Press("tab", p)
+  left = text.Contains("button \"Send\" focused", headless.Tree(p))
+  if not (stayed and left)
+    io.Print(headless.Tree(p))
+  end
+  list.All([stayed, left, web.Get(chosen) == 1, web.Get(v) == "Hi @Marc"])
+end

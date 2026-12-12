@@ -11,6 +11,11 @@
 - `web.Screen(p, slot, shows)`: a screen of the app for a part of the page, its shows asked with their arguments, beside
   the page's own; `web.Live` and `web.Act` take it as they take a page. The slot holds one screen: the same shows keep
   it, others replace it.
+- `web.TextArea(v, keys = {enter: send, up: t -> t == "" and editLast()})`: keys given to the page, named as a
+  button's (`"enter"`, `"up"`, `"escape"`, `"tab"`, `"C-enter"`), each to a function of the area's text that took its
+  key unless it gives false; a key not taken does what the area does, and Shift+Enter always makes a new line. When the
+  page sets the area's text (emptied once sent, a word replaced by a mention), the caret stays before what changed,
+  follows its text after it, and goes after what was put where it was. Without keys, the area as before.
 
 ## 0.1.0 (2026-12-10)
 
