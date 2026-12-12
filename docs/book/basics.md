@@ -1,8 +1,9 @@
 # Basics
 
-The simplest things first, one at a time: a page, a button, a field, a list, rows and columns, a second page, the same
-page in a browser and in a window, and a test. Each example is a whole page, opened without a window on the headless
-back-end, as a test opens it; what it prints under it is what the page holds, each widget with its place in pixels.
+The simplest things first, one at a time: a page, a button, a field, a list, rows and columns, a page that fills the
+window, a second page, the same page in a browser and in a window, and a test. Each example is a whole page, opened
+without a window on the headless back-end, as a test opens it; what it prints under it is what the page holds, each
+widget with its place in pixels.
 
 Every example uses these two packages. `web` makes the widgets, `headless` opens a page without a window:
 
@@ -90,6 +91,25 @@ form = p -> web.Stack([
 ], gap = 12, pad = 8)
 headless.Tree(headless.Open(web.App([web.Route("/", form)]), width = 400, height = 200)) -->
 ```
+
+## A page that fills the window
+
+A page is as tall as what it holds, and the window scrolls it as a document. A conversation wants the opposite: each
+column as high as the window, its field at the foot, and only the messages scrolling. `web.Fill` makes the page fill
+the window edge to edge, and it never scrolls as a whole: its widget gets the window's height. A row given a height
+gives it to its children that fill: a stack with a part that `web.Grow` marks, which takes what the others leave, a
+`web.Scroll` or a `web.Chat`. A column that holds none of them keeps its own height. `web.Wide(item, phone = x)` shows
+`item` on a window of 760 pixels and more and `x` instead on a phone; without `phone`, nothing there.
+
+```cesia
+messages = web.Signal([{Id: 1, Text: "Hello"}, {Id: 2, Text: "The invoice is paid"}])
+talk = web.Stack([web.Title("Atelier Brun"), web.Grow(web.Chat(messages, m -> m.Id, m -> web.Text(m.Text))), web.Input(web.Signal(""), label = "Message")])
+page = p -> web.Fill(web.Row([web.Wide(web.Text("Spaces"), phone = web.Text("Back")), web.Grow(talk)], align = "start"))
+headless.Tree(headless.Open(web.App([web.Route("/", page)]), width = 800, height = 300)) -->
+```
+
+In an app of several pages, the frame that stands around them fills the window, and each page takes the height left:
+`web.App(routes, frame = (p, page) -> web.Fill(web.Row([web.Wide(rail), list, web.Grow(page)])))`.
 
 ## A second page and a link
 

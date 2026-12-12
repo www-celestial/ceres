@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Layout
+
+- `web.Fill(item)`: a page that fills the window edge to edge and never scrolls as a whole, its item given the
+  window's height, laid out again for a new one in the same frame; as in a `web.Shell`, the band of keys doesn't show.
+  A `web.Row` given a height gives it to its children that fill (a stack with a `web.Grow` part, a scroll, a chat), so
+  that each column of `web.App(routes, frame = (p, page) -> web.Fill(web.Row([web.Wide(rail), list, web.Grow(page)])))`
+  takes the whole height and a chat what its head and composer leave. `web.Wide(item, phone = x)` shows `x` instead of
+  `item` on a phone. A `web.Dock` and a `web.Shell` follow a window that changes only its height. In the Basics
+  chapter, in English and French.
+
 ### Conversations
 
 - `web.Chat(rows, key, item)`: a list anchored at its end, for a conversation's messages. It opens at the first row not
