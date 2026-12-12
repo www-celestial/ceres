@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ceres emoji test</title>
+<style>html, body { margin: 0; } #page { width: 640px; height: 520px; }</style>
+<div id="page"><canvas></canvas></div>
+<script type="module" src="/tests/emoji.js"></script>
+<script type="module">
+// The test that emoji keep their colors in the browser, from the pixels of the page of tests/web/emoji.ce, opened with
+// ceres-check in its address so that the canvas keeps what it drew; dark or light as the browser's
+// prefers-color-scheme says. Each text with emoji has pixels of color (the heart red, the faces yellow), between letters
+// of the text's own ink, and a text without any has none; then the same at /long, where the page is a scroller painted
+// in tiles. It writes in the title "done dark colored" (or light), or "done dark off: " and what is off.
+import { Tree } from '/tests/ceres.js'
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const until = async (f, ms = 20000) => { for (let t = 0; t < ms && !f(); t += 50) await wait(50); return f() }
+const find = (n, f) => f(n) ? n : (n.Kids || []).map(k => find(k, f)).find(Boolean)
+const named = (role, name) => find(JSON.parse(Tree()), n => n.Role === role && n.Name === name)
+const dark = matchMedia('(prefers-color-scheme: dark)').matches
+// What the page shows, in pixels of the device: the tiles of its scrollers (before its canvas in the DOM), then its
+// canvas over them, where they show through its holes.
+function pixels() {
+  const page = document.getElementById('page'), at = page.getBoundingClientRect(), canvas = page.querySelector(':scope > canvas')
+  const s = canvas.width / canvas.getBoundingClientRect().width, c = document.createElement('canvas')
+  c.width = canvas.width; c.height = canvas.height
+  const g = c.getContext('2d', { willReadFrequently: true })
+  for (const t of page.querySelectorAll('canvas')) {
+    const r = t.getBoundingClientRect()
+    if (r.width > 0) g.drawImage(t, (r.left - at.left) * s, (r.top - at.top) * s, r.width * s, r.height * s)
+  }
+  return { data: g.getImageData(0, 0, c.width, c.height).data, width: c.width, scale: s }
+}
+// The pixels of a box that aren't its background, the color most of them have: each [x, r, g, b], x in css pixels.
+function inked(px, n) {
+  const s = px.scale, x0 = Math.round(n.X * s), y0 = Math.round(n.Y * s), x1 = Math.round((n.X + n.W) * s), y1 = Math.round((n.Y + n.H) * s)
+  const seen = new Map(), all = []
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * px.width + x) * 4, k = (px.data[i] << 16) | (px.data[i + 1] << 8) | px.data[i + 2]
+    seen.set(k, (seen.get(k) || 0) + 1); all.push([x / s, px.data[i], px.data[i + 1], px.data[i + 2]])
+  }
+  let bg = 0, most = -1
+  for (const [k, n] of seen) if (n > most) { bg = k; most = n }
+  const far = p => Math.abs(p[1] - (bg >> 16)) + Math.abs(p[2] - ((bg >> 8) & 255)) + Math.abs(p[3] - (bg & 255)) > 96
+  return all.filter(far)
+}
+const colored = p => Math.max(p[1], p[2], p[3]) - Math.min(p[1], p[2], p[3]) > 90
+const red = p => p[1] > 170 && p[2] < 90 && p[3] < 110
+const yellow = p => p[1] > 200 && p[2] > 150 && p[3] < 110
+const bad = []
+// A text with emoji: pixels of color, and of the text's ink on both sides of them when letters stand there.
+function emoji(name, n, letters, more) {
+  if (!n) { bad.push(name + ': not found'); return }
+  const ink = inked(pixels(), n), color = ink.filter(colored)
+  if (color.length < 20) { bad.push(`${name}: ${color.length} pixels of color, ${ink.length} inked`); return }
+  if (more && !more(color)) bad.push(name + ': not its colors')
+  if (letters) {
+    const x0 = Math.min(...color.map(p => p[0])), x1 = Math.max(...color.map(p => p[0]))
+    if (!ink.some(p => p[0] < x0 && !colored(p)) || !ink.some(p => p[0] > x1 && !colored(p))) bad.push(name + ': no letters around its emoji')
+  }
+}
+function plain(name, n) {
+  if (!n) { bad.push(name + ': not found'); return }
+  const ink = inked(pixels(), n)
+  if (ink.length < 20 || ink.some(colored)) bad.push(`${name}: ${ink.filter(colored).length} pixels of color, ${ink.length} inked`)
+}
+await until(() => Tree() && Tree().includes('Merci bravo'))
+await wait(300)
+emoji('line', named('text', 'Merci 👍 bravo'), true)
+plain('plain line', named('text', 'Merci bravo'))
+emoji('button', named('button', '❤️'), false, c => c.filter(red).length > 10)
+plain('plain button', named('button', 'Save'))
+emoji('reactions', named('text', '👍❤️😂😮😢🙏'), false, c => c.filter(red).length > 10 && c.filter(yellow).length > 10)
+emoji('runs', named('text', 'Bravo 😂 fort et 🇫🇷 👍🏽 👨‍👩‍👧 1️⃣ © fin'), true)
+location.hash = '#/long'
+await until(() => Tree() && Tree().includes('Row 40'))
+await wait(600)
+emoji('row of a scroller', named('text', 'Row 1 😂 ok 🙏 fin'), true, c => c.filter(yellow).length > 10)
+plain('plain line in a scroller', named('text', 'Merci bravo'))
+document.title = 'done ' + (dark ? 'dark ' : 'light ') + (bad.length ? 'off: ' + bad.join('; ') : 'colored')
+</script>

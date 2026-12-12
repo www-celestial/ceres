@@ -157,7 +157,9 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   frame shows for the first time go into one strip, side by side, which goes up to the atlas once, straight from the
   strip's canvas (no copy of its pixels in script); the atlas keeps one byte a pixel, how much the letters cover it,
   a quarter of the memory of their colors, and the canvas has no depth nor stencil buffer, which a painter that draws
-  in order doesn't use. It reads the numbers where they are and writes the vertices into a buffer it keeps: nothing is
+  in order doesn't use. Emoji keep their own colors: a text that holds some is cut where each starts and ends, its
+  letters drawn from the atlas in the text's color, its emoji from a second atlas of four bytes a pixel, made at the
+  first emoji (a page without any has none), in the same draw call. It reads the numbers where they are and writes the vertices into a buffer it keeps: nothing is
   made for an item. An item out of its clip or of the window is skipped, its text not even read: a page of 500 rows
   costs the rows in sight. A frame whose items outside its scrollers are those of the frame painted last, number for
   number and text for text, leaves the canvas as it is, without a call to WebGL, so the browser composes no new frame

@@ -43,8 +43,9 @@ function iconsWanted() {
 }
 let iconsMissed = false
 // A vertex: its place p, its color c, its place in the atlas t, the box b of its rectangle (center, half sizes), r its
-// corner's radius and whether it is an edge (r.x -1 for a text), k the clip in pixels of the canvas (x, y from its
-// bottom, width, height): what a scissor would cut, so that a whole frame is one draw call.
+// corner's radius and whether it is an edge (r.x -1 for a text, -2 for an emoji of a text, from the color atlas), k the
+// clip in pixels of the canvas (x, y from its bottom, width, height): what a scissor would cut, so that a whole frame is
+// one draw call.
 const VS = `#version 300 es
 in vec2 p; in vec4 c; in vec2 t; in vec4 b; in vec2 r; in vec4 k;
 uniform vec2 s;
@@ -53,12 +54,17 @@ void main() { vc = c; vt = t; vb = b; vr = r; vp = p; vk = k; gl_Position = vec4
 const FS = `#version 300 es
 precision mediump float;
 in vec4 vc; in vec2 vt; in vec4 vb; in vec2 vr; in vec2 vp; flat in highp vec4 vk;
-uniform sampler2D a;
+uniform sampler2D a; uniform sampler2D e;
 out vec4 o;
 void main() {
   highp vec2 f = gl_FragCoord.xy;
   if (f.x < vk.x || f.y < vk.y || f.x >= vk.x + vk.z || f.y >= vk.y + vk.w) discard;
-  if (vr.x < 0.0) { o = vec4(vc.rgb, vc.a * texture(a, vt).r); return; }
+  if (vr.x < 0.0) {
+    if (vr.x > -1.5) { o = vec4(vc.rgb, vc.a * texture(a, vt).r); return; }
+    vec4 t = textureLod(e, vt, 0.0);
+    o = vec4(t.rgb / max(t.a, 0.001), t.a * vc.a);
+    return;
+  }
   vec2 q = abs(vp - vb.xy) - vb.zw + vr.x;
   float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - vr.x;
   float k = clamp(0.5 - d, 0.0, 1.0);
@@ -69,6 +75,16 @@ void main() {
 export const more = {}
 const STRIDE = 18 // floats a vertex: p 2, c 4, t 2, b 4, r 2, k 4
 const ATLAS = 2048
+const COLORS = 1024 // the side of the color atlas, which holds the emoji of the texts
+// An emoji as the browser draws it, in colors of its own: a pictograph with what goes with it (a variation selector, a
+// skin's tone, the tags of a flag, a ZWJ and the pictograph it joins), a flag of two regional indicators, a keycap.
+// Those of one code point that the browser draws as a letter unless a variation selector asks otherwise (the signs of
+// copyright and trade mark, an arrow, a heart without its selector) are LETTER: they stay in their text, in its ink.
+// PICTO, the test of a text for any, comes first.
+const PICTO = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u20E3]/u
+const ONE = '[\\p{Extended_Pictographic}\\p{Emoji_Modifier}][\\uFE0F\\p{Emoji_Modifier}\\u{E0020}-\\u{E007F}]*'
+const EMOJI = new RegExp(`\\p{Regional_Indicator}{1,2}|[#*0-9]\\uFE0F?\\u20E3|${ONE}(?:\\u200D${ONE})*`, 'gu')
+const LETTER = /^\P{Emoji_Presentation}$/u
 
 // The painter of a canvas: the page's, whose holes show the scrollers under it (alpha), or an OffscreenCanvas whose
 // frames become the tiles of a scroller (transfer).
@@ -106,6 +122,17 @@ export function painter(canvas, alpha = true) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, ATLAS, ATLAS, 0, gl.RED, gl.UNSIGNED_BYTE, null)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+  // The emoji of the texts keep their colors: a second atlas holds them, four bytes a pixel, their colors multiplied by
+  // their alpha, in the shader's second unit (e). It is made at the first emoji (colors()), so that a page without any
+  // pays nothing for it: until then a texture of one pixel stands there.
+  const ctex = gl.createTexture()
+  gl.activeTexture(gl.TEXTURE1)
+  gl.bindTexture(gl.TEXTURE_2D, ctex)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+  gl.activeTexture(gl.TEXTURE0)
+  gl.uniform1i(gl.getUniformLocation(prog, 'e'), 1)
   // The texts of a frame that aren't in the atlas yet are drawn by the browser's own text engine, side by side, into a
   // strip of the width of the atlas that holds the shelf being filled, a canvas in memory never resized for a text;
   // the part drawn goes up to the atlas once, before the frame's next draw call.
@@ -155,6 +182,40 @@ export function painter(canvas, alpha = true) {
     due0 = ATLAS; due1 = dueH = 0
   }
 
+  // The emoji drawn into a strip of their own as the texts are into theirs, a canvas made with the color atlas, and
+  // where they are in it, as runs: per font, size -> emoji -> run. null until the first emoji.
+  let cstrip = null, cstripFont = '', cruns = null, cshelfX = 0, cshelfY = 0, cshelfH = 0, cdue0 = COLORS, cdue1 = 0, cdueH = 0
+  // The color atlas emptied; made at its size the first time.
+  function colors() {
+    if (cstrip === null) {
+      cstrip = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+      cstrip.canvas.width = COLORS
+      cstrip.canvas.height = 64
+      gl.activeTexture(gl.TEXTURE1)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, COLORS, COLORS, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+      gl.activeTexture(gl.TEXTURE0)
+    }
+    cruns = [new Map(), new Map(), new Map(), new Map(), new Map()]; cshelfX = cshelfY = cshelfH = 0; cdue0 = COLORS; cdue1 = cdueH = 0
+    cstrip.clearRect(0, 0, COLORS, cstrip.canvas.height)
+  }
+  // The part of the emoji's strip drawn since the last upload, into the color atlas at its shelf, the colors multiplied
+  // by their alpha (as the canvas keeps them, so that the atlas's pixels blend at their edges without a dark fringe), by
+  // the same way as the letters': straight from the canvas, or by its pixels read.
+  function cupload() {
+    if (cdue1 <= cdue0) return
+    const w = cdue1 - cdue0
+    gl.activeTexture(gl.TEXTURE1)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+    if (straight) {
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, cdue0)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, cdue0, cshelfY, w, cdueH, gl.RGBA, gl.UNSIGNED_BYTE, cstrip.canvas)
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0)
+    } else gl.texSubImage2D(gl.TEXTURE_2D, 0, cdue0, cshelfY, w, cdueH, gl.RGBA, gl.UNSIGNED_BYTE, cstrip.getImageData(cdue0, 0, w, cdueH))
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.activeTexture(gl.TEXTURE0)
+    cdue0 = COLORS; cdue1 = cdueH = 0
+  }
+
   // Where the letters of a font sit in their line: the font's own box, its ascent above the baseline and its descent
   // under it as the font declares them (fontBoundingBox), centered in the line, as CSS centers it with its half-leading;
   // so a text is in the middle of its line whatever the font, and a widget that centers the line centers its text. A
@@ -181,7 +242,7 @@ export function painter(canvas, alpha = true) {
   }
 
   // A text run in the atlas, drawn once by the browser's own text engine: {u0, v0, u1, v1, w, h, y} in css pixels, y
-  // where the top of its line is in it.
+  // where the top of its line is in it; or, for a text with emoji, its parts ({parts}, split).
   function run(text, size, f) {
     let bySize = runs[f].get(size)
     if (bySize === undefined) { bySize = new Map(); runs[f].set(size, bySize) }
@@ -189,6 +250,7 @@ export function painter(canvas, alpha = true) {
     if (e !== undefined) return e
     const c = font(f, size * dpr)
     if (stripFont !== c) { strip.font = c; stripFont = c }
+    if (f !== 3 && PICTO.test(text) && (e = split(text)) !== null) { bySize.set(text, e); return e }
     const [asc, desc] = boxOf(f, size * dpr)
     const line = (f === 3 ? size : lineOf(size)) * dpr, lead = (line - asc - desc) / 2, above = Math.max(0, Math.ceil(-lead))
     const w = Math.min(ATLAS, Math.ceil(strip.measureText(text).width) + 2), h = line + 2 * above + 2
@@ -204,6 +266,58 @@ export function painter(canvas, alpha = true) {
     e = { u0: shelfX / ATLAS, v0: shelfY / ATLAS, u1: (shelfX + w) / ATLAS, v1: (shelfY + h) / ATLAS, w: w / dpr, h: h / dpr, y: (1 + above) / dpr }
     bySize.set(text, e)
     shelfX += w; shelfH = Math.max(shelfH, h)
+    return e
+  }
+
+  // A text with emoji cut where each starts and ends, in the strip's font: {parts: [x, text, emoji, ...]}, each part at
+  // x css pixels from the start of the text, where the browser puts it in the whole text (the width of what comes
+  // before it, to a whole pixel of the device, so that its pixels fall on the canvas's); null for a text without any.
+  function split(text) {
+    let cut = null, at = 0
+    for (const m of text.matchAll(EMOJI)) {
+      const s = m[0], i = m.index
+      if (LETTER.test(s) || text.charCodeAt(i + s.length) === 0xfe0e) continue // a letter of the text, in its ink
+      if (cut === null) cut = []
+      if (i > at) cut.push(text.slice(at, i), false)
+      cut.push(s, true)
+      at = i + s.length
+    }
+    if (cut === null) return null
+    if (at < text.length) cut.push(text.slice(at), false)
+    const parts = []
+    for (let i = 0, from = 0; i < cut.length; i += 2) {
+      parts.push(from === 0 ? 0 : Math.round(strip.measureText(text.slice(0, from)).width) / dpr, cut[i], cut[i + 1])
+      from += cut[i].length
+    }
+    return { parts }
+  }
+  // An emoji in the color atlas, drawn once by the browser's own text engine as run draws a text, in the same place of
+  // its line: {u0, v0, u1, v1, w, h, y}. Its box grows above and under the line where the emoji's ink goes past it.
+  function glyph(text, size, f) {
+    if (cruns === null) colors()
+    let bySize = cruns[f].get(size)
+    if (bySize === undefined) { bySize = new Map(); cruns[f].set(size, bySize) }
+    let e = bySize.get(text)
+    if (e !== undefined) return e
+    const c = font(f, size * dpr)
+    if (stripFont !== c) { strip.font = c; stripFont = c }
+    const [asc, desc] = boxOf(f, size * dpr), m = strip.measureText(text)
+    const line = lineOf(size) * dpr, lead = (line - asc - desc) / 2, bl = Math.round(lead + asc)
+    const above = Math.max(0, Math.ceil(-lead), Math.ceil(m.actualBoundingBoxAscent - bl), Math.ceil(m.actualBoundingBoxDescent - line + bl))
+    const w = Math.min(COLORS, Math.ceil(Math.max(m.width, m.actualBoundingBoxRight)) + 2), h = Math.min(COLORS, line + 2 * above + 2)
+    if (cshelfX + w > COLORS) { cupload(); cstrip.clearRect(0, 0, COLORS, cstrip.canvas.height); cshelfX = 0; cshelfY += cshelfH; cshelfH = 0 }
+    if (cshelfY + h > COLORS) { flush(); colors(); return glyph(text, size, f) } // full: as the atlas, it starts again
+    if (h > cstrip.canvas.height) { cupload(); cstrip.canvas.height = h; cstripFont = ''; return glyph(text, size, f) }
+    if (cstripFont !== c) { cstrip.font = c; cstripFont = c }
+    cstrip.textBaseline = 'alphabetic'
+    cstrip.fillStyle = '#fff'
+    cstrip.fillText(text, cshelfX + 1, 1 + above + bl)
+    if (cshelfX < cdue0) cdue0 = cshelfX
+    if (cshelfX + w > cdue1) cdue1 = cshelfX + w
+    if (h > cdueH) cdueH = h
+    e = { u0: cshelfX / COLORS, v0: cshelfY / COLORS, u1: (cshelfX + w) / COLORS, v1: (cshelfY + h) / COLORS, w: w / dpr, h: h / dpr, y: (1 + above) / dpr }
+    bySize.set(text, e)
+    cshelfX += w; cshelfH = Math.max(cshelfH, h)
     return e
   }
 
@@ -230,9 +344,17 @@ export function painter(canvas, alpha = true) {
     put(x, y, u0, v0); put(x + w, y + h, u1, v1); put(x, y + h, u0, v1)
   }
   function point(x, y) { bx = x; by = y; put(x, y, 0, 0) } // a vertex of a filled triangle
+  // The parts of a text with emoji at x, y, each at its place in it: its letters from the atlas in the text's color, its
+  // emoji from the color atlas in their own, the text's alpha only.
+  function pieces(parts, x, y, size, f) {
+    for (let i = 0; i < parts.length; i += 3) {
+      const emoji = parts[i + 2], e = emoji ? glyph(parts[i + 1], size, f) : run(parts[i + 1], size, f)
+      quad(x + parts[i] - 1 / dpr, y - e.y, e.w, e.h, emoji ? -2 : -1, 0, e.u0, e.v0, e.u1, e.v1)
+    }
+  }
   function flush() {
     if (dry) { if (holes.length) covers(); n = 0; return }
-    upload()
+    upload(); cupload()
     if (n === 0) return
     if (holes.length) covers()
     gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STREAM_DRAW, 0, n)
@@ -274,6 +396,7 @@ export function painter(canvas, alpha = true) {
       gl.clearColor(c[0], c[1], c[2], c[3])
       gl.clear(gl.COLOR_BUFFER_BIT)
       if (shelfY > ATLAS * 0.75) restart() // a full atlas starts again between frames, not in the middle of one
+      if (cshelfY > COLORS * 0.75) colors()
     }
     depth = 0; ox[0] = x0; oy[0] = y0; has[0] = false; own[0] = false
     scissor()
@@ -298,7 +421,8 @@ export function painter(canvas, alpha = true) {
           const text = whole ? all.substring(place[start], place[start + len]) : dec.decode(tb.subarray(start, start + len))
           const e = run(text, size, f[k + 6])
           color(f[k + 4], f[k + 5])
-          quad(x - 1 / dpr, y - e.y, e.w, e.h, -1, 0, e.u0, e.v0, e.u1, e.v1)
+          if (e.parts === undefined) quad(x - 1 / dpr, y - e.y, e.w, e.h, -1, 0, e.u0, e.v0, e.u1, e.v1)
+          else pieces(e.parts, x, y, size, f[k + 6])
         } else iconsMissed = true
         if (op === 9) next += len
         k += op === 3 ? 10 : 9
@@ -429,7 +553,7 @@ export function painter(canvas, alpha = true) {
   // The canvas at w by h css pixels, dw by dh of the device when the browser tells them (else w and h times ratio).
   function resize(w, h, ratio, dw, dh) {
     width = w; height = h
-    if (ratio !== dpr) { dpr = ratio; restart() }
+    if (ratio !== dpr) { dpr = ratio; restart(); if (cruns !== null) colors() }
     const cw = dw || Math.round(w * dpr), ch = dh || Math.round(h * dpr)
     if (canvas.width !== cw) { canvas.width = cw; fresh = true }
     if (canvas.height !== ch) { canvas.height = ch; fresh = true }

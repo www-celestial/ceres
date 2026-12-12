@@ -1,8 +1,9 @@
 #!/bin/sh
-# The test of the pages in a browser: the invoices page and the page of tests/web/align.ce compiled from Cesia to
-# WebAssembly, then served (the invoices with their app's live screen) and played by Chrome without a window, which
-# tools/webshot.ce drives (cesia do webshot): the invoices page as a person uses it, then the texts of the widgets in
-# the middle of their boxes, read from the pixels, dark and light; then the page of each element of the gallery
+# The test of the pages in a browser: the invoices page and the pages of tests/web/align.ce and tests/web/emoji.ce
+# compiled from Cesia to WebAssembly, then served (the invoices with their app's live screen) and played by Chrome
+# without a window, which tools/webshot.ce drives (cesia do webshot): the invoices page as a person uses it, then the
+# texts of the widgets in the middle of their boxes and the emoji of texts in their own colors, read from the pixels,
+# dark and light; then the page of each element of the gallery
 # (tools/docshots/kit.ce), checked by axe-core: no violation. Writes shots/invoices-webgl.png and prints the title of
 # each page, which says what it showed. CHROME names the browser, chrome by default. axe-core (MPL-2.0, Deque Systems)
 # is no part of Ceres: it is fetched from npm once, its sum checked, into the browser's folder /tmp/ceres-webshot.
@@ -12,6 +13,7 @@ chrome=${CHROME:-chrome}
 command -v "$chrome" > /dev/null || { echo "webshot: no browser $chrome; set CHROME to a Chrome or a chrome-headless-shell" >&2; exit 1; }
 cesia build --target wasm examples/invoices/browser.ce
 cesia build --target wasm tests/web/align.ce
+cesia build --target wasm tests/web/emoji.ce
 cesia build --target wasm tests/web/route.ce
 cesia build --target wasm tools/docshots/kit.ce
 axe=/tmp/ceres-webshot/axe-core.js

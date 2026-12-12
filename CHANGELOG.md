@@ -46,6 +46,10 @@
 - A text area in a browser: a letter typed right after the page changed its text (Enter that sends a message and
   empties it, a mention put in) goes in at the caret, and no longer brings back the text the page had replaced.
 - Three icons more in `web.Icons`, from Lucide: `reply`, `smile-plus` and `forward`, for the tools of a message.
+- Emoji keep their own colors in a browser: 👍 ❤️ 😂 in a message, a reaction or a button are drawn as the browser
+  draws them, on the page and in its scrollers, no longer as flat shapes in the text's ink, which a light theme made
+  dark blobs. The letters around them, and every text without any, are drawn as before. tools/webshot.sh checks them,
+  dark and light (tests/web/emoji.html).
 
 ## 0.1.0 (2026-12-10)
 
