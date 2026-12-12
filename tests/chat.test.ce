@@ -1,0 +1,111 @@
+(* A chat (web.Chat) on the headless back-end: a list anchored at its end, opened there or at a row, that keeps its
+   place as rows come below or above, counts the rows come below while the person reads above, asks for older rows at
+   its top and tells the last row shown. *)
+use src/web
+use src/headless
+use std/dict
+use std/list
+use std/text
+use std/value
+
+defn nodeOf(name, n)
+  (** The first node of the semantics tree n with this name. *)
+  if n.Name == name
+    return n
+  end
+  for c in n.Kids
+    got = nodeOf(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+rowsOf(ks) = [{Id: k, Text: "Message $k"} for k in ks]   (* Rows of these keys. *)
+yOf(k, p) = nodeOf("Message $k", web.Semantics(p)).Y   (* Where the row k is in the window. *)
+
+defn chatOf(p)
+  (** The box of the chat. *)
+  p.Boxes[list.FindFirst(k -> p.Boxes[k].Node.Kind == "scroll", dict.Keys(p.Boxes))]
+end
+
+topOf(first, p) = yOf(first, p) + chatOf(p).Cache.Offset   (* The chat's top in the window, its first row first. *)
+
+defn shown(k, first, p)
+  (** Is the row k wholly in sight? *)
+  n = nodeOf("Message $k", web.Semantics(p))
+  t = topOf(first, p)
+  n.Y >= t and n.Y + n.H <= t + chatOf(p).Cache.Seen
+end
+
+firstShown(ks, first, p) = list.FindFirst(k -> shown(k, first, p), ks)   (* The first row in sight. *)
+
+defn opened(rows, start = missing, older = missing, seen = missing)
+  (** A page of a chat 200 pixels high of the rows. *)
+  page = p -> web.Stack([web.Chat(rows, m -> m.Id, m -> web.Text(m.Text), start = start, older = older, seen = seen, height = 200)])
+  headless.Open(web.App([web.Route("/", page)]), width = 400, height = 300)
+end
+
+defn upBy(amount, first, p)
+  (** The wheel turned up over the chat. *)
+  web.Update(headless.Wheel(100, topOf(first, p) + 100, amount, p))
+end
+
+defn isOpenedAtTheEnd()
+  p = opened(web.Signal(rowsOf(1..40)))
+  list.All([shown(40, 1, p), not shown(1, 1, p), chatOf(p).Cache.Offset == chatOf(p).Cache.Most])
+end
+
+defn isOpenedAtStart()
+  p = opened(web.Signal(rowsOf(1..40)), start = 10)
+  yOf(10, p) == topOf(1, p)
+end
+
+defn isKeptAtTheEndAsRowsCome()
+  rows = web.Signal(rowsOf(1..40))
+  p = opened(rows)
+  web.Set(rows, rowsOf(1..43))
+  p = web.Update(p)
+  shown(43, 1, p)
+end
+
+defn isPlaceKeptWhenRowsComeBelow()
+  rows = web.Signal(rowsOf(1..40))
+  p = upBy(6, 1, opened(rows))
+  k = firstShown(1..40, 1, p)
+  y = yOf(k, p)
+  web.Set(rows, rowsOf(1..43))
+  p = web.Update(p)
+  kept = yOf(k, p) == y and not shown(43, 1, p)
+  told = text.Contains("↓ 3 new", headless.Tree(p))
+  p = web.Update(headless.ClickOn("↓ 3 new", p))
+  list.All([kept, told, shown(43, 1, p), not text.Contains("↓ 3 new", headless.Tree(p))])
+end
+
+defn isPlaceKeptWhenOlderRowsCome()
+  rows = web.Signal(rowsOf(1..40))
+  p = upBy(6, 1, opened(rows))
+  k = firstShown(1..40, 1, p)
+  y = yOf(k, p)
+  web.Set(rows, rowsOf(-19..40))
+  p = web.Update(p)
+  yOf(k, p) == y and not text.Contains("new", headless.Tree(p))
+end
+
+defn isOlderAskedOnceAtTheTop()
+  asked = web.Signal(0)
+  p = opened(web.Signal(rowsOf(1..40)), older = () -> web.Set(asked, web.Get(asked) + 1))
+  atOpen = web.Get(asked)
+  p = upBy(100, 1, p)
+  once = web.Get(asked)
+  p = upBy(5, 1, p)
+  list.All([atOpen == 0, once == 1, web.Get(asked) == 1, chatOf(p).Cache.Offset == 0])
+end
+
+defn isSeenTheLastShown()
+  seen = web.Signal(missing)
+  p = opened(web.Signal(rowsOf(1..40)), seen = k -> web.Set(seen, k))
+  atOpen = web.Get(seen)
+  p = upBy(6, 1, p)
+  last = list.Last([k for k in 1..40 if shown(k, 1, p)])
+  list.All([atOpen == 40, web.Get(seen) == last, last < 40])
+end

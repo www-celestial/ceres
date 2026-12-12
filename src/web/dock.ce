@@ -58,6 +58,21 @@ defn shownPanel(panels, chosen)
   panels[list.Max(1, list.Min(value.Len(panels), Get(chosen)))].View
 end
 
+defn Chat(rows, key, item, start = missing, older = missing, seen = missing, say = missing, height = missing, gap = missing)
+  (** A list of rows anchored at its end, as a conversation's messages: a web.Each of the signal rows, key(row) and
+      item(row) as there, in a scroll of height pixels (or of its panel's). It opens at the row of key start, at its
+      top, or else at its end, and keeps its place without a jump: at its end, it stays there as rows come below; read
+      above, the row at its top stays where it is as rows come below or above (older rows loaded), and a button shows
+      how many came below, say(n) its words ("↓ 3 new" by default), a press there going down to them. older() is called
+      when the top is reached, once for each count of rows (none came: it isn't called again), to load older rows;
+      seen(key), when the last row wholly in sight changes, as a mark of what was read. Both are called after the page
+      is laid out, and may set signals.
+
+        Chat(Signal([]), r -> r.Id, r -> Text(r.Name)).Kind --> "scroll" *)
+  {Kind: "scroll", Kids: [kid(Each(rows, key, item, gap = gap))], Offset: Signal(0), Height: height, Kit: kit,
+    Chat: {Start: start, Older: older, Seen: seen, Say: say}}
+end
+
 defn Split(first, second, along = "row", size = 240, sized = "first", min = 60)
   (** Two widgets side by side (along = "row") or one over the other ("column"), and a handle between them that the
       mouse drags: the part that sized names, "first" or "second", is size pixels wide (or tall), the other takes the
@@ -426,6 +441,15 @@ defn layScroll(id, maxW, ui)
   ch = u.Boxes[c].H
   most = list.Max(0, ch - h)
   off = list.Max(0, list.Min(most, got.Value))
+  held = missing
+  if value.IsSome(dict.Get("Chat", n)) and u.Boxes[c].Node.Kind == "each"
+    held = chatPlaced(id, c, maxW, h, most, got.Value, u)
+    off = held.Off
+    if off != got.Value
+      quiet(n.Offset, off)
+    end
+    u.Later = list.Concat(u.Later, held.Later)
+  end
   u = place(c, 0, -off, u)
   if main
     return nativeScroll(id, c, maxW, h, ch, most, off, u)
@@ -442,7 +466,96 @@ defn layScroll(id, maxW, ui)
       else [rect(maxW - 6, bar[1], 4, bh, t.Line, radius = 2)] end
   end
   wrap = group(0, 0, maxW, h, true, [group(0, -off, u.Boxes[c].W, ch, false, u.Boxes[c].Items)])
-  boxed(id, maxW, h, list.Concat([wrap], over), {Most: most, Offset: off, Seen: h, Bar: bar}, u, over = value.Len(over), wrap = true)
+  kept = {Most: most, Offset: off, Seen: h, Bar: bar}
+  if value.IsSome(held)
+    kept.Chat = held.State
+    kept.Jump = held.Jump
+    if value.IsSome(held.Jump)
+      j = held.Jump
+      r = math.Div(j.H, 2)
+      over = list.Concat(over, [rect(j.X, j.Y, j.W, j.H, t.Paper, radius = r), frame(j.X, j.Y, j.W, j.H, t.Line, radius = r),
+        words(j.X + 12, j.Y + math.Div(j.H - lineOf(t.Size, u), 2), j.Label, t.Size, t.Ink)])
+    end
+  end
+  boxed(id, maxW, h, list.Concat([wrap], over), kept, u, over = value.Len(over), wrap = true)
+end
+
+rowTop(k, keys, u) = u.Boxes[keys[k]].Y   (* Where the row of key k stands in the list of a chat. *)
+rowBottom(k, keys, u) = u.Boxes[keys[k]].Y + u.Boxes[keys[k]].H   (* Where it ends. *)
+
+defn chatPlaced(id, c, maxW, h, most, asked, ui)
+  (** Where the chat id stands, its list c laid out, as web.Chat says, h the height it shows, most the most it
+      scrolls, asked where its signal stands: {Off, State, Jump, Later}, State what it keeps from one layout to the
+      next, Jump the button of the rows come below (or missing), Later the calls to make once the page is laid out. *)
+  u = ui
+  n = u.Boxes[id].Node
+  was = u.Boxes[id].Cache
+  st = if value.IsDict(was) and value.IsDict(dict.Get("Chat", was)) was.Chat
+    else {Ready: false, Bottom: true, Anchor: missing, Delta: 0, Set: 0, New: 0, Last: missing, OlderAt: -1, Seen: missing} end
+  e = u.Boxes[c]
+  keys = if value.IsDict(e.Cache) e.Cache.Keys else dict.Dict() end
+  byBox = dict.Dict()
+  for k in dict.Keys(keys)
+    byBox[keys[k]] = k
+  end
+  order = [byBox[b] for b in e.Kids if b in byBox]
+  count = value.Len(order)
+  off = asked
+  if count == 0
+    off = 0
+  else if not st.Ready
+    (* the first rows: at the row asked, or at the end *)
+    off = most
+    if value.IsSome(n.Chat.Start) and n.Chat.Start in keys
+      off = rowTop(n.Chat.Start, keys, u)
+    end
+  else if asked != st.Set
+    (* the person moved it: the wheel, its bar, a key, the button of the rows come below *)
+    off = asked
+  else if st.Bottom
+    off = most
+  else if value.IsSome(st.Anchor) and st.Anchor in keys
+    (* rows came above or below: the row at the top stays where it was *)
+    off = rowTop(st.Anchor, keys, u) - st.Delta
+  end
+  off = list.Max(0, list.Min(most, off))
+  bottom = off >= most - 4
+  top = list.FindFirst(k -> rowBottom(k, keys, u) > off, order)
+  came = 0
+  past = false
+  for k in order
+    if past
+      came += 1
+    end
+    if k == st.Last
+      past = true
+    end
+  end
+  fresh = if bottom or not st.Ready or not past 0 else st.New + came end
+  later = []
+  olderAt = st.OlderAt
+  if value.IsFunction(n.Chat.Older) and count > 0 and off == 0 and st.OlderAt != count
+    later = list.Append(n.Chat.Older, later)
+    olderAt = count
+  end
+  whole = [k for k in order if rowTop(k, keys, u) >= off and rowBottom(k, keys, u) <= off + h]
+  partly = [k for k in order if rowTop(k, keys, u) < off + h]
+  seenNow = if not value.IsEmpty(whole) list.Last(whole) else if not value.IsEmpty(partly) list.Last(partly) else missing end
+  if value.IsFunction(n.Chat.Seen) and value.IsSome(seenNow) and seenNow != st.Seen
+    say = n.Chat.Seen
+    later = list.Append(() -> say(seenNow), later)
+  end
+  jump = missing
+  if fresh > 0
+    t = u.Theme
+    label = if value.IsFunction(n.Chat.Say) n.Chat.Say(fresh) else "↓ $fresh new" end
+    jh = t.Field
+    jw = widthOf(label, t.Size, "body", u) + 24
+    jump = {X: list.Max(0, maxW - jw - 16), Y: list.Max(0, h - jh - 12), W: jw, H: jh, Label: label}
+  end
+  state = {Ready: count > 0, Bottom: bottom, Anchor: top, Delta: if value.IsSome(top) rowTop(top, keys, u) - off else 0 end, Set: off,
+    New: fresh, Last: if count > 0 order[count] else missing end, OlderAt: olderAt, Seen: if value.IsSome(seenNow) seenNow else st.Seen end}
+  {Off: off, State: state, Jump: jump, Later: later}
 end
 
 defn nativeScroll(id, c, maxW, h, ch, most, off, ui)
