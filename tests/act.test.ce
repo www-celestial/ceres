@@ -1,0 +1,134 @@
+(* web.Act's andThen, on a page live from an app of std/live served on a free port: called once with the Ok of the
+   reply, after the reply's signal holds it, and it may go to another route; never on an Err; once when the action
+   waited for the page to be with its app. Without it, the reply as before. *)
+use src/web
+use src/headless
+use std/fiber
+use std/http
+use std/list
+use std/live
+use std/net
+use std/result
+use std/sys
+use std/text
+use std/value
+
+defn served(screen, actions)
+  (** The origin of an app of std/live with this screen and these actions, served in a fiber of the test. *)
+  l = net.Listen(0).Value
+  fiber.Spawn(() -> http.Serve(http.App() then live.Route("/live", screen, actions = actions), listener = l))
+  "http://127.0.0.1:$(net.Port(l))"
+end
+
+defn counted(runs, answer)
+  (** An action that counts its runs in the channel runs and gives answer. *)
+  defn (s, args)
+    fiber.Send(args, runs)
+    answer
+  end
+end
+
+defn replyShown(r)
+  (** The words of a reply signal held in r: none until asked, waiting, then ok or err with its message. *)
+  if not web.IsSignal(r)
+    return "none"
+  end
+  v = web.Get(r)
+  if value.IsMissing(v) "waiting" else if result.IsOk(v) "ok $(v.Value.Id)" else "err $(v.Error.Message)" end
+end
+
+defn app(heard, after)
+  (** A page whose button starts a conversation (the action start), its reply shown; with after, andThen tells heard
+      each value it is called with and the reply's signal as it was then, and goes to the conversation's route. *)
+  home = defn (p)
+    reply = web.Signal(missing)
+    ask = defn ()
+      thenFn = r -> told(r, reply, heard, p)
+      web.Set(reply, if after web.Act("start", {Title: "Plan"}, p, andThen = thenFn) else web.Act("start", {Title: "Plan"}, p) end)
+    end
+    web.Stack([web.Button("Start", ask), () -> web.Text("reply: $(replyShown(web.Get(reply)))")])
+  end
+  web.App([web.Route("/", home), web.Route("/c/:id", p -> web.Title("Conversation $(p.Params.id)"))], live = "/live")
+end
+
+defn told(r, reply, heard, p)
+  (** What andThen does: tells heard of r and of the reply's signal now, then goes to the conversation r. *)
+  web.Set(heard, list.Append({Ok: r, Signal: replyShown(web.Get(reply))}, web.Get(heard)))
+  web.Go("/c/$(r.Id)", p)
+end
+
+has(words, p) = text.Contains(words, headless.Tree(p))   (* Does the page show these words? *)
+
+defn ran(c)
+  (** What the channel c got, waiting a little for more. *)
+  out = []
+  got = fiber.Receive(c, timeout = 0.3)
+  while result.IsOk(got)
+    out = list.Append(got.Value, out)
+    got = fiber.Receive(c, timeout = 0.3)
+  end
+  out
+end
+
+defn isThenCalledWithTheReply()
+  (** The reply comes Ok: andThen is called once with its value, after the signal holds it, and its web.Go shows the
+      conversation's route. *)
+  runs = fiber.Channel()
+  origin = served(s -> [], {start: counted(runs, {Id: 42})})
+  heard = web.Signal([])
+  p = headless.Open(app(heard, true), origin = origin)
+  p = headless.ClickOn("Start", p)
+  p = headless.Settle(p, until = q -> has("Conversation 42", q))
+  p = headless.Settle(p)
+  h = web.Get(heard)
+  list.All([value.Len(h) == 1, h[1].Ok.Id == 42, h[1].Signal == "ok 42", has("Conversation 42", p), value.Len(ran(runs)) == 1])
+end
+
+defn isThenNotCalledOnAnErr()
+  (** The reply comes Err: it stays in the signal, and andThen is never called. *)
+  runs = fiber.Channel()
+  origin = served(s -> [], {start: counted(runs, result.Err({Message: "No room."}))})
+  heard = web.Signal([])
+  p = headless.Open(app(heard, true), origin = origin)
+  p = headless.ClickOn("Start", p)
+  p = headless.Settle(p, until = q -> has("reply: err No room.", q))
+  p = headless.Settle(p)
+  list.All([has("reply: err No room.", p), value.IsEmpty(web.Get(heard)), not has("Conversation", p)])
+end
+
+defn isActWithoutThenUnchanged()
+  (** Without andThen, the reply in the signal as before, and the page stays where it is. *)
+  runs = fiber.Channel()
+  origin = served(s -> [], {start: counted(runs, {Id: 42})})
+  heard = web.Signal([])
+  p = headless.Open(app(heard, false), origin = origin)
+  p = headless.ClickOn("Start", p)
+  p = headless.Settle(p, until = q -> has("reply: ok 42", q))
+  list.All([has("reply: ok 42", p), value.IsEmpty(web.Get(heard)), not has("Conversation", p)])
+end
+
+defn isThenCalledOnceAfterTheWait()
+  (** The page is not with its app yet (its screen not given): the action asked meanwhile waits, then goes once the app
+      answers; it runs once, and andThen is called once. *)
+  runs = fiber.Channel()
+  gate = fiber.Channel()
+  slow = defn (s)
+    _ = fiber.Receive(gate, timeout = 10)
+    []
+  end
+  origin = served(slow, {start: counted(runs, {Id: 7})})
+  heard = web.Signal([])
+  p = headless.Open(app(heard, true), origin = origin)
+  p = headless.ClickOn("Start", p)
+  p = headless.Settle(p, timeout = 0.3)
+  st = web.Get(p.Screens[1].Status)
+  waited = st.State != "up" and st.Waiting == 1 and value.IsEmpty(web.Get(heard))
+  fiber.Send(true, gate)
+  p = headless.Settle(p, until = q -> has("Conversation 7", q), timeout = 5)
+  for _ in 1..20
+    sys.Sleep(0.02)
+    p = web.Update(p)
+  end
+  h = web.Get(heard)
+  list.All([waited, value.Len(h) == 1, h[1].Signal == "ok 7", has("Conversation 7", p), value.Len(ran(runs)) == 1])
+end
