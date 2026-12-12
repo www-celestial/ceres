@@ -77,18 +77,21 @@ fontFolders = ["src/sdl/fonts", "deps/www-celestial/ceres/src/sdl/fonts"]
 
 defn defaultFonts()
   (** The fonts of Ceres, as Cemacs has them: Adwaita Sans for the body, Noto Sans Medium for the strong face and
-      JetBrains Mono for code and numbers, all under the SIL Open Font License; and the icons of web.Icons, cut from
-      Lucide (ISC, Lucide-ISC.txt). *)
+      JetBrains Mono for code and numbers, and Adwaita Sans Italic, the italic of the body's family, for the italic
+      face, all under the SIL Open Font License (Adwaita Sans and its italic from adwaita-fonts 51.0, under
+      AdwaitaSans-OFL.txt); and the icons of web.Icons, cut from Lucide (ISC, Lucide-ISC.txt). *)
   at = list.FindFirst(f -> sys.Exists("$f/AdwaitaSans-Regular.ttf"), fontFolders)
   f = fontFolders[1] if value.IsMissing(at) else at
-  {Body: "$f/AdwaitaSans-Regular.ttf", Strong: "$f/NotoSans-Medium.ttf", Code: "$f/JetBrainsMono-Regular.ttf", Icon: "$f/Lucide.ttf"}
+  {Body: "$f/AdwaitaSans-Regular.ttf", Strong: "$f/NotoSans-Medium.ttf", Code: "$f/JetBrainsMono-Regular.ttf", Italic: "$f/AdwaitaSans-Italic.ttf",
+    Icon: "$f/Lucide.ttf"}
 end
 
 failed(w) = result.Err({Kind: "sdl", Message: w.Sdl.Error()})   (* An Err with the last reason SDL gave. *)
 
 defn Open(title, width, height, fonts = missing, vsync = true, driver = missing, hidden = false)
   (** A window of width by height pixels: an Ok of it, or an Err of the kind "sdl". fonts is {Body, Strong, Code}, the
-      paths of the three fonts, Ceres's own by default; driver, as "dummy", the video driver of SDL, for a window without
+      paths of the three fonts, Ceres's own by default, with Italic, the font of the italic face, Ceres's when it is
+      not given, opened at its first text; driver, as "dummy", the video driver of SDL, for a window without
       a screen; hidden, a window of the screen's own driver, drawn by its GPU, that the screen doesn't show, for
       measures. Until Close, a TERM or an INT is a "quit" event of Events, as Cemacs takes them, so that --watch ends the
       window the way closing it does. *)
@@ -136,14 +139,15 @@ defn opened(title, width, height, fonts, vsync, driver, hidden)
 end
 
 defn fontOf(size, face, w)
-  (** The font of a size and a face, "body", "strong" or "code", opened at its first use: an Ok of it, or an Err. *)
+  (** The font of a size and a face, "body", "strong", "italic" or "code", opened at its first use: an Ok of it, or an
+      Err. *)
   px = math.Div(math.Round(size), 1)
   key = "$face$px"
   fonts = peek(w.Fonts)
   if key in fonts
     return result.Ok(fonts[key])
   end
-  path = w.Paths.Strong if face == "strong" else w.Paths.Code if face == "code" else iconFont(w) if face == "icon" else w.Paths.Body
+  path = w.Paths.Strong if face == "strong" else w.Paths.Code if face == "code" else iconFont(w) if face == "icon" else italicFont(w) if face == "italic" else w.Paths.Body
   f = w.Ttf.Open(path, px * 1.0)
   if value.IsMissing(f)
     return result.Err({Kind: "sdl", Message: "The font $path can't be opened: $(w.Sdl.Error())"})
@@ -155,6 +159,7 @@ defn fontOf(size, face, w)
 end
 
 iconFont(w) = dict.GetOr("Icon", defaultFonts().Icon, w.Paths)   (* The font of the icons: the window's, or Ceres's. *)
+italicFont(w) = dict.GetOr("Italic", defaultFonts().Italic, w.Paths)   (* The font of the italic face: the window's, or Ceres's. *)
 
 font(size, face, w) = result.Unwrap(fontOf(size, face, w))   (* A font that must open: a missing font is a bug here. *)
 
