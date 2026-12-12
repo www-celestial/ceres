@@ -73,6 +73,7 @@ defn dialing(s, headers)
   version = 2
   bare = 0
   halted = false
+  retry = false
   o = s.Given
   first = dict.GetOr("ReconnectFirst", 500, o)
   most = dict.GetOr("ReconnectMax", 30000, o)
@@ -110,6 +111,11 @@ defn dialing(s, headers)
         else if m.Value.Channel == s.Net
           heardNet(m.Value.Value, s)
           break if m.Value.Value == "offline"
+          if halted and m.Value.Value == "now"
+            (* Again came after the {Error}, before the app closed: it is not lost *)
+            retry = true
+            break
+          end
         else
           t = m.Value.Value
           last = sys.Now()
@@ -156,13 +162,14 @@ defn dialing(s, headers)
     break if stopped(s)
     if halted
       (* an {Error} ended the screen: it comes back only when the page asks (Again), as a new one *)
-      while true
+      while not retry
         n = fiber.Select([s.Net, s.Stop])
         break if result.IsErr(n)
         heardNet(n.Value.Value, s)
         break if n.Value.Value == "now"
       end
       halted = false
+      retry = false
       token = missing
       seq = 0
       bound = first
@@ -222,7 +229,34 @@ defn Again(screen)
     status(screen)
   end
   fiber.Send("now", screen.Net)
+  if "Parts" in screen
+    (* the page's screen: the screens of its parts (web.Screen) try again with it *)
+    for k in dict.Keys(peek(screen.Parts))
+      Again(peek(screen.Parts)[k].Screen)
+    end
+    for s in peek(screen.Leaving)
+      Again(s)
+    end
+  end
   missing
+end
+
+defn relayNet(net, page, parts, leaving)
+  (** Passes each word of the browser on its network (online, offline, now) to the page's screen and to the screens
+      of its parts. *)
+  while true
+    got = fiber.Receive(net)
+    if result.IsErr(got)
+      return missing
+    end
+    fiber.Send(got.Value, page)
+    for k in dict.Keys(peek(parts))
+      fiber.Send(got.Value, peek(parts)[k].Screen.Net)
+    end
+    for s in peek(leaving)
+      fiber.Send(got.Value, s.Net)
+    end
+  end
 end
 
 defn showOf(name, screen)
@@ -255,8 +289,9 @@ defn Screen(p, slot, shows)
   (** A screen of the app for a part of the page, beside the page's own: the shows asked, each {Show, Args}, the
       app's question of each answered with these arguments, as web.App's live path asks its shows. web.Live and web.Act
       take it as they take a page. The slot, a name, holds one screen: asked again with the same shows, it gives the
-      same screen (a live part runs often); asked with other shows, it ends the screen it held and opens one for them;
-      asked with no show, it ends it and gives missing: the slot "conversation" asked with the shows of one
+      same screen (a live part runs often); asked with other shows, it opens one for them and ends the screen it held
+      once the actions asked on it have their replies; asked with no show, it ends it so and gives missing. The
+      browser's words on its network and web.Again of the page's screen reach these screens too: the slot "conversation" asked with the shows of one
       conversation, then of another, ends the first one's screen. *)
   r = dict.Get("Router", p)
   dial = if value.IsDict(r) dict.Get("Dial", r) else missing end
@@ -270,7 +305,8 @@ defn Screen(p, slot, shows)
     return had.Screen
   end
   if value.IsSome(had)
-    Close(had.Screen)
+    (* the screen it held ends once the actions asked on it have their replies: a message sent stays sent *)
+    put(list.Append(had.Screen, peek(r.Leaving)), r.Leaving)
   end
   if value.IsEmpty(shows)
     put(dict.Drop(slot, parts), r.Parts)

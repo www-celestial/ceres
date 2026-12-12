@@ -393,13 +393,25 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   ui.Say = dict.Get("Say", app)
   ui.Now = now
   ui.Host = host
-  screen = if value.IsSome(app.Live) and value.IsSome(origin) Connect("$(text.Replace("http", "ws", origin))$(app.Live)", headers = headers, wake = wake, net = net, telemetry = telemetry) else missing end
+  parts = cell(dict.Dict())
+  leaving = cell([])
+  heard = net
+  if value.IsSome(app.Live) and value.IsSome(origin) and value.IsSome(net)
+    (* the browser's words on its network reach the page's screen and those of its parts (web.Screen) *)
+    heard = fiber.Channel()
+    fiber.Spawn(() -> relayNet(net, heard, parts, leaving))
+  end
+  screen = if value.IsSome(app.Live) and value.IsSome(origin) Connect("$(text.Replace("http", "ws", origin))$(app.Live)", headers = headers, wake = wake, net = heard, telemetry = telemetry) else missing end
+  if value.IsSome(screen)
+    screen.Parts = parts
+    screen.Leaving = leaving
+  end
   nav = Signal(path)
   (* where web.Screen opens the screens of parts of the page, beside the page's own, and the screens it holds *)
   dial = if value.IsSome(screen) {Base: "$(text.Replace("http", "ws", origin))$(app.Live)", Headers: headers, Wake: wake, Telemetry: telemetry} else missing end
   router = {Nav: nav, Guard: cell(missing), Held: Signal(missing), Hist: cell({Shown: path, Back: [], Forward: [], Going: false}),
     Views: cell(dict.Dict()), Scrolls: cell(dict.Dict()), Look: Signal({Theme: choice, Density: density}), Toast: Signal(missing), Wake: wake, Clip: clip,
-    Dial: dial, Parts: cell(dict.Dict())}
+    Dial: dial, Parts: parts, Leaving: leaving}
   ui.LookSeen = version(router.Look)
   ui.Nav = nav
   ui.Router = router
@@ -424,6 +436,16 @@ defn Update(ui)
     for k in dict.Keys(parts)
       pump(parts[k].Screen)
     end
+    left = []
+    for s in peek(ui.Router.Leaving)
+      pump(s)
+      if value.IsEmpty(peek(s.Acts))
+        Close(s)
+      else
+        left = list.Append(s, left)
+      end
+    end
+    put(left, ui.Router.Leaving)
   end
   u = flush(ui)
   if value.IsSome(u.Router)

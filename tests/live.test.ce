@@ -9,6 +9,7 @@ use std/list
 use std/live
 use std/net
 use std/result
+use std/sys
 use std/test
 use std/text
 use std/value
@@ -124,4 +125,90 @@ defn isScreenOfASlotReplaced()
   p = headless.Settle(p, until = q -> has("room 8", q))
   gone = drained(ended)
   has("rooms: room 8 tick", p) and value.Len(gone) == 1 and gone[1][1].Args.Id == 7
+end
+
+defn sending(id, held)
+  (** A page whose part shows the rows of its own screen and a button that sends on it, the screen kept in held. *)
+  p -> web.Stack([() -> sendLine(p, web.Get(id), held)])
+end
+
+defn sendLine(p, id, held)
+  room = web.Screen(p, "room", [{Show: "rows", Args: {Id: id}}])
+  web.Set(held, room)
+  rows = web.Get(web.Live("rows", room))
+  web.Stack([web.Text("rooms: $(text.Join(" ", ["room $(r.Id)" for r in rows]))"), web.Button("Send in $id", () -> web.Act("send", {Id: id}, room))])
+end
+
+defn heardIn(c, p)
+  (** What c got while the page ran, at most two seconds. *)
+  q = p
+  got = fiber.Receive(c, timeout = 0.05)
+  tries = 0
+  while result.IsErr(got) and tries < 40
+    q = web.Update(q)
+    got = fiber.Receive(c, timeout = 0.05)
+    tries += 1
+  end
+  got
+end
+
+defn isActionKeptWhenTheSlotChanges()
+  opened = fiber.Channel()
+  ended = fiber.Channel()
+  sent = fiber.Channel()
+  send = defn (s, args)
+    fiber.Send(args, sent)
+    {Sent: args.Id}
+  end
+  slow = defn (s)
+    (* the screen of room 7 answers late: the page sends while it connects *)
+    raw = if value.IsDict(s.Request.Query) dict.Get("shows", s.Request.Query) else missing end
+    if value.IsText(raw) and text.Contains(":7", raw)
+      sys.Sleep(0.4)
+    end
+    roomShows(s, opened, ended)
+  end
+  origin = served(slow, {send: send})
+  id = web.Signal(7)
+  p = headless.Open(web.App([web.Route("/", sending(id, web.Signal(missing)))], live = "/live"), origin = origin)
+  p = headless.ClickOn("Send in 7", p)
+  web.Set(id, 8)
+  p = headless.Settle(p, until = q -> has("room 8", q))
+  got = heardIn(sent, p)
+  result.IsOk(got) and got.Value.Id == 7
+end
+
+defn isSlotBackWithThePage()
+  opened = fiber.Channel()
+  ended = fiber.Channel()
+  once = fiber.Channel()
+  fiber.Send(true, once)
+  screen = defn (s)
+    raw = if value.IsDict(s.Request.Query) dict.Get("shows", s.Request.Query) else missing end
+    if value.IsText(raw) and result.IsOk(fiber.Receive(once, timeout = 0))
+      return result.Err({Status: 401, Message: "Sign in again."})
+    end
+    roomShows(s, opened, ended)
+  end
+  origin = served(screen, {})
+  held = web.Signal(missing)
+  p = headless.Open(web.App([web.Route("/", sending(web.Signal(7), held))], live = "/live"), origin = origin)
+  p = headless.Settle(p, until = q -> value.IsSome(web.Get(web.Get(held).Error)))
+  refused = not has("room 7", p)
+  web.Again(p.Screens[1])
+  p = headless.Settle(p, until = q -> has("room 7", q))
+  refused and has("room 7", p)
+end
+
+defn isSlotToldOfTheNetwork()
+  opened = fiber.Channel()
+  ended = fiber.Channel()
+  origin = served(s -> roomShows(s, opened, ended), {})
+  words = fiber.Channel()
+  held = web.Signal(missing)
+  p = web.Start(web.App([web.Route("/", sending(web.Signal(7), held))], live = "/live"), 800, 600, headless.Measure, origin = origin, net = words)
+  p = headless.Settle(p, until = q -> has("room 7", q))
+  fiber.Send("offline", words)
+  p = headless.Settle(p, until = q -> web.Get(web.Get(held).Status).Offline)
+  web.Get(web.Get(held).Status).Offline and web.Get(p.Screens[1].Status).Offline
 end
