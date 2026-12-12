@@ -609,6 +609,8 @@ defn Keys(ui)
     [["Left Right", "previous tab, next"], ["Tab", "next field"]]
   else if k == "section"
     [["Enter Space", "open or close"], ["Tab S-Tab", "next field, previous"]]
+  else if k == "scroll"
+    [["Up Down", "choose"], ["Home End", "first row, last"], ["Tab S-Tab", "next field, previous"]]
   else
     [["Tab", "first field"], ["PgUp PgDn", "scroll the page"]]
   end
@@ -821,10 +823,33 @@ defn semOf(id, x0, y0, ui)
   else if k in ["tree", "tabs", "section", "toolbar", "nav", "chips", "pill", "metric", "asked", "picks", "pop", "shell", "vtabs", "date", "control", "view", "area", "layer"]
     ui.Kit.Sem(b, x, y, ui, inner)
   else if k == "each"
-    [node("list", "", b, x, y, ui, kids = [{Id: "$(c)i", Role: "listitem", Name: "", Value: missing, X: 0, Y: 0, W: 0, H: 0, Focused: false, Kids: semOf(c, x, y, ui)} for c in b.Kids])]
+    lit = if b.Parent in ui.Boxes litRow(b.Parent, ui) else 0 end
+    [node("list", "", b, x, y, ui, kids = [listItem(c, x, y, lit, ui) for c in b.Kids])]
   else
     inner
   end
+end
+
+defn listItem(c, x, y, lit, ui)
+  (** The item of a list for its row, the box c: the row lit, that of a chat in focus (web.Chat's tools), is in focus
+      and named by its text, which a screen reader reads. *)
+  kids = semOf(c, x, y, ui)
+  {Id: "$(c)i", Role: "listitem", Name: if c == lit saidOf(kids) else "" end, Value: missing, X: 0, Y: 0, W: 0, H: 0, Focused: c == lit, Kids: kids}
+end
+
+defn saidOf(nodes)
+  (** The names of semantic nodes and of those under them, one after the other: what a row says. *)
+  out = []
+  for n in nodes
+    if value.IsText(n.Name) and n.Name != ""
+      out = list.Append(n.Name, out)
+    end
+    inner = saidOf(n.Kids)
+    if inner != ""
+      out = list.Append(inner, out)
+    end
+  end
+  text.Join(" ", out)
 end
 
 defn tableSem(b, x, y, ui)

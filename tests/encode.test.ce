@@ -99,3 +99,23 @@ defn isEncodedPaintsTheFrame()
   end
   list.All([value.IsEmpty(bad), value.Len(last) > 100, text.Contains(" Bytes ", text.Join("\n", last)), text.Contains("Client n° 99", text.Join("\n", last))])
 end
+
+defn isEncodedPaintsAChatsTools()
+  (** A chat with tools (web.Chat's tools): the strip over a row, the row lit, its ring in focus, the strip moved. *)
+  talk = web.Signal([{Id: k, Text: "Message $k"} for k in 1..30])
+  tools = m -> [web.IconButton("reply", "Reply", () -> missing), web.IconButton("forward", "Forward", () -> missing)]
+  chat = p -> web.Stack([web.Chat(talk, m -> m.Id, m -> web.Text(m.Text), tools = tools, height = 200)])
+  ui = headless.Open(web.App([web.Route("/", chat)], theme = web.Dark), width = 400, height = 300)
+  steps = [u -> u, u -> headless.Move(100, 150, u), u -> headless.Move(100, 60, u), u -> headless.Press("tab", u), u -> headless.Press("up", u),
+    u -> headless.Wheel(100, 100, 2, u), u -> headless.Move(100, 290, u)]
+  bad = []
+  for k in 1..value.Len(steps)
+    ui = steps[k](ui)
+    got = web.Encoded(ui)
+    if not value.Equal(painted(got.Bytes), painted(web.Encode(web.Frame(got.Ui))))
+      bad = list.Append(k, bad)
+    end
+    ui = web.Painted(got.Ui)
+  end
+  value.IsEmpty(bad)
+end

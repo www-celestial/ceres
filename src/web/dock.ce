@@ -58,7 +58,7 @@ defn shownPanel(panels, chosen)
   panels[list.Max(1, list.Min(value.Len(panels), Get(chosen)))].View
 end
 
-defn Chat(rows, key, item, start = missing, older = missing, seen = missing, say = missing, height = missing, gap = missing)
+defn Chat(rows, key, item, start = missing, older = missing, seen = missing, say = missing, height = missing, gap = missing, tools = missing)
   (** A list of rows anchored at its end, as a conversation's messages: a web.Each of the signal rows, key(row) and
       item(row) as there, in a scroll of height pixels (or of its panel's). It opens at the row of key start, at its
       top, or else at its end, and keeps its place without a jump: at its end, it stays there as rows come below; read
@@ -69,10 +69,25 @@ defn Chat(rows, key, item, start = missing, older = missing, seen = missing, say
       is laid out, and may set signals. rows come in their order (web.Live keeps none: a web.Memo sorts them); a chat
       is known by its signal of rows, so that one made again by a live part keeps its place.
 
-        Chat(Signal([]), r -> r.Id, r -> Text(r.Name)).Kind --> "scroll" *)
-  {Kind: "scroll", Kids: [kid(Each(rows, key, item, gap = gap))], Offset: Signal(0), Height: height, Kit: kit,
-    Chat: {Start: start, Older: older, Seen: seen, Say: say}}
+      tools(row) gives the buttons of a row (a list of widgets, as web.IconButton and web.Menu), shown on a small raised
+      strip at the top right of the row under the pointer, over the rows (none moves), or of the row in focus. The
+      chat takes the focus from Tab, on the last row wholly in sight; Up and Down move it to the row above or under,
+      Home and End to the first and the last, scrolled into sight, the row lit and its text read by a screen reader;
+      Tab goes into its tools, then the widgets of the row, Escape back to the row. A press on a row, not on a widget
+      in it, shows its tools too, as a finger on a touch screen, which has no pointer that hovers. tools is called for
+      the row shown only, again when it changes.
+
+        Chat(Signal([]), r -> r.Id, r -> Text(r.Name)).Kind --> "scroll"
+        value.Len(Chat(Signal([]), r -> r.Id, r -> Text(r.Name), tools = r -> []).Kids) --> 2 *)
+  if value.IsMissing(tools)
+    return {Kind: "scroll", Kids: [kid(Each(rows, key, item, gap = gap))], Offset: Signal(0), Height: height, Kit: kit,
+      Chat: {Start: start, Older: older, Seen: seen, Say: say}}
+  end
+  {Kind: "scroll", Kids: [kid(Each(rows, key, item, gap = gap)), {Kind: "tools", Kit: kit}], Offset: Signal(0), Height: height, Kit: kit,
+    Chat: {Start: start, Older: older, Seen: seen, Say: say, Tools: tools}}
 end
+
+hasTools(n) = value.IsDict(dict.Get("Chat", n)) and value.IsSome(dict.Get("Tools", n.Chat))   (* Is the node a chat that has tools? *)
 
 defn Split(first, second, along = "row", size = 240, sized = "first", min = 60)
   (** Two widgets side by side (along = "row") or one over the other ("column"), and a handle between them that the
@@ -282,6 +297,7 @@ defn layDesk(id, maxW, ui)
   else if k == "metric" layMetric(id, maxW, ui)
   else if k == "vtabs" layViewTabs(id, maxW, ui)
   else if k == "fill" layFill(id, maxW, ui)
+  else if k == "tools" layTools(id, maxW, ui)
   else bug.Panic("No layout for the widget kind $k.") end
 end
 
@@ -489,6 +505,16 @@ defn layScroll(id, maxW, ui)
   if main
     return nativeScroll(id, c, maxW, h, ch, most, off, u)
   end
+  under = []
+  parts = [group(0, -off, u.Boxes[c].W, ch, false, u.Boxes[c].Items)]
+  if hasTools(n)
+    (* a chat's tools: their strip over the rows, in the same cut, and the row they are for lit under it *)
+    laid = toolsLaid(id, maxW, h, off, held, u)
+    u = laid.Ui
+    s = u.Boxes[b.Kids[2]]
+    parts = list.Append(group(s.X, s.Y, s.W, s.H, false, s.Items), parts)
+    under = laid.Under
+  end
   u.Takers[id] = true
   over = []
   bar = [0, 0]
@@ -500,7 +526,7 @@ defn layScroll(id, maxW, ui)
     over = if hot [{Kind: "rect", X: maxW - 12, Y: 0, W: 12, H: h, Color: t.Ink, Radius: 0, Alpha: 20}, rect(maxW - 10, bar[1], 8, bh, t.Ink, radius = 4)]
       else [rect(maxW - 6, bar[1], 4, bh, t.Line, radius = 2)] end
   end
-  wrap = group(0, 0, maxW, h, true, [group(0, -off, u.Boxes[c].W, ch, false, u.Boxes[c].Items)])
+  wrap = group(0, 0, maxW, h, true, parts)
   kept = {Most: most, Offset: off, Seen: h, Bar: bar}
   if value.IsSome(held)
     kept.Chat = held.State
@@ -512,7 +538,7 @@ defn layScroll(id, maxW, ui)
         words(j.X + 12, j.Y + math.Div(j.H - lineOf(t.Size, u), 2), j.Label, t.Size, t.Ink)])
     end
   end
-  boxed(id, maxW, h, list.Concat([wrap], over), kept, u, over = value.Len(over), wrap = true)
+  boxed(id, maxW, h, list.Concat(list.Concat(under, [wrap]), over), kept, u, over = value.Len(over), wrap = true)
 end
 
 rowTop(k, keys, u) = u.Boxes[keys[k]].Y   (* Where the row of key k stands in the list of a chat. *)
@@ -596,6 +622,256 @@ defn chatPlaced(id, c, maxW, h, most, asked, ui)
   state = {Ready: count > 0, Bottom: bottom, Anchor: top, Delta: if value.IsSome(top) rowTop(top, keys, u) - off else 0 end, Set: off,
     New: fresh, Last: if count > 0 order[count] else missing end, OlderAt: olderAt, Seen: if value.IsSome(seenNow) seenNow else st.Seen end, Box: id}
   {Off: off, State: state, Jump: jump, Later: later, Known: known}
+end
+
+(* ---- The tools of a chat's row (web.Chat's tools): their strip over the row under the pointer, or in focus. The
+   strip, the chat's second child, keeps in its Cache what it shows, {Key, Row, Keys}: the row's key, the row its tools
+   were made for, and whether the keyboard put them there; tools(row) is called again only when that changes. *)
+
+toolsState(id, u) = u.Boxes[u.Boxes[id].Kids[2]].Cache   (* What the strip of the chat id shows, or missing. *)
+known(k, keys) = value.IsSome(k) and k in keys   (* Is k the key of a row of these? *)
+toolOpen(s, u) = value.IsSome(u.Plus) and list.Any([within(l.Anchor, s, u) for l in u.Plus.Layers])   (* Is a menu that a tool of the strip s opened over the page? *)
+stays(c, down, u) = toolOpen(u.Boxes[c].Kids[2], u) or not down and u.Ring and holdsFocus(c, u)   (* Do the tools of the chat c stay where they are, as the pointer moves (or presses, down)? *)
+
+defn within(k, id, u)
+  (** Is the box k the box id or inside it? *)
+  up = k
+  while value.IsInt(up) and up != 0 and up in u.Boxes
+    return true if up == id
+    up = u.Boxes[up].Parent
+  end
+  false
+end
+
+defn toolsChat(k, u)
+  (** The chat that has tools at the box k or above it, or 0. *)
+  up = k
+  while up != 0 and up in u.Boxes
+    return up if hasTools(u.Boxes[up].Node)
+    up = u.Boxes[up].Parent
+  end
+  0
+end
+
+defn toolsFor(c, key, keys, ui)
+  (** The chat c with the tools of its row of key shown, missing for none, keys telling that the keyboard put them
+      there: tools(row) is called for that row alone, and again only when the row or its value changed. The focus on
+      one of its tools stays at that place among the new ones. *)
+  u = ui
+  b = u.Boxes[c]
+  s = b.Kids[2]
+  e = u.Boxes[b.Kids[1]]
+  rows = if value.IsDict(e.Cache) e.Cache.Rows else dict.Dict() end
+  k = if known(key, rows) key else missing end
+  row = if value.IsSome(k) rows[k] else missing end
+  st = u.Boxes[s].Cache
+  if value.IsDict(st) and value.IsSome(k) and value.Equal(st.Key, k) and value.Equal(st.Row, row) or not value.IsDict(st) and value.IsMissing(k)
+    if value.IsDict(st) and st.Keys != keys
+      u.Boxes[s].Cache = {Key: k, Row: row, Keys: keys}
+      u = touch(s, u)
+    end
+    return u
+  end
+  tool = list.IndexOf(u.Focus, focusables(s, u))
+  u = dropKids(s, u)
+  ids = []
+  if value.IsSome(k)
+    got = b.Node.Chat.Tools(row)
+    for x in kids(if value.IsArray(got) got else [got] end)
+      made = mount(x, s, u)
+      u = made.Ui
+      ids = list.Append(made.Id, ids)
+    end
+  end
+  u.Boxes[s].Kids = ids
+  u.Boxes[s].Cache = if value.IsSome(k) {Key: k, Row: row, Keys: keys} else missing end
+  u = touch(s, u)
+  now = focusables(s, u)
+  if value.IsSome(tool) and not value.IsEmpty(now)
+    u.Focus = now[list.Min(tool, value.Len(now))]
+    u = touch(u.Focus, u)
+  end
+  u
+end
+
+defn toolsLaid(id, maxW, h, off, held, ui)
+  (** The tools of the chat id laid out, its list at -off, h the height it shows, held where chatPlaced placed it:
+      the strip of the row they are for at its top right, its middle at the row's top, inside the chat while the row
+      shows; that row lit under the rows, with the ring of the focus while the keyboard is on it: {Ui, Under}. The
+      focus come to the chat takes the last row wholly in sight; gone from it (but into a menu or a dialog over the
+      page), the tools it put go; a row changed has its tools made again, a row gone none. *)
+  u = ui
+  u.Pointed = chatPointed
+  b = u.Boxes[id]
+  s = b.Kids[2]
+  e = u.Boxes[b.Kids[1]]
+  keys = if value.IsDict(e.Cache) e.Cache.Keys else dict.Dict() end
+  rows = if value.IsDict(e.Cache) e.Cache.Rows else dict.Dict() end
+  st = toolsState(id, u)
+  key = if value.IsDict(st) st.Key else missing end
+  if u.Focus == id and (not value.IsDict(st) or not st.Keys or not known(key, keys))
+    u = toolsFor(id, if value.IsSome(held) held.State.Seen else missing end, true, u)
+  else if value.IsDict(st) and st.Keys and not holdsFocus(id, u) and not (u.Focus in u.Boxes and rootOf(u.Focus, u) != u.Root)
+    u = toolsFor(id, missing, false, u)
+  else if value.IsDict(st) and (not known(key, keys) or not value.Equal(rows[key], st.Row)) and not toolOpen(s, u)
+    u = toolsFor(id, key, st.Keys, u)
+  end
+  u = layout(s, maxW, true, u)
+  st = toolsState(id, u)
+  if not value.IsDict(st) or not known(st.Key, keys)
+    return {Ui: place(s, 0, 0, u), Under: []}
+  end
+  t = u.Theme
+  sb = u.Boxes[s]
+  r = u.Boxes[keys[st.Key]]
+  top = r.Y - off
+  (* inside the chat while its row shows, if only in part; with it, out of sight, when the row is scrolled away *)
+  sy = top - math.Div(sb.H, 2)
+  u = place(s, list.Max(0, maxW - sb.W - 16), if top + r.H > 0 and top < h list.Max(0, list.Min(h - sb.H, sy)) else sy end, u)
+  lit = tok("RowHover", t, "Hover")
+  marks = [if value.IsArray(lit) {Kind: "rect", X: 0, Y: top, W: maxW, H: r.H, Color: lit[1], Radius: 0, Alpha: lit[2]} else rect(0, top, maxW, r.H, lit) end]
+  if u.Focus == id and u.Ring
+    marks = list.Concat(marks, [moved1(one, 1, top) for one in ringItems(maxW - 2, r.H, t)])
+  end
+  {Ui: u, Under: [group(0, 0, maxW, h, true, marks)]}
+end
+
+defn layTools(id, maxW, ui)
+  (** The strip of a chat's tools: its buttons side by side on a small raised surface, with its edge and its shadow;
+      nothing when it has none. Its Cache, what it shows, stays. *)
+  u = ui
+  b = u.Boxes[id]
+  if value.IsEmpty(b.Kids)
+    return cached(id, 0, 0, [], b.Cache, u)
+  end
+  t = u.Theme
+  pad = 2
+  tall = 0
+  for c in b.Kids
+    u = layout(c, maxW, true, u)
+    tall = list.Max(tall, u.Boxes[c].H)
+  end
+  x = pad
+  for c in b.Kids
+    u = place(c, x, pad + math.Div(tall - u.Boxes[c].H, 2), u)
+    x += u.Boxes[c].W
+  end
+  w = x + pad
+  h = tall + 2 * pad
+  r = dict.GetOr("Radius", 0, t)
+  own = [{Kind: "rect", X: 0, Y: 2, W: w, H: h, Color: 0x000000, Radius: r, Alpha: 50}, rect(0, 0, w, h, role("Raised", t), r),
+    frame(0, 0, w, h, tok("DropdownLine", t, "Edge"), r)]
+  cached(id, w, h, list.Concat(own, kidGroups(u.Boxes[id], u)), u.Boxes[id].Cache, u)
+end
+
+defn rowUnder(c, y, u)
+  (** The key of the row of the chat c at y in it (the gap under a row is the row's), or missing past its last row. *)
+  e = u.Boxes[u.Boxes[c].Kids[1]]
+  ks = e.Kids
+  if not value.IsDict(e.Cache) or value.IsEmpty(ks)
+    return missing
+  end
+  ry = y - e.Y
+  lo = 1
+  hi = value.Len(ks)
+  best = 0
+  while lo <= hi
+    mid = math.Div(lo + hi, 2)
+    if u.Boxes[ks[mid]].Y <= ry
+      best = mid
+      lo = mid + 1
+    else
+      hi = mid - 1
+    end
+  end
+  if best == 0 or best == value.Len(ks) and ry >= u.Boxes[ks[best]].Y + u.Boxes[ks[best]].H
+    return missing
+  end
+  keyOfBox(ks[best], c, u)
+end
+
+defn keyOfBox(box, c, u)
+  (** The key of the row of the chat c whose box is box: the one its tools show, else found among its rows. *)
+  st = toolsState(c, u)
+  keys = u.Boxes[u.Boxes[c].Kids[1]].Cache.Keys
+  if value.IsDict(st) and known(st.Key, keys) and keys[st.Key] == box
+    return st.Key
+  end
+  list.FindFirst(k -> keys[k] == box, dict.Keys(keys))
+end
+
+defn chatPointed(e, ui)
+  (** The pointer over a page that has a chat with tools: moved over a row, it shows the tools of that row, out of the
+      chat they go. A press on a row, not on a widget in it, shows its tools too: that of a finger on a touch screen,
+      which has no pointer that hovers, as that of a mouse, which Ceres doesn't tell apart (the mouse shows them
+      already). While the keyboard is in the chat, or a menu of its tools is open, they stay. *)
+  u = ui
+  h = hit(e.X, e.Y, u)
+  c = if value.IsSome(h) toolsChat(h.Id, u) else 0 end
+  was = dict.GetOr("ToolsAt", 0, u)
+  down = e.Action == "down"
+  u.ToolsAt = c
+  if was != 0 and was != c and was in u.Boxes and hasTools(u.Boxes[was].Node) and not stays(was, down, u)
+    u = toolsFor(was, missing, false, u)
+  end
+  if c == 0 or stays(c, down, u)
+    return u
+  end
+  s = u.Boxes[u.Boxes[c].Kids[2]]
+  p = at(c, u)
+  x = e.X - p.X
+  y = e.Y - p.Y
+  if x >= s.X and x < s.X + s.W and y >= s.Y and y < s.Y + s.H or down and h.Id != c
+    (* over its tools; or a press on a widget of a row, which is that widget's *)
+    return u
+  end
+  toolsFor(c, rowUnder(c, y, u), false, u)
+end
+
+defn chatKey(e, ui)
+  (** A key for a chat with tools in focus: Up and Down move the focus to the row above or under, Home and End to the
+      first row and the last, scrolled into sight, its tools with it; PgUp and PgDn scroll the chat. *)
+  id = ui.Focus
+  if e.Key == "pageup" or e.Key == "pagedown"
+    return scrollKey(e, id, ui)
+  end
+  b = ui.Boxes[id]
+  eb = ui.Boxes[b.Kids[1]]
+  ks = eb.Kids
+  if not (e.Key in ["up", "down", "home", "end"]) or value.IsEmpty(ks) or not value.IsDict(eb.Cache)
+    return ui
+  end
+  st = toolsState(id, ui)
+  keys = eb.Cache.Keys
+  now = if value.IsDict(st) and known(st.Key, keys) list.IndexOf(keys[st.Key], ks) else missing end
+  m = value.Len(ks)
+  i = if e.Key == "home" 1 else if e.Key == "end" m else if value.IsMissing(now) m else list.Max(1, list.Min(m, now + (1 if e.Key == "down" else -1))) end
+  u = toolsFor(id, keyOfBox(ks[i], id, ui), true, ui)
+  (* the row wholly in sight, or its top when it is taller than the chat *)
+  c = u.Boxes[id].Cache
+  r = u.Boxes[ks[i]]
+  want = if r.Y < c.Offset or r.H > c.Seen r.Y else if r.Y + r.H > c.Offset + c.Seen r.Y + r.H - c.Seen else c.Offset end
+  Set(b.Node.Offset, list.Max(0, list.Min(c.Most, want)))
+  u
+end
+
+defn chatTabKids(b, ui)
+  (** The parts of the chat b, which has tools, that Tab goes through after it: its tools, then the widgets of the row
+      they are for; those of the other rows wait for Up and Down. *)
+  st = toolsState(b.Id, ui)
+  e = ui.Boxes[b.Kids[1]]
+  row = if value.IsDict(st) and value.IsDict(e.Cache) and known(st.Key, e.Cache.Keys) [e.Cache.Keys[st.Key]] else [] end
+  list.Prepend(b.Kids[2], row)
+end
+
+defn litRow(id, ui)
+  (** The box of the row in focus of the chat id, while the chat itself has the focus (web.Chat's tools), or 0. *)
+  if ui.Focus != id or not hasTools(ui.Boxes[id].Node)
+    return 0
+  end
+  st = toolsState(id, ui)
+  e = ui.Boxes[ui.Boxes[id].Kids[1]]
+  if value.IsDict(st) and value.IsDict(e.Cache) and known(st.Key, e.Cache.Keys) e.Cache.Keys[st.Key] else 0 end
 end
 
 defn nativeScroll(id, c, maxW, h, ch, most, off, ui)
@@ -867,10 +1143,11 @@ defn wheelDesk(id, by, ui)
 end
 
 defn keyDesk(e, ui)
-  (** A key for the widget of a desktop tool in focus: a tree's, tabs', or PgUp and PgDn on a button or a section,
-      which scroll its panel. *)
+  (** A key for the widget of a desktop tool in focus: a tree's, tabs', a chat's, or PgUp and PgDn on a button or a
+      section, which scroll its panel. *)
   k = ui.Boxes[ui.Focus].Node.Kind
-  if k == "tree" treeKey(e, ui) else if k == "tabs" tabsKey(e, ui) else if k == "nav" or k == "chips" shellKey(e, ui) else if k == "date" dateKey(e, ui) else paneKey(e, ui) end
+  if k == "tree" treeKey(e, ui) else if k == "tabs" tabsKey(e, ui) else if k == "nav" or k == "chips" shellKey(e, ui) else if k == "date" dateKey(e, ui)
+  else if k == "scroll" chatKey(e, ui) else paneKey(e, ui) end
 end
 
 defn dockDown(h, e, ui)

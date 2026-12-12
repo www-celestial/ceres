@@ -227,7 +227,7 @@ defn mouseOn(e, ui)
   if e.Action == "wheel"
     return wheel(e, u)
   else if e.Action == "move"
-    return if value.IsMissing(u.Drag) hovered(e, u) else dragged(e, u) end
+    return if value.IsMissing(u.Drag) hovered(e, pointed(e, u)) else dragged(e, u) end
   else if e.Action == "up"
     return released(e, u)
   end
@@ -249,6 +249,7 @@ defn mouseOn(e, ui)
   if value.IsSome(o)
     return picked(e, o, u)
   end
+  u = pointed(e, u)
   h = hit(e.X, e.Y, u)
   if value.IsMissing(h)
     return focus(0, u)
@@ -272,6 +273,9 @@ defn mouseOn(e, ui)
   end
   u
 end
+
+(* The pointer moved, or pressed, for a chat that has tools (web.Chat's tools), which shows the tools of the row under it. *)
+pointed(e, ui) = if value.IsFunction(dict.Get("Pointed", ui)) ui.Pointed(e, ui) else ui end
 
 defn barBox(x, y, ui)
   (** The scroll (web.Scroll, the page of a web.Shell, one in a dialog) whose bar is at x, y of the window: the strip of
@@ -561,13 +565,13 @@ defn focusables(id, ui)
     return []
   end
   own = if takesFocus(id, ui) [id] else [] end
-  list.Concat(own, list.FlatMap(c -> focusables(c, ui), b.Kids))
+  list.Concat(own, list.FlatMap(c -> focusables(c, ui), if hasTools(b.Node) chatTabKids(b, ui) else b.Kids end))
 end
 
 defn takesFocus(id, ui)
-  (** Does the widget of the box id take the focus: a field, a button, a table... *)
+  (** Does the widget of the box id take the focus: a field, a button, a table, a chat that has tools... *)
   k = ui.Boxes[id].Node.Kind
-  k in ["input", "select", "button", "table", "tree", "tabs", "section", "nav", "chips"] or k == "control" and ui.Kit.Tabs(id, ui)
+  k in ["input", "select", "button", "table", "tree", "tabs", "section", "nav", "chips"] or k == "control" and ui.Kit.Tabs(id, ui) or k == "scroll" and hasTools(ui.Boxes[id].Node)
 end
 
 defn focusedFrom(id, ui)
@@ -660,6 +664,13 @@ defn keyOn(e, ui)
   if u.Focus == 0 or not (u.Focus in u.Boxes)
     return pageKey(e, u)
   end
+  if e.Key == "escape"
+    (* from the tools of a chat's row, or a widget of the row, back to the row *)
+    c = toolsChat(u.Boxes[u.Focus].Parent, u)
+    if c != 0
+      return focus(c, u, ring = true)
+    end
+  end
   n = u.Boxes[u.Focus].Node
   k = n.Kind
   if k == "input"
@@ -674,7 +685,7 @@ defn keyOn(e, ui)
     selectKey(e, u)
   else if k == "table"
     tableKey(e, u)
-  else if k == "tree" or k == "tabs" or k == "nav" or k == "chips" or k == "date" or k == "control" or k == "area"
+  else if k == "tree" or k == "tabs" or k == "nav" or k == "chips" or k == "date" or k == "control" or k == "area" or k == "scroll"
     u.Kit.Key(e, u)
   else if k == "section"
     if e.Key == "enter" or e.Key == "space" clicked(u.Focus, u) else u end

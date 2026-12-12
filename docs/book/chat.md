@@ -29,6 +29,39 @@ down to them. Nothing jumps under the eyes.
 isn't called again. `seen(key)` gets the key of the last row wholly in sight each time it changes, to mark what was
 read. Both are called once the page is laid out, and may set signals.
 
+## The tools of a row
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+use std/text
+
+rows = web.Signal([{Id: k, Text: "Message $k"} for k in 1..40])
+replied = web.Signal(missing)
+tools = m -> [web.IconButton("reply", "Reply", () -> web.Set(replied, m.Id)),
+  web.IconButton("smile-plus", "React", () -> missing), web.IconButton("forward", "Forward", () -> missing)]
+page = _ -> web.Stack([web.Chat(rows, m -> m.Id, m -> web.Text(m.Text), tools = tools, height = 200)])
+p = headless.Open(web.App([web.Route("/", page)], theme = web.Dark), width = 400, height = 300)
+p = headless.Press("tab", p)
+text.Contains("listitem \"Message 40\" focused", headless.Tree(p)) --> true
+p = headless.Press("enter", headless.Press("tab", headless.Press("up", p)))
+web.Get(replied) --> 39
+```
+
+`tools(row)` gives the buttons of a row, a list of widgets: `web.IconButton`s, and a `web.Menu` for a choice among
+several, as the reactions. They show on a small raised strip at the top right of the row under the pointer, over the
+rows: nothing moves, and the list keeps its place. `tools` is called for that row alone, when the pointer comes to it,
+and again when the row changes; the rows the pointer only crosses aren't made again.
+
+The keyboard reaches them too. Tab gives the chat the focus, on the last row wholly in sight; Up and Down move it to
+the row above or under, Home and End to the first and the last, each scrolled into sight and lit, its text what a
+screen reader reads. Tab goes into the row's tools, then into the widgets of that row; Escape comes back to the row. A
+menu among the tools opens from there as anywhere, and the strip stays while it is open.
+
+A touch screen has no pointer that hovers: a tap on a row, not on a button in it, shows its tools. Ceres doesn't tell a
+finger from a mouse, so a click on a row does the same, where the mouse showed them already. Without `tools`, the chat
+is as it was.
+
 ## A screen for the conversation open
 
 `web.Live` reads the shows that `web.App(..., live = "/live")` asked when the page opened. A conversation needs its own,
