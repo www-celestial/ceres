@@ -8,6 +8,12 @@
   read (`start`) or at its end, stays at its end as rows come, and keeps the row at its top where it is when rows come
   below or older ones are added above; a button tells how many came below (`say`). `older()` is called at its top to
   load the rows before, `seen(key)` with the last row wholly in sight. Its page in the book, in English and French.
+- `web.Chat(..., tools = row -> [...])`: the buttons of a row (`web.IconButton`, `web.Menu`) on a small raised strip at
+  the top right of the row under the pointer, over the rows, which don't move; a tap on a row shows them on a touch
+  screen. Tab gives the chat the focus, on the last row wholly in sight; Up, Down, Home and End walk its rows, each lit
+  and read by a screen reader; Tab goes into the row's tools, Escape back to the row. `tools` is called for the row
+  shown only. Without `tools`, a chat is as it was. Tab from a plain widget in a page that has a `web.Menu` no longer
+  stops the page.
 - `web.Screen(p, slot, shows)`: a screen of the app for a part of the page, its shows asked with their arguments, beside
   the page's own; `web.Live` and `web.Act` take it as they take a page. The slot holds one screen: the same shows keep
   it, others replace it.

@@ -9,8 +9,8 @@ use std/text
 use std/value
 
 defn nodeOf(name, n)
-  (** The first node of the semantics tree n with this name. *)
-  if n.Name == name
+  (** The first node of the semantics tree n with this name that has a place (not the item of a list around it). *)
+  if n.Name == name and n.W > 0
     return n
   end
   for c in n.Kids
@@ -132,4 +132,169 @@ defn isPlaceKeptWhenThePartRunsAgain()
   web.Set(tick, 5)
   p = web.Update(p)
   yOf(k, p) == y
+end
+
+(* ---- The tools of a row (web.Chat's tools): under the pointer, in focus, tapped *)
+
+defn tooled(rows, calls, did, made = missing, after = false, tools = missing)
+  (** A page of a chat 200 pixels high of the rows, each with the tools « Répondre » and « Réagir »: calls gets the key
+      of each row that tools was called with, did the key of the row whose « Répondre » ran, made counts the rows made;
+      after puts a button « After » under the chat. In Ceres's own look, dark. *)
+  mine = m -> [web.IconButton("reply", "Répondre", () -> web.Set(did, m.Id)), web.IconButton("smile-plus", "Réagir", () -> missing)]
+  give = if value.IsMissing(tools) mine else tools end
+  counted = defn (m)
+    web.Set(calls, list.Append(m.Id, web.Get(calls)))
+    give(m)
+  end
+  item = defn (m)
+    if value.IsSome(made)
+      web.Set(made, web.Get(made) + 1)
+    end
+    web.Text(m.Text)
+  end
+  chat = web.Chat(rows, m -> m.Id, item, tools = counted, height = 200)
+  page = p -> web.Stack(if after [chat, web.Button("After", () -> missing)] else [chat] end)
+  headless.Open(web.App([web.Route("/", page)], theme = web.Dark), width = 400, height = 300)
+end
+
+count(s, inside) = value.Len(text.Split(s, inside)) - 1   (* How many times s is in inside. *)
+replies(p) = count("button \"Répondre\"", headless.Tree(p))   (* How many « Répondre » the page shows. *)
+overRow(k, p) = headless.Move(100, yOf(k, p) + 4, p)   (* The pointer moved over the row k. *)
+focusedRow(k, p) = text.Contains("listitem \"Message $k\" focused", headless.Tree(p))   (* Is the row k in focus, named by its text? *)
+
+defn isToolsShownUnderThePointer()
+  calls = web.Signal([])
+  made = web.Signal(0)
+  p = tooled(web.Signal(rowsOf(1..5)), calls, web.Signal(missing), made = made)
+  none = replies(p) == 0 and value.IsEmpty(web.Get(calls))
+  rowsMade = web.Get(made)
+  p = overRow(3, p)
+  three = replies(p) == 1 and value.Equal(web.Get(calls), [3])
+  (* the strip at the top right of row 3, over it: « Réagir » at the right of « Répondre » *)
+  r = nodeOf("Répondre", web.Semantics(p))
+  g = nodeOf("Réagir", web.Semantics(p))
+  placed = r.X > 250 and g.X > r.X and r.Y <= yOf(3, p) and r.Y + r.H > yOf(3, p)
+  p = headless.Move(110, yOf(3, p) + 6, p)
+  still = value.Equal(web.Get(calls), [3])
+  p = overRow(2, p)
+  two = replies(p) == 1 and value.Equal(web.Get(calls), [3, 2])
+  (* the pointer leaves the chat: the tools go *)
+  p = headless.Move(100, 290, p)
+  list.All([none, three, placed, still, two, replies(p) == 0, web.Get(made) == rowsMade])
+end
+
+defn isRowsWalkedByKeys()
+  calls = web.Signal([])
+  p = tooled(web.Signal(rowsOf(1..5)), calls, web.Signal(missing), after = true)
+  (* Tab: the chat takes the focus, the last row wholly in sight in focus, its tools shown *)
+  p = headless.Press("tab", p)
+  last = focusedRow(5, p) and replies(p) == 1 and list.Last(web.Get(calls)) == 5
+  p = headless.Press("up", headless.Press("up", p))
+  three = focusedRow(3, p) and not focusedRow(5, p) and replies(p) == 1 and list.Last(web.Get(calls)) == 3
+  (* Tab into its tools, Escape back to the row *)
+  p = headless.Press("tab", p)
+  inTools = text.Contains("button \"Répondre\" focused", headless.Tree(p))
+  p = headless.Press("tab", p)
+  second = text.Contains("button \"Réagir\" focused", headless.Tree(p))
+  p = headless.Press("escape", p)
+  back = focusedRow(3, p)
+  p = headless.Press("down", p)
+  four = focusedRow(4, p) and list.Last(web.Get(calls)) == 4
+  (* Tab past its tools leaves the chat, its tools gone *)
+  p = headless.Press("tab", headless.Press("tab", headless.Press("tab", p)))
+  out = text.Contains("button \"After\" focused", headless.Tree(p)) and replies(p) == 0
+  list.All([last, three, inTools, second, back, four, out])
+end
+
+defn isRowScrolledIntoViewByKeys()
+  p = tooled(web.Signal(rowsOf(1..40)), web.Signal([]), web.Signal(missing))
+  p = headless.Press("tab", p)
+  k = list.Last([k for k in 1..40 if shown(k, 1, p)])
+  at = focusedRow(k, p)
+  for _ in 1..15
+    p = headless.Press("up", p)
+  end
+  up = focusedRow(k - 15, p) and shown(k - 15, 1, p)
+  p = headless.Press("end", p)
+  list.All([k == 40, at, up, focusedRow(40, p), shown(40, 1, p)])
+end
+
+defn isToolClicked()
+  did = web.Signal(missing)
+  p = overRow(3, tooled(web.Signal(rowsOf(1..5)), web.Signal([]), did))
+  p = web.Update(headless.ClickOn("Répondre", p))
+  byMouse = web.Get(did) == 3
+  web.Set(did, missing)
+  p = headless.Press("tab", tooled(web.Signal(rowsOf(1..5)), web.Signal([]), did))
+  p = headless.Press("enter", headless.Press("tab", headless.Press("up", headless.Press("up", p))))
+  byKeys = web.Get(did) == 3
+  byMouse and byKeys
+end
+
+defn isToolMenuUsed()
+  reacted = web.Signal(missing)
+  tools = m -> [web.IconButton("reply", "Répondre", () -> missing), web.Menu("Réagir", [web.MenuItem("Pouce", () -> web.Set(reacted, m.Id))], icon = "smile-plus")]
+  p = overRow(3, tooled(web.Signal(rowsOf(1..5)), web.Signal([]), web.Signal(missing), tools = tools))
+  p = headless.ClickOn("Réagir", p)
+  opened = text.Contains("menuitem \"Pouce\"", headless.Tree(p))
+  (* the pointer goes on to the menu, over other rows: the menu stays, and its row's tools *)
+  p = overRow(1, p)
+  kept = text.Contains("menuitem \"Pouce\"", headless.Tree(p))
+  p = web.Update(headless.ClickOn("Pouce", p))
+  byMouse = web.Get(reacted) == 3 and not text.Contains("menuitem", headless.Tree(p))
+  web.Set(reacted, missing)
+  (* by the keys: the row, its tools, the menu's button, its item *)
+  p = headless.Move(100, 290, p)
+  p = headless.Press("tab", headless.Press("tab", headless.Press("up", headless.Press("up", headless.Press("tab", p)))))
+  p = headless.Press("enter", p)
+  menu = text.Contains("menuitem \"Pouce\" focused", headless.Tree(p))
+  p = web.Update(headless.Press("enter", p))
+  byKeys = web.Get(reacted) == 3 and text.Contains("button \"Réagir\" expanded", headless.Tree(p)) == false
+  p = headless.Press("escape", p)
+  list.All([opened, kept, byMouse, menu, byKeys, focusedRow(3, p)])
+end
+
+defn isToolsShownByATap()
+  calls = web.Signal([])
+  p = tooled(web.Signal(rowsOf(1..5)), calls, web.Signal(missing), after = true)
+  (* a press and its release where it was, without a move before: a finger *)
+  p = headless.Click(100, yOf(3, p) + 4, p)
+  tapped = replies(p) == 1 and value.Equal(web.Get(calls), [3])
+  p = headless.ClickOn("After", p)
+  list.All([tapped, replies(p) == 0])
+end
+
+defn isChatWithoutToolsUnchanged()
+  n = web.Chat(web.Signal([]), m -> m.Id, m -> web.Text(m.Text))
+  plain = value.Len(n.Kids) == 1 and not ("Tools" in n.Chat)
+  rows = web.Signal(rowsOf(1..40))
+  page = p -> web.Stack([web.Chat(rows, m -> m.Id, m -> web.Text(m.Text), height = 200), web.Button("After", () -> missing)])
+  p = headless.Open(web.App([web.Route("/", page)]), width = 400, height = 300)
+  draw = headless.Draw(p)
+  tree = headless.Tree(p)
+  p = headless.Move(100, yOf(39, p) + 4, p)
+  moved = headless.Draw(p) == draw and headless.Tree(p) == tree
+  p = headless.Click(100, yOf(39, p) + 4, p)
+  tapped = headless.Draw(p) == draw
+  (* Tab goes past it, to the button *)
+  p = headless.Press("tab", p)
+  list.All([plain, moved, tapped, text.Contains("button \"After\" focused", headless.Tree(p))])
+end
+
+defn isPlaceKeptWhenToolsShow()
+  rows = web.Signal(rowsOf(1..40))
+  p = tooled(rows, web.Signal([]), web.Signal(missing))
+  most = chatOf(p).Cache.Offset
+  y = yOf(40, p)
+  p = overRow(40, p)
+  atEnd = replies(p) == 1 and chatOf(p).Cache.Offset == most and yOf(40, p) == y
+  p = upBy(6, 1, p)
+  off = chatOf(p).Cache.Offset
+  k = firstShown(1..40, 1, p)
+  ky = yOf(k, p)
+  p = overRow(k + 2, p)
+  above = replies(p) == 1 and chatOf(p).Cache.Offset == off and yOf(k, p) == ky
+  p = headless.Press("tab", headless.Move(100, 290, p))
+  focused = chatOf(p).Cache.Offset == off and yOf(k, p) == ky
+  list.All([atEnd, above, focused])
 end

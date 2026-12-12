@@ -159,3 +159,38 @@ defn isPatchOfAScrollIsItsRows()
   roles = list.Unique([e[2] for e in p[1]])
   list.All([value.Len(p[2]) >= 1, list.All([r == "row" or r == "cell" or r == "table" for r in roles])])
 end
+
+defn isPatchOfAChatsToolsKeepsTheTree()
+  (** A chat with tools (web.Chat's tools): its tools under the pointer, the row in focus named by its text, the tools
+      by the keys, the focus gone. *)
+  talk = web.Signal([{Id: k, Text: "Message $k"} for k in 1..30])
+  tools = m -> [web.IconButton("reply", "Reply", () -> missing), web.IconButton("smile-plus", "React", () -> missing)]
+  chat = p -> web.Stack([web.Chat(talk, m -> m.Id, m -> web.Text(m.Text), tools = tools, height = 200), web.Button("After", () -> missing)])
+  ui = headless.Open(web.App([web.Route("/", chat)], theme = web.Dark), width = 400, height = 300)
+  st = {M: {Nodes: dict.Dict(), Kids: dict.Dict()}, Bad: [], Sizes: dict.Dict()}
+  steps = [
+    ["start", u -> u],
+    ["over a row", u -> headless.Move(100, 150, u)],
+    ["over another", u -> headless.Move(100, 100, u)],
+    ["tab into the chat", u -> headless.Press("tab", u)],
+    ["up", u -> headless.Press("up", u)],
+    ["up again", u -> headless.Press("up", u)],
+    ["into its tools", u -> headless.Press("tab", u)],
+    ["back to the row", u -> headless.Press("escape", u)],
+    ["a row comes", defn (u)
+      web.Set(talk, list.Append({Id: 31, Text: "Message 31"}, web.Get(talk)))
+      web.Update(u)
+    end],
+    ["down", u -> headless.Press("down", u)],
+    ["out of the chat", u -> headless.Press("tab", headless.Press("tab", headless.Press("tab", u)))],
+  ]
+  for s in steps
+    got = stepped(s[1], s[2](ui), st)
+    ui = got.Ui
+    st = got.St
+  end
+  if not value.IsEmpty(st.Bad)
+    io.Print("steps whose kept tree differs: $(st.Bad)")
+  end
+  value.IsEmpty(st.Bad)
+end
