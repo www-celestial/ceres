@@ -192,6 +192,7 @@ defn layStack(id, maxW, fit, ui)
   inner = (maxW if value.IsMissing(fixed) else fixed) - 2 * pad
   given = b.Gh
   growing = if value.IsSome(given) [c for c in b.Kids if grows(c, u)] else [] end
+  took = {}
   y = pad
   widest = 0
   for c in b.Kids
@@ -206,9 +207,12 @@ defn layStack(id, maxW, fit, ui)
     left = list.Max(0, given - y - pad - gap * value.Len(growing) + gap)
     shares = list.Sum([u.Boxes[c].Node.Grow for c in growing])
     for c in growing
-      u = layout(c, inner, fit, u, h = math.Div(left * u.Boxes[c].Node.Grow, shares))
+      share = math.Div(left * u.Boxes[c].Node.Grow, shares)
+      u = layout(c, inner, fit, u, h = share)
       widest = list.Max(widest, u.Boxes[c].W)
-      y += u.Boxes[c].H + gap
+      (* a part shorter than its share (a spacer, an empty stack) takes it all the same: what follows is pushed down *)
+      took[c] = list.Max(share, u.Boxes[c].H)
+      y += took[c] + gap
     end
   end
   if y > pad
@@ -223,7 +227,7 @@ defn layStack(id, maxW, fit, ui)
     cw = u.Boxes[c].W
     x = pad + (0 if align == "start" else math.Div(room - cw, 2) if align == "center" else room - cw)
     u = place(c, x, y, u)
-    y += spaced(u.Boxes[c].H, gap)
+    y += spaced(dict.GetOr(c, u.Boxes[c].H, took), gap)
   end
   sized(id, w, h, list.Concat(decor(n, w, h, u.Theme), kidGroups(u.Boxes[id], u)), u)
 end

@@ -41,6 +41,8 @@
   reply when it comes Ok, after the reply's signal holds it, also when the action waited for the page to be back with
   its app; it may set signals and go to another route. An Err never calls it, and stays in the signal. Without
   `andThen`, as before.
+- In a stack given a height (web.Fill, a dock's panel), a part that grows takes its whole share even when what it
+  holds is shorter: `web.Spacer()` or an empty `web.Grow(...)` pushes what follows it to the foot.
 - A text area in a browser: a letter typed right after the page changed its text (Enter that sends a message and
   empties it, a mention put in) goes in at the caret, and no longer brings back the text the page had replaced.
 - Three icons more in `web.Icons`, from Lucide: `reply`, `smile-plus` and `forward`, for the tools of a message.
