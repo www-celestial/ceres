@@ -1,0 +1,142 @@
+(* A text of runs: web.Text given a list, each run a text or {Text, Font, Strike, Color}, broken between words across
+   its runs, each part drawn in its run's face and color, a line through those struck. A word is what lies between two
+   spaces, whatever runs it spans. Each word is measured once to break the lines, and each part of a run on a line
+   once to place it: a text of many runs costs what its characters do, and a plain text takes none of this. *)
+use std/bug
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+faces = ["body", "strong", "italic", "code"]   (* The faces a run can be in. *)
+
+defn runOf(x, n, ink, t)
+  (** A run as the layout takes it, {Text, Font, Strike, Color}: a text, or a dictionary of the fields it has, the
+      others the text widget n's (its font, its color ink), a number in the code face as a text of one is. *)
+  d = if value.IsDict(x) x else {Text: x} end
+  v = dict.Get("Text", d)
+  own = dict.Get("Font", d)
+  font = if value.IsSome(own) own else if value.IsSome(n.Font) n.Font else if value.IsNumber(v) "code" else "body" end
+  if not (font in faces)
+    bug.Panic("A run of a text is in the face \"body\", \"strong\", \"italic\" or \"code\", not $font.")
+  end
+  c = dict.Get("Color", d)
+  struck = dict.Get("Strike", d)
+  {Text: textOf(v), Font: font, Strike: value.IsBool(struck) and struck, Color: if value.IsSome(c) tone(c, t) else ink end}
+end
+
+defn runWords(runs, size, u)
+  (** The words of the runs, in order, each {Gap, Pieces, W}: Gap the run of the space before it (0 for the first),
+      Pieces its parts {Run, Text, W}, one for each run it spans, and W their width. Two spaces in a row leave an empty
+      word between them, as a plain text keeps them. *)
+  out = []
+  gap = 0
+  pieces = []
+  w = 0
+  for k in 1..value.Len(runs)
+    parts = text.Split(" ", runs[k].Text)
+    for i in 1..value.Len(parts)
+      if i > 1
+        out = list.Append({Gap: gap, Pieces: pieces, W: w}, out)
+        gap = k
+        pieces = []
+        w = 0
+      end
+      if parts[i] != ""
+        pw = widthOf(parts[i], size, runs[k].Font, u)
+        pieces = list.Append({Run: k, Text: parts[i], W: pw}, pieces)
+        w += pw
+      end
+    end
+  end
+  list.Append({Gap: gap, Pieces: pieces, W: w}, out)
+end
+
+defn runBreaks(ws, spaces, runs, maxW)
+  (** Where the lines of the words ws start, each line as many words as fit in maxW, a word wider than that on a line
+      of its own: the index of the first word of each line. *)
+  starts = [1]
+  used = ws[1].W
+  for j in 2..value.Len(ws)
+    more = spaces[runs[ws[j].Gap].Font] + ws[j].W
+    if used > 0 and used + more > maxW
+      starts = list.Append(j, starts)
+      used = ws[j].W
+    else
+      used += more
+    end
+  end
+  starts
+end
+
+defn runParts(ws, a, b, runs, size, u)
+  (** The parts of the line of the words a to b: the texts of one run side by side joined, {Run, Text, X, W}, each
+      measured once, X from the line's start. *)
+  bits = []
+  for j in a..b
+    if j > a
+      bits = list.Append([ws[j].Gap, " "], bits)
+    end
+    for p in ws[j].Pieces
+      bits = list.Append([p.Run, p.Text], bits)
+    end
+  end
+  out = []
+  x = 0
+  i = 1
+  n = value.Len(bits)
+  while i <= n
+    r = bits[i][1]
+    k = i
+    while k < n and bits[k + 1][1] == r
+      k += 1
+    end
+    s = text.Join("", [bits[m][2] for m in i..k])
+    w = widthOf(s, size, runs[r].Font, u)
+    out = list.Append({Run: r, Text: s, X: x, W: w}, out)
+    x += w
+    i = k + 1
+  end
+  out
+end
+
+defn layRuns(id, xs, maxW, ui)
+  (** A text whose value is a list of runs, laid out in maxW: its lines, each part in its face and color, a line of one
+      pixel through the parts struck, a little under the middle of the letters; for a screen reader, its runs' texts
+      joined. *)
+  u = ui
+  n = u.Boxes[id].Node
+  t = u.Theme
+  size = sizeOf(n, t)
+  lh = lineOf(size, u)
+  ink = t.Ink if value.IsMissing(n.Color) else tone(n.Color, t)
+  runs = [runOf(x, n, ink, t) for x in xs if value.IsSome(x)]
+  ws = runWords(runs, size, u)
+  spaces = {}
+  for r in runs
+    if not (r.Font in spaces)
+      spaces[r.Font] = widthOf(" ", size, r.Font, u)
+    end
+  end
+  starts = list.Append(value.Len(ws) + 1, runBreaks(ws, spaces, runs, maxW))
+  through = if list.Any([r.Strike for r in runs]) baseOf(size, if value.IsSome(n.Font) n.Font else "body" end, u) - math.Div(math.Round(size) * 3, 10) else 0 end
+  items = []
+  widest = 0
+  for l in 1..(value.Len(starts) - 1)
+    y = (l - 1) * lh
+    end0 = 0
+    for p in runParts(ws, starts[l], starts[l + 1] - 1, runs, size, u)
+      r = runs[p.Run]
+      if text.Trim(p.Text) != ""
+        items = list.Append(words(p.X, y, p.Text, size, r.Color, r.Font), items)
+      end
+      if r.Strike and p.W > 0
+        items = list.Append(rect(p.X, y + through, p.W, 1, r.Color), items)
+      end
+      end0 = p.X + p.W
+    end
+    widest = list.Max(widest, end0)
+  end
+  cached(id, list.Min(widest, maxW), lh * (value.Len(starts) - 1), items, {Text: text.Join("", [r.Text for r in runs])}, u)
+end

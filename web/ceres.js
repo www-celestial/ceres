@@ -14,9 +14,9 @@
 //                            system's colors are dark (prefers-color-scheme), whose changes come as 'scheme', bar the
 //                            width of the browser's scroll bars; net, a channel, gets the browser's 'online' and 'offline', and
 //                            'now' when the tab is shown
-//   Measure(text, size, font)  the width of a text in pixels, font 'body', 'strong', 'code' or 'icon'; Line(size) a
-//                            line's height, the letters of every font in its middle; Base(size, font) where the
-//                            baseline of a line is, from its top
+//   Measure(text, size, font)  the width of a text in pixels, font 'body', 'strong', 'italic', 'code' or 'icon';
+//                            Line(size) a line's height, the letters of every font in its middle; Base(size, font)
+//                            where the baseline of a line is, from its top
 //   Cursor(name)             the mouse's cursor over the canvas, as CSS names it: 'default', 'text', 'col-resize'...
 //   Keep(name, text), Kept(name)  a text kept in the browser's local storage for the page, as a web.Dock keeps its
 //                            layout, and read again ('' for none)
@@ -30,7 +30,7 @@
 //                            time in Stats counts from here
 // Nothing is drawn while nothing changes: a frame is asked only by Wake.
 
-const FONTS = ['system-ui, sans-serif', '600 system-ui, sans-serif', 'ui-monospace, Menlo, Consolas, monospace', 'ceres-icons']
+const FONTS = ['system-ui, sans-serif', '600 system-ui, sans-serif', 'ui-monospace, Menlo, Consolas, monospace', 'ceres-icons', 'italic system-ui, sans-serif']
 // The font of the icons, in web/icons.js, which the build puts beside this file: imported the first time a page draws an
 // icon, so that a page without icons never fetches it. Until it is ready, an icon isn't drawn, and the page is painted
 // again once it is (the event ceres-icons). globalThis.ceresIcons says where it is: 'loading', 'ready' or 'failed'.
@@ -115,16 +115,16 @@ export function painter(canvas, alpha = true) {
   let stripFont = '', due0 = ATLAS, due1 = 0, dueH = 0
   const meter = document.createElement('canvas').getContext('2d')
   let meterFont = ''
-  let runs = [new Map(), new Map(), new Map(), new Map()], shelfX = 0, shelfY = 0, shelfH = 0 // per font, size -> text -> run
-  let widths = [new Map(), new Map(), new Map(), new Map()], measured = 0 // per font, size -> text -> width
+  let runs = [new Map(), new Map(), new Map(), new Map(), new Map()], shelfX = 0, shelfY = 0, shelfH = 0 // per font, size -> text -> run
+  let widths = [new Map(), new Map(), new Map(), new Map(), new Map()], measured = 0 // per font, size -> text -> width
   let verts = new Float32Array(65536), n = 0, dpr = 1, width = 0, height = 0
-  const css = [new Map(), new Map(), new Map(), new Map()] // per font, size in px -> the CSS font
+  const css = [new Map(), new Map(), new Map(), new Map(), new Map()] // per font, size in px -> the CSS font
   function font(f, size) {
     let s = css[f].get(size)
-    if (s === undefined) { s = FONTS[f].replace(/^(\d+ )?/, m => m + size + 'px '); css[f].set(size, s) }
+    if (s === undefined) { s = FONTS[f].replace(/^(italic )?(\d+ )?/, m => m + size + 'px '); css[f].set(size, s) }
     return s
   }
-  function restart() { runs = [new Map(), new Map(), new Map(), new Map()]; shelfX = shelfY = shelfH = 0; due0 = ATLAS; due1 = dueH = 0; strip.clearRect(0, 0, ATLAS, strip.canvas.height) }
+  function restart() { runs = [new Map(), new Map(), new Map(), new Map(), new Map()]; shelfX = shelfY = shelfH = 0; due0 = ATLAS; due1 = dueH = 0; strip.clearRect(0, 0, ATLAS, strip.canvas.height) }
 
   // The part of the strip drawn since the last upload, into the atlas at the shelf: how much the letters cover each
   // pixel, a byte. The fastest way differs by engine (20 words sent, n = 3, Intel HD 4600). Chromium's (the one engine
@@ -160,7 +160,7 @@ export function painter(canvas, alpha = true) {
   // so a text is in the middle of its line whatever the font, and a widget that centers the line centers its text. A
   // line is line(size) high, an icon's the square of its size, which the box of the icons' font fills. For each font
   // and size in device pixels: [ascent, descent].
-  const boxes = [new Map(), new Map(), new Map(), new Map()]
+  const boxes = [new Map(), new Map(), new Map(), new Map(), new Map()]
   function boxOf(f, px) {
     let b = boxes[f].get(px)
     if (b === undefined) {
@@ -174,7 +174,7 @@ export function painter(canvas, alpha = true) {
   const lineOf = size => Math.ceil(size * 1.4)
   // The baseline of a line of text, from the top of its line, in css pixels: web.Measure's Base.
   function base(size, name) {
-    const f = name === 'strong' ? 1 : name === 'code' ? 2 : 0, c = font(f, size)
+    const f = name === 'strong' ? 1 : name === 'code' ? 2 : name === 'italic' ? 4 : 0, c = font(f, size)
     if (meterFont !== c) { meter.font = c; meterFont = c }
     const m = meter.measureText('Hg'), a = m.fontBoundingBoxAscent > 0 ? m.fontBoundingBoxAscent : size * 0.8, d = m.fontBoundingBoxAscent > 0 ? m.fontBoundingBoxDescent : size * 0.2
     return Math.round((lineOf(size) - a - d) / 2 + a)
@@ -440,7 +440,7 @@ export function painter(canvas, alpha = true) {
   // The width of a text, measured once for each font and size: whole pixels, as SDL3_ttf measures, which the layout
   // divides.
   function measure(text, size, name) {
-    const f = name === 'strong' ? 1 : name === 'code' ? 2 : name === 'icon' ? 3 : 0
+    const f = name === 'strong' ? 1 : name === 'code' ? 2 : name === 'icon' ? 3 : name === 'italic' ? 4 : 0
     if (f === 3) return size // an icon is a square
     let bySize = widths[f].get(size)
     if (bySize === undefined) { bySize = new Map(); widths[f].set(size, bySize) }
@@ -449,7 +449,7 @@ export function painter(canvas, alpha = true) {
     const c = font(f, size)
     if (meterFont !== c) { meter.font = c; meterFont = c }
     w = Math.ceil(meter.measureText(text).width)
-    if (++measured > 65536) { widths = [new Map(), new Map(), new Map(), new Map()]; measured = 0; bySize = new Map(); widths[f].set(size, bySize) }
+    if (++measured > 65536) { widths = [new Map(), new Map(), new Map(), new Map(), new Map()]; measured = 0; bySize = new Map(); widths[f].set(size, bySize) }
     bySize.set(text, w)
     return w
   }

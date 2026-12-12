@@ -1,0 +1,50 @@
+(* The faces of a window of SDL3 under its dummy driver: the italic of a text of runs is Adwaita Sans Italic, a real
+   italic of the body's family, Ceres's own; a window given fonts without one takes Ceres's. Without SDL3 and SDL3_ttf
+   on the machine, it passes without a word. *)
+use src/web
+use std/c
+use std/list
+use std/result
+use std/sys
+use std/text
+
+hasSdl() = result.IsOk(c.Open("SDL3", version = 0)) and result.IsOk(c.Open("SDL3_ttf", version = 0))
+
+defn isItalicItsOwnFont()
+  if not hasSdl()
+    return true
+  end
+  w = Open("faces", 200, 100, vsync = false, driver = "dummy").Value
+  m = Measure(w)
+  italic = fontOf(14, "italic", w)
+  ok = list.All([sys.Exists(defaultFonts().Italic), text.EndsWith("AdwaitaSans-Italic.ttf", defaultFonts().Italic), result.IsOk(italic),
+    italic.Value != font(14, "body", w), m.Width("dossier", 14, "italic") > 0, m.Base(14, "italic") > 0])
+  Close(w)
+  ok
+end
+
+defn isItalicWithoutItsFontGiven()
+  (* A window given its own three fonts, as before italic was: the italic is Ceres's. *)
+  if not hasSdl()
+    return true
+  end
+  d = defaultFonts()
+  w = Open("faces", 200, 100, vsync = false, driver = "dummy", fonts = {Body: d.Body, Strong: d.Strong, Code: d.Code}).Value
+  ok = result.IsOk(fontOf(14, "italic", w))
+  Close(w)
+  ok
+end
+
+defn isRunsPainted()
+  (* A text of runs in every face, painted: an item for each part, none missing. *)
+  if not hasSdl()
+    return true
+  end
+  w = Open("faces", 400, 100, vsync = false, driver = "dummy").Value
+  ui = web.Start(web.App([web.Route("/", _ -> web.Text(["a ", {Text: "b", Font: "strong"}, " ", {Text: "c", Font: "italic"}, " ", {Text: "d", Font: "code"},
+    " ", {Text: "e", Strike: true}]))]), 400, 100, Measure(w))
+  clipTo(missing, w)
+  n = paint(web.Frame(ui), 0, 0, missing, w)
+  Close(w)
+  n > 6
+end

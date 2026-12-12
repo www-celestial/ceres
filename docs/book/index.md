@@ -15,7 +15,8 @@ platform, at three densities: as the pages of a web app on the web, as docked pa
 1. [Basics](basics.md): the simplest things one at a time: a page, a button, a field, a list, rows and columns, a
    second page, the same page in a browser and in a window, a test.
 2. [A client list with a form, live from Cepheus](guide.md): the tutorial, from the project to its test.
-3. [Widgets](widgets.md): signals and live parts, then each widget with a page that uses it.
+3. [Widgets](widgets.md): signals and live parts, then each widget with a page that uses it; and
+   [a text of runs](text.md), the body of a message, its words in bold, italics, struck or code.
 4. [Elements of a web app](elements.md): [a box to check and a switch](checkbox.md), [radios](radio.md),
    [a slider and a range](slider.md), [a progress](progress.md), [a text area](textarea.md), [a dialog](dialog.md),
    [a menu](menu.md), [a tip](tooltip.md), [a data grid](grid.md), [an upload](upload.md), [a picture](image.md),
