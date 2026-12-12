@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Conversations
+
+- `web.Chat(rows, key, item)`: a list anchored at its end, for a conversation's messages. It opens at the first row not
+  read (`start`) or at its end, stays at its end as rows come, and keeps the row at its top where it is when rows come
+  below or older ones are added above; a button tells how many came below (`say`). `older()` is called at its top to
+  load the rows before, `seen(key)` with the last row wholly in sight. Its page in the book, in English and French.
+- `web.Screen(p, slot, shows)`: a screen of the app for a part of the page, its shows asked with their arguments, beside
+  the page's own; `web.Live` and `web.Act` take it as they take a page. The slot holds one screen: the same shows keep
+  it, others replace it.
+
 ## 0.1.0 (2026-12-10)
 
 The first release: a `[deps]` table at `v0.1.0`, as the README's Install says. Ceres needs Cesia 1.3. Versions below

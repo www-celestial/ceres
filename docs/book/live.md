@@ -27,6 +27,8 @@ the browser's ([Ceres in a web page](web.md)).
   seen, value now and the page's own, with **Keep mine** (sent again over the value now) and **Take theirs**.
 - `web.Again(screen)`: tries at once; after a sign-in that follows the end of the screen (a 401), the page comes back
   with the actions it kept.
+- `web.Screen(p, slot, shows)`: a screen of its own for a part of the page, its shows asked with their arguments, as
+  the conversation open of a chat: [Chat](chat.md).
 - `web.Pages(name, p)`: the rows of a big table, which the server gives a window at a time, through the action `name`.
 
 ![Three states of the line of the connection over a list of unpaid invoices: Live; then Offline — 2 actions waiting · next try in a few seconds, with Try now, after the network dropped and Pay F-2 and Pay F-3 were clicked; then Live — back after a break, nothing missed, F-2 and F-3 paid once and gone from the list.](images/live-connection.png)

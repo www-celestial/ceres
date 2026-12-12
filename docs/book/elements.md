@@ -20,6 +20,7 @@ page, with a page that uses it, the keys it takes and what a screen reader hears
 | a picture | `web.Image` | [Image](image.md) |
 | text to copy | `web.Selectable` | [Selectable](selectable.md) |
 | a search as one types | `web.SearchBox` | [SearchBox](searchbox.md) |
+| messages, a conversation live | `web.Chat`, `web.Screen` | [Chat](chat.md) |
 
 ## What each one does
 
