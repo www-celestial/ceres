@@ -35,15 +35,23 @@ read. Both are called once the page is laid out, and may set signals.
 asked with its id: `web.Screen(p, slot, shows)` opens a screen of the app for a part of the page, each show
 `{Show, Args}`, and `web.Live` and `web.Act` take it as they take a page. The slot, a name, holds one screen: the same
 shows give the same screen, as a live part runs often; other shows end it and open a new one; none end it. The server
-reads them in `shows` of the query of the screen's request, as Centauri's `/live?shows=...` does.
+reads them in `shows` of the query of the screen's request, as Centauri's `/live?shows=...` does. The screen a slot
+let go ends once the actions asked on it have their replies: a message sent while offline, then another conversation
+opened, still goes. The browser's words on its network, and `web.Again` of the page's screen, reach these screens too.
+
+`web.Live` keeps no order (an edited message comes last), so the page sorts the rows, here by their `Id`, in a
+`web.Memo` made with the page. A chat knows its place by its signal of rows: made again by a live part around it, it
+keeps its place.
 
 ```cesia norun
 use deps/www-celestial/ceres/src/web
+use std/list
 
 defn Conversation(p, id, unread)
   room = web.Screen(p, "conversation", [{Show: "messages", Args: {Conversation: id}},
     {Show: "reads", Args: {Conversation: id}}])
-  rows = web.Live("messages", room)
+  live = web.Live("messages", room)
+  rows = web.Memo(() -> list.SortBy(m -> m.Id, web.Get(live)))
   web.Chat(rows, m -> m.Id, m -> web.Text(m.Body), start = unread,
     seen = m -> web.Act("read", {Conversation: id, Message: m}, room))
 end

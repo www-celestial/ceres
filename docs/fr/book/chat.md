@@ -38,15 +38,24 @@ a besoin des siens, demandés avec son identifiant : `web.Screen(p, slot, shows)
 une partie de la page, chaque affichage `{Show, Args}`, et `web.Live` et `web.Act` le prennent comme ils prennent une
 page. L'emplacement, un nom, garde un seul écran : les mêmes affichages donnent le même écran, car une partie vivante
 tourne souvent ; d'autres le ferment et en ouvrent un nouveau ; aucun le ferme. Le serveur les lit dans `shows` de la
-requête de l'écran, comme le fait `/live?shows=...` de Centauri.
+requête de l'écran, comme le fait `/live?shows=...` de Centauri. L'écran qu'un emplacement quitte se ferme une fois
+que les actions demandées sur lui ont leur réponse : un message envoyé hors ligne, puis une autre conversation ouverte,
+part quand même. Les mots du navigateur sur son réseau, et `web.Again` de l'écran de la page, atteignent aussi ces
+écrans.
+
+`web.Live` ne garde pas d'ordre (un message modifié passe à la fin), donc la page trie les lignes, ici par leur `Id`,
+dans un `web.Memo` fait avec la page. Une conversation connaît sa place par son signal de lignes : refaite par une
+partie vivante autour d'elle, elle garde sa place.
 
 ```cesia norun
 use deps/www-celestial/ceres/src/web
+use std/list
 
 defn Conversation(p, id, unread)
   room = web.Screen(p, "conversation", [{Show: "messages", Args: {Conversation: id}},
     {Show: "reads", Args: {Conversation: id}}])
-  rows = web.Live("messages", room)
+  live = web.Live("messages", room)
+  rows = web.Memo(() -> list.SortBy(m -> m.Id, web.Get(live)))
   web.Chat(rows, m -> m.Id, m -> web.Text(m.Body), start = unread,
     seen = m -> web.Act("read", {Conversation: id, Message: m}, room))
 end
