@@ -31,6 +31,41 @@ d'avant : si aucune n'est venue, elle n'est plus appelée. `seen(key)` reçoit l
 chaque fois qu'elle change, pour marquer ce qui a été lu. Les deux sont appelées une fois la page mise en page, et
 peuvent changer des signaux.
 
+## Les outils d'une ligne
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+use std/text
+
+rows = web.Signal([{Id: k, Text: "Message $k"} for k in 1..40])
+replied = web.Signal(missing)
+tools = m -> [web.IconButton("reply", "Reply", () -> web.Set(replied, m.Id)),
+  web.IconButton("smile-plus", "React", () -> missing), web.IconButton("forward", "Forward", () -> missing)]
+page = _ -> web.Stack([web.Chat(rows, m -> m.Id, m -> web.Text(m.Text), tools = tools, height = 200)])
+p = headless.Open(web.App([web.Route("/", page)], theme = web.Dark), width = 400, height = 300)
+p = headless.Press("tab", p)
+text.Contains("listitem \"Message 40\" focused", headless.Tree(p)) --> true
+p = headless.Press("enter", headless.Press("tab", headless.Press("up", p)))
+web.Get(replied) --> 39
+```
+
+`tools(row)` donne les boutons d'une ligne, une liste de widgets : des `web.IconButton`, et un `web.Menu` pour un choix
+parmi plusieurs, comme les réactions. Ils s'affichent sur une petite bande en relief en haut à droite de la ligne sous
+le pointeur, par-dessus les lignes : rien ne bouge, et la liste garde sa place. `tools` est appelée pour cette seule
+ligne, quand le pointeur y arrive, et de nouveau quand la ligne change ; les lignes que le pointeur ne fait que
+traverser ne sont pas refaites.
+
+Le clavier les atteint aussi. Tab donne le focus à la conversation, sur la dernière ligne vue en entier ; Haut et Bas le
+déplacent sur la ligne du dessus ou du dessous, Début et Fin sur la première et la dernière, chacune amenée en vue et
+éclairée, son texte ce que lit un lecteur d'écran. Tab entre dans les outils de la ligne, puis dans les widgets de
+cette ligne ; Échap revient à la ligne. Un menu parmi les outils s'ouvre de là comme ailleurs, et la bande reste tant
+qu'il est ouvert.
+
+Un écran tactile n'a pas de pointeur qui survole : un appui sur une ligne, pas sur un bouton dedans, montre ses outils.
+Ceres ne distingue pas un doigt d'une souris, donc un clic sur une ligne fait de même, là où la souris les montrait
+déjà. Sans `tools`, la conversation est comme avant.
+
 ## Un écran pour la conversation ouverte
 
 `web.Live` lit les affichages que `web.App(..., live = "/live")` a demandés à l'ouverture de la page. Une conversation
