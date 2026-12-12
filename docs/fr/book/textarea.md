@@ -44,6 +44,41 @@ Une frappe d'affilée s'annule d'un coup : Ctrl+Z a retiré "two", et laisse la 
 
 La souris place le curseur, tire une sélection, choisit un mot d'un double clic et une ligne d'un triple.
 
+## Des touches pour la page
+
+`keys` donne des touches à la page, pour un champ qui envoie ce qu'il tient, comme celui d'un message : un dictionnaire
+de touches nommées comme celle d'un bouton (`enter`, `up`, `down`, `escape`, `tab`, `"C-enter"`) vers des fonctions du
+texte de la zone. Une fonction a pris sa touche sauf si elle donne `false`, et la zone n'en fait alors rien de plus ;
+une touche qu'aucune fonction n'a prise fait ce que fait la zone. Maj+Entrée fait toujours une nouvelle ligne, et
+chaque touche avec Maj est celle de la zone. Une page qui prend Tab le rend (`false`) dès qu'elle n'en a plus besoin,
+pour que le clavier ne reste jamais coincé.
+
+```cesia
+draft = web.Signal("")
+last = web.Signal("")
+defn send(t)
+  web.Set(last, t)
+  web.Set(draft, "")
+end
+defn editLast()
+  web.Set(draft, web.Get(last))
+  true
+end
+page = one(web.TextArea(draft, label = "Message", keys = {enter: send, up: t -> t == "" and editLast()}))
+page = headless.Type("See you", headless.ClickOn("Message", page))
+page = headless.Type("Friday", headless.Press("enter", page, shift = true))
+page = headless.Press("enter", page)
+web.Get(last) --> "See you\nFriday"
+web.Get(draft) --> ""
+page = headless.Type("!", headless.Press("up", page))
+web.Get(draft) --> "See you\nFriday!"
+```
+
+Entrée a envoyé le message, quoi que `send` ait donné ; Haut, dans la zone vide, l'y a remis pour le modifier, et avec
+un texte dans la zone il donne `false` et le curseur monte d'une ligne. Quand la page change le texte, le curseur reste
+avant ce qui a changé, suit son texte après, et va après ce qui a été mis là où il était : à la fin d'un texte vidé une
+fois envoyé, après un mot remplacé par une mention, après un message remis pour être modifié.
+
 ## Dans un navigateur
 
 Un vrai `<textarea>` du DOM caché, sous le canvas, tient le texte et la sélection : le navigateur y tape, un IME y
