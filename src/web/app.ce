@@ -395,8 +395,11 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   ui.Host = host
   screen = if value.IsSome(app.Live) and value.IsSome(origin) Connect("$(text.Replace("http", "ws", origin))$(app.Live)", headers = headers, wake = wake, net = net, telemetry = telemetry) else missing end
   nav = Signal(path)
+  (* where web.Screen opens the screens of parts of the page, beside the page's own, and the screens it holds *)
+  dial = if value.IsSome(screen) {Base: "$(text.Replace("http", "ws", origin))$(app.Live)", Headers: headers, Wake: wake, Telemetry: telemetry} else missing end
   router = {Nav: nav, Guard: cell(missing), Held: Signal(missing), Hist: cell({Shown: path, Back: [], Forward: [], Going: false}),
-    Views: cell(dict.Dict()), Scrolls: cell(dict.Dict()), Look: Signal({Theme: choice, Density: density}), Toast: Signal(missing), Wake: wake, Clip: clip}
+    Views: cell(dict.Dict()), Scrolls: cell(dict.Dict()), Look: Signal({Theme: choice, Density: density}), Toast: Signal(missing), Wake: wake, Clip: clip,
+    Dial: dial, Parts: cell(dict.Dict())}
   ui.LookSeen = version(router.Look)
   ui.Nav = nav
   ui.Router = router
@@ -415,6 +418,12 @@ defn Update(ui)
       again where it changed. A back-end calls it once each turn of its loop, events or not. *)
   for s in ui.Screens
     pump(s)
+  end
+  if value.IsDict(ui.Router)
+    parts = peek(ui.Router.Parts)
+    for k in dict.Keys(parts)
+      pump(parts[k].Screen)
+    end
   end
   u = flush(ui)
   if value.IsSome(u.Router)

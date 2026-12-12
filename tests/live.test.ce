@@ -1,13 +1,17 @@
 (* A page live from an app of std/live served on a free port: the rows of a show as they change, and an action. *)
 use src/web
 use src/headless
+use std/dict
 use std/fiber
 use std/http
+use std/json
 use std/list
 use std/live
 use std/net
+use std/result
 use std/test
 use std/text
+use std/value
 
 defn served(screen, actions)
   (** The origin of an app of std/live with this screen and these actions, served in a fiber of the test. *)
@@ -44,4 +48,80 @@ defn isLiveRowsAndActions()
   p = headless.ClickOn("Pay F-2", p)
   p = headless.Settle(p, until = q -> has("Paid", q))
   list.All([fiber.Receive(asked, timeout = 1).Value.Id == 2, not has("F-1", p), test.Snapshot(headless.Tree(p))])
+end
+
+defn roomShows(s, opened, ended)
+  (** The shows a screen asked in its address, each answering one row, {Show, Id}: the list told to opened as the
+      screen opens, and to ended as it ends. *)
+  raw = if value.IsDict(s.Request.Query) dict.Get("shows", s.Request.Query) else missing end
+  asked = if value.IsText(raw) json.Parse(raw).Value else [] end
+  fiber.Send(asked, opened)
+  fiber.Spawn(defn ()
+    _ = fiber.Receive(s.Ended)
+    fiber.Send(asked, ended)
+  end)
+  out = []
+  for a in asked
+    c = fiber.Channel()
+    fiber.Send({Group: 1, Rows: [{Show: a.Show, Id: a.Args.Id}]}, c)
+    out = list.Append(live.Show(a.Show, c), out)
+  end
+  out
+end
+
+defn room(id, tick)
+  (** A page whose part shows the rows of its own screen, the show rows of the room id. *)
+  p -> web.Stack([() -> roomLine(p, web.Get(id), web.Get(tick))])
+end
+
+defn roomLine(p, id, tick)
+  rows = web.Get(web.Live("rows", web.Screen(p, "room", [{Show: "rows", Args: {Id: id}}])))
+  web.Text("rooms: $(text.Join(" ", ["room $(r.Id)" for r in rows])) tick $tick")
+end
+
+defn drained(c)
+  (** What a channel holds now, waiting a little for what comes. *)
+  out = []
+  got = fiber.Receive(c, timeout = 0.3)
+  while result.IsOk(got)
+    out = list.Append(got.Value, out)
+    got = fiber.Receive(c, timeout = 0.3)
+  end
+  out
+end
+
+defn isScreenOfAPart()
+  opened = fiber.Channel()
+  ended = fiber.Channel()
+  origin = served(s -> roomShows(s, opened, ended), {})
+  p = headless.Open(web.App([web.Route("/", room(web.Signal(7), web.Signal(0)))], live = "/live"), origin = origin)
+  p = headless.Settle(p, until = q -> has("room 7", q))
+  has("room 7", p)
+end
+
+defn isScreenKeptForTheSameShows()
+  opened = fiber.Channel()
+  ended = fiber.Channel()
+  origin = served(s -> roomShows(s, opened, ended), {})
+  tick = web.Signal(0)
+  p = headless.Open(web.App([web.Route("/", room(web.Signal(7), tick))], live = "/live"), origin = origin)
+  p = headless.Settle(p, until = q -> has("room 7", q))
+  web.Set(tick, 1)
+  p = headless.Settle(p, until = q -> has("tick 1", q))
+  web.Set(tick, 2)
+  p = headless.Settle(p, until = q -> has("tick 2", q))
+  value.Len(drained(opened)) == 2 and has("room 7 tick 2", p)
+end
+
+defn isScreenOfASlotReplaced()
+  opened = fiber.Channel()
+  ended = fiber.Channel()
+  origin = served(s -> roomShows(s, opened, ended), {})
+  id = web.Signal(7)
+  p = headless.Open(web.App([web.Route("/", room(id, web.Signal(0)))], live = "/live"), origin = origin)
+  p = headless.Settle(p, until = q -> has("room 7", q))
+  web.Set(id, 8)
+  p = headless.Settle(p, until = q -> has("room 8", q))
+  gone = drained(ended)
+  has("rooms: room 8 tick", p) and value.Len(gone) == 1 and gone[1][1].Args.Id == 7
 end

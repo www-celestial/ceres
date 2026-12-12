@@ -236,13 +236,53 @@ defn showOf(name, screen)
 end
 
 defn Live(name, p)
-  (** The rows of the show name of the page's screen, as a signal kept up to date as the app pushes its changes: the
+  (** The rows of the show name of the page's screen (or of p, a screen of web.Screen), as a signal kept up to date as the app pushes its changes: the
       answer of a question that the app's screen asks, as cepheus.Watch keeps one. An empty list until the first answer.
       The page never writes the question: it names a show, the app writes it with the user's values. *)
-  if value.IsMissing(p.Screen)
+  showOf(name, screenOf(p)).Signal
+end
+
+defn screenOf(x)
+  (** The screen of a page, or a screen itself (web.Screen's): what web.Live and web.Act read. *)
+  s = if value.IsDict(x) and "Inbox" in x x else if value.IsDict(x) dict.Get("Screen", x) else missing end
+  if value.IsMissing(s)
     bug.Panic("This page has no live screen: web.App(..., live = \"/live\") gives it one, with the origin of the app.")
   end
-  showOf(name, p.Screen).Signal
+  s
+end
+
+defn Screen(p, slot, shows)
+  (** A screen of the app for a part of the page, beside the page's own: the shows asked, each {Show, Args}, the
+      app's question of each answered with these arguments, as web.App's live path asks its shows. web.Live and web.Act
+      take it as they take a page. The slot, a name, holds one screen: asked again with the same shows, it gives the
+      same screen (a live part runs often); asked with other shows, it ends the screen it held and opens one for them;
+      asked with no show, it ends it and gives missing. A conversation opened, then another:
+
+        room = web.Screen(p, "conversation", [{Show: "messages", Args: {Conversation: id}}])
+        rows = web.Live("messages", room) *)
+  r = dict.Get("Router", p)
+  dial = if value.IsDict(r) dict.Get("Dial", r) else missing end
+  if value.IsMissing(dial)
+    bug.Panic("This page has no live screen: web.App(..., live = \"/live\") gives it one, with the origin of the app.")
+  end
+  parts = peek(r.Parts)
+  asked = json.Text(shows)
+  had = dict.Get(slot, parts)
+  if value.IsSome(had) and had.Asked == asked
+    return had.Screen
+  end
+  if value.IsSome(had)
+    Close(had.Screen)
+  end
+  if value.IsEmpty(shows)
+    put(dict.Drop(slot, parts), r.Parts)
+    return missing
+  end
+  joined = "&" if text.Contains("?", dial.Base) else "?"
+  s = Connect("$(dial.Base)$(joined)shows=$(encode.UrlEncode(asked))", headers = dial.Headers, wake = dial.Wake, telemetry = dial.Telemetry)
+  parts[slot] = {Asked: asked, Screen: s}
+  put(parts, r.Parts)
+  s
 end
 
 defn Act(name, args, p, base = missing, mine = missing, read = false)
@@ -254,7 +294,7 @@ defn Act(name, args, p, base = missing, mine = missing, read = false)
       writes, when its args don't hold them as fields, for web.Conflicts to show beside. read, true for an action that
       only reads (a list asked): it waits as the others, but the line of the connection counts only the changes. *)
   out = Signal(missing)
-  actThen(name, args, p.Screen, m -> Set(out, result.Err(m.Err) if "Err" in m else result.Ok(m.Ok)), base = base, mine = mine, read = read)
+  actThen(name, args, screenOf(p), m -> Set(out, result.Err(m.Err) if "Err" in m else result.Ok(m.Ok)), base = base, mine = mine, read = read)
   out
 end
 
