@@ -13,13 +13,17 @@ the browser's ([Ceres in a web page](web.md)).
 
 - `web.Live(name, p)`: the rows of the show `name`, a signal kept up to date as the server pushes its changes, the
   answer of a `cepheus.Watch` for instance. An empty list until the first answer.
-- `web.Act(name, args, p, base, mine, read)`: asks the server for the action `name`. It gives a signal of the reply:
-  `missing` until it comes, then the `Ok` of what the action gave, or its `Err`. An action asked while the page is away
-  from its app (before the screen first connected, during a break) waits, in order, with the key it got when it was
-  asked, and goes once the page is back: the app runs it once. `base`, the values the page saw of what the action
-  changes, lets the app refuse it when they changed meanwhile: an `Err` of the kind `conflict`, which `web.Conflicts`
-  shows; `mine`, the values it writes when `args` doesn't hold them as fields; `read`, true for an action that only
-  reads, which the line of the connection doesn't count among the changes waiting.
+- `web.Act(name, args, p, base, mine, read, andThen)`: asks the server for the action `name`. It gives a signal of the
+  reply: `missing` until it comes, then the `Ok` of what the action gave, or its `Err`. An action asked while the page
+  is away from its app (before the screen first connected, during a break) waits, in order, with the key it got when
+  it was asked, and goes once the page is back: the app runs it once. `base`, the values the page saw of what the
+  action changes, lets the app refuse it when they changed meanwhile: an `Err` of the kind `conflict`, which
+  `web.Conflicts` shows; `mine`, the values it writes when `args` doesn't hold them as fields; `read`, true for an
+  action that only reads, which the line of the connection doesn't count among the changes waiting. `andThen`, a
+  function, is called once with the value of the `Ok` when the reply comes `Ok`, after the signal holds it, also for
+  an action that waited: it may set signals and go to another route, as
+  `web.Act("start", args, p, andThen = r -> web.Go("/c/$(r.Id)", p))` opens the conversation it made. An `Err` never
+  calls it, and stays in the signal.
 - `web.Connection(p, say)`: the line that tells the state of the page's connection: *Live*, *Offline — 2 actions
   waiting · next try in 4 s* with **Try now**, *Live — back after a break, nothing missed* (or *data reloaded*),
   *Signed out — sign in again, 2 actions kept*. `say` gives each text in the page's language.

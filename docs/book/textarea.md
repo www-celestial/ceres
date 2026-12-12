@@ -44,6 +44,40 @@ Typing in a row is undone at once: Ctrl+Z took "two" away, and leaves the line t
 
 The mouse places the caret, drags a selection, chooses a word with a double click and a line with three.
 
+## Keys for the page
+
+`keys` gives keys to the page, for a field that sends what it holds, as a message's: a dictionary of keys named as a
+button's (`enter`, `up`, `down`, `escape`, `tab`, `"C-enter"`) to functions of the area's text. A function took its key
+unless it gives `false`, and the area then does nothing more with it; a key that no function took does what the area
+does. Shift+Enter always makes a new line, and each key with Shift is the area's. A page that takes Tab gives it back
+(`false`) as soon as it needs it no more, so that the keyboard never gets stuck.
+
+```cesia
+draft = web.Signal("")
+last = web.Signal("")
+defn send(t)
+  web.Set(last, t)
+  web.Set(draft, "")
+end
+defn editLast()
+  web.Set(draft, web.Get(last))
+  true
+end
+page = one(web.TextArea(draft, label = "Message", keys = {enter: send, up: t -> t == "" and editLast()}))
+page = headless.Type("See you", headless.ClickOn("Message", page))
+page = headless.Type("Friday", headless.Press("enter", page, shift = true))
+page = headless.Press("enter", page)
+web.Get(last) --> "See you\nFriday"
+web.Get(draft) --> ""
+page = headless.Type("!", headless.Press("up", page))
+web.Get(draft) --> "See you\nFriday!"
+```
+
+Enter sent the message, whatever `send` gave; Up, in the empty area, put it back to be edited, and with a text in the
+area it gives `false` and the caret goes a line up. When the page sets the text, the caret stays before what changed,
+follows its text after it, and goes after what was put where it was: at the end of a text emptied once sent, after a
+word replaced by a mention, after a message put back to be edited.
+
 ## In a browser
 
 A real `<textarea>` of the hidden DOM, under the canvas, holds the text and the selection: the browser types in it, an
