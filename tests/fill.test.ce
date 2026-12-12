@@ -1,0 +1,109 @@
+(* A page that fills the window (web.Fill) and a part for phones (web.Wide's phone), on the headless back-end: the
+   columns of a messaging app, each the window's height, its chat the height its head and composer leave, at every
+   width and after a resize in the same frame; the part for a phone shown instead of the wide one under 760 pixels;
+   and a row given no height, or holding nothing that fills, laid out as before. *)
+use src/web
+use src/headless
+use std/dict
+use std/list
+use std/text
+use std/value
+
+defn boxesOf(kind, p)
+  (** The boxes of a kind, in the order they were made. *)
+  [p.Boxes[k] for k in list.Sort(dict.Keys(p.Boxes)) if p.Boxes[k].Node.Kind == kind]
+end
+
+boxOf(kind, p) = boxesOf(kind, p)[1]   (* The first box of a kind. *)
+chatOf(p) = boxesOf("scroll", p)[2]   (* The chat of the conversation, made after the list's scroll. *)
+
+defn columnsOf(p)
+  (** The heights of the columns of the row that the page's web.Fill holds. *)
+  row = p.Boxes[boxOf("fill", p).Kids[1]]
+  [p.Boxes[k].H for k in row.Kids]
+end
+
+rowsOf(ks) = [{Id: k, Text: "Message $k"} for k in ks]   (* Rows of a chat of these keys. *)
+
+(* The rail of the spaces, the list of conversations, and a conversation: a head of 40, its chat, a composer of 60. *)
+rail() = web.Stack([web.Text("GL"), web.Text("AB"), web.Spacer(), web.Text("Me")], width = 64)
+inbox() = web.Stack([web.Text("Search"), web.Grow(web.Scroll(web.Stack([web.Text("Conversation $k") for k in 1..60])))], width = 300)
+
+defn talk(rows)
+  web.Stack([web.Stack([web.Text("Head")], height = 40), web.Grow(web.Chat(rows, m -> m.Id, m -> web.Text(m.Text))),
+    web.Stack([web.Text("Composer")], height = 60)], gap = 0)
+end
+
+defn app(rows)
+  (** The app of the approved example: its frame a Fill of a row of the rail, the list and the page. *)
+  web.App([web.Route("/", p -> talk(rows))], frame = (p, page) -> web.Fill(web.Row([web.Wide(rail()), inbox(), web.Grow(page)], gap = 0, align = "start")))
+end
+
+defn isFilledToTheWindow()
+  ok = []
+  for w in [390, 760, 1200, 1920]
+    p = headless.Open(app(web.Signal(rowsOf(1..80))), width = w, height = 800)
+    cols = columnsOf(p)
+    (* the rail takes no room on a phone; the other columns are as high as the window, from its top left *)
+    shown = if w < 760 list.Skip(1, cols) else cols end
+    tree = headless.Tree(p)
+    ok = list.Append(list.All([list.All([h == 800 for h in shown]), p.Boxes[p.Root].H == 800, text.Contains("text \"Search\" at $(if w < 760 0 else 64 end),0", tree),
+      headless.Wheel(w - 20, 400, -5, p).ScrollY == 0]), ok)
+  end
+  (* a column taller than the window is cut to it: the document never scrolls as a whole *)
+  long = web.App([web.Route("/", p -> web.Fill(web.Row([web.Stack([web.Text("Line $k") for k in 1..200])])))])
+  q = headless.Open(long, width = 1200, height = 800)
+  (* in a browser, which scrolls a page by itself, the page is no scroller, and its chat and list scroll inside it *)
+  b = web.Start(app(web.Signal(rowsOf(1..80))), 1200, 600, headless.Measure, native = 0)
+  roles = [n.Role for n in web.Semantics(b).Kids]
+  list.All(list.Concat(ok, [q.Boxes[q.Root].H == 800, headless.Wheel(600, 400, -5, q).ScrollY == 0, not ("scroller" in roles),
+    value.Equal(columnsOf(b), [600, 600, 600]), text.ByteLength(web.Encoded(b).Bytes) > 0]))
+end
+
+defn isChatGivenTheHeightLeft()
+  p = headless.Open(app(web.Signal(rowsOf(1..80))), width = 1200, height = 800)
+  c = chatOf(p)
+  (* opened at its end, as high as the window less the head and the composer; the composer at the window's foot *)
+  list.All([c.H == 700, c.Cache.Seen == 700, c.Cache.Offset == c.Cache.Most, c.Cache.Most > 0, text.Contains("text \"Composer\" at 364,740", headless.Tree(p))])
+end
+
+defn isPhonePartShown()
+  one = web.App([web.Route("/", p -> web.Stack([web.Wide(web.Text("The list beside"), phone = web.Text("Back to the list"))]))])
+  phone = headless.Tree(headless.Open(one, width = 390, height = 600))
+  desk = headless.Tree(headless.Open(one, width = 1200, height = 600))
+  (* the same page turned from a desk to a phone and back, and one in a column of a fixed width *)
+  turned = web.Handle({Kind: "resize", Width: 390, Height: 600}, headless.Open(one, width = 1200, height = 600))
+  back = headless.Tree(web.Handle({Kind: "resize", Width: 1200, Height: 600}, turned))
+  fixed = web.App([web.Route("/", p -> web.Stack([web.Wide(web.Text("Wide"), phone = web.Text("Narrow"))], width = 300))])
+  narrowed = headless.Tree(web.Handle({Kind: "resize", Width: 390, Height: 600}, headless.Open(fixed, width = 1200, height = 600)))
+  list.All([text.Contains("Back to the list", phone), not text.Contains("The list beside", phone), text.Contains("The list beside", desk),
+    not text.Contains("Back to the list", desk), text.Contains("Back to the list", headless.Tree(turned)), not text.Contains("The list beside", headless.Tree(turned)),
+    text.Contains("The list beside", back), not text.Contains("Back to the list", back), text.Contains("Narrow", narrowed), not text.Contains("Wide", narrowed)])
+end
+
+defn isRowWithoutHeightUnchanged()
+  (* a row in a page that doesn't fill: as tall as its tallest child, its scroll of 120 as it asks *)
+  plain = web.App([web.Route("/", p -> web.Stack([web.Row([web.Scroll(web.Stack([web.Text("a $k") for k in 1..20]), height = 120),
+    web.Stack([web.Text("b"), web.Grow(web.Text("c"))])], align = "start")]))])
+  p = headless.Open(plain, width = 800, height = 600)
+  row = boxOf("row", p)
+  (* a row given a height whose children don't fill: as tall as they are, as before *)
+  given = web.App([web.Route("/", p -> web.Fill(web.Stack([web.Grow(web.Row([web.Text("a"), web.Text("b")]))])))])
+  q = headless.Open(given, width = 800, height = 600)
+  qrow = boxOf("row", q)
+  list.All([row.H == 120, boxOf("scroll", p).H == 120, qrow.H == q.Boxes[qrow.Kids[1]].H, qrow.H < 40])
+end
+
+defn isResizedInTheSameFrame()
+  p = headless.Open(app(web.Signal(rowsOf(1..80))), width = 1200, height = 800)
+  before = columnsOf(p)
+  p = web.Handle({Kind: "resize", Width: 1200, Height: 600}, p)
+  (* a dock follows the window's height too, its band of keys under it, and so does a shell *)
+  dock = web.App([web.Route("/", p -> web.Dock([web.Panel("A", web.Text("a"))]))])
+  d = headless.Open(dock, width = 1000, height = 800)
+  band = 800 - boxOf("dock", d).H
+  d = web.Handle({Kind: "resize", Width: 1000, Height: 600}, d)
+  s = web.Handle({Kind: "resize", Width: 1000, Height: 600}, headless.Open(web.App([web.Route("/", p -> web.Shell(p, web.Text("a")))]), width = 1000, height = 800))
+  list.All([value.Equal(before, [800, 800, 800]), value.Equal(columnsOf(p), [600, 600, 600]), chatOf(p).H == 500, p.Boxes[p.Root].H == 600, not p.Boxes[p.Root].Dirty,
+    boxOf("dock", d).H == 600 - band, boxOf("shell", s).H == 600])
+end

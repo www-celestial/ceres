@@ -124,6 +124,18 @@ defn dockBody(st)
   if has("Left") splitOf(tabs("Left"), wide, "row", st.Sizes.Left, 120, false, st) else wide end
 end
 
+defn Fill(item)
+  (** A page that fills the window edge to edge, as a web.Dock does: item gets the window's height, and what is
+      taller is cut to it, so that the page never scrolls as a whole; a part of it scrolls (web.Scroll, web.Chat). A
+      web.Row given a height gives it to its children that fill (a stack with a part that web.Grow marks, a scroll, a
+      chat), so that each column of web.Fill(web.Row([rail, list, web.Grow(page)])) takes the whole height; a column
+      that doesn't fill keeps its own. As in a web.Shell, the band of keys doesn't show, a button showing its key
+      beside its label: only a question of changes not saved takes the foot of the window.
+
+        Fill(Text("a")).Kind --> "fill" *)
+  {Kind: "fill", Kids: [kid(item)], Kit: kit}
+end
+
 defn Toolbar(items)
   (** A toolbar: buttons with an icon, their label and their key, flat until the mouse is over one; a web.Spacer
       pushes the next to the right, a web.Divider is a thin line up between two groups.
@@ -269,12 +281,13 @@ defn layDesk(id, maxW, ui)
   else if k == "strip" layStrip(id, maxW, ui)
   else if k == "metric" layMetric(id, maxW, ui)
   else if k == "vtabs" layViewTabs(id, maxW, ui)
+  else if k == "fill" layFill(id, maxW, ui)
   else bug.Panic("No layout for the widget kind $k.") end
 end
 
 (* ---- Layout: each of these is given its height by the one around it (layout's h), as a panel gives its own. *)
 
-fillKinds = ["dock", "split", "tabs", "scroll", "shell", "sheet", "side"]   (* The kinds that take the height they are given. *)
+fillKinds = ["dock", "split", "tabs", "scroll", "shell", "sheet", "side", "fill"]   (* The kinds that take the height they are given. *)
 
 defn grows(id, u)
   (** Does the box id take a share of the height left in a stack: web.Grow marks it, or it is a spacer of no size? *)
@@ -284,7 +297,8 @@ end
 
 defn fills(id, u)
   (** Does the box id take the height it is given, rather than its own: a dock, a split, tabs, a scroll, a table or a
-      stack with a part that grows, or a live part that gives one of those? *)
+      stack with a part that grows, a row (that doesn't wrap) or a part of web.Wide that holds one of those, or a live
+      part that gives one? *)
   b = u.Boxes[id]
   k = b.Node.Kind
   if k in fillKinds
@@ -296,20 +310,37 @@ defn fills(id, u)
   if k == "table"
     return dict.GetOr("Grow", 0, b.Node) > 0
   end
+  if k == "row" and not dict.GetOr("Wrap", false, b.Node) or k == "narrow"
+    return list.Any([fills(c, u) for c in b.Kids])
+  end
   k == "stack" and value.Len([c for c in b.Kids if grows(c, u)]) > 0
 end
 
-defn pageFills(u)
-  (** Is the page a dock, which fills the window edge to edge? *)
-  r = u.Boxes[u.Root]
-  if value.IsEmpty(r.Kids)
-    return false
+defn pageTop(u)
+  (** The box of the page's own widget, past the live part that gives it (a route's page), or 0 for none yet. *)
+  if not (u.Root in u.Boxes) or value.IsEmpty(u.Boxes[u.Root].Kids)
+    return 0
   end
-  live = u.Boxes[r.Kids[1]]
-  if live.Node.Kind in ["dock", "shell"]
-    return true
-  end
-  live.Node.Kind == "live" and not value.IsEmpty(live.Kids) and u.Boxes[live.Kids[1]].Node.Kind in ["dock", "shell"]
+  top = u.Boxes[u.Root].Kids[1]
+  b = u.Boxes[top]
+  if b.Node.Kind == "live" and not value.IsEmpty(b.Kids) b.Kids[1] else top end
+end
+
+pageKind(u) = if pageTop(u) == 0 missing else u.Boxes[pageTop(u)].Node.Kind end   (* The kind of the page's widget. *)
+pageFills(u) = pageKind(u) in ["dock", "shell", "fill"]   (* Is the page a dock, a shell or a web.Fill, which fill the window edge to edge? *)
+filled(u) = pageKind(u) == "fill"   (* Is the page a web.Fill? *)
+
+defn layFill(id, maxW, ui)
+  (** The page that fills the window: its child given the window's height (the height given, inside another widget),
+      and cut to it. A question of changes not saved, which takes the band at the foot of the window, takes it from it. *)
+  b = ui.Boxes[id]
+  got = watched(id, () -> if value.IsSome(ui.Router) Get(ui.Router.Held) else missing end, ui)
+  u = got.Ui
+  h = if value.IsSome(b.Gh) b.Gh else seenHeight(u) - (0 if pageFills(u) else 2 * u.Theme.Page) end
+  c = b.Kids[1]
+  u = layout(c, maxW, false, u, h = h)
+  u = place(c, 0, 0, u)
+  sized(id, maxW, h, [group(0, 0, maxW, h, true, u.Boxes[c].Items)], u)
 end
 
 iconItem(x, y, name, size, color) = {Kind: "text", X: x, Y: y, Text: glyph(name), Size: size, Color: color, Font: "icon", Icon: name}   (* An icon as a draw item. *)

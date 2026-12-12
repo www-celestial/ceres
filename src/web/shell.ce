@@ -141,12 +141,17 @@ defn Spread(left, right, grow = false)
   {Kind: "header", Grows: grow, Kids: [if value.IsArray(left) Row(left, gap = 8) else kid(left) end, if value.IsArray(right) Row(right, gap = 8) else kid(right) end], Kit: kit}
 end
 
-defn Wide(item)
+defn Wide(item, phone = missing)
   (** A part shown only on a window of 760 pixels and more: on a phone it takes no room, as the start of a path of
-      crumbs in a top bar.
+      crumbs in a top bar, or phone shows instead, as a way back to a list that stands beside the page on a desk.
 
-        Wide(Text("Data")).Kind --> "narrow" *)
-  {Kind: "narrow", Kids: [kid(item)], Wide: true, Kit: kit}
+        Wide(Text("Data")).Kind --> "narrow"
+        value.Len(Wide(Text("Data"), phone = Text("D")).Kids) --> 2 *)
+  wide = {Kind: "narrow", Kids: [kid(item)], Wide: true, Kit: kit}
+  if value.IsMissing(phone)
+    return wide
+  end
+  {Kind: "narrow", Kids: [wide, {Kind: "narrow", Kids: [kid(phone)], Kit: kit}], Either: true, Kit: kit}
 end
 
 defn Chips(v, options, label = "")
@@ -421,10 +426,19 @@ defn layInset(id, maxW, ui)
 end
 
 defn layNarrow(id, maxW, ui)
-  (** A part shown only on a phone, as the menu button: nothing on a wider window. *)
+  (** A part shown only on a phone, as the menu button: nothing on a wider window; or, of web.Wide, the reverse; or
+      both parts of a web.Wide with phone, one of them nothing. A height given goes to a part that fills. *)
   b = ui.Boxes[id]
+  if dict.GetOr("Either", false, b.Node)
+    u = ui
+    for c in b.Kids
+      u = layout(c, maxW, true, u, h = if value.IsSome(b.Gh) and fills(c, u) b.Gh else missing end)
+      u = place(c, 0, 0, u)
+    end
+    return sized(id, list.Max([u.Boxes[c].W for c in b.Kids]), list.Max([u.Boxes[c].H for c in b.Kids]), kidGroups(u.Boxes[id], u), u)
+  end
   c = b.Kids[1]
-  u = layout(c, maxW, true, ui)
+  u = layout(c, maxW, true, ui, h = if value.IsSome(b.Gh) and fills(c, ui) b.Gh else missing end)
   u = place(c, 0, 0, u)
   if (ui.Width >= phoneWidth) != dict.GetOr("Wide", false, b.Node)
     return sized(id, 0, 0, [group(0, 0, 0, 0, true, u.Boxes[c].Items)], u)

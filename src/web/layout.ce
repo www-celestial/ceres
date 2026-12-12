@@ -239,6 +239,9 @@ defn layRow(id, maxW, fit, ui)
   w0 = maxW if value.IsMissing(n.Width) else n.Width
   inner = w0 - 2 * n.Pad
   gaps = gap * list.Max(0, value.Len(b.Kids) - 1)
+  (* given a height (by web.Fill, or a stack's growing share), the children that fill take it, inside its padding *)
+  filling = if value.IsSome(b.Gh) and value.IsMissing(n.Height) [c for c in b.Kids if fills(c, u)] else [] end
+  given = if value.IsEmpty(filling) missing else list.Max(0, b.Gh - 2 * n.Pad) end
   used = 0
   shares = 0
   for c in b.Kids
@@ -246,7 +249,7 @@ defn layRow(id, maxW, fit, ui)
     if g > 0
       shares += g
     else
-      u = layout(c, list.Max(0, inner - used - gaps), true, u)
+      u = layout(c, list.Max(0, inner - used - gaps), true, u, h = given if c in filling else missing)
       used += u.Boxes[c].W
     end
   end
@@ -254,14 +257,14 @@ defn layRow(id, maxW, fit, ui)
   for c in b.Kids
     g = dict.GetOr("Grow", 0, u.Boxes[c].Node)
     if g > 0
-      u = layout(c, math.Div(left * g, shares), false, u)
+      u = layout(c, math.Div(left * g, shares), false, u, h = given if c in filling else missing)
     end
   end
   tall = 0
   for c in b.Kids
     tall = list.Max(tall, u.Boxes[c].H)
   end
-  h = if value.IsSome(n.Height) n.Height else tall + 2 * n.Pad end
+  h = if value.IsSome(n.Height) n.Height else if value.IsSome(given) list.Max(b.Gh, tall + 2 * n.Pad) else tall + 2 * n.Pad end
   room = h - 2 * n.Pad
   x = n.Pad
   for c in b.Kids
