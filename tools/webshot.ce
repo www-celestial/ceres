@@ -7,7 +7,9 @@
    tests/web/emoji.html, the page of tests/web/emoji.ce, dark and light, which reads that the emoji of its texts keep
    their colors, on the page's canvas and in the tiles of a scroller, tests/web/picker.html, the page of
    tests/web/picker.ce, dark and light, which plays the emoji picker (the file of its emoji fetched at the first click,
-   the search in French, the keys), and tests/web/route.html, the page of
+   the search in French, the keys), tests/web/fonts.html, the page of tests/web/faces.ce, which reads that the page look
+   is laid out once more in its fonts once they load, then the same page served without web/fonts.js, which stays in
+   the system's fonts, and tests/web/route.html, the page of
    tests/web/route.ce, which goes through its routes by the address and the history, after its # and then as the paths
    of the address (tests/web/paths.html, served for every path under /paths). It drives Chrome by its DevTools
    protocol, over a WebSocket of std/websocket, and writes the picture of the invoices page in shots/invoices-webgl.png.
@@ -153,10 +155,14 @@ defn audited(chrome, at, route, keys, want, axe)
   result.Ok(if value.IsText(found) and found == "" "done axe /$route, no violation" else "done axe /$route, off: $found" end)
 end
 
+(* The title of a page that must say want: itself, or want and what it said instead, off. *)
+wants(want, title) = title if title == want else "$want, off: $title"
+
 defn main()
   (** Serves, then plays the invoices page (its picture taken), the pages of tests/web/align.ce, tests/web/emoji.ce
-      and tests/web/picker.ce dark and light, and the routes of tests/web/route.ce in the browser's address and its history, then checks the
-      pages of the gallery with axe-core: an Ok of their titles, one a line. *)
+      and tests/web/picker.ce dark and light, the page of tests/web/faces.ce with its fonts and without, and the routes
+      of tests/web/route.ce in the browser's address and its history, then checks the pages of the gallery with
+      axe-core: an Ok of their titles, one a line. *)
   chrome = sys.Env("CHROME")
   only = sys.Env("WEBSHOT_ONLY")
   if value.IsText(only) and only != ""
@@ -167,8 +173,10 @@ defn main()
   l = net.Listen(0)?
   (* the page of real paths for every path under /paths, as a server of a single-page app gives it *)
   paths = req -> http.FileResponse("tests/web/paths.html")
+  (* the test pages again under /bare, without the fonts of the page look, as a page whose fonts never come *)
   app = http.App() then live.Route("/live", server.Screen(store), actions = server.Actions(store)) then http.Get("/paths", paths) then http.Get("/paths/*", paths)
-    then http.Static("/tests", "tests/web") then http.Static("", "examples/invoices")
+    then http.Static("/tests", "tests/web") then http.Get("/bare/fonts.js", req -> http.NotFound()) then http.Static("/bare", "tests/web")
+    then http.Static("", "examples/invoices")
   fiber.Spawn(() -> http.Serve(app, listener = l))
   at = "http://127.0.0.1:$(net.Port(l))"
   page = played(chrome, "$at/tests/page.html?ceres-check", "light", "shots/invoices-webgl.png")?
@@ -178,13 +186,15 @@ defn main()
   emojiLight = played(chrome, "$at/tests/emoji.html?ceres-check", "light", missing)?
   pickerDark = played(chrome, "$at/tests/picker.html?ceres-check", "dark", missing)?
   pickerLight = played(chrome, "$at/tests/picker.html?ceres-check", "light", missing)?
+  fonts = wants("done fonts", played(chrome, "$at/tests/fonts.html", "dark", missing)?)
+  bare = wants("done fonts-missing", played(chrome, "$at/bare/fonts.html", "dark", missing)?)
   routes = played(chrome, "$at/tests/route.html", "light", missing)?
   deep = played(chrome, "$at/tests/route.html#/second", "light", missing)?
   real = played(chrome, "$at/paths", "light", missing)?
   realDeep = played(chrome, "$at/paths/second", "light", missing)?
   realOld = played(chrome, "$at/paths#/second", "light", missing)?
   audits = kitAudits(chrome, kitPages)?
-  result.Ok(list.Concat([page, dark, light, emojiDark, emojiLight, pickerDark, pickerLight, routes, deep, real, realDeep, realOld], audits))
+  result.Ok(list.Concat([page, dark, light, emojiDark, emojiLight, pickerDark, pickerLight, fonts, bare, routes, deep, real, realDeep, realOld], audits))
 end
 
 defn kitAudits(chrome, pages)
@@ -202,6 +212,6 @@ end
 got = main()
 io.Print(if result.IsOk(got) text.Join("\n", got.Value) else "webshot: $(got.Error.Message)" end)
 only = sys.Env("WEBSHOT_ONLY")
-wanted = if value.IsText(only) and only != "" value.Len([one for one in kitPages if text.Contains(only, one[1])]) else 10 + value.Len(kitPages) end
+wanted = if value.IsText(only) and only != "" value.Len([one for one in kitPages if text.Contains(only, one[1])]) else 14 + value.Len(kitPages) end
 good = result.IsOk(got) and value.Len([t for t in got.Value if text.StartsWith("done", t) and not text.Contains("off:", t)]) == wanted
 sys.Exit(if good 0 else 1 end)

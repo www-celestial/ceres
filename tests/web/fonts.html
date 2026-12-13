@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ceres fonts test</title>
+<style>html, body { margin: 0; } #page { width: 640px; height: 320px; }</style>
+<div id="page"><canvas></canvas></div>
+<script type="module" src="faces.js"></script>
+<script type="module">
+// The test of the fonts of the page look in the browser, on the page of tests/web/faces.ce: a title, a text and a text
+// of code, first laid out in the system's fonts, then once more in Figtree and IBM Plex Mono when web/fonts.js brought
+// them. It reads their widths in the hidden DOM at the first frame and once the fonts came. With the fonts, it writes
+// in the title "done fonts": the title's width changed, each text as wide as its face of the page makes it (Figtree
+// 700 at 17 px, Figtree at 14, Plex at 14; a text may be as wide in the system's face, as a monospace of 0.6 em often
+// is), both families loaded, no error, and no frame painted once the page is still. Served without fonts.js, it
+// writes "done fonts-missing": 3 s after the first frame the fonts are 'failed', the widths as they were, no error,
+// and the page still. Else "done fonts off: " or "done fonts-missing off: " and what is off. Its addresses are
+// relative, so that a server may serve its folder without fonts.js under another path.
+import { Stats, Tree } from './ceres.js'
+const errors = []
+addEventListener('error', e => errors.push(String(e.message)))
+addEventListener('unhandledrejection', e => errors.push(String(e.reason)))
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const until = async (f, ms = 20000) => { for (let t = 0; t < ms && !f(); t += 50) await wait(50); return f() }
+const find = (n, f) => f(n) ? n : (n.Kids || []).map(k => find(k, f)).find(Boolean)
+// The widths of the title, the text and the code, as the hidden DOM has them.
+function widths() {
+  const t = JSON.parse(Tree()), w = (role, name) => (find(t, n => n.Role === role && n.Name === name) || { W: -1 }).W
+  return [w('heading', 'Hamburgefonstiv'), w('text', 'Hamburgefonstiv'), w('text', 'Ctrl K')]
+}
+// The widths before the page is laid out in the fonts: taken when they come, before ceres.js hears of them, unless the
+// first frame was seen before.
+let first = null
+addEventListener('ceres-fonts', () => { if (first === null && Tree()) first = widths() })
+await until(() => Tree() && Tree().includes('Ctrl K'))
+if (first === null) first = widths()
+const shown = performance.now()
+await until(() => globalThis.ceresFonts === 'ready' || globalThis.ceresFonts === 'failed', 10000)
+const state = globalThis.ceresFonts, bad = []
+if (state === 'ready') await until(() => widths()[0] !== first[0], 3000)
+else await wait(Math.max(0, 3000 - (performance.now() - shown)))
+await wait(300)
+// still: no frame painted for a second
+const frames = Stats().frames.length
+await wait(1000)
+if (Stats().frames.length !== frames) bad.push(`${Stats().frames.length - frames} frames painted while the page was still`)
+const now = widths()
+if (state === 'ready') {
+  // the width of a text in a face, as ceres.js measures it
+  const c = document.createElement('canvas').getContext('2d'), wide = (font, t) => { c.font = font; return Math.ceil(c.measureText(t).width) }
+  const want = [wide('700 17px Figtree, system-ui, sans-serif', 'Hamburgefonstiv'), wide('14px Figtree, system-ui, sans-serif', 'Hamburgefonstiv'),
+    wide("14px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace", 'Ctrl K')]
+  if (now[0] === first[0]) bad.push(`the title stayed ${now[0]} wide`)
+  ;['title', 'text', 'code'].forEach((n, i) => { if (now[i] !== want[i]) bad.push(`the ${n} ${now[i]} wide, not ${want[i]} as in its face`) })
+  if (!document.fonts.check('700 17px Figtree')) bad.push('Figtree 700 not loaded')
+  if (!document.fonts.check("14px 'IBM Plex Mono'")) bad.push('IBM Plex Mono not loaded')
+} else {
+  if (state !== 'failed') bad.push(`the fonts ${state}`)
+  if (now.join() !== first.join()) bad.push(`the widths ${first.join()} became ${now.join()}`)
+}
+if (errors.length) bad.push('errors: ' + errors.join('; '))
+const name = state === 'ready' ? 'done fonts' : 'done fonts-missing'
+document.title = bad.length ? name + ' off: ' + bad.join('; ') + ` (${first.join()} to ${now.join()})` : name
+</script>

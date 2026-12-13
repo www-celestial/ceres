@@ -7,6 +7,7 @@ use std/list
 use std/result
 use std/sys
 use std/text
+use std/value
 
 hasSdl() = result.IsOk(c.Open("SDL3", version = 0)) and result.IsOk(c.Open("SDL3_ttf", version = 0))
 
@@ -47,4 +48,32 @@ defn isRunsPainted()
   n = paint(web.Frame(ui), 0, 0, missing, w)
   Close(w)
   n > 6
+end
+
+defn isPageAppGivenPageFonts()
+  (* an app of the page look, or whose theme has the page's faces, is drawn in Figtree and IBM Plex Mono; another in
+     Ceres's own fonts; fonts given win *)
+  page = web.App([], look = "page")
+  given = {Body: "a.ttf", Strong: "b.ttf", Code: "c.ttf"}
+  list.All([text.EndsWith("Figtree-Bold.ttf", fontsFor(page, missing).Title), text.EndsWith("IBMPlexMono-Regular.ttf", fontsFor(page, missing).Code),
+    text.EndsWith("Figtree-Regular.ttf", fontsFor(web.App([], theme = web.PageLight), missing).Body), value.Equal(fontsFor(web.App([]), missing), defaultFonts()),
+    value.Equal(fontsFor(page, given), given)])
+end
+
+defn isTitleFaceOpened()
+  (* the title face opens in a window of the page's fonts, the bold of Figtree, wider than its strong face; and in a
+     window of Ceres's fonts, where it is the strong face *)
+  if not hasSdl()
+    return true
+  end
+  ok = []
+  for page in [true, false]
+    w = Open("faces", 200, 100, vsync = false, driver = "dummy", fonts = if page pageFonts() else defaultFonts() end).Value
+    m = Measure(w)
+    title = m.Width("Hamburgefonstiv", 17, "title")
+    strong = m.Width("Hamburgefonstiv", 17, "strong")
+    ok = list.Append(result.IsOk(fontOf(17, "title", w)) and (title > strong if page else title == strong), ok)
+    Close(w)
+  end
+  list.All(ok)
 end

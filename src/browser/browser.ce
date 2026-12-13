@@ -7,14 +7,17 @@
     semantics tree at each frame, web.Patch; a page whose address holds ceres-check, as page.html?ceres-check, also
     sends the whole tree, which ceres.js checks the hidden DOM against (Stats().checks). The icons' font comes in
     web/icons.js, which ceres.js imports the first time the page draws an icon (the build puts it beside the page, as a
-    module that ceres.js imports: a page without icons never fetches it); a web.Dock keeps its layout in the browser's
-    local storage, and a page whose theme is web.System follows the browser's prefers-color-scheme. The address holds
+    module that ceres.js imports: a page without icons never fetches it); a page in a page theme (web.PageDark) draws
+    in the system's fonts until its own, in web/fonts.js, are loaded, then is laid out once more in them, or stays in
+    the system's when they never come; a web.Dock keeps its layout in the browser's local storage, and a page whose
+    theme is web.System follows the browser's prefers-color-scheme. The address holds
     the route shown: its own path under the canvas's data-base (data-base="" at the root: /users/42, with the History
     API, the server giving the page for each such path, as Centauri's fronts do), else after a #, as
     page.html#/users/42. Each route the app goes to is a new entry of the browser's history, Back and Forward bring the
     page back to theirs, and an address kept or shared opens its route; a view whose changes aren't saved
     (web.Unsaved) makes the browser ask before the tab closes. *)
 use src/web
+use std/dict
 use std/fiber
 use std/js
 use std/json
@@ -47,6 +50,12 @@ defn Run(app, origin = missing, path = missing)
   ui = web.Start(app, page[1], page[2], Measure(), origin = if value.IsMissing(origin) page[3] else origin end,
     path = first, wake = events, net = net, dark = dark, store = Store(), native = if value.Len(page) >= 7 page[7] else 0 end,
     clip = {Put: route -> js.Call("../../web/ceres.js", "Copy", [route])}, telemetry = told, host = "browser")
+  f = dict.Get("Fonts", ui.Theme)
+  if value.IsSome(f)
+    (* a page theme's own fonts, fetched while the page draws in the system's: once they load, it is laid out again in
+       them (the event "fonts"); both page themes have the same, so a change of theme never asks again *)
+    js.Call("../../web/ceres.js", "Fonts", [f.Body, f.Code])
+  end
   fiber.Spawn(() -> Telemetry(told, app, first))   (* waits for the app's settings, and does nothing unless they ask *)
   shown = first
   check = value.Len(page) >= 5 and page[5] == true
@@ -155,6 +164,8 @@ defn event(x)
     {Kind: k, Id: x[2], Y: x[3]}
   else if k == "focus"
     {Kind: k, Id: x[2]}
+  else if k == "fonts"
+    {Kind: k}
   else
     {Kind: k, Width: x[2], Height: x[3]}
   end

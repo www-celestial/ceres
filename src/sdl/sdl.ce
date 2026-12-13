@@ -91,15 +91,39 @@ defn ownFile(name)
   missing
 end
 
+defn fontFolder()
+  (** The folder of Ceres's fonts: the first of fontFolders that holds them. *)
+  at = list.FindFirst(f -> sys.Exists("$f/AdwaitaSans-Regular.ttf"), fontFolders)
+  fontFolders[1] if value.IsMissing(at) else at
+end
+
 defn defaultFonts()
   (** The fonts of Ceres, as Cemacs has them: Adwaita Sans for the body, Noto Sans Medium for the strong face and
       JetBrains Mono for code and numbers, and Adwaita Sans Italic, the italic of the body's family, for the italic
       face, all under the SIL Open Font License (Adwaita Sans and its italic from adwaita-fonts 51.0, under
       AdwaitaSans-OFL.txt); and the icons of web.Icons, cut from Lucide (ISC, Lucide-ISC.txt). *)
-  at = list.FindFirst(f -> sys.Exists("$f/AdwaitaSans-Regular.ttf"), fontFolders)
-  f = fontFolders[1] if value.IsMissing(at) else at
+  f = fontFolder()
   {Body: "$f/AdwaitaSans-Regular.ttf", Strong: "$f/NotoSans-Medium.ttf", Code: "$f/JetBrainsMono-Regular.ttf", Italic: "$f/AdwaitaSans-Italic.ttf",
     Icon: "$f/Lucide.ttf"}
+end
+
+defn pageFonts()
+  (** The fonts of the page look (web.PageDark, web.PageLight): Figtree 2.0.3 for the body, its SemiBold for the
+      strong face, its Bold for a title and its Italic, and IBM Plex Mono 2.5.0 for code, each as its makers give it,
+      under the SIL Open Font License (Figtree-OFL.txt, IBMPlexMono-OFL.txt); the icons are Ceres's. *)
+  f = fontFolder()
+  {Body: "$f/Figtree-Regular.ttf", Strong: "$f/Figtree-SemiBold.ttf", Title: "$f/Figtree-Bold.ttf", Code: "$f/IBMPlexMono-Regular.ttf",
+    Italic: "$f/Figtree-Italic.ttf", Icon: "$f/Lucide.ttf"}
+end
+
+defn fontsFor(app, fonts)
+  (** The fonts of a window for app: fonts when given; else the page look's for an app of that look (web.App's look
+      "page") or whose theme has the page's faces (Fonts, as web.PageDark has); else Ceres's own. *)
+  if value.IsSome(fonts)
+    return fonts
+  end
+  theme = dict.Get("Theme", app)
+  if dict.GetOr("Look", "desktop", app) == "page" or (value.IsDict(theme) and value.IsSome(dict.Get("Fonts", theme))) pageFonts() else defaultFonts() end
 end
 
 failed(w) = result.Err({Kind: "sdl", Message: w.Sdl.Error()})   (* An Err with the last reason SDL gave. *)
@@ -107,7 +131,8 @@ failed(w) = result.Err({Kind: "sdl", Message: w.Sdl.Error()})   (* An Err with t
 defn Open(title, width, height, fonts = missing, vsync = true, driver = missing, hidden = false)
   (** A window of width by height pixels: an Ok of it, or an Err of the kind "sdl". fonts is {Body, Strong, Code}, the
       paths of the three fonts, Ceres's own by default, with Italic, the font of the italic face, Ceres's when it is
-      not given, opened at its first text; driver, as "dummy", the video driver of SDL, for a window without
+      not given, and Title, the font of a title in a page theme, the strong one when it is not given, each opened at
+      its first text; driver, as "dummy", the video driver of SDL, for a window without
       a screen; hidden, a window of the screen's own driver, drawn by its GPU, that the screen doesn't show, for
       measures. Until Close, a TERM or an INT is a "quit" event of Events, as Cemacs takes them, so that --watch ends the
       window the way closing it does. *)
@@ -155,15 +180,15 @@ defn opened(title, width, height, fonts, vsync, driver, hidden)
 end
 
 defn fontOf(size, face, w)
-  (** The font of a size and a face, "body", "strong", "italic" or "code", opened at its first use: an Ok of it, or an
-      Err. *)
+  (** The font of a size and a face, "body", "strong", "title", "italic" or "code", opened at its first use: an Ok of
+      it, or an Err. A window whose fonts have no Title draws a title in its strong face. *)
   px = math.Div(math.Round(size), 1)
   key = "$face$px"
   fonts = peek(w.Fonts)
   if key in fonts
     return result.Ok(fonts[key])
   end
-  path = w.Paths.Strong if face == "strong" else w.Paths.Code if face == "code" else iconFont(w) if face == "icon" else italicFont(w) if face == "italic" else w.Paths.Body
+  path = w.Paths.Strong if face == "strong" else w.Paths.Code if face == "code" else iconFont(w) if face == "icon" else italicFont(w) if face == "italic" else titleFont(w) if face == "title" else w.Paths.Body
   f = w.Ttf.Open(path, px * 1.0)
   if value.IsMissing(f)
     return result.Err({Kind: "sdl", Message: "The font $path can't be opened: $(w.Sdl.Error())"})
@@ -176,6 +201,7 @@ end
 
 iconFont(w) = dict.GetOr("Icon", defaultFonts().Icon, w.Paths)   (* The font of the icons: the window's, or Ceres's. *)
 italicFont(w) = dict.GetOr("Italic", defaultFonts().Italic, w.Paths)   (* The font of the italic face: the window's, or Ceres's. *)
+titleFont(w) = dict.GetOr("Title", w.Paths.Strong, w.Paths)   (* The font of a title in a page theme: the window's, or its strong one. *)
 
 font(size, face, w) = result.Unwrap(fontOf(size, face, w))   (* A font that must open: a missing font is a bug here. *)
 
@@ -518,7 +544,10 @@ defn Run(app, origin = missing, title = missing, width = 1100, height = 860, pat
       changed or the window asks for one; a still page waits in SDL, waking every 50 ms with a live screen, so that
       what the app pushes is drawn, and every 250 ms without. driver and hidden are as for Open. The files of Ceres's
       web/ that a widget asks for (web.Emojis's) are read from disk: read=web in cesia.toml, or
-      read=deps/www-celestial/ceres/web in a project that takes Ceres, lets the program read them. *)
+      read=deps/www-celestial/ceres/web in a project that takes Ceres, lets the program read them. Without fonts, an
+      app of the page look (web.App's look "page", or a theme as web.PageDark) is drawn in its own, Figtree and IBM
+      Plex Mono, any other in Ceres's. *)
+  fonts = fontsFor(app, fonts)
   w = Open(if value.IsMissing(title) app.Title else title end, width, height, fonts = fonts, driver = driver, hidden = hidden)?
   ui = web.Start(app, width, height, Measure(w), origin = origin, path = path, dark = dark(w))
   ui.Disk = ownFile

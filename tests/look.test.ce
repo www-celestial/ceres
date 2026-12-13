@@ -5,7 +5,9 @@
 use src/web
 use src/headless
 use std/dict
+use std/fiber
 use std/list
+use std/math
 use std/sys
 use std/text
 use std/value
@@ -133,4 +135,84 @@ end
 defn isPageFontsOnDisk()
   names = ["Figtree-Regular.ttf", "Figtree-SemiBold.ttf", "Figtree-Bold.ttf", "Figtree-Italic.ttf", "IBMPlexMono-Regular.ttf", "Figtree-OFL.txt", "IBMPlexMono-OFL.txt"]
   list.All([sys.Exists("src/sdl/fonts/$n") for n in names])
+end
+
+(* ---- The faces of the page look: the title's own, and the page laid out once more when its fonts come. *)
+
+defn lineWith(words, s)
+  (** The first line of the text s that holds words, or "". *)
+  got = list.FindFirst(l -> text.Contains(words, l), text.Split("\n", s))
+  if value.IsMissing(got) "" else got end
+end
+
+titled(theme) = headless.Draw(headless.Open(web.App([web.Route("/", _ -> web.Title("Discussions", level = 2))], theme = theme)))   (* A title drawn in theme. *)
+
+defn isTitleFaceInPageTheme()
+  (* a title of the page look is drawn in its own face, the bold of its family, font 5 of the bytes; one of a desktop
+     tool in the strong face, as before *)
+  page = lineWith("\"Discussions\"", titled(web.PageDark))
+  desk = lineWith("\"Discussions\"", titled(web.Dark))
+  bytes = web.Encode([{Kind: "text", X: 0, Y: 0, Size: 17, Color: 0, Text: "a", Font: "title"}])
+  list.All([text.Contains("\"Discussions\" 17 title #e8ebed", page), text.Contains(" strong #", desk), text.Numbers("f32", text.ByteSlice(9, 48, bytes))[7] == 5])
+end
+
+defn cell(v)
+  (** A cell of the test: a channel that holds one value. *)
+  c = fiber.Channel(size = 1)
+  fiber.Send(v, c)
+  c
+end
+
+defn peek(c)
+  v = fiber.Receive(c).Value
+  fiber.Send(v, c)
+  v
+end
+
+defn put(v, c)
+  _ = fiber.Receive(c)
+  fiber.Send(v, c)
+end
+
+(** The measure of a back-end whose fonts come late: each letter as wide as the cell w says, the faces in it now. *)
+measured(w) = {Width: (s, size, font) -> value.Len(s) * peek(w), Line: size -> size + math.Div(size, 2), Base: (size, font) -> size}
+
+defn widthIn(name, p)
+  (** The width of the text name in the semantics tree of the page p, or missing. *)
+  l = lineWith("text \"$name\" at ", headless.Tree(p))
+  if l == "" missing else text.Number(text.Split("x", list.Last(text.Split(" ", l)))[1]) end
+end
+
+defn caretX(p)
+  (** The x of the caret of the page p, a rectangle one pixel wide, or missing. *)
+  l = text.Trim(lineWith(" 1x21 ", headless.Draw(p)))
+  if text.StartsWith("rect ", l) text.Number(text.Split(",", text.Split(" ", l)[2])[1]) else missing end
+end
+
+defn isFontsEventRelaysOut()
+  (* the page's fonts came: every box laid out again, with their widths *)
+  w = cell(7)
+  app = web.App([web.Route("/", _ -> web.Text("Hamburg"))], theme = web.PageDark, look = "page")
+  ui = web.Update(web.Start(app, 800, 600, measured(w)))
+  before = widthIn("Hamburg", ui)
+  put(9, w)
+  ui = web.Handle({Kind: "fonts"}, ui)
+  before == 49 and widthIn("Hamburg", ui) == 63
+end
+
+defn isCaretKeptAcrossFonts()
+  (* the fonts came while a person typed: the text and the caret stay, the caret drawn where its letters now end, and
+     the next letter goes at it *)
+  w = cell(7)
+  v = web.Signal("")
+  app = web.App([web.Route("/", _ -> web.Stack([web.TextArea(v, label = "Message", rows = 2)], pad = 10))], theme = web.PageDark, look = "page")
+  p = headless.ClickOn("Message", web.Update(web.Start(app, 800, 600, measured(w))))
+  p = headless.Type("hello", p)
+  p = headless.Press("left", headless.Press("left", p))
+  before = caretX(p)
+  put(9, w)
+  p = web.Handle({Kind: "fonts"}, p)
+  after = caretX(p)
+  p = headless.Type("X", p)
+  list.All([web.Get(v) == "helXlo", value.IsSome(before), value.IsSome(after) and after - before == 6])
 end

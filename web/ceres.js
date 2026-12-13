@@ -6,17 +6,17 @@
 // The page calls it by js.Call("./ceres.js", name, args), from src/browser (docs/book/backends.md); a text comes as the
 // Uint8Array of its bytes, a channel as a handle whose send(value) gives the page a value:
 //   Start(events, form, net) the canvas of the page set up, each event sent on events as JSON text, {Kind: 'mouse'|
-//                            'key'|'text'|'resize'|'scheme'|'scrolled'|'focus', ...} as web.Handle takes it, or with
-//                            form "lists" as a list of its fields: ['mouse', Action, X, Y, Button, Amount], ['key', Key,
-//                            Ctrl, Alt, Shift], ['text', Text], ['resize', Width, Height], ['scheme', Dark],
-//                            ['scrolled', Id, Y], ['focus', Id], which the page reads with no JSON; gives [width, height, origin, path,
-//                            check, dark, bar], check true when the page's address holds ceres-check, dark whether the
-//                            system's colors are dark (prefers-color-scheme), whose changes come as 'scheme', bar the
-//                            width of the browser's scroll bars; net, a channel, gets the browser's 'online' and 'offline', and
-//                            'now' when the tab is shown
-//   Measure(text, size, font)  the width of a text in pixels, font 'body', 'strong', 'italic', 'code' or 'icon';
-//                            Line(size) a line's height, the letters of every font in its middle; Base(size, font)
-//                            where the baseline of a line is, from its top
+//                            'key'|'text'|'resize'|'scheme'|'scrolled'|'focus'|'fonts', ...} as web.Handle takes it, or
+//                            with form "lists" as a list of its fields: ['mouse', Action, X, Y, Button, Amount], ['key',
+//                            Key, Ctrl, Alt, Shift], ['text', Text], ['resize', Width, Height], ['scheme', Dark],
+//                            ['scrolled', Id, Y], ['focus', Id], ['fonts'], which the page reads with no JSON; gives
+//                            [width, height, origin, path, check, dark, bar], check true when the page's address holds
+//                            ceres-check, dark whether the system's colors are dark (prefers-color-scheme), whose
+//                            changes come as 'scheme', bar the width of the browser's scroll bars; net, a channel, gets
+//                            the browser's 'online' and 'offline', and 'now' when the tab is shown
+//   Measure(text, size, font)  the width of a text in pixels, font 'body', 'strong', 'title', 'italic', 'code' or
+//                            'icon'; Line(size) a line's height, the letters of every font in its middle; Base(size,
+//                            font) where the baseline of a line is, from its top
 //   Cursor(name)             the mouse's cursor over the canvas, as CSS names it: 'default', 'text', 'col-resize'...
 //   Keep(name, text), Kept(name)  a text kept in the browser's local storage for the page, as a web.Dock keeps its
 //                            layout, and read again ('' for none)
@@ -28,9 +28,33 @@
 //   Wake()                   sends "frame" on events at the browser's next frame: the page paints then
 //   Begin()                  a frame that the page paints at once, not at the browser's next frame (its first): its
 //                            time in Stats counts from here
+//   Fonts(body, code)        the fonts of a page theme, the families body and code, loaded from web/fonts.js: until
+//                            they are, the page draws in the system's; then 'fonts' comes on events, and it is laid out
+//                            again in them
 // Nothing is drawn while nothing changes: a frame is asked only by Wake.
 
-const FONTS = ['system-ui, sans-serif', '600 system-ui, sans-serif', 'ui-monospace, Menlo, Consolas, monospace', 'ceres-icons', 'italic system-ui, sans-serif']
+// The CSS fonts of the faces, by their number in the draw list: body, strong, code, icon, italic, title. The system's,
+// until a page theme's own are loaded (Fonts); fontsEpoch counts their changes, so that a painter makes again what it
+// measured and drew in the faces before.
+let FONTS = ['system-ui, sans-serif', '600 system-ui, sans-serif', 'ui-monospace, Menlo, Consolas, monospace', 'ceres-icons', 'italic system-ui, sans-serif', '700 system-ui, sans-serif']
+let fontsEpoch = 0
+const perFont = () => FONTS.map(() => new Map()) // a cache for each face
+// The faces of a page theme, the families body and code, in web/fonts.js, which the build puts beside this file:
+// imported by the page in such a theme, which draws in the system's faces meanwhile and is laid out again once they
+// are loaded (the event ceres-fonts, which sends 'fonts'). When they never come (offline, blocked, the file missing),
+// the page stays in the system's. globalThis.ceresFonts says where they are: 'loading', 'ready' or 'failed'.
+export function Fonts(body, code) {
+  if (globalThis.ceresFonts) return
+  globalThis.ceresFonts = 'loading'
+  const b = text(body), c = text(code)
+  import('./fonts.js').then(m => m.Load()).then(() => {
+    FONTS = [`${b}, system-ui, sans-serif`, `600 ${b}, system-ui, sans-serif`, `'${c}', ui-monospace, Menlo, Consolas, monospace`, 'ceres-icons',
+      `italic ${b}, system-ui, sans-serif`, `700 ${b}, system-ui, sans-serif`]
+    fontsEpoch++
+    globalThis.ceresFonts = 'ready'
+    dispatchEvent(new Event('ceres-fonts'))
+  }, () => { globalThis.ceresFonts = 'failed' })
+}
 // The font of the icons, in web/icons.js, which the build puts beside this file: imported the first time a page draws an
 // icon, so that a page without icons never fetches it. Until it is ready, an icon isn't drawn, and the page is painted
 // again once it is (the event ceres-icons). globalThis.ceresIcons says where it is: 'loading', 'ready' or 'failed'.
@@ -142,16 +166,16 @@ export function painter(canvas, alpha = true) {
   let stripFont = '', due0 = ATLAS, due1 = 0, dueH = 0
   const meter = document.createElement('canvas').getContext('2d')
   let meterFont = ''
-  let runs = [new Map(), new Map(), new Map(), new Map(), new Map()], shelfX = 0, shelfY = 0, shelfH = 0 // per font, size -> text -> run
-  let widths = [new Map(), new Map(), new Map(), new Map(), new Map()], measured = 0 // per font, size -> text -> width
+  let runs = perFont(), shelfX = 0, shelfY = 0, shelfH = 0 // per font, size -> text -> run
+  let widths = perFont(), measured = 0 // per font, size -> text -> width
   let verts = new Float32Array(65536), n = 0, dpr = 1, width = 0, height = 0
-  const css = [new Map(), new Map(), new Map(), new Map(), new Map()] // per font, size in px -> the CSS font
+  let css = perFont() // per font, size in px -> the CSS font
   function font(f, size) {
     let s = css[f].get(size)
     if (s === undefined) { s = FONTS[f].replace(/^(italic )?(\d+ )?/, m => m + size + 'px '); css[f].set(size, s) }
     return s
   }
-  function restart() { runs = [new Map(), new Map(), new Map(), new Map(), new Map()]; shelfX = shelfY = shelfH = 0; due0 = ATLAS; due1 = dueH = 0; strip.clearRect(0, 0, ATLAS, strip.canvas.height) }
+  function restart() { runs = perFont(); shelfX = shelfY = shelfH = 0; due0 = ATLAS; due1 = dueH = 0; strip.clearRect(0, 0, ATLAS, strip.canvas.height) }
 
   // The part of the strip drawn since the last upload, into the atlas at the shelf: how much the letters cover each
   // pixel, a byte. The fastest way differs by engine (20 words sent, n = 3, Intel HD 4600). Chromium's (the one engine
@@ -195,7 +219,7 @@ export function painter(canvas, alpha = true) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, COLORS, COLORS, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
       gl.activeTexture(gl.TEXTURE0)
     }
-    cruns = [new Map(), new Map(), new Map(), new Map(), new Map()]; cshelfX = cshelfY = cshelfH = 0; cdue0 = COLORS; cdue1 = cdueH = 0
+    cruns = perFont(); cshelfX = cshelfY = cshelfH = 0; cdue0 = COLORS; cdue1 = cdueH = 0
     cstrip.clearRect(0, 0, COLORS, cstrip.canvas.height)
   }
   // The part of the emoji's strip drawn since the last upload, into the color atlas at its shelf, the colors multiplied
@@ -221,7 +245,7 @@ export function painter(canvas, alpha = true) {
   // so a text is in the middle of its line whatever the font, and a widget that centers the line centers its text. A
   // line is line(size) high, an icon's the square of its size, which the box of the icons' font fills. For each font
   // and size in device pixels: [ascent, descent].
-  const boxes = [new Map(), new Map(), new Map(), new Map(), new Map()]
+  let boxes = perFont()
   function boxOf(f, px) {
     let b = boxes[f].get(px)
     if (b === undefined) {
@@ -233,9 +257,23 @@ export function painter(canvas, alpha = true) {
     return b
   }
   const lineOf = size => Math.ceil(size * 1.4)
+  // The number of a face in FONTS, from its name.
+  const faceOf = name => name === 'strong' ? 1 : name === 'code' ? 2 : name === 'icon' ? 3 : name === 'italic' ? 4 : name === 'title' ? 5 : 0
+  // The fonts that the caches were made in, fontsEpoch's: when they changed (Fonts), every width, CSS font, box of a
+  // font and run is made again in the new, and the next frame is painted whole, even one that is the same as the last.
+  let epoch = fontsEpoch
+  function current() {
+    if (epoch === fontsEpoch) return
+    epoch = fontsEpoch
+    widths = perFont(); measured = 0; css = perFont(); boxes = perFont()
+    restart()
+    if (cruns !== null) colors()
+    last = null
+  }
   // The baseline of a line of text, from the top of its line, in css pixels: web.Measure's Base.
   function base(size, name) {
-    const f = name === 'strong' ? 1 : name === 'code' ? 2 : name === 'italic' ? 4 : 0, c = font(f, size)
+    current()
+    const f = faceOf(name), c = font(f, size)
     if (meterFont !== c) { meter.font = c; meterFont = c }
     const m = meter.measureText('Hg'), a = m.fontBoundingBoxAscent > 0 ? m.fontBoundingBoxAscent : size * 0.8, d = m.fontBoundingBoxAscent > 0 ? m.fontBoundingBoxDescent : size * 0.2
     return Math.round((lineOf(size) - a - d) / 2 + a)
@@ -480,6 +518,7 @@ export function painter(canvas, alpha = true) {
   // buffer kept from frame to frame. scroller(f, k, next, dx, dy) takes each scroller and says where its items end,
   // [k, next]; nested(f, k) each place of a scroller that takes the wheel itself.
   function paint(bytes, scroller = null, nested = null) {
+    current()
     holes = []; heads = []; kept = true
     load(bytes)
     dry = unchanged()
@@ -518,6 +557,7 @@ export function painter(canvas, alpha = true) {
   }
   // Paints the items from k to end of the draw list loaded last, moved by x0, y0, on the color c: a tile of a scroller.
   function part(k, end, next, x0, y0, c) {
+    current()
     begin(c, x0, y0)
     items(k, end, next)
     flush()
@@ -564,7 +604,8 @@ export function painter(canvas, alpha = true) {
   // The width of a text, measured once for each font and size: whole pixels, as SDL3_ttf measures, which the layout
   // divides.
   function measure(text, size, name) {
-    const f = name === 'strong' ? 1 : name === 'code' ? 2 : name === 'icon' ? 3 : name === 'italic' ? 4 : 0
+    current()
+    const f = faceOf(name)
     if (f === 3) return size // an icon is a square
     let bySize = widths[f].get(size)
     if (bySize === undefined) { bySize = new Map(); widths[f].set(size, bySize) }
@@ -573,7 +614,7 @@ export function painter(canvas, alpha = true) {
     const c = font(f, size)
     if (meterFont !== c) { meter.font = c; meterFont = c }
     w = Math.ceil(meter.measureText(text).width)
-    if (++measured > 65536) { widths = [new Map(), new Map(), new Map(), new Map(), new Map()]; measured = 0; bySize = new Map(); widths[f].set(size, bySize) }
+    if (++measured > 65536) { widths = perFont(); measured = 0; bySize = new Map(); widths[f].set(size, bySize) }
     bySize.set(text, w)
     return w
   }
@@ -1067,7 +1108,7 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
 const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
   : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
-  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : ['resize', e.Width, e.Height]
+  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : ['resize', e.Width, e.Height]
 // Where the routes are in the address. A page whose canvas says data-base, the path of the page in its site ("" at the
 // root, "/admin" under it), has its routes as the paths under it, with the History API: /admin/users for the route
 // /users, as React Router's BrowserRouter (MIT) does; the server gives the page for each of those paths (Centauri's
@@ -1207,6 +1248,8 @@ export function Start(events, form, net) {
   // the icons left out while their font loaded: the same size sent again, which paints the page again
   const again = () => { if (iconsMissed) { iconsMissed = false; scrolls.stale(); const r = canvas.parentNode.getBoundingClientRect(); send({ Kind: 'resize', Width: r.width, Height: r.height }) } }
   addEventListener('ceres-icons', again)
+  // the fonts of a page theme loaded (Fonts): the page laid out again in them, the scrollers' tiles painted again too
+  addEventListener('ceres-fonts', () => { scrolls.stale(); send({ Kind: 'fonts' }) })
   const scheme = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
   if (scheme) scheme.addEventListener('change', () => send({ Kind: 'scheme', Dark: scheme.matches }))
   return [Math.floor(r.width), Math.floor(r.height), location.origin, routeOf() || canvas.dataset.path || '/', /[?&]ceres-check\b/.test(location.search), scheme ? scheme.matches : null, bar]

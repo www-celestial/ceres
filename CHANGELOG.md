@@ -116,6 +116,12 @@
   Font Name "Plex": never modified, IBM's own Latin1 and Latin2 split files). `web/fonts.js` holds them in base64 and
   stays within 112,000 bytes (`Load()` adds the six faces to the page's fonts); `src/sdl/fonts` holds the whole TTFs for
   SDL. Both under the SIL OFL 1.1, their texts beside the TTFs.
+- A page theme draws in Figtree and IBM Plex Mono once they load, in the system's fonts until then: its first frame
+  never waits for them, and the page is laid out once more when they come (the event `{Kind: "fonts"}` of
+  `web.Handle`), its caret, selection and what was typed kept; offline or without `web/fonts.js`, it stays in the
+  system's. A `web.Title` of a page theme has a face of its own, `"title"`, Figtree Bold (font 5 of the draw list's
+  bytes); its strong face stays SemiBold. On SDL, `sdl.Run` draws an app of the page look in the TTFs of
+  `src/sdl/fonts`, a title in Figtree Bold, unless it is given fonts.
 
 ## 0.1.0 (2026-12-10)
 
