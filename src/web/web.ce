@@ -27,7 +27,7 @@ end
 
 kids(xs) = [kid(x) for x in xs if value.IsSome(x)]   (* The children of a list, missing left out. *)
 
-defn Text(x, size = missing, color = missing, font = missing)
+defn Text(x, size = missing, color = missing, font = missing, lines = missing)
   (** A text: a value shown as print shows it, a signal shown as it changes, or a function, a live text. A long text
       breaks between words at the width it is given. size is in pixels, the theme's by default; color 0xRRGGBB; font
       is "body", "strong", the bold face, "italic", or "code", the face of code, whose figures line up: a number is in
@@ -39,9 +39,23 @@ defn Text(x, size = missing, color = missing, font = missing)
       "s" is one word), each part drawn in its run's face; a signal or a function may give the list. A screen reader
       reads it as one text, its runs' texts joined.
 
+      lines = n (1 or more) shows n lines at most, as the name and the last message of a row of a list: a text that
+      needs more has its n-th line cut where it and « … » fit the width, the rest of the text left out; a word wider
+      than the width is cut inside it the same way, and ends the text there. The cut falls between two letters as a
+      person sees them (an emoji, a flag, a letter and its accent stay whole), the spaces before « … » dropped; of runs,
+      each keeps its face and color up to the cut, and « … » takes those of the run it follows. A text that fits is
+      drawn as without lines, and a screen reader reads the whole text. In a web.Grow, the text takes its share of the
+      row even when it fits, so that what follows it is at the row's right edge. The cut is measured: it is made again
+      when the width or the fonts change.
+
         Text("Invoices").Kind --> "text"
-        Text(["Due ", {Text: "today", Font: "strong"}]).Text[2].Font --> "strong" *)
-  {Kind: "text", Text: x, Size: size, Color: color, Font: font, Role: "text"}
+        Text(["Due ", {Text: "today", Font: "strong"}]).Text[2].Font --> "strong"
+        Text("Léa Martin, Bo Durand and 3 others", lines = 1).Lines --> 1 *)
+  out = {Kind: "text", Text: x, Size: size, Color: color, Font: font, Role: "text"}
+  if value.IsSome(lines)
+    out.Lines = list.Max(1, lines)
+  end
+  out
 end
 
 defn Title(x, level = 1)
@@ -173,5 +187,16 @@ defn Each(source, key, item, gap = missing)
   {Kind: "each", Source: source, Key: key, Item: item, Gap: gap, Pad: 0, Fill: missing, Border: missing, Radius: 0, Width: missing, Height: missing, Align: "start"}
 end
 
-(** A link to a route of the app: a click goes there, as web.Go does. *)
-Link(label, to) = {Kind: "link", Label: label, To: to}
+defn Link(label, to, lines = missing)
+  (** A link to a route of the app: a click goes there, as web.Go does. Its label is on one line; lines = 1 cuts it to
+      the room the link is given, with « … », as web.Text(x, lines = 1) cuts a text, and in a web.Grow the link takes
+      its share of the row; a screen reader reads the whole label. Without lines, the label is whole, however long.
+
+        Link("Invoices", "/invoices").To --> "/invoices"
+        Link("Équipe ventes du nord", "/c/1", lines = 1).Lines --> 1 *)
+  out = {Kind: "link", Label: label, To: to}
+  if value.IsSome(lines)
+    out.Lines = 1
+  end
+  out
+end

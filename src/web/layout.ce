@@ -61,8 +61,9 @@ defn watched(id, f, u)
   {Value: got.Value, Ui: if value.IsEmpty(got.Reads) unfollow(id, u) else follow(id, "box", got.Reads, u) end}
 end
 
-defn wrapped(s, maxW, size, font, u)
-  (** The lines of a text broken between words so that each fits in maxW, a word longer than that on a line of its own. *)
+defn wrapped(s, maxW, size, font, u, most = missing)
+  (** The lines of a text broken between words so that each fits in maxW, a word longer than that on a line of its own;
+      with most, no more than most + 1 lines, enough to cut the text at its most-th (clipped). *)
   if widthOf(s, size, font, u) <= maxW or not text.Contains(" ", s)
     return [s]
   end
@@ -72,6 +73,9 @@ defn wrapped(s, maxW, size, font, u)
     next = if line == "" w else "$line $w" end
     if line != "" and widthOf(next, size, font, u) > maxW
       out = list.Append(line, out)
+      if value.IsSome(most) and value.Len(out) > most
+        return out
+      end
       line = w
     else
       line = next
@@ -79,6 +83,62 @@ defn wrapped(s, maxW, size, font, u)
   end
   list.Append(line, out)
 end
+
+defn spacesBefore(s, k)
+  (** How many of the first k letters of s are left with the spaces at their end dropped. *)
+  j = k
+  while j > 0 and text.Slice(j, j, s) == " "
+    j -= 1
+  end
+  j
+end
+
+defn cutPlace(s, maxW, wide)
+  (** How many letters of the text s are kept when it is cut with « … » to fit in maxW, wide(k) the width of its first
+      k letters and « … »: the most that fit, cut between two clusters (an emoji, a flag, a letter and its accent stay
+      whole), the spaces before « … » dropped; -1 when not even « … » fits. A search by halves: a few measures. *)
+  if wide(0) > maxW
+    return -1
+  end
+  lo = 0
+  hi = value.Len(s)
+  while lo < hi
+    mid = math.Div(lo + hi + 1, 2)
+    if wide(spacesBefore(s, mid)) <= maxW
+      lo = mid
+    else
+      hi = mid - 1
+    end
+  end
+  spacesBefore(s, if clusterEdge(s, lo, 0) lo else clusterStart(s, lo) end)
+end
+
+defn cutText(s, maxW, size, font, u)
+  (** The text s on one line of maxW: itself when it fits, else the most of it that does with « … », "" when not even
+      « … » fits. *)
+  if widthOf(s, size, font, u) <= maxW
+    return s
+  end
+  k = cutPlace(s, maxW, j -> widthOf("$(head(s, j))…", size, font, u))
+  if k < 0 "" else "$(head(s, k))…" end
+end
+
+defn clipped(lines, most, maxW, size, font, u)
+  (** The lines of a text (wrapped) shown in most lines at most, web.Text's lines: as they are when they all fit, else
+      those before the line where the text is cut, the most-th or a word wider than maxW before it, then that line
+      with what follows it on the next cut with « … ». *)
+  wide = [k for k in 1..list.Min(most, value.Len(lines)) if widthOf(lines[k], size, font, u) > maxW]
+  if value.IsEmpty(wide) and value.Len(lines) <= most
+    return lines
+  end
+  k = if value.IsEmpty(wide) most else wide[1] end
+  rest = if value.IsEmpty(wide) "$(lines[k]) $(lines[k + 1])" else lines[k] end
+  list.Append(cutText(rest, maxW, size, font, u), list.Take(k - 1, lines))
+end
+
+(* The width of a box of text: the room it is given when web.Grow gives it a share and its lines are counted (cut to
+   its room), so that what follows it is at the row's right edge; else what it draws, within the room. *)
+textWidth(n, widest, maxW) = maxW if value.IsSome(dict.Get("Lines", n)) and dict.GetOr("Grow", 0, n) > 0 else list.Min(widest, maxW)
 
 defn layout(id, maxW, fit, ui, h = missing)
   (** Lays out the box id in maxW pixels; fit asks a container for the width of its children rather than all of it.
@@ -100,7 +160,7 @@ defn layout(id, maxW, fit, ui, h = missing)
   else if k == "button" layButton(id, maxW, u)
   else if k == "input" layInput(id, maxW, u)
   else if k == "select" laySelect(id, maxW, u)
-  else if k == "link" layLink(id, u)
+  else if k == "link" layLink(id, maxW, u)
   else if k == "table" layTable(id, maxW, u)
   else if k == "plot" layPlot(id, maxW, u)
   else if k == "toolbar" or k == "statusbar" layRow(id, maxW, fit, u)
@@ -384,9 +444,15 @@ defn layText(id, maxW, ui)
   end
   lh = lineOf(size, u)
   s = textOf(got.Value)
-  lines = wrapped(s, maxW, size, font, u)
+  most = dict.Get("Lines", n)
+  lines = wrapped(s, maxW, size, font, u, most = most)
+  if value.IsSome(most)
+    lines = clipped(lines, most, maxW, size, font, u)
+  end
   widest = list.Max([widthOf(l, size, font, u) for l in lines])
-  cached(id, list.Min(widest, maxW), lh * value.Len(lines), [words(0, k * lh - lh, lines[k], size, color, font) for k in 1..value.Len(lines) if text.Trim(lines[k]) != ""], {Text: s}, u)
+  (* a screen reader reads the whole text, s, whatever is cut *)
+  cached(id, textWidth(n, widest, maxW), lh * value.Len(lines), [words(0, k * lh - lh, lines[k], size, color, font) for k in 1..value.Len(lines) if text.Trim(lines[k]) != ""],
+    {Text: s}, u)
 end
 
 defn layButton(id, maxW, ui)
@@ -571,19 +637,28 @@ end
 
 moved1(one, dx, dy) = dict.Put("Y", one.Y + dy, dict.Put("X", one.X + dx, one))   (* A draw item moved by dx, dy. *)
 
-defn layLink(id, ui)
+defn layLink(id, maxW, ui)
+  (** A link: its label underlined in the link's color, on one line; with lines (web.Link's), cut to maxW with « … »,
+      a screen reader reading the whole label (the node's own, semOf). *)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
   h = lineOf(t.Size, u)
   c = role("Link", t)
-  if paged(t)
-    (* the page look: a link is read as ink, strong; the underline in the link's color comes only under the mouse *)
-    pw = widthOf(n.Label, t.Size, "strong", u)
-    return sized(id, pw, h, list.Concat([words(0, 0, n.Label, t.Size, t.Ink, "strong")], [rect(0, h - 2, pw, 1, c)] if u.Hover == id else []), u)
+  page = paged(t)
+  face = "strong" if page else "body"
+  cut = value.IsSome(dict.Get("Lines", n))
+  label = if cut cutText(n.Label, maxW, t.Size, face, u) else n.Label end
+  lw = widthOf(label, t.Size, face, u)
+  w = textWidth(n, lw, maxW) if cut else lw
+  if cut and label == ""
+    return sized(id, w, h, [], u)
   end
-  w = widthOf(n.Label, t.Size, "body", u)
-  sized(id, w, h, [words(0, 0, n.Label, t.Size, c), rect(0, h - 2, w, 1, c)], u)
+  if page
+    (* the page look: a link is read as ink, strong; the underline in the link's color comes only under the mouse *)
+    return sized(id, w, h, list.Concat([words(0, 0, label, t.Size, t.Ink, "strong")], [rect(0, h - 2, lw, 1, c)] if u.Hover == id else []), u)
+  end
+  sized(id, w, h, [words(0, 0, label, t.Size, c), rect(0, h - 2, lw, 1, c)], u)
 end
 
 defn fieldEdge(id, bad, w, h, u)

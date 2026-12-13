@@ -84,9 +84,9 @@ defn runBreaks(ws, spaces, runs, maxW)
   starts
 end
 
-defn runParts(ws, a, b, runs, size, u)
-  (** The parts of the line of the words a to b: the texts of one run side by side joined, {Run, Text, X, W}, each
-      measured once, X from the line's start. *)
+defn runBits(ws, a, b)
+  (** The bits of the line of the words a to b, [run, text] in order, the space before each word but the first in the
+      run of that space. *)
   bits = []
   for j in a..b
     if j > a
@@ -96,7 +96,47 @@ defn runParts(ws, a, b, runs, size, u)
       bits = list.Append([p.Run, p.Text], bits)
     end
   end
-  partsOf(bits, runs, size, u)
+  bits
+end
+
+defn runParts(ws, a, b, runs, size, u)
+  (** The parts of the line of the words a to b: the texts of one run side by side joined, {Run, Text, X, W}, each
+      measured once, X from the line's start. *)
+  partsOf(runBits(ws, a, b), runs, size, u)
+end
+
+partsEnd(ps) = 0 if value.IsEmpty(ps) else list.Last(ps).X + list.Last(ps).W   (* Where the parts of a line end. *)
+
+defn ellipsized(bits, k)
+  (** The bits of a line cut after k letters, then « … » in the run of the last letter kept (of the first bit when
+      none is). *)
+  out = []
+  left = k
+  i = 1
+  while left > 0 and i <= value.Len(bits)
+    s = bits[i][2]
+    out = list.Append(if value.Len(s) <= left bits[i] else [bits[i][1], text.Slice(1, left, s)] end, out)
+    left -= value.Len(s)
+    i += 1
+  end
+  list.Append([if value.IsEmpty(out) bits[1][1] else list.Last(out)[1] end, "…"], out)
+end
+
+defn runsClipped(rows, ws, starts, most, runs, size, maxW, u)
+  (** The parts of the lines of a text of runs shown in most lines at most, web.Text's lines, rows those of its first
+      lines: as they are when they all fit, else those before the line where the text is cut, the most-th or a word
+      wider than maxW before it, then that line with what follows it on the next cut with « … », each run in its face
+      and color up to the cut. *)
+  count = value.Len(starts) - 1
+  wide = [l for l in 1..value.Len(rows) if partsEnd(rows[l]) > maxW]
+  if value.IsEmpty(wide) and count <= most
+    return rows
+  end
+  k = if value.IsEmpty(wide) most else wide[1] end
+  bits = runBits(ws, starts[k], if value.IsEmpty(wide) starts[k + 2] - 1 else starts[k + 1] - 1 end)
+  s = text.Join("", [b[2] for b in bits])
+  cut = cutPlace(s, maxW, j -> partsEnd(partsOf(ellipsized(bits, j), runs, size, u)))
+  list.Append(if cut < 0 [] else partsOf(ellipsized(bits, cut), runs, size, u) end, list.Take(k - 1, rows))
 end
 
 defn partsOf(bits, runs, size, u)
@@ -122,9 +162,9 @@ defn partsOf(bits, runs, size, u)
 end
 
 defn layRuns(id, xs, maxW, ui)
-  (** A text whose value is a list of runs, laid out in maxW: its lines, each part in its face and color, a line of one
-      pixel through the parts struck, a little under the middle of the letters; for a screen reader, its runs' texts
-      joined. *)
+  (** A text whose value is a list of runs, laid out in maxW: its lines (as many as web.Text's lines at most, the last
+      cut with « … »), each part in its face and color, a line of one pixel through the parts struck, a little under the
+      middle of the letters; for a screen reader, its runs' texts joined. *)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
@@ -135,12 +175,18 @@ defn layRuns(id, xs, maxW, ui)
   ws = runWords(runs, size, u)
   starts = list.Append(value.Len(ws) + 1, runBreaks(ws, spacesOf(runs, size, u), runs, maxW))
   through = if list.Any([r.Strike for r in runs]) struckAt(size, if value.IsSome(n.Font) n.Font else "body" end, u) else 0 end
+  most = dict.Get("Lines", n)
+  count = value.Len(starts) - 1
+  rows = [runParts(ws, starts[l], starts[l + 1] - 1, runs, size, u) for l in 1..(count if value.IsMissing(most) else list.Min(most, count))]
+  if value.IsSome(most)
+    rows = runsClipped(rows, ws, starts, most, runs, size, maxW, u)
+  end
   items = []
   widest = 0
-  for l in 1..(value.Len(starts) - 1)
+  for l in 1..value.Len(rows)
     y = (l - 1) * lh
     end0 = 0
-    for p in runParts(ws, starts[l], starts[l + 1] - 1, runs, size, u)
+    for p in rows[l]
       r = runs[p.Run]
       if text.Trim(p.Text) != ""
         items = list.Append(words(p.X, y, p.Text, size, r.Color, r.Font), items)
@@ -152,5 +198,6 @@ defn layRuns(id, xs, maxW, ui)
     end
     widest = list.Max(widest, end0)
   end
-  cached(id, list.Min(widest, maxW), lh * (value.Len(starts) - 1), items, {Text: text.Join("", [r.Text for r in runs])}, u)
+  (* a screen reader reads the whole text, its runs' texts joined, whatever is cut *)
+  cached(id, textWidth(n, widest, maxW), lh * value.Len(rows), items, {Text: text.Join("", [r.Text for r in runs])}, u)
 end

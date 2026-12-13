@@ -1,0 +1,159 @@
+(* A text or a link cut to its room: web.Text(x, lines = n) shows at most n lines, the last one cut with « … » so that
+   it fits, and web.Link(label, to, lines = 1) its label on one line cut the same way; a screen reader reads the whole
+   text. On the headless back-end a character is 7 pixels wide and a line 21 high at the size 14, and the page has a
+   margin of 12. *)
+use src/headless
+use src/web
+use std/dict
+use std/fiber
+use std/list
+use std/math
+use std/text
+use std/value
+
+quiet = dict.Put("Keys", false, web.Theme)   (* The plain theme without its band of keys, which draws texts of its own. *)
+
+(* A page of one widget, in a column of width pixels. *)
+one(w, width = 100) = headless.Open(web.App([web.Route("/", _ -> web.Stack([w], width = width))], theme = quiet), width = 400, height = 300)
+
+drawn(w, width = 100) = text.Split("\n", headless.Draw(one(w, width = width)))   (* The lines of the draw list. *)
+
+texts(lines) = [l for l in lines if text.StartsWith("text ", text.Trim(l))]   (* The lines of the draw list that draw a text. *)
+
+long = "Rendez-vous jeudi à 10 h"   (* 24 characters, 168 pixels. *)
+
+defn isLongTextCutToOneLine()
+  (* "Rendez-vous j" and « … » are 14 characters, 98 pixels, within the 100 of the box; one more would be 105 *)
+  got = drawn(web.Text(long, lines = 1))
+  value.Equal(texts(got), ["text 12,12 \"Rendez-vous j…\" 14 #111111"])
+end
+
+defn isFittingTextUnchanged()
+  (* a text that fits, plain or of runs, is drawn and read as without lines: no « … » *)
+  runs = ["Rendez-vous ", {Text: "jeudi", Font: "strong"}]
+  same = defn (with, without)
+    a = one(with, width = 400)
+    b = one(without, width = 400)
+    headless.Draw(a) == headless.Draw(b) and headless.Tree(a) == headless.Tree(b)
+  end
+  list.All([same(web.Text(long, lines = 1), web.Text(long)), same(web.Text(runs, lines = 1), web.Text(runs)), same(web.Text(long, lines = 2), web.Text(long)),
+    not text.Contains("…", headless.Draw(one(web.Text(long, lines = 1), width = 400)))])
+end
+
+defn isLongWordCutInside()
+  (* a word wider than the box is cut inside it *)
+  got = drawn(web.Text("Supercalifragilistic", lines = 1))
+  value.Equal(texts(got), ["text 12,12 \"Supercalifrag…\" 14 #111111"])
+end
+
+defn isRunsCutKeepTheirFaces()
+  (* the first run keeps its color up to the cut, and « … » takes the face and the color of the run it follows, the
+     strong one *)
+  runs = [{Text: "Rendez-vous ", Color: 0x4f8cff}, {Text: "jeudi", Font: "strong", Color: 0xc00000}, " à 10 h"]
+  got = drawn(web.Text(runs, lines = 1))
+  value.Equal(texts(got), ["text 12,12 \"Rendez-vous \" 14 #4f8cff", "text 96,12 \"j…\" 14 strong #c00000"])
+end
+
+defn isRunsCutAfterTheirSpace()
+  (* a cut that falls on a space drops it: « … » follows the last letter, in its run's face *)
+  runs = [{Text: "Le dossier", Font: "italic"}, " de jeudi"]
+  got = drawn(web.Text(runs, lines = 1), width = 84)
+  value.Equal(texts(got), ["text 12,12 \"Le dossier…\" 14 italic #111111"])
+end
+
+defn isTwoLinesTheSecondCut()
+  (* four lines in 100 pixels; with lines = 2, the second holds what fits of the rest, with « … » *)
+  p = one(web.Text("Rendez-vous jeudi à 10 h avec le dossier", lines = 2))
+  list.All([value.Equal(texts(text.Split("\n", headless.Draw(p))), ["text 12,12 \"Rendez-vous\" 14 #111111", "text 12,33 \"jeudi à 10 h…\" 14 #111111"]),
+    text.Contains(" at 12,12 91x42", headless.Tree(p))])
+end
+
+defn named(role, name, n)
+  (** The nodes of the semantics tree n of this role and this name. *)
+  own = if n.Role == role and n.Name == name [n] else [] end
+  list.Concat(own, list.FlatMap(c -> named(role, name, c), n.Kids))
+end
+
+defn isCutTextReadWhole()
+  (* a screen reader reads the whole text, of a plain text and of runs, while each is drawn cut *)
+  p = one(web.Stack([web.Text(long, lines = 1), web.Text(["Rendez-vous ", {Text: "jeudi", Font: "strong"}, " à 10 h"], lines = 1)]))
+  list.All([value.Len(named("text", long, web.Semantics(p))) == 2, value.Len([l for l in texts(text.Split("\n", headless.Draw(p))) if text.Contains("…", l)]) == 2])
+end
+
+defn isCutTextOfASignal()
+  (* a text of a signal or of a function is cut again as it changes *)
+  v = web.Signal(long)
+  n = web.Signal(1)
+  p = one(web.Stack([web.Text(v, lines = 1), web.Text(() -> "Message $(web.Get(n)) of the long thread", lines = 1)]))
+  before = texts(text.Split("\n", headless.Draw(p)))
+  web.Set(v, "Supercalifragilistic")
+  web.Set(n, 2)
+  after = texts(text.Split("\n", headless.Draw(web.Update(p))))
+  list.All([value.Equal(before, ["text 12,12 \"Rendez-vous j…\" 14 #111111", "text 12,41 \"Message 1 of…\" 14 #111111"]),
+    value.Equal(after, ["text 12,12 \"Supercalifrag…\" 14 #111111", "text 12,41 \"Message 2 of…\" 14 #111111"])])
+end
+
+(* A row of a list: what web.Grow holds, then the time. *)
+row(item) = one(web.Row([web.Grow(item), web.Text("16:02")]), width = 120)
+
+defn isLinkCutInItsGrow()
+  (* the share of the link is 120 - 8 - 35 = 77 pixels: "Équipe ven" and « … »; the link is read by its whole label *)
+  p = row(web.Link("Équipe ventes du nord", "/c/1", lines = 1))
+  got = text.Split("\n", headless.Draw(p))
+  list.All([value.Equal(texts(got), ["text 12,12 \"Équipe ven…\" 14 #0b57d0", "text 97,12 \"16:02\" 14 #111111"]), "rect 12,31 77x1 #0b57d0" in got,
+    text.Contains("link \"Équipe ventes du nord\" href /c/1 at 12,12 77x21", headless.Tree(p))])
+end
+
+defn isGrowTakesItsShare()
+  (* a link or a text cut to its room takes the share of its web.Grow even when it fits, so that what follows it is at
+     the row's right edge; a link without lines is as wide as its label, as before *)
+  timeAt = p -> list.FindFirst(l -> text.Contains("\"16:02\"", l), text.Split("\n", headless.Draw(p)))
+  list.All([timeAt(row(web.Link("Ana", "/c/1", lines = 1))) == "text 97,12 \"16:02\" 14 #111111", timeAt(row(web.Text("Ana", lines = 1))) == "text 97,12 \"16:02\" 14 #111111",
+    timeAt(row(web.Link("Ana", "/c/1"))) == "text 41,12 \"16:02\" 14 #111111"])
+end
+
+defn isLinkWithoutLinesUnchanged()
+  (* without lines, a link keeps its whole label, past the room it is given *)
+  got = texts(text.Split("\n", headless.Draw(row(web.Link("Équipe ventes du nord", "/c/1")))))
+  got[1] == "text 12,12 \"Équipe ventes du nord\" 14 #0b57d0"
+end
+
+defn isCutAtAWholeLetter()
+  (* the cut never splits a letter made of several code points: a flag, two regional indicators, stays whole or goes *)
+  got = texts(drawn(web.Text("Bonjour 🇫🇷🇫🇷 France", lines = 1), width = 84))
+  value.Equal(got, ["text 12,12 \"Bonjour 🇫🇷…\" 14 #111111"])
+end
+
+defn cell(v)
+  (** A cell of the test: a channel that holds one value. *)
+  c = fiber.Channel(size = 1)
+  fiber.Send(v, c)
+  c
+end
+
+defn peek(c)
+  v = fiber.Receive(c).Value
+  fiber.Send(v, c)
+  v
+end
+
+defn put(v, c)
+  _ = fiber.Receive(c)
+  fiber.Send(v, c)
+end
+
+(** The measure of a back-end whose fonts come late: each letter as wide as the cell w says, the faces in it now. *)
+measured(w) = {Width: (s, size, font) -> value.Len(s) * peek(w), Line: size -> size + math.Div(size, 2), Base: (size, font) -> size}
+
+defn isCutAgainWhenFontsCome()
+  (* the page's fonts came, wider: the text is cut again, within its box *)
+  w = cell(7)
+  app = web.App([web.Route("/", _ -> web.Stack([web.Text(long, lines = 1), web.Link("Équipe ventes du nord", "/c/1", lines = 1)], width = 100))], theme = web.PageDark,
+    look = "page")
+  ui = web.Update(web.Start(app, 800, 600, measured(w)))
+  before = headless.Draw(ui)
+  put(9, w)
+  after = headless.Draw(web.Handle({Kind: "fonts"}, ui))
+  list.All([text.Contains("\"Rendez-vous j…\"", before), text.Contains("\"Équipe ventes…\"", before), text.Contains("\"Rendez-vou…\"", after),
+    text.Contains("\"Équipe ven…\"", after)])
+end
