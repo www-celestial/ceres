@@ -334,15 +334,22 @@ defn isFramedAreaBare()
 end
 
 defn isFrameLitWhileFocusInside()
-  (* the box is framed in the focus's color, after its halo, while its text area has the focus, and quiet again once
-     the focus goes *)
+  (* the box is framed in the focus's color while its text area has the focus, its halo a ring of 3 pixels outside it
+     that never tints its inside when it has no fill (a filled box draws it under its fill), and quiet again once the
+     focus goes *)
   p = headless.Open(web.App([web.Route("/", _ -> web.Stack([framed(web.Signal("")), web.Button("Send", () -> missing)]))], theme = web.PageDark))
   inside = headless.Press("tab", p)
   lit = headless.Draw(inside)
   out = headless.Draw(headless.Press("tab", inside))
-  list.All([text.Contains(" #14807b r12", lineWith("frame 12,12 ", lit)), text.Contains(" #5dd0c6 r15 a56", lineWith("rect 9,9 ", lit)), at("rect 9,9 ", lit) < at("frame 12,12 ", lit),
-    value.Len(linesOf("frame 12,12 ", lit)) == 1, value.IsEmpty(linesOf("frame 10,10 ", lit)), text.Contains(" #30363c r12", lineWith("frame 12,12 ", out)),
-    value.IsEmpty(linesOf("rect 9,9 ", out))])
+  ring = [l for l in linesOf("#5dd0c6", lit) if text.Contains(" a56", l)]
+  filled = headless.Draw(headless.Press("tab", alone(web.Stack([web.TextArea(web.Signal(""), label = "Message", rows = 1)], border = "Line", radius = 12, fill = "Panel"),
+    web.PageDark)))
+  list.All([text.Contains(" #14807b r12", lineWith("frame 12,12 ", lit)), value.Len(ring) == 3, text.StartsWith("frame 11,11 778x35 #5dd0c6 r13 ", ring[1]),
+    text.StartsWith("frame 10,10 780x37 #5dd0c6 r14 ", ring[2]), text.StartsWith("frame 9,9 782x39 #5dd0c6 r15 ", ring[3]), at("frame 9,9 ", lit) < at("frame 12,12 ", lit),
+    value.IsEmpty([l for l in text.Split("\n", lit) if text.StartsWith("rect ", text.Trim(l)) and text.Contains("#5dd0c6", l)]),
+    value.Len(linesOf("frame 12,12 ", lit)) == 1, value.IsEmpty(linesOf(" #14807b r8", lit)), text.Contains(" #30363c r12", lineWith("frame 12,12 ", out)),
+    list.All([value.IsEmpty(linesOf("frame $d,$d ", out)) for d in 9..11]), text.Contains(" #5dd0c6 r15 a56", lineWith("rect 9,9 ", filled)), at("rect 9,9 ", filled) < at("rect 12,12 ", filled),
+    text.Contains(" #14807b r12", lineWith("frame 12,12 ", filled))])
 end
 
 defn isOnlyTheAreaFrameLit()
