@@ -283,3 +283,76 @@ defn isPageTextAreaFocusHalo()
   list.All([text.Contains("#30363c r8", lineWith("frame ", rest)), value.IsEmpty(linesOf("rect 9,9 ", rest)),
     text.Contains("#14807b r8", lineWith("frame ", focused)), text.Contains("#5dd0c6 r11 a56", lineWith("rect 9,9 ", focused))])
 end
+
+(* ---- Badges, chips, the bar of modules and the framed text area of the page look. *)
+
+defn isPageBadgeSolid()
+  (* an accent pill is a solid badge: the primary fill, its word white and strong *)
+  s = drawn(web.Pill("3", tone = "Accent", dot = false), web.PageDark)
+  list.All([text.Contains(" #14807b r", lineWith("rect 12,12 ", s)), text.Contains(" strong #ffffff", lineWith("\"3\"", s))])
+end
+
+defn isPageWarnOnMention()
+  (* a warning pill is drawn as a mention: its fill and its ink *)
+  s = drawn(web.Pill("@", tone = "Warn", dot = false), web.PageDark)
+  list.All([text.Contains(" #2a2413 r", lineWith("rect 12,12 ", s)), text.Contains(" #f2c35b", lineWith("\"@\"", s))])
+end
+
+defn isPageChipsSeparatePills()
+  (* each chip a pill of its own, 26 high, round: the chosen one filled, its label strong in the link's color, the
+     others edged; no well around them; 32 high on a phone *)
+  v = web.Signal("all")
+  chips = web.Chips(v, [web.Chip("all", "All"), web.Chip("unread", "Unread", count = 3), web.Chip("groups", "Groups")], "Show")
+  s = drawn(chips, web.PageDark)
+  shapes = [l for l in text.Split("\n", s) if (text.StartsWith("rect ", l) or text.StartsWith("frame ", l)) and text.Contains(" r13", l)]
+  phone = headless.Draw(headless.Open(web.App([web.Route("/", _ -> web.Stack([chips]))], theme = web.PageDark), width = 390, height = 760))
+  list.All([value.Len(shapes) == 3, list.All([text.Contains("x26 ", l) for l in shapes]), text.StartsWith("rect ", shapes[1]) and text.Contains(" #13302e r13", shapes[1]),
+    text.Contains(" strong #5dd0c6", lineWith("\"All\"", s)), list.All([text.StartsWith("frame ", l) and text.Contains(" #30363c r13", l) for l in list.Skip(1, shapes)]),
+    value.IsEmpty(linesOf(" r4", s)), value.Len([l for l in text.Split("\n", phone) if text.Contains("x32 ", l) and text.EndsWith(" r16", l)]) == 3])
+end
+
+defn isButtonsOnChromeInk()
+  (* on the bar of modules, an icon button is in its ink, raised and white under the mouse; a secondary button is
+     raised and white, a ghost one in its ink *)
+  p = alone(web.Stack([web.IconButton("star", "Starred", () -> missing)], fill = "Chrome", width = 60), web.PageDark)
+  rest = headless.Draw(p)
+  over = headless.Draw(headless.Move(20, 20, p))
+  bar = drawn(web.Stack([web.Button("Join", () -> missing), web.Button("Later", () -> missing, style = "ghost")], fill = "Chrome"), web.PageDark)
+  list.All([text.Contains(" #0a0c0e", lineWith("rect 12,12 60x", rest)), text.Contains("\"star\" 16 #aab2b9", rest), at("rect 12,12 60x", rest) < at("icon ", rest),
+    text.Contains(" #1c2024 r8", lineWith("rect 12,12 32x32 ", over)), text.Contains("\"star\" 16 #ffffff", over),
+    value.Len([l for l in linesOf("rect 12,12 ", bar) if text.EndsWith(" #1c2024 r8", l)]) == 1, text.Contains(" #ffffff", lineWith("\"Join\"", bar)), value.IsEmpty(linesOf("frame ", bar)),
+    text.Contains(" #aab2b9", lineWith("\"Later\"", bar))])
+end
+
+framed(v) = web.Stack([web.TextArea(v, label = "Message", rows = 1)], border = "Line", radius = 12)   (* A text area in a box that frames it. *)
+
+defn isFramedAreaBare()
+  (* the box is the text area's frame: the area draws no fill and no frame of its own *)
+  s = drawn(framed(web.Signal("")), web.PageDark)
+  frames = linesOf("frame ", s)
+  list.All([value.Len(frames) == 1, text.Contains(" #30363c r12", frames[1]), value.IsEmpty([l for l in linesOf(" #16191d r8", s) if text.StartsWith("rect ", text.Trim(l))])])
+end
+
+defn isFrameLitWhileFocusInside()
+  (* the box is framed in the focus's color, after its halo, while its text area has the focus, and quiet again once
+     the focus goes *)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([framed(web.Signal("")), web.Button("Send", () -> missing)]))], theme = web.PageDark))
+  inside = headless.Press("tab", p)
+  lit = headless.Draw(inside)
+  out = headless.Draw(headless.Press("tab", inside))
+  list.All([text.Contains(" #14807b r12", lineWith("frame 12,12 ", lit)), text.Contains(" #5dd0c6 r15 a56", lineWith("rect 9,9 ", lit)), at("rect 9,9 ", lit) < at("frame 12,12 ", lit),
+    value.Len(linesOf("frame 12,12 ", lit)) == 1, value.IsEmpty(linesOf("frame 10,10 ", lit)), text.Contains(" #30363c r12", lineWith("frame 12,12 ", out)),
+    value.IsEmpty(linesOf("rect 9,9 ", out))])
+end
+
+defn isOnlyTheAreaFrameLit()
+  (* a card around the box stays quiet: only the box that frames the text area is lit, and the card stays so when a
+     button of its own has the focus *)
+  card = web.Stack([framed(web.Signal("")), web.Button("Details", () -> missing)], fill = "Panel", border = "Edge", radius = 12, pad = 8)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([card]))], theme = web.PageDark))
+  inside = headless.Press("tab", p)
+  lit = headless.Draw(inside)
+  onButton = headless.Draw(headless.Press("tab", inside))
+  list.All([text.Contains(" #24292e r12", lineWith("frame 12,12 ", lit)), text.Contains(" #14807b r12", lineWith("frame 20,20 ", lit)),
+    text.Contains(" #24292e r12", lineWith("frame 12,12 ", onButton)), value.IsEmpty(linesOf("rect 9,9 ", onButton))])
+end

@@ -53,16 +53,22 @@ defn toneColor(name, t)
 end
 
 defn pillItems(x, y, words, tn, dot, t, u, on = false)
-  (** The items of a pill at x, y: {Items, W, H}; on, in a chosen row, white on white at 18 %. *)
+  (** The items of a pill at x, y: {Items, W, H}; on, in a chosen row, white on white at 18 %. In a page theme, an
+      "Accent" pill is a solid badge, white and strong on the primary color, and a "Warn" one is drawn as a mention. *)
   size = t.Size - 1.5
   h = 18 if t.Row <= 24 else 20 if t.Row <= 30 else 22
-  c = if on 0xffffff else toneColor(tn, t) end
-  tw = widthOf(words, size, "body", u)
+  solid = paged(t) and tn == "Accent" and not on
+  mention = paged(t) and tn == "Warn" and not on
+  c = if on or solid 0xffffff else if mention t.MentionInk else toneColor(tn, t) end
+  font = if solid "strong" else "body" end
+  tw = widthOf(words, size, font, u)
   w = tw + (26 if dot else 14)
   muted = tn == "Muted" and not on
   (* the tint of its color at 14 % over the wells' grey, solid, whatever is under it: its text keeps the contrast the
      look measures (tokens.md); in the row chosen, white on a darker blue *)
   fill = if on {Kind: "rect", X: x, Y: y, W: w, H: h, Color: 0x000000, Radius: math.Div(h, 2), Alpha: 64}
+    else if solid rect(x, y, w, h, t.Tokens.Primary, math.Div(h, 2))
+    else if mention rect(x, y, w, h, t.Mention, math.Div(h, 2))
     else if muted rect(x, y, w, h, tok("Dropdown", t, "Header"), math.Div(h, 2))
     else rect(x, y, w, h, tinted(c, tok("Recessed", t, "Paper"), 14), math.Div(h, 2)) end
   out = [fill]
@@ -71,7 +77,7 @@ defn pillItems(x, y, words, tn, dot, t, u, on = false)
     out = list.Append(rect(x + 7, y + math.Div(h - 6, 2), 6, 6, c, 3), out)
     tx = x + 19
   end
-  {Items: list.Append(words1(tx, y + math.Div(h - lineOf(size, u), 2), words, size, c), out), W: w, H: h}
+  {Items: list.Append(words1(tx, y + math.Div(h - lineOf(size, u), 2), words, size, c, font = font), out), W: w, H: h}
 end
 
 defn tinted(c, under, percent)
@@ -85,7 +91,7 @@ defn tinted(c, under, percent)
   out
 end
 
-words1(x, y, s, size, color) = {Kind: "text", X: x, Y: y, Text: s, Size: size, Color: color, Font: "body"}   (* A text item. *)
+words1(x, y, s, size, color, font = "body") = {Kind: "text", X: x, Y: y, Text: s, Size: size, Color: color, Font: font}   (* A text item. *)
 
 defn Column(title, cell, sort = missing, align = missing, width = missing, card = true)
   (** A column of a web.Table: its title, and cell(row), what it shows of a row: a value, or a text widget as

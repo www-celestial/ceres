@@ -732,6 +732,9 @@ defn layChips(id, maxW, ui)
   got = watched(id, () -> {Options: if value.IsFunction(n.Options) n.Options() else n.Options end, Now: Get(n.Value)}, ui)
   u = got.Ui
   t = u.Theme
+  if paged(t)
+    return pageChips(id, got.Value.Options, got.Value.Now, u)
+  end
   k = dict.Get("Tokens", t)
   h = t.Field
   ch = h - 4
@@ -767,6 +770,43 @@ defn layChips(id, maxW, ui)
   items[1] = rect(0, 0, w, h, if value.IsDict(k) k.Input else t.Paper end, 4)
   items = list.Append(frame(0, 0, w, h, if value.IsDict(k) k.InputLine else t.Line end, 4), items)
   cached(id, w, h, items, {Spans: spans, Text: n.Label, Now: got.Value.Now}, u)
+end
+
+defn pageChips(id, options, now, ui)
+  (** The chips of a page theme, each a pill of its own, 26 pixels high (32 on a phone), 6 apart: edged in Line, its
+      label muted, its count after it; the one chosen filled with Soft, unedged, its label strong and its count in the
+      link's color. *)
+  u = ui
+  t = u.Theme
+  h = 32 if t.Field >= 44 else 26
+  r = math.Div(h, 2)
+  small = t.Size - 1.5
+  items = []
+  spans = []
+  x = 0
+  for i in 1..value.Len(options)
+    o = options[i]
+    label = shown(o.Label)
+    cs = if value.IsMissing(o.Count) "" else shown(o.Count) end
+    on = o.Key == now
+    face = if on "strong" else "body" end
+    lw = widthOf(label, t.Size, face, u)
+    cw = if cs == "" 0 else widthOf(cs, small, "body", u) + 6 end
+    w = 10 + lw + cw + 10
+    hot = u.Hover == id and u.HoverPart == i
+    items = list.Append(if on rect(x, 0, w, h, t.Soft, r) else frame(x, 0, w, h, t.Line, r) end, items)
+    ink = if on role("Link", t) else if hot role("Strong", t) else t.Muted end
+    items = list.Append(words(x + 10, math.Div(h - lineOf(t.Size, u), 2), label, t.Size, ink, face), items)
+    if cs != ""
+      items = list.Append(words(x + 10 + lw + 6, math.Div(h - lineOf(small, u), 2), cs, small, role("Link", t) if on else t.Muted), items)
+    end
+    if on and u.Focus == id and u.Ring
+      items = list.Concat(items, [moved1(one, x, 0) for one in ringItems(w, h, t, r = r)])
+    end
+    spans = list.Append([x, w, o.Key, label], spans)
+    x += w + 6
+  end
+  cached(id, list.Max(0, x - 6), h, items, {Spans: spans, Text: u.Boxes[id].Node.Label, Now: now}, u)
 end
 
 defn layPill(id, ui)

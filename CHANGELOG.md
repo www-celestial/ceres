@@ -123,6 +123,7 @@
   bytes); its strong face stays SemiBold. On SDL, `sdl.Run` draws an app of the page look in the TTFs of
   `src/sdl/fonts`, a title in Figtree Bold, unless it is given fonts.
 - In a page theme, buttons have a radius of 8: `"primary"` in `Primary` with its label in the strong face, `"secondary"` no fill and a frame in `InputLine`; a key cap is code text at 11 in a frame (4) with no fill; fields (`Input`, `Select`, `DateInput`, `TextArea`, a field-style button) are filled with `Input`, framed in `InputLine` (`InputLineHover` under the mouse) and, with the focus, framed in `Focus` after a 3 pixel halo (`Err` when wrong); a `web.Link` is strong ink, underlined in `Link` only under the mouse. Nothing changes in another theme.
+- In a page theme, a `web.Pill` of tone `"Accent"` is a solid badge (white and strong on `Primary`) and one of tone `"Warn"` is drawn in `Mention` and `MentionInk`; `web.Chips` are separate pills, 26 pixels high (32 on a phone), framed in `Line` with a muted label, the chosen one filled with `Soft`, its label strong in `Link`; on a box filled with `"Chrome"`, a ghost or icon button is in `ChromeInk`, raised in `ChromeRaised` and white under the mouse, and a secondary one raised and white; a `web.TextArea` under a box with a `border` draws no fill and no frame of its own, and that box is framed in `Focus` after a 3 pixel halo while the area has the focus, so `web.Stack([area, tools], border = "Line", radius = 12)` makes a composer. Nothing changes in another theme.
 
 ## 0.1.0 (2026-12-10)
 
