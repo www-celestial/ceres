@@ -47,6 +47,14 @@
   area the focus, its caret at the end of its text or at the selection set with it; the value `f` has when the area
   first shows gives none. In a browser, the `<textarea>` takes the page's selection when it takes the focus, from a
   click as from `focus`. Without them, the area as before. In the TextArea chapter, in English and French.
+- `web.TextArea(v, runs = stars)`: a function of the area's text that gives its runs, as `web.Text` takes them (a text
+  or `{Text, Font, Strike, Color}`, a color `0xRRGGBB` or a role of the theme), so that `*bold*` shows in bold as one
+  types, its stars pale. The area draws each run in its face and color, and breaks its lines, places its caret and its
+  selection, goes up and down and follows the mouse with the face of each; its text stays the one typed, for the
+  browser's `<textarea>`, its IME, copy and paste, Ctrl+Z and a screen reader. The function is asked once for each
+  text, never for a frame where the text stays; runs whose texts put end to end are not the text are drawn as the
+  plain text. In a browser, the `<textarea>` of an area drawn in runs no longer shows its own selection, in one face,
+  over the page's. Without `runs`, the area as before. In the TextArea chapter, in English and French.
 - `web.Act(name, args, p, andThen = r -> web.Go("/c/$(r.Id)", p))`: `andThen` is called once with the Ok value of the
   reply when it comes Ok, after the reply's signal holds it, also when the action waited for the page to be back with
   its app; it may set signals and go to another route. An Err never calls it, and stays in the signal. Without

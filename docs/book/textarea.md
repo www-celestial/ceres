@@ -6,6 +6,10 @@ inside its rows, and is edited as a field of a desktop's.
 ```cesia
 use deps/www-celestial/ceres/src/web
 use deps/www-celestial/ceres/src/headless
+use std/list
+use std/math
+use std/text
+use std/value
 
 one(w) = headless.Open(web.App([web.Route("/", _ -> w)]), width = 600, height = 300)
 ```
@@ -132,13 +136,49 @@ page = headless.Type(" soon", headless.ClickOn("Edit", page))
 web.Get(note) --> "See you soon"
 ```
 
+## Drawn in runs
+
+`runs` is a function of the area's text that gives its runs, as a [text of runs](text.md) takes them: each a text or
+`{Text, Font, Strike, Color}`, `Color` 0xRRGGBB or a role of the theme. The area draws each run in its face and its
+color, and breaks its lines, places its caret and its selection, goes up and down and follows the mouse with the face
+of each; its text stays the one typed. So a message's field shows `*bold*` in bold as one types, its stars pale:
+
+```cesia
+defn stars(s)
+  parts = text.Split("*", s)
+  k = value.Len(parts)
+  out = []
+  for i in 1..k
+    if math.Mod(i, 2) == 1
+      out = list.Append(parts[i], out)
+    else if i < k
+      out = list.Concat(out, [{Text: "*", Color: "Muted"}, {Text: parts[i], Font: "strong"}, {Text: "*", Color: "Muted"}])
+    else
+      out = list.Append("*$(parts[i])", out)
+    end
+  end
+  out
+end
+draft = web.Signal("")
+page = one(web.TextArea(draft, label = "Message", runs = stars))
+page = headless.Type("Call *Ana* now", headless.ClickOn("Message", page))
+web.Get(draft) --> "Call *Ana* now"
+text.Contains("\"Ana\" 14 strong", headless.Draw(page)) --> true
+```
+
+The text between two stars is bold, the stars in the theme's Muted, a star without its pair as it is; the area holds
+"Call *Ana* now", stars and all, which is what is sent, copied, undone and read by a screen reader. The function is
+asked once for each text, never for a frame where the text stays: a long draft costs what its words do. Runs whose
+texts put end to end are not the area's text are a mistake of the page, and the area draws its text plain.
+
 ## In a browser
 
 A real `<textarea>` of the hidden DOM, under the canvas, holds the text and the selection: the browser types in it, an
 IME composes Chinese or Japanese there with its own window of candidates, the browser's spelling, autofill and
 dictation work, and a screen reader reads it as any field. The page draws what the element holds, and the element
 follows what the page changes; when it takes the focus, from a click or from `focus`, it takes the page's selection
-with it.
+with it. An area drawn in runs doesn't show the element's own selection, in one face: the page draws its own, under the
+letters in theirs.
 
 ## What a screen reader hears
 

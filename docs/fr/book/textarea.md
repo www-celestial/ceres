@@ -6,6 +6,10 @@ sa largeur, défile dans ses lignes, et s'édite comme un champ d'une applicatio
 ```cesia
 use deps/www-celestial/ceres/src/web
 use deps/www-celestial/ceres/src/headless
+use std/list
+use std/math
+use std/text
+use std/value
 
 one(w) = headless.Open(web.App([web.Route("/", _ -> w)]), width = 600, height = 300)
 ```
@@ -134,13 +138,51 @@ page = headless.Type(" soon", headless.ClickOn("Edit", page))
 web.Get(note) --> "See you soon"
 ```
 
+## Dessinée en segments
+
+`runs` est une fonction du texte de la zone qui donne ses segments, comme les prend un [texte en segments](text.md) :
+chacun un texte ou `{Text, Font, Strike, Color}`, `Color` 0xRRGGBB ou un rôle du thème. La zone dessine chaque segment
+dans son style et sa couleur, et coupe ses lignes, place son curseur et sa sélection, monte et descend et suit la souris
+avec le style de chacun ; son texte reste celui qu'on a tapé. Ainsi le champ d'un message montre `*gras*` en gras
+pendant qu'on tape, ses étoiles pâles :
+
+```cesia
+defn stars(s)
+  parts = text.Split("*", s)
+  k = value.Len(parts)
+  out = []
+  for i in 1..k
+    if math.Mod(i, 2) == 1
+      out = list.Append(parts[i], out)
+    else if i < k
+      out = list.Concat(out, [{Text: "*", Color: "Muted"}, {Text: parts[i], Font: "strong"}, {Text: "*", Color: "Muted"}])
+    else
+      out = list.Append("*$(parts[i])", out)
+    end
+  end
+  out
+end
+draft = web.Signal("")
+page = one(web.TextArea(draft, label = "Message", runs = stars))
+page = headless.Type("Call *Ana* now", headless.ClickOn("Message", page))
+web.Get(draft) --> "Call *Ana* now"
+text.Contains("\"Ana\" 14 strong", headless.Draw(page)) --> true
+```
+
+Le texte entre deux étoiles est en gras, les étoiles dans le Muted du thème, une étoile sans sa paire telle quelle ; la
+zone tient "Call *Ana* now", étoiles comprises, et c'est ce qui est envoyé, copié, annulé et lu par un lecteur d'écran.
+La fonction est appelée une fois pour chaque texte, jamais pour une image où le texte reste le même : un long brouillon
+coûte ce que coûtent ses mots. Des segments dont les textes mis bout à bout ne redonnent pas le texte de la zone sont
+une erreur de la page, et la zone dessine son texte simple.
+
 ## Dans un navigateur
 
 Un vrai `<textarea>` du DOM caché, sous le canvas, tient le texte et la sélection : le navigateur y tape, un IME y
 compose du chinois ou du japonais avec sa propre fenêtre de candidats, le correcteur orthographique, le remplissage
 automatique et la dictée du navigateur fonctionnent, et un lecteur d'écran le lit comme n'importe quel champ. La page
 dessine ce que tient l'élément, et l'élément suit ce que la page change ; quand il prend le focus, d'un clic ou de
-`focus`, il prend avec lui la sélection de la page.
+`focus`, il prend avec lui la sélection de la page. Une zone dessinée en segments ne montre pas la sélection propre de
+l'élément, dans un seul style : la page dessine la sienne, sous les lettres dans les leurs.
 
 ## Ce qu'entend un lecteur d'écran
 

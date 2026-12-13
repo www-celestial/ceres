@@ -53,6 +53,20 @@ defn runWords(runs, size, u)
   list.Append({Gap: gap, Pieces: pieces, W: w}, out)
 end
 
+defn spacesOf(runs, size, u)
+  (** The width of a space in each face of the runs: {face: width}. *)
+  spaces = {}
+  for r in runs
+    if not (r.Font in spaces)
+      spaces[r.Font] = widthOf(" ", size, r.Font, u)
+    end
+  end
+  spaces
+end
+
+(* How far under the top of its line a run struck has its line through: a little under the middle of the letters. *)
+struckAt(size, font, u) = baseOf(size, font, u) - math.Div(math.Round(size) * 3, 10)
+
 defn runBreaks(ws, spaces, runs, maxW)
   (** Where the lines of the words ws start, each line as many words as fit in maxW, a word wider than that on a line
       of its own: the index of the first word of each line. *)
@@ -82,6 +96,12 @@ defn runParts(ws, a, b, runs, size, u)
       bits = list.Append([p.Run, p.Text], bits)
     end
   end
+  partsOf(bits, runs, size, u)
+end
+
+defn partsOf(bits, runs, size, u)
+  (** The parts of a line of bits, [run, text] in order: the texts of one run side by side joined, {Run, Text, X, W},
+      each measured once in the run's face, X from the line's start. *)
   out = []
   x = 0
   i = 1
@@ -113,14 +133,8 @@ defn layRuns(id, xs, maxW, ui)
   ink = t.Ink if value.IsMissing(n.Color) else tone(n.Color, t)
   runs = [runOf(x, n, ink, t) for x in xs if value.IsSome(x)]
   ws = runWords(runs, size, u)
-  spaces = {}
-  for r in runs
-    if not (r.Font in spaces)
-      spaces[r.Font] = widthOf(" ", size, r.Font, u)
-    end
-  end
-  starts = list.Append(value.Len(ws) + 1, runBreaks(ws, spaces, runs, maxW))
-  through = if list.Any([r.Strike for r in runs]) baseOf(size, if value.IsSome(n.Font) n.Font else "body" end, u) - math.Div(math.Round(size) * 3, 10) else 0 end
+  starts = list.Append(value.Len(ws) + 1, runBreaks(ws, spacesOf(runs, size, u), runs, maxW))
+  through = if list.Any([r.Strike for r in runs]) struckAt(size, if value.IsSome(n.Font) n.Font else "body" end, u) else 0 end
   items = []
   widest = 0
   for l in 1..(value.Len(starts) - 1)

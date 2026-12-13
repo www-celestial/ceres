@@ -3,8 +3,10 @@
    area as it was; and its caret and selection when the page sets its text from outside. *)
 use src/web
 use src/headless
+use std/fiber
 use std/io
 use std/list
+use std/math
 use std/test
 use std/text
 use std/value
@@ -392,4 +394,238 @@ defn isFocusWithSelectionAtTheStart()
     io.Print([web.Get(v), headless.Tree(p)])
   end
   web.Get(v) == "xabc" and text.Contains("textarea \"Message\" = \"xabc\" focused", headless.Tree(p))
+end
+
+defn boldStars(s, pale = 0x8b8d98)
+  (** The runs of s as a page that shows *bold* as one types gives them: the text between each pair of stars strong,
+      the stars pale (a color or a role of the theme), the rest plain; a star without its pair stays as it is. *)
+  parts = text.Split("*", s)
+  k = value.Len(parts)
+  out = []
+  for i in 1..k
+    if math.Mod(i, 2) == 1
+      out = list.Append(parts[i], out)
+    else if i < k
+      out = list.Concat(out, [{Text: "*", Color: pale}, {Text: parts[i], Font: "strong"}, {Text: "*", Color: pale}])
+    else
+      out = list.Append("*$(parts[i])", out)
+    end
+  end
+  out
+end
+
+(* The headless measures but for a letter of the strong face, 10 pixels wide where the others are 7 at the size 14: a
+   caret, a selection or a line placed by the plain face's widths misses the letters of a bold word. *)
+wideBold = {Width: (s, size, font) -> value.Len(s) * 10 if font == "strong" else headless.Measure.Width(s, size, font), Line: headless.Measure.Line,
+  Base: headless.Measure.Base}
+
+defn openedWide(area)
+  (** A page of this text area and a button after it, measured by wideBold, the area in focus. *)
+  p = web.Start(web.App([web.Route("/", _ -> web.Stack([area, web.Button("Send", () -> missing)], pad = 10))]), 600, 300, wideBold)
+  headless.ClickOn("Message", p)
+end
+
+defn itemAt(word, drawn)
+  (** The x and y of the text item that draws word, the last one in the draw list drawn: [x, y], or missing. *)
+  got = missing
+  for line in text.Split("\n", drawn)
+    l = text.Trim(line)
+    if text.StartsWith("text ", l) and text.Contains(" \"$word\" ", l)
+      xy = text.Split(",", text.Split(" ", l)[2])
+      got = [text.Number(xy[1]), text.Number(xy[2])]
+    end
+  end
+  got
+end
+
+defn caretAt(drawn)
+  (** The x and y of the caret in the draw list drawn, a rectangle one pixel wide: [x, y], or missing. *)
+  for line in text.Split("\n", drawn)
+    l = text.Trim(line)
+    if text.StartsWith("rect ", l) and text.Contains(" 1x21 ", l)
+      xy = text.Split(",", text.Split(" ", l)[2])
+      return [text.Number(xy[1]), text.Number(xy[2])]
+    end
+  end
+  missing
+end
+
+defn isAreaDrawnInItsRuns()
+  (** "a *bold* c" given boldStars: bold drawn in the strong face, the stars pale, the rest as a plain text is; the text
+      the area holds, and that a screen reader hears, is the plain text. *)
+  v = web.Signal("a *bold* c")
+  p = opened(web.TextArea(v, label = "Message", rows = 3, runs = boldStars))
+  drawn = headless.Draw(p)
+  got = [text.Contains("\"bold\" 14 strong #111111", drawn), text.Contains("\"*\" 14 #8b8d98", drawn), text.Contains("textarea \"Message\" = \"a *bold* c\"", headless.Tree(p))]
+  if not list.All(got)
+    io.Print(drawn)
+  end
+  list.All(list.Append(test.Snapshot("$drawn\n$(headless.Tree(p))"), got))
+end
+
+defn isCaretAfterABoldWord()
+  (** A click right after the bold word, where it is drawn in its wider face, puts the caret there, drawn there: X typed
+      goes at the end of the word, inside its stars. *)
+  v = web.Signal("a *bold* c")
+  p = openedWide(web.TextArea(v, label = "Message", rows = 3, runs = boldStars))
+  at1 = itemAt("bold", headless.Draw(p))
+  if value.IsMissing(at1)
+    io.Print(headless.Draw(p))
+    return false
+  end
+  p = headless.Click(at1[1] + 40, at1[2] + 10, p)
+  caret = caretAt(headless.Draw(p))
+  p = headless.Type("X", p)
+  if web.Get(v) != "a *boldX* c" or not value.Equal(caret, [at1[1] + 40, at1[2]])
+    io.Print([web.Get(v), at1, caret])
+  end
+  web.Get(v) == "a *boldX* c" and value.Equal(caret, [at1[1] + 40, at1[2]])
+end
+
+defn isAccentInsideBoldTyped()
+  (** *caf, then é, then * typed letter by letter: café strong between its stars, the caret drawn after the second star;
+      End and ! go after it. *)
+  v = web.Signal("")
+  p = openedWide(web.TextArea(v, label = "Message", rows = 3, runs = boldStars))
+  p = headless.Type("*caf", p)
+  p = headless.Type("é", p)
+  p = headless.Type("*", p)
+  typed = web.Get(v)
+  drawn = headless.Draw(p)
+  word = itemAt("café", drawn)
+  caret = caretAt(drawn)
+  p = headless.Press("end", p)
+  p = headless.Type("!", p)
+  got = [typed == "*café*", value.IsSome(word) and text.Contains("\"café\" 14 strong", drawn), value.IsSome(word) and value.Equal(caret, [word[1] + 47, word[2]]),
+    web.Get(v) == "*café*!"]
+  if not list.All(got)
+    io.Print([typed, web.Get(v), word, caret, drawn])
+  end
+  list.All(got)
+end
+
+defn counter()
+  (** A count kept between calls: {Bump, Count}, Bump adds one, Count gives it. *)
+  c = fiber.Channel(size = 1)
+  fiber.Send(0, c)
+  bump = defn ()
+    fiber.Send(fiber.Receive(c, timeout = 0).Value + 1, c)
+  end
+  look = defn ()
+    k = fiber.Receive(c, timeout = 0).Value
+    fiber.Send(k, c)
+    k
+  end
+  {Bump: bump, Count: look}
+end
+
+defn isRunsAskedOncePerText()
+  (** The runs function is asked once for each text: once for the first draw, once for each of 5 letters typed, never
+      again for the caret moved or a frame drawn while the text stays. *)
+  calls = counter()
+  counted = defn (s)
+    calls.Bump()
+    boldStars(s)
+  end
+  v = web.Signal("")
+  p = opened(web.TextArea(v, label = "Message", rows = 3, runs = counted))
+  for ch in ["*", "a", "b", "*", "c"]
+    p = headless.Type(ch, p)
+  end
+  p = headless.Press("home", headless.Press("left", headless.Press("left", p)))
+  for _ in 1..3
+    p = web.Update(p)
+    _ = headless.Draw(p)
+  end
+  if calls.Count() != 6
+    io.Print(calls.Count())
+  end
+  calls.Count() == 6
+end
+
+defn isWrongRunsDrawnPlain()
+  (** Runs whose texts don't make the area's text (an l dropped): the area draws its text plain, and its text stays. *)
+  v = web.Signal("hello *world*")
+  p = opened(web.TextArea(v, label = "Message", rows = 3, runs = s -> [{Text: text.Replace("l", "", s), Font: "strong"}]))
+  drawn = headless.Draw(p)
+  got = [text.Contains("\"hello *world*\" 14 #111111", drawn), not text.Contains("strong", drawn), web.Get(v) == "hello *world*"]
+  if not list.All(got)
+    io.Print(drawn)
+  end
+  list.All(got)
+end
+
+defn isRunsBrokenInTheirFaces()
+  (** At 176 pixels a line, "one *twotwotwotwo* xy" would fit in the plain face but not with its bold word 10 pixels a
+      letter: xy goes to a second line, and the area that grows is two lines high. A bold word wider than a line breaks
+      between its letters, as many as fit in their face on each line. *)
+  v = web.Signal("one *twotwotwotwo* xy")
+  p = openedWide(web.TextArea(v, label = "Message", rows = 1, grows = 3, width = 200, runs = boldStars))
+  drawn = headless.Draw(p)
+  one = itemAt("one ", drawn)
+  xy = itemAt(" xy", drawn)
+  two = itemAt("xy", drawn)
+  long = web.Signal("*$(text.Repeat(30, "b"))*")
+  q = openedWide(web.TextArea(long, label = "Message", rows = 1, grows = 3, width = 200, runs = boldStars))
+  cut = headless.Draw(q)
+  got = [value.IsSome(one) and value.IsMissing(xy) and value.IsSome(two) and two[2] == one[2] + 21, heightOf("Message", headless.Tree(p)) == 2 * 21 + 12,
+    text.Contains("\"$(text.Repeat(16, "b"))\" 14 strong", cut), text.Contains("\"$(text.Repeat(14, "b"))\" 14 strong", cut)]
+  if not list.All(got)
+    io.Print([got, drawn, cut])
+  end
+  list.All(got)
+end
+
+defn isCaretAndSelectionInTheirFaces()
+  (** Up from the end of the second line keeps the caret's x in the faces of the line above: it lands in the bold word
+      at the letter drawn there, where Z goes. Home, then Shift+End, selects the first line: the selection is as wide as
+      the line is drawn, its bold word in its face. *)
+  v = web.Signal("one *twotwotwotwo* xyxyxyxyxy")
+  p = openedWide(web.TextArea(v, label = "Message", rows = 3, width = 200, runs = boldStars))
+  p = headless.Press("end", headless.Press("end", p, ctrl = true))
+  p = headless.Type("Z", headless.Press("up", p))
+  typed = web.Get(v)
+  p = headless.Press("end", headless.Press("home", p), shift = true)
+  drawn = headless.Draw(p)
+  got = [typed == "one *twoZtwotwotwo* xyxyxyxyxy", text.Contains(" 172x21 ", drawn)]
+  if not list.All(got)
+    io.Print([typed, drawn])
+  end
+  list.All(got)
+end
+
+defn colorOf(word, drawn)
+  (** The color of the last text item that draws word in the draw list drawn, as it writes it (#rrggbb). *)
+  got = missing
+  for line in text.Split("\n", drawn)
+    l = text.Trim(line)
+    if text.StartsWith("text ", l) and text.Contains(" \"$word\" ", l)
+      got = list.Last(text.Split(" ", l))
+    end
+  end
+  got
+end
+
+defn isRunsAcrossLineBreaks()
+  (** A bold run across a line break: each paragraph's part of it drawn in the strong face on its own line, its stars
+      in the theme's Muted, a role named as a web.Text's runs name it (the color of a placeholder). Y typed after "th"
+      in the second paragraph goes there; Up from after it keeps the x of the bold letters: Z goes before the star of
+      the first. *)
+  v = web.Signal("one *two\nthree* four")
+  area = web.TextArea(v, label = "Message", rows = 3, runs = s -> boldStars(s, pale = "Muted"))
+  p = web.Start(web.App([web.Route("/", _ -> web.Stack([area, web.TextArea(web.Signal(""), label = "Other", rows = 1, placeholder = "p")], pad = 10))]), 600, 300,
+    wideBold)
+  p = headless.ClickOn("Message", p)
+  drawn = headless.Draw(p)
+  two = itemAt("two", drawn)
+  three = itemAt("three", drawn)
+  p = headless.Press("home", headless.Press("end", p, ctrl = true))
+  p = headless.Type("Y", headless.Press("right", headless.Press("right", p)))
+  p = headless.Type("Z", headless.Press("up", p))
+  got = [text.Contains("\"two\" 14 strong", drawn), text.Contains("\"three\" 14 strong", drawn), value.IsSome(two) and value.IsSome(three) and three[2] == two[2] + 21,
+    colorOf("*", drawn) == colorOf("p", drawn), web.Get(v) == "one Z*two\nthYree* four"]
+  if not list.All(got)
+    io.Print([got, web.Get(v), drawn])
+  end
+  list.All(got)
 end

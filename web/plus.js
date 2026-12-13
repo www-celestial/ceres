@@ -88,6 +88,19 @@ function area(el, e, host) {
     el._font = font.join()
     Object.assign(el.style, { fontSize: font[0] + 'px', lineHeight: font[1] + 'px', padding: font[2] + 'px ' + font[3] + 'px', fontFamily: font[4] || 'sans-serif' })
   }
+  // an area drawn in runs (bold, italic...): the browser's own selection, in one face, would not sit on the letters
+  // that the page draws in theirs, with its own selection under them; it doesn't show
+  const runs = field(e, 'Runs') === true
+  if (el._runs !== runs) { el._runs = runs; if (runs) unselectable(); el.classList.toggle('ceres-runs', runs) }
+}
+// The rule that hides the browser's selection in the text areas drawn in runs, once: a sheet made in script, which a
+// Content-Security-Policy that allows no inline style still lets in (as CSSOM, not markup).
+let unselected = null
+function unselectable() {
+  if (unselected || !document.adoptedStyleSheets) return
+  unselected = new CSSStyleSheet()
+  unselected.replaceSync('textarea.ceres-runs::selection { color: transparent; background: transparent }')
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, unselected]
 }
 // A text area's element given the selection that the page last gave it.
 function selected(el) {
