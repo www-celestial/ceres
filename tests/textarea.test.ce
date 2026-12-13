@@ -256,3 +256,140 @@ defn isGrowsBelowRowsKeepingRows()
   p = opened(web.TextArea(v, label = "Message", rows = 3, grows = 1))
   heightOf("Message", headless.Tree(p)) == heightOf("Message", headless.Tree(opened(web.TextArea(web.Signal(""), label = "Message", rows = 3))))
 end
+
+defn isSelectionFollowingTheCaret()
+  (** selection follows the caret as the area moves it: [A, C], the other end of the selection and the caret, a caret
+      alone [C, C]; and where the caret goes when the page sets the text alone, emptied once sent. *)
+  v = web.Signal("")
+  sel = web.Signal([0, 0])
+  p = opened(web.TextArea(v, label = "Message", rows = 3, selection = sel))
+  p = headless.Type("hello", p)
+  p = headless.Press("left", headless.Press("left", p))
+  caret = web.Get(sel)
+  p = headless.Press("left", p, shift = true)
+  stretched = web.Get(sel)
+  web.Set(v, "")
+  p = web.Update(p)
+  got = [caret, stretched, web.Get(sel)]
+  if not value.Equal(got, [[3, 3], [3, 2], [0, 0]])
+    io.Print(got)
+  end
+  value.Equal(got, [[3, 3], [3, 2], [0, 0]])
+end
+
+defn isSelectionSetByThePage()
+  (** The page selects "el" of "hello": what is typed next goes over it, and the caret is after it. *)
+  v = web.Signal("hello")
+  sel = web.Signal([0, 0])
+  p = opened(web.TextArea(v, label = "Message", rows = 3, selection = sel))
+  web.Set(sel, [1, 3])
+  p = web.Update(p)
+  p = headless.Type("X", p)
+  if web.Get(v) != "hXlo"
+    io.Print([web.Get(v), web.Get(sel)])
+  end
+  web.Get(v) == "hXlo" and value.Equal(web.Get(sel), [2, 2])
+end
+
+defn isTextAndSelectionSetTogether()
+  (** The page sets the text and the selection in one go, as a button that puts a pair of signs: the selection given
+      wins over where the caret would go with the text. *)
+  v = web.Signal("")
+  sel = web.Signal([0, 0])
+  p = opened(web.TextArea(v, label = "Message", rows = 3, selection = sel))
+  web.Set(v, "a**b")
+  web.Set(sel, [2, 2])
+  p = headless.Type("x", p)
+  if web.Get(v) != "a*x*b"
+    io.Print(web.Get(v))
+  end
+  web.Get(v) == "a*x*b"
+end
+
+defn pageEditUndone(sel)
+  (** The text of an area, its selection sel or missing, once "ab" was typed, the page set its text to "xyz" without
+      its selection, and Ctrl+Z was pressed. *)
+  v = web.Signal("")
+  p = opened(web.TextArea(v, label = "Message", rows = 3, selection = sel))
+  p = headless.Type("ab", p)
+  web.Set(v, "xyz")
+  p = web.Update(p)
+  p = headless.Press("z", p, ctrl = true)
+  web.Get(v)
+end
+
+defn isPageEditWithSelectionUndone()
+  (** A change of the text that the page makes with a selection is one step that Ctrl+Z undoes, back to the text
+      before it; a change without a selection is undone as without the option. *)
+  v = web.Signal("")
+  sel = web.Signal([0, 0])
+  p = opened(web.TextArea(v, label = "Message", rows = 3, selection = sel))
+  p = headless.Type("ab", p)
+  web.Set(v, "*ab*")
+  web.Set(sel, [1, 3])
+  p = web.Update(p)
+  p = headless.Press("z", p, ctrl = true)
+  undone = web.Get(v)
+  p = headless.Press("y", p, ctrl = true)
+  again = [web.Get(v), web.Get(sel)]
+  plain = [pageEditUndone(web.Signal([0, 0])), pageEditUndone(missing)]
+  got = [undone, again, plain]
+  if not (undone == "ab" and value.Equal(again, ["*ab*", [1, 3]]) and plain[1] == plain[2])
+    io.Print(got)
+  end
+  undone == "ab" and value.Equal(again, ["*ab*", [1, 3]]) and plain[1] == plain[2]
+end
+
+defn isSelectionPastTheEndClamped()
+  (** A selection past the end of the text is at its end. *)
+  v = web.Signal("abc")
+  sel = web.Signal([0, 0])
+  p = opened(web.TextArea(v, label = "Message", rows = 3, selection = sel))
+  web.Set(sel, [10, 10])
+  p = web.Update(p)
+  p = headless.Type("d", p)
+  if web.Get(v) != "abcd"
+    io.Print([web.Get(v), web.Get(sel)])
+  end
+  web.Get(v) == "abcd" and value.Equal(web.Get(sel), [4, 4])
+end
+
+defn isFocusTakenWhenAsked()
+  (** The area doesn't take the focus as it first shows; each change of focus gives it the focus, its caret at the end
+      of its text. *)
+  v = web.Signal("ab")
+  asked = web.Signal(0)
+  area = web.TextArea(v, label = "Message", rows = 3, focus = asked)
+  first = headless.Open(web.App([web.Route("/", _ -> web.Stack([area, web.Button("Send", () -> missing)], pad = 10))]), width = 600, height = 300)
+  untaken = not text.Contains("focused", headless.Tree(first))
+  p = headless.Press("home", opened(area))
+  p = headless.Press("tab", p)
+  away = text.Contains("button \"Send\" focused", headless.Tree(p))
+  web.Set(asked, 1)
+  p = web.Update(p)
+  p = headless.Type("x", p)
+  taken = text.Contains("textarea \"Message\" = \"abx\" focused", headless.Tree(p))
+  if not (untaken and away and taken)
+    io.Print([untaken, away, web.Get(v), headless.Tree(p)])
+  end
+  list.All([untaken, away, taken, web.Get(v) == "abx"])
+end
+
+defn isFocusWithSelectionAtTheStart()
+  (** focus and selection changed together: the area takes the focus with the selection given, not its caret at the
+      end, even a selection that is where the area last told its caret was. *)
+  v = web.Signal("abc")
+  asked = web.Signal(0)
+  sel = web.Signal([0, 0])
+  p = opened(web.TextArea(v, label = "Message", rows = 3, focus = asked, selection = sel))
+  p = headless.Press("home", p)
+  p = headless.Press("tab", p)
+  web.Set(asked, 1)
+  web.Set(sel, [0, 0])
+  p = web.Update(p)
+  p = headless.Type("x", p)
+  if web.Get(v) != "xabc"
+    io.Print([web.Get(v), headless.Tree(p)])
+  end
+  web.Get(v) == "xabc" and text.Contains("textarea \"Message\" = \"xabc\" focused", headless.Tree(p))
+end

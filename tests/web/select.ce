@@ -1,0 +1,37 @@
+(* The page of a text area whose page sets its selection and gives it the focus, to look at in a browser: Bold puts a
+   star at each end of the selection and keeps what was selected selected between them, Start puts the caret at the
+   start, Focus gives the area the focus, its caret at the end; each leaves the focus in the area, where what is typed
+   next goes. The line under the area says its selection, as the area keeps it. tools/webshot.sh builds the pages of
+   tests/web; this one is built by hand (cesia build --target wasm tests/web/select.ce) and served beside them. *)
+use std/list
+use std/text
+use std/value
+use src/browser
+use src/web
+
+head(s, k) = "" if k <= 0 else text.Slice(1, k, s) if k < value.Len(s) else s   (* The first k letters of s. *)
+tail(s, k) = "" if k > value.Len(s) else text.Slice(list.Max(1, k), value.Len(s), s)   (* The letters of s from the k-th. *)
+
+defn page(p)
+  v = web.Signal("hello world")
+  sel = web.Signal([0, 0])
+  asked = web.Signal(0)
+  bold = defn ()
+    s = web.Get(sel)
+    lo = list.Min(s[1], s[2])
+    hi = list.Max(s[1], s[2])
+    t = web.Get(v)
+    web.Set(v, "$(head(t, lo))*$(head(tail(t, lo + 1), hi - lo))*$(tail(t, hi + 1))")
+    web.Set(sel, [lo + 1, hi + 1])
+    web.Set(asked, web.Get(asked) + 1)
+  end
+  start = defn ()
+    web.Set(sel, [0, 0])
+    web.Set(asked, web.Get(asked) + 1)
+  end
+  web.Stack([web.TextArea(v, label = "Message", rows = 3, focus = asked, selection = sel),
+    web.Text(() -> "Selection $(value.Text(web.Get(sel)))"),
+    web.Row([web.Button("Bold", bold), web.Button("Start", start), web.Button("Focus", () -> web.Set(asked, web.Get(asked) + 1))], gap = 8)], gap = 8, pad = 8)
+end
+
+browser.Run(web.App([web.Route("/", page)], title = "Selection — Ceres", theme = web.System()))

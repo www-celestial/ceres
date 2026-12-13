@@ -41,6 +41,12 @@
   counting as the lines it breaks into), from `rows` (the least) up to `grows` lines, where it scrolls as it does past
   `rows`; what is under it moves with it. Without `grows`, the area as before. In the TextArea chapter, in English and
   French.
+- `web.TextArea(v, selection = s, focus = f)`: `s`, a signal of `[from, to]` (the letters before each end of the
+  selection, `to` at the caret), set by the area as its caret moves and by the page to put the caret or select; set
+  with `v`, it wins over where the caret would go, and that change is one step of Ctrl+Z. Each change of `f` gives the
+  area the focus, its caret at the end of its text or at the selection set with it; the value `f` has when the area
+  first shows gives none. In a browser, the `<textarea>` takes the page's selection when it takes the focus, from a
+  click as from `focus`. Without them, the area as before. In the TextArea chapter, in English and French.
 - `web.Act(name, args, p, andThen = r -> web.Go("/c/$(r.Id)", p))`: `andThen` is called once with the Ok value of the
   reply when it comes Ok, after the reply's signal holds it, also when the action waited for the page to be back with
   its app; it may set signals and go to another route. An Err never calls it, and stays in the signal. Without

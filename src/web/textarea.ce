@@ -14,7 +14,8 @@ use std/math
 use std/text
 use std/value
 
-defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabled = missing, readOnly = false, most = missing, keys = missing, grows = missing)
+defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabled = missing, readOnly = false, most = missing, keys = missing, grows = missing,
+  focus = missing, selection = missing)
   (** A field of many lines bound to a signal v of a text: label names it for a screen reader, placeholder shows,
       muted, while it is empty; rows is its height in lines, width its width in pixels (the width it is given by
       default); most, the most letters it takes; readOnly, its text can be selected and copied, not changed; disabled
@@ -24,11 +25,15 @@ defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabl
       named as a button's ("enter", "up", "escape", "tab", "C-enter") to functions of the area's text; a function took
       its key unless it gives false, and the area then does nothing more with it; a key not taken does what the area
       does. A key with Shift is the area's: Shift+Enter always makes a new line. When the page sets v, the caret stays
-      before what changed, follows its text after it, and goes after what was put where it was.
+      before what changed, follows its text after it, and goes after what was put where it was. selection, a signal
+      of [from, to], the letters before each end of the selection, to at the caret (from == to: the caret alone): the
+      area sets it as its caret moves, and the page sets it to put the caret or select; set with v, it wins over where
+      the caret would go, and that change of the text is one step that Ctrl+Z undoes. focus, a signal: each change of
+      it gives the area the focus, its caret at the end of its text, or at the selection that the page set with it.
 
         TextArea(Signal(""), label = "Notes").Is --> "textarea" *)
   {Kind: "control", Is: "textarea", Value: v, Label: label, Placeholder: placeholder, Rows: rows, Width: width, Disabled: disabled, ReadOnly: readOnly,
-    Most: most, Keys: keys, Grows: grows, Pack: "plus", Kit: plus, Fns: areaTextFns}
+    Most: most, Keys: keys, Grows: grows, Focus: focus, Selection: selection, Pack: "plus", Kit: plus, Fns: areaTextFns}
 end
 
 areaTextFns() = {Lay: layTextArea, Sem: semTextArea, Down: textDown, Drag: textDrag, Up: (d, e, ui) -> ui, Key: textKey, Typed: textTyped,
@@ -38,18 +43,26 @@ padX = 8   (* The room at the left and the right of a text area's text. *)
 padY = 6   (* The room over and under its text. *)
 
 defn editOf(id, ui)
-  (** What a text area keeps between frames: {C, A, Top, Undo, Redo, Goal, Last, At, Had}, the caret and the other
-      end of the selection (letters before them), the pixels scrolled, what Ctrl+Z and Ctrl+Y bring back, the x that
-      Up and Down keep, the kind and time of the last edit, and the text the caret was in. *)
+  (** What a text area keeps between frames: {C, A, Top, Undo, Redo, Goal, Last, At, Had, Sel, Asked}, the caret and
+      the other end of the selection (letters before them), the pixels scrolled, what Ctrl+Z and Ctrl+Y bring back, the
+      x that Up and Down keep, the kind and time of the last edit, the text the caret was in, the version of its
+      selection signal that it last set or took in, and [the value of its focus] last seen. *)
   e = dict.Get(id, dict.GetOr("Edits", dict.Dict(), ui.Plus))
   if value.IsSome(e) e else {C: 0, A: 0, Top: 0, Undo: [], Redo: [], Goal: missing, Last: "", At: -10} end
 end
 
 defn withEdit(id, e, ui)
-  (** The page with what the text area id keeps. *)
+  (** The page with what the text area id keeps; the area's selection signal, when it has one, told where the other
+      end and the caret are when they moved. *)
   u = ui
+  f = e
+  n = u.Boxes[id].Node
+  if isSignal(n.Selection) and not value.Equal([f.A, f.C], nowOf(n.Selection))
+    Set(n.Selection, [f.A, f.C])
+    f.Sel = version(n.Selection)
+  end
   all = dict.GetOr("Edits", dict.Dict(), u.Plus)
-  all[id] = e
+  all[id] = f
   u.Plus.Edits = all
   u
 end
@@ -103,7 +116,38 @@ defn mapped(x, p, stop, put, m)
   list.Max(0, list.Min(m, y))
 end
 
-caughtUp(id, ui) = withEdit(id, carried(editOf(id, ui), textOfArea(ui.Boxes[id].Node)), ui)   (* The page with the caret of the text area id in its text now. *)
+defn caught(ed, s, n)
+  (** What a text area of the node n keeps, carried into its text s (carried), then at the selection that the page set
+      since the area last set it or took it in: its ends within the text. When the page changed the text too, its
+      change is a step of its own that Ctrl+Z undoes, back to the text and the caret before it. *)
+  e = carried(ed, s)
+  if not isSignal(n.Selection) or version(n.Selection) == dict.Get("Sel", ed)
+    return e
+  end
+  e.Sel = version(n.Selection)
+  to = nowOf(n.Selection)
+  if not isPair(to)
+    return e
+  end
+  was = dict.Get("Had", ed)
+  if value.IsSome(was) and was != s
+    e.Undo = list.TakeLast(200, list.Append({T: was, C: ed.C, A: ed.A}, ed.Undo))
+    e.Redo = []
+    e.Last = ""
+  end
+  m = value.Len(s)
+  e.A = list.Max(0, list.Min(m, to[1]))
+  e.C = list.Max(0, list.Min(m, to[2]))
+  e.Goal = missing
+  e
+end
+
+isPair(x) = value.IsArray(x) and value.Len(x) == 2 and value.IsNumber(x[1]) and value.IsNumber(x[2])   (* Is x a selection, [from, to]? *)
+
+(* Did the page set the selection of the text area of the node n, kept as ed, since the area last set it or took it in? *)
+pageSet(ed, n) = isSignal(n.Selection) and version(n.Selection) != dict.Get("Sel", ed) and isPair(nowOf(n.Selection))
+
+caughtUp(id, ui) = withEdit(id, caught(editOf(id, ui), textOfArea(ui.Boxes[id].Node), ui.Boxes[id].Node), ui)   (* The page with the caret of the text area id in its text now, or where the page put it. *)
 
 defn paraLines(p, start, maxW, size, ui)
   (** The lines of a paragraph p whose first letter is the start-th of the text (from 0), broken between words to fit
@@ -189,9 +233,12 @@ end
 
 defn layTextArea(id, maxW, ui)
   (** A text area: its field, the lines in sight, the selection behind them, the caret, its bar when it scrolls. Cache
-      keeps the lines, for the keys and the mouse. *)
+      keeps the lines, for the keys and the mouse. A selection that the page set is taken in; a focus that the page
+      changed gives the area the focus once the page is laid out, its caret at the end unless the page set the
+      selection too. *)
   n = ui.Boxes[id].Node
-  got = watched(id, () -> {Text: if value.IsMissing(valueOf(n.Value)) "" else value.Text(valueOf(n.Value)) end, Off: off(n), Label: shown(n.Label)}, ui)
+  got = watched(id, () -> {Text: if value.IsMissing(valueOf(n.Value)) "" else value.Text(valueOf(n.Value)) end, Off: off(n), Label: shown(n.Label),
+    Sel: if isSignal(n.Selection) Get(n.Selection) else missing end, Ask: if value.IsSome(n.Focus) valueOf(n.Focus) else missing end}, ui)
   u = got.Ui
   t = u.Theme
   k = dict.Get("Tokens", t)
@@ -206,7 +253,17 @@ defn layTextArea(id, maxW, ui)
   view = h - 2 * padY
   full = value.Len(lines) * lh
   ed = editOf(id, u)
-  fit = carried(ed, s)
+  given = pageSet(ed, n)
+  fit = caught(ed, s, n)
+  ask = [got.Value.Ask]
+  asked = value.IsSome(n.Focus) and value.IsSome(dict.Get("Asked", ed)) and not value.Equal(ask, ed.Asked) and not got.Value.Off
+  if asked and not given
+    fit.C = value.Len(s)
+    fit.A = fit.C
+  end
+  if value.IsSome(n.Focus)
+    fit.Asked = ask   (* the first value seen takes no focus: only a change does *)
+  end
   c = fit.C
   a = fit.A
   top = list.Max(0, list.Min(ed.Top, full - view))
@@ -215,13 +272,15 @@ defn layTextArea(id, maxW, ui)
     cy = (lineAt(lines, c) - 1) * lh
     top = if cy < top cy else if cy + lh > top + view cy + lh - view else top end
   end
-  if top != ed.Top or c != ed.C or a != ed.A or c != dict.GetOr("Seen", -1, ed) or dict.Get("Had", ed) != s
-    ed.Seen = if u.Focus == id c else -1 end
-    ed.Top = top
-    ed.C = c
-    ed.A = a
-    ed.Had = s
-    u = withEdit(id, ed, u)
+  told = not same(dict.Get("Sel", fit), dict.Get("Sel", ed)) or not value.Equal(dict.Get("Asked", fit), dict.Get("Asked", ed))
+  if top != ed.Top or c != ed.C or a != ed.A or c != dict.GetOr("Seen", -1, ed) or dict.Get("Had", ed) != s or told
+    fit.Seen = if u.Focus == id c else -1 end
+    fit.Top = top
+    u = withEdit(id, fit, u)
+  end
+  if asked
+    (* the focus moves once the page is laid out, as a dialog's does: the widget that had it is drawn again then *)
+    u = later("ask$id", 0, x -> asking(id, x), u)
   end
   field = if value.IsDict(k) k.Input else role("Paper", t) end
   edge = if u.Focus == id role("Accent", t) else edgeOf(id, n, u) end
@@ -272,6 +331,8 @@ defn layTextArea(id, maxW, ui)
   cached(id, w, h, out, {Lines: lines, Line: lh, Top: top, View: view, Full: full, Text: got.Value.Label, Value: s, Size: size,
     Most: list.Max(0, full - view), Offset: top}, u)
 end
+
+asking(id, ui) = if id in ui.Boxes and not off(ui.Boxes[id].Node) focus(id, ui, ring = ui.Ring) else ui end   (* The focus given to the text area id, as its page asked. *)
 
 defn semTextArea(b, x, y, ui, inner)
   (** A text area's node: a textarea (a <textarea> in a browser), its text its value, Sel its selection, Font the size

@@ -94,12 +94,51 @@ area it gives `false` and the caret goes a line up. When the page sets the text,
 follows its text after it, and goes after what was put where it was: at the end of a text emptied once sent, after a
 word replaced by a mention, after a message put back to be edited.
 
+## The selection and the focus, for the page
+
+`selection` is a signal of `[from, to]`, the letters before each end of the selection: `to` at the caret, `from` at the
+other end (`from == to`, the caret alone). The area sets it as its caret moves, and the page sets it to put the caret
+or select, as a button that puts a pair of signs around the selection or an emoji at the caret does. Set with the
+text, the selection given wins over where the caret would go with the text, and that change is one step that Ctrl+Z
+undoes. A change of the text that the page makes without it (the area emptied once sent) is undone as before.
+
+```cesia
+draft = web.Signal("")
+chosen = web.Signal([0, 0])
+page = one(web.TextArea(draft, label = "Message", selection = chosen))
+page = headless.Type("Call Ana", headless.ClickOn("Message", page))
+page = headless.Press("left", page, shift = true, ctrl = true)
+web.Get(chosen) --> [8, 5]
+web.Set(draft, "Call *Ana*")
+web.Set(chosen, [6, 9])
+page = headless.Type("Bo", page)
+web.Get(draft) --> "Call *Bo*"
+page = headless.Press("z", headless.Press("z", page, ctrl = true), ctrl = true)
+web.Get(draft) --> "Call Ana"
+```
+
+Ctrl+Shift+Left selected "Ana", from its end to its start; the page put a star at each end and kept "Ana" selected,
+where "Bo" went. Ctrl+Z took "Bo" away, then the stars.
+
+`focus` is a signal of anything: each change of it gives the area the focus, its caret at the end of its text, or at
+the selection that the page set with it, as a Reply or an Edit button does. The value it has when the area first shows
+gives none.
+
+```cesia
+note = web.Signal("See you")
+wake = web.Signal(0)
+page = one(web.Stack([web.TextArea(note, label = "Note", focus = wake), web.Button("Edit", () -> web.Set(wake, web.Get(wake) + 1))]))
+page = headless.Type(" soon", headless.ClickOn("Edit", page))
+web.Get(note) --> "See you soon"
+```
+
 ## In a browser
 
 A real `<textarea>` of the hidden DOM, under the canvas, holds the text and the selection: the browser types in it, an
 IME composes Chinese or Japanese there with its own window of candidates, the browser's spelling, autofill and
 dictation work, and a screen reader reads it as any field. The page draws what the element holds, and the element
-follows what the page changes.
+follows what the page changes; when it takes the focus, from a click or from `focus`, it takes the page's selection
+with it.
 
 ## What a screen reader hears
 

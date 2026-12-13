@@ -74,16 +74,25 @@ function area(el, e, host) {
       const k = keyOf(ev)
       if (k) { ev.preventDefault(); host.event(k) }
     })
+    // the focus that the page gives (a click on the area, its focus option) comes after the frame that says where its
+    // caret is: the element takes that selection with it, so that what is typed next goes there
+    el.addEventListener('focus', () => selected(el))
   }
   const v = e[3] === null || e[3] === undefined ? '' : String(e[3])
   if (el.value !== v) el.value = v
   el._base = v
-  const sel = field(e, 'Sel'), font = field(e, 'Font')
-  if (sel && document.activeElement === el && (el.selectionStart !== sel[0] || el.selectionEnd !== sel[1])) el.setSelectionRange(sel[0], sel[1])
+  const font = field(e, 'Font')
+  el._sel = field(e, 'Sel')
+  if (document.activeElement === el) selected(el)
   if (font && el._font !== font.join()) {
     el._font = font.join()
     Object.assign(el.style, { fontSize: font[0] + 'px', lineHeight: font[1] + 'px', padding: font[2] + 'px ' + font[3] + 'px', fontFamily: font[4] || 'sans-serif' })
   }
+}
+// A text area's element given the selection that the page last gave it.
+function selected(el) {
+  const sel = el._sel
+  if (sel && (el.selectionStart !== sel[0] || el.selectionEnd !== sel[1])) el.setSelectionRange(sel[0], sel[1])
 }
 
 // ---- Pictures: each a texture, drawn by op 10 of the draw list [10, x, y, w, h, n, radius, alpha] in the page's own

@@ -95,12 +95,52 @@ un texte dans la zone il donne `false` et le curseur monte d'une ligne. Quand la
 avant ce qui a changé, suit son texte après, et va après ce qui a été mis là où il était : à la fin d'un texte vidé une
 fois envoyé, après un mot remplacé par une mention, après un message remis pour être modifié.
 
+## La sélection et le focus, pour la page
+
+`selection` est un signal de `[from, to]`, le nombre de lettres avant chaque bout de la sélection : `to` au curseur,
+`from` à l'autre bout (`from == to` : le curseur seul). La zone le tient à jour quand son curseur bouge, et la page le
+change pour placer le curseur ou sélectionner, comme le fait un bouton qui met une paire de signes autour de la
+sélection ou un émoji au curseur. Changée avec le texte, la sélection donnée gagne sur l'endroit où le curseur irait
+avec le texte, et ce changement est un pas que Ctrl+Z annule. Un changement du texte que la page fait sans elle (la
+zone vidée une fois envoyée) s'annule comme avant.
+
+```cesia
+draft = web.Signal("")
+chosen = web.Signal([0, 0])
+page = one(web.TextArea(draft, label = "Message", selection = chosen))
+page = headless.Type("Call Ana", headless.ClickOn("Message", page))
+page = headless.Press("left", page, shift = true, ctrl = true)
+web.Get(chosen) --> [8, 5]
+web.Set(draft, "Call *Ana*")
+web.Set(chosen, [6, 9])
+page = headless.Type("Bo", page)
+web.Get(draft) --> "Call *Bo*"
+page = headless.Press("z", headless.Press("z", page, ctrl = true), ctrl = true)
+web.Get(draft) --> "Call Ana"
+```
+
+Ctrl+Maj+Gauche a sélectionné "Ana", de sa fin à son début ; la page a mis une étoile à chaque bout et gardé "Ana"
+sélectionné, où "Bo" est allé. Ctrl+Z a retiré "Bo", puis les étoiles.
+
+`focus` est un signal de n'importe quoi : chaque changement de lui donne le focus à la zone, son curseur à la fin de son
+texte, ou à la sélection que la page a changée avec lui, comme le fait un bouton Répondre ou Modifier. La valeur qu'il a
+quand la zone s'affiche pour la première fois n'en donne pas.
+
+```cesia
+note = web.Signal("See you")
+wake = web.Signal(0)
+page = one(web.Stack([web.TextArea(note, label = "Note", focus = wake), web.Button("Edit", () -> web.Set(wake, web.Get(wake) + 1))]))
+page = headless.Type(" soon", headless.ClickOn("Edit", page))
+web.Get(note) --> "See you soon"
+```
+
 ## Dans un navigateur
 
 Un vrai `<textarea>` du DOM caché, sous le canvas, tient le texte et la sélection : le navigateur y tape, un IME y
 compose du chinois ou du japonais avec sa propre fenêtre de candidats, le correcteur orthographique, le remplissage
 automatique et la dictée du navigateur fonctionnent, et un lecteur d'écran le lit comme n'importe quel champ. La page
-dessine ce que tient l'élément, et l'élément suit ce que la page change.
+dessine ce que tient l'élément, et l'élément suit ce que la page change ; quand il prend le focus, d'un clic ou de
+`focus`, il prend avec lui la sélection de la page.
 
 ## Ce qu'entend un lecteur d'écran
 
