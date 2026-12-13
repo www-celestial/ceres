@@ -111,6 +111,11 @@
   "system" (a "light" kept by the desktop look becomes the page's). On a phone's width (under 760) a page theme's
   fields and rows are 44 pixels high, a target for a finger, and follow the window across that width. `look`
   defaults to `"desktop"`: nothing changes for the other apps.
+- The page look's fonts, fetched and cut by `tools/fonts.sh` (each download checked by sha256): Figtree v2.0.3 (400, 600,
+  700 and italic 400; no Reserved Font Name, so cut to latin + latin-ext as WOFF2) and IBM Plex Mono 2.5.0 (Reserved
+  Font Name "Plex": never modified, IBM's own Latin1 and Latin2 split files). `web/fonts.js` holds them in base64 and
+  stays within 112,000 bytes (`Load()` adds the six faces to the page's fonts); `src/sdl/fonts` holds the whole TTFs for
+  SDL. Both under the SIL OFL 1.1, their texts beside the TTFs.
 
 ## 0.1.0 (2026-12-10)
 
