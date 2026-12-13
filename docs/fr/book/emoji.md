@@ -90,8 +90,8 @@ un tiers de cela sur le réseau une fois compressés). Une page qui n'en demande
 `web.EmojiButton` et n'appelle pas `web.Emojis`, ne les charge jamais, et se dessine et se comporte comme avant.
 
 - Dans un navigateur, `web/plus.js` importe le fichier de la langue la première fois qu'il est demandé : au premier
-  appui sur le bouton, qui ouvre le panneau quand le fichier est arrivé. `cesia build --target wasm` met les deux
-  fichiers à côté de la page, comme `icons.js` ; servez-les du même dossier.
+  appui sur le bouton, qui ouvre le panneau quand le fichier est arrivé, ou au premier appel de `web.Emojis`.
+  `cesia build --target wasm` met les deux fichiers à côté de la page, comme `icons.js` ; servez-les du même dossier.
 - Avec le moteur headless (`headless.Open`) et dans une fenêtre SDL3 (`sdl.Run`, `sdl.Shot`), le même fichier est lu
   sur le disque, dans `web/` ou dans `deps/www-celestial/ceres/web/` pour un projet qui prend Ceres. Un programme ne
   lit que ce que `cesia.toml` lui permet : ajoutez `read=web`, ou `read=deps/www-celestial/ceres/web`, à `allow` de
