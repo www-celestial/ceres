@@ -78,6 +78,10 @@ liftShade(a, t) = if paged(t) 50 else a end   (* The alpha of the shadow under a
 
 liftEdge(t) = role(if paged(t) "Line" else "Edge" end, t)   (* The frame of a menu, a dialog or a panel over the page: Edge, Line in a page theme. *)
 
+pickFill(t) = role(if paged(t) "Soft" else "Chosen" end, t)   (* The fill of the row active in a menu or a list over the page: Chosen, Soft in a page theme. *)
+
+pickInk(t) = if paged(t) t.Ink else role("ChosenInk", t) end   (* The text on that row: ChosenInk, the ink in a page theme. *)
+
 (* ---- Tips *)
 
 tipFns() = {Lay: layTip, Sem: semTip, Place: placeTip}   (* The functions of a tip's layer. *)
@@ -329,7 +333,8 @@ itemOff(one) = isRule(one) or value.IsSome(dict.Get("Disabled", one)) and valueO
 defn layMenu(id, maxW, ui)
   (** A menu's button, drawn as a web.Button with a chevron after its label; or a menu's layer: its items, a row each,
       the one active lit, their marks, icons, labels, keys and the chevrons of the submenus. Cache keeps each row's
-      place. In a page theme, the menu is a card of radius RMenu framed in Line, its rows those of a control. *)
+      place. In a page theme, the menu is a card of radius RMenu framed in Line, its rows those of a control, the one
+      active lit in Soft, its label in ink and its key muted. *)
   n = ui.Boxes[id].Node
   if n.Kind == "control"
     return layMenuButton(id, maxW, ui)
@@ -361,10 +366,10 @@ defn layMenu(id, maxW, ui)
     else
       lit = got.Value.Active == i
       row = rows[i]
-      color = if row.Off role("Disabled", t) else if lit role("ChosenInk", t) else ink end
+      color = if row.Off role("Disabled", t) else if lit pickInk(t) else ink end
       if lit
-        out = list.Append(rect(4, y, w - 8, rh, if row.Off role("Hover", t) else role("Chosen", t) end, r), out)
-        color = if row.Off role("Disabled", t) else role("ChosenInk", t) end
+        out = list.Append(rect(4, y, w - 8, rh, if row.Off role("Hover", t) else pickFill(t) end, r), out)
+        color = if row.Off role("Disabled", t) else pickInk(t) end
       end
       ty = y + math.Div(rh - lineOf(size, u), 2)
       if row.On == true
@@ -376,7 +381,7 @@ defn layMenu(id, maxW, ui)
       out = list.Append(words(lx, ty, row.Label, size, color), out)
       if value.IsSome(dict.Get("Key", one))
         kx = w - 12 - widthOf(keyName(one.Key), size - 1, "code", u)
-        out = list.Append(words(kx, ty, keyName(one.Key), size - 1, color if lit else t.Muted, "code"), out)
+        out = list.Append(words(kx, ty, keyName(one.Key), size - 1, color if lit and not paged(t) else t.Muted, "code"), out)
       else if isSub(one)
         out = list.Append(iconItem(w - 24, y + math.Div(rh - 14, 2), "chevron-right", 14, color), out)
       end
