@@ -106,6 +106,11 @@
   WCAG 2.2 AA (`tests/contrast.test.ce`), with three values of the design moved to the nearest shade of their hue that
   does: the dark `Faint` `#858d95` → `#8b939a`, the light `Ok` `#2e8a4f` → `#267241`, the light `Danger` `#c62828` →
   `#bb2626`. Nothing changes for a page in another theme.
+- `web.App(routes, look = "page")` starts in `web.PageDark`, and `web.SetLook` and the choice kept on the machine give
+  `web.PageDark`, `web.PageLight` and `web.System(dark = web.PageDark, light = web.PageLight)` for "dark", "light" and
+  "system" (a "light" kept by the desktop look becomes the page's). On a phone's width (under 760) a page theme's
+  fields and rows are 44 pixels high, a target for a finger, and follow the window across that width. `look`
+  defaults to `"desktop"`: nothing changes for the other apps.
 
 ## 0.1.0 (2026-12-10)
 

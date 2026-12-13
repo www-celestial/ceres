@@ -16,14 +16,18 @@ use std/value
     theme is its look: web.Dark, web.Light, web.System() which follows the system, a theme made from one of them with
     a field changed, or missing for web.Theme, the plain look of ink on paper. density is the size of its rows, fields
     and texts in web.Dark and web.Light: "dense", "compact" (the default) or "comfortable" (web.Densities). A person
-    may choose another theme and density on his machine (web.SetLook), which then win. frame(p, page) gives what
+    may choose another theme and density on his machine (web.SetLook), which then win. look is "desktop" (the
+    default) or "page", the look of a web page (web.Tokens.Web): then the app starts in web.PageDark, and "dark",
+    "light" and "system" in web.SetLook and in the choice kept on the machine are web.PageDark, web.PageLight and
+    web.System(dark = web.PageDark, light = web.PageLight); on a phone's width its fields and rows are 44 pixels high.
+    frame(p, page) gives what
     stands around every page, made once and kept from route to route, as a web.Shell or a web.Dock: p is the page of
     the first route (its Nav, its Router, its Screen), page the live part that shows the page of the route shown.
 
       App([], say = t -> if t == "Nothing here" "Rien ici" else t end).Say("Nothing here") --> "Rien ici"
       App([], theme = Dark).Theme.Name --> "dark"
       App([], density = "dense").Density --> "dense" *)
-App(routes, live = missing, title = "Ceres", say = missing, theme = missing, density = missing, frame = missing) = {Routes: routes, Live: live, Title: title, Say: say, Theme: theme, Density: density, Frame: frame}
+App(routes, live = missing, title = "Ceres", say = missing, theme = missing, density = missing, frame = missing, look = "desktop") = {Routes: routes, Live: live, Title: title, Say: say, Theme: theme, Density: density, Frame: frame, Look: look}
 
 said(say, t) = if value.IsMissing(say) t else say(t) end   (* One of Ceres's own texts, in the app's language. *)
 
@@ -212,9 +216,13 @@ end
 
 (* ---- The look a person chooses on his machine: the theme and the density, kept by the back-end's store. *)
 
-defn named(x)
-  (** A theme from its name, "dark", "light" or "system", or the theme itself. *)
-  if x == "dark" Dark else if x == "light" Light else if x == "system" System() else x end
+defn named(x, looks = "desktop")
+  (** A theme from its name, "dark", "light" or "system", or the theme itself; those of the look "page" for looks. *)
+  if looks == "page"
+    if x == "dark" PageDark else if x == "light" PageLight else if x == "system" System(dark = PageDark, light = PageLight) else x end
+  else
+    if x == "dark" Dark else if x == "light" Light else if x == "system" System() else x end
+  end
 end
 
 defn nameOf(theme)
@@ -244,7 +252,7 @@ defn SetLook(p, theme = missing, density = missing)
     return missing
   end
   now = nowOf(r.Look)
-  next = {Theme: if value.IsMissing(theme) now.Theme else named(theme) end, Density: if value.IsText(density) and density in Densities density else now.Density end}
+  next = {Theme: if value.IsMissing(theme) now.Theme else named(theme, r.Looks) end, Density: if value.IsText(density) and density in Densities density else now.Density end}
   if nameOf(next.Theme) != nameOf(now.Theme) or next.Density != now.Density or value.IsSome(theme) and nameOf(next.Theme) == "own"
     Set(r.Look, next)
   end
@@ -270,7 +278,7 @@ defn relooked(ui)
   l = nowOf(u.Router.Look)
   u.LookSeen = version(u.Router.Look)
   u.Choice = l.Theme
-  u.Theme = atDensity(themeFor(l.Theme, u.Dark), l.Density)
+  u.Theme = phoneSized(atDensity(themeFor(l.Theme, u.Dark), l.Density), u.Width)
   if value.IsSome(u.Store)
     name = nameOf(l.Theme)
     if name != "own"
@@ -380,11 +388,12 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
       as a browser scrolls a page of HTML on its compositor, while Ceres keeps the page's place: the page, or the page
       of a web.Shell, is a scroller of web.Encoded, laid out beside the bar, the back-end tells where it stands ({Kind:
       "scrolled", Id, Y}), and Ceres asks it to stand elsewhere by the scroller's ask (src/browser). *)
-  given = if value.IsSome(theme) theme else if value.IsSome(dict.Get("Theme", app)) app.Theme else Theme end
+  looks = dict.GetOr("Look", "desktop", app)
+  given = if value.IsSome(theme) theme else if value.IsSome(dict.Get("Theme", app)) app.Theme else if looks == "page" PageDark else Theme end
   mine = keptLook(store)
-  choice = if value.IsSome(mine.Theme) and value.IsSome(dict.Get("Tokens", themeFor(given, dark))) named(mine.Theme) else given end
+  choice = if value.IsSome(mine.Theme) and value.IsSome(dict.Get("Tokens", themeFor(given, dark))) named(mine.Theme, looks) else given end
   density = if value.IsSome(mine.Density) mine.Density else if value.IsText(dict.Get("Density", app)) app.Density else "compact" end
-  ui = newUi(width, height, measure, atDensity(themeFor(choice, dark), density))
+  ui = newUi(width, height, measure, phoneSized(atDensity(themeFor(choice, dark), density), width))
   ui.Native = value.IsSome(native)
   ui.Bar = if value.IsSome(native) native else 0 end
   ui.Choice = choice
@@ -409,7 +418,7 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   nav = Signal(path)
   (* where web.Screen opens the screens of parts of the page, beside the page's own, and the screens it holds *)
   dial = if value.IsSome(screen) {Base: "$(text.Replace("http", "ws", origin))$(app.Live)", Headers: headers, Wake: wake, Telemetry: telemetry} else missing end
-  router = {Nav: nav, Guard: cell(missing), Held: Signal(missing), Hist: cell({Shown: path, Back: [], Forward: [], Going: false}),
+  router = {Looks: looks, Nav: nav, Guard: cell(missing), Held: Signal(missing), Hist: cell({Shown: path, Back: [], Forward: [], Going: false}),
     Views: cell(dict.Dict()), Scrolls: cell(dict.Dict()), Look: Signal({Theme: choice, Density: density}), Toast: Signal(missing), Wake: wake, Clip: clip,
     Dial: dial, Parts: parts, Leaving: leaving}
   ui.LookSeen = version(router.Look)

@@ -6,6 +6,7 @@ use src/web
 use src/headless
 use std/dict
 use std/list
+use std/text
 use std/value
 
 own = ["Chrome", "ChromeRaised", "ChromeInk", "Faint", "Mention", "MentionInk"]
@@ -58,4 +59,67 @@ defn isPageThemeAtDensity()
   (* a page theme's text is a pixel larger than the desktop's, its fields four higher, at each density; a desktop theme's stay *)
   list.All([value.Equal(sized(web.PageDark, "dense"), [13.5, 28]), value.Equal(sized(web.PageDark, "compact"), [14, 32]),
     value.Equal(sized(web.PageDark, "comfortable"), [15, 38]), value.Equal(sized(web.Dark, "compact"), [13, 28])])
+end
+
+routes = [web.Route("/", _ -> web.Stack([web.Button("Go", () -> missing)]))]
+
+app(look, theme) = if value.IsMissing(theme) web.App(routes, look = look) else web.App(routes, theme = theme, look = look) end   (* The app of one button, in a look and a theme. *)
+
+defn isPageLookChosenByName()
+  (* SetLook gives the page themes in the page look *)
+  p = headless.Open(web.App(routes, theme = web.PageDark, look = "page"))
+  web.SetLook({Router: p.Router}, theme = "light")
+  p = headless.Settle(p)
+  p.Theme.Chrome == 0x15181c and web.LookOf({Router: p.Router}).Theme == "light"
+end
+
+defn isDesktopLookUnchanged()
+  p = headless.Open(web.App(routes, theme = web.Light))
+  p.Theme.Back == web.Light.Back and value.IsMissing(dict.Get("Chrome", p.Theme))
+end
+
+defn isPageLookByDefaultPageDark()
+  headless.Open(web.App(routes, look = "page")).Theme.Back == 0x101316
+end
+
+defn isPageLookKept()
+  s = headless.Store()
+  p = headless.Open(app("page", web.PageDark), store = s)
+  web.SetLook({Router: p.Router}, theme = "light")
+  headless.Settle(p)
+  q = headless.Open(app("page", web.PageDark), store = s)
+  q.Theme.Back == 0xf2f3f4 and s.Get("look theme") == "light"
+end
+
+defn isOldKeptLightTurnsPage()
+  (* a "light" kept by a desktop look is the page's light in a page look *)
+  s = headless.Store()
+  s.Put("look theme", "light")
+  p = headless.Open(app("page", missing), store = s)
+  p.Theme.Chrome == 0x15181c
+end
+
+defn isPageSystemFollowsScheme()
+  p = headless.Open(app("page", web.PageDark))
+  web.SetLook({Router: p.Router}, theme = "system")
+  p = headless.Settle(p)
+  light = headless.Scheme(false, p)
+  dark = headless.Scheme(true, light)
+  light.Theme.Back == 0xf2f3f4 and dark.Theme.Back == 0x101316
+end
+
+defn goHeight(p, h)
+  (** Is the button "Go" of the tree of p h pixels high? *)
+  list.Any([text.Contains("button \"Go\"", l) and text.EndsWith("x$h", l) for l in text.Split("\n", headless.Tree(p))])
+end
+
+defn isPhoneTargetsFollowTheWindow()
+  p = headless.Open(app("page", web.PageDark), width = 390, height = 760)
+  phone = goHeight(p, 44)
+  p = web.Handle({Kind: "resize", Width: 1280, Height: 760}, p)
+  wide = goHeight(p, 32)
+  p = web.Handle({Kind: "resize", Width: 390, Height: 760}, p)
+  back = goHeight(p, 44)
+  d = headless.Open(web.App(routes, theme = web.Dark), width = 390, height = 760)
+  list.All([phone, wide, back, goHeight(d, 28)])
 end
