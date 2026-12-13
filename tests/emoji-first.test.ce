@@ -1,0 +1,36 @@
+(* web.Emojis asked by a page as it is first drawn, before its back-end can read from disk: the emoji still come. A file
+   of its own, so that this ask is the first of its process (the emoji of a language, once asked, are the process's). *)
+use src/web
+use src/headless
+use std/io
+use std/value
+
+defn isEmojisAskedAtTheFirstDrawLoaded()
+  (** A page whose text counts web.Emojis("fr") as it is first drawn (web.Start's update, before headless.Open gives it
+      its Disk): its rows come once the page settles, and the text shows them. *)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([() -> web.Text("rows $(value.Len(web.Get(web.Emojis("fr"))))")]))]))
+  p = headless.Settle(p, until = q -> value.Len(web.Get(web.Emojis("fr"))) > 0, timeout = 2)
+  n = value.Len(web.Get(web.Emojis("fr")))
+  if n == 0
+    io.Print("rows $n")
+  end
+  n > 1500
+end
+
+defn isEmojisAskWaitingWithoutDiskStill()
+  (** A page that can't read from disk (web.Start alone, no back-end around it) asks again for its emoji at each update,
+      without a frame for it: after the first, it stays unchanged. The next page that can read takes the ask in. *)
+  p = web.Start(web.App([web.Route("/", _ -> web.Stack([() -> web.Text("rows $(value.Len(web.Get(web.Emojis("en"))))")]))]), 600, 300, headless.Measure)
+  p = web.Painted(p)
+  for _ in [1, 2, 3]
+    p = web.Update(p)
+  end
+  still = not web.Changed(p) and value.Len(web.Get(web.Emojis("en"))) == 0
+  q = headless.Open(web.App([web.Route("/", _ -> web.Text("Hi"))]))
+  q = headless.Settle(q, until = r -> value.Len(web.Get(web.Emojis("en"))) > 0, timeout = 2)
+  n = value.Len(web.Get(web.Emojis("en")))
+  if not still or n == 0
+    io.Print("still $still, rows $n")
+  end
+  still and n > 1500
+end
