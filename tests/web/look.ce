@@ -1,8 +1,9 @@
 (* The gallery of the page look, to look at in a browser beside the design: a title, the texts of each role, the
-   buttons of each style, the fields, the chips, the pills of each tone and the badges, a bar of icons on the chrome, a
-   menu, a dialog, two composers (a text area in a box that frames it, filled and not) and a chat with its tools, in
-   web.PageDark at /, in web.PageLight at /light. Built by hand (cesia build --target wasm tests/web/look.ce) and
-   served beside a page of its own. *)
+   buttons of each style, the fields, the chips, the pills of each tone and the badges, icons, a bar of icons on the
+   chrome, a menu, a dialog, a tip, a search whose hits go under the heading of their kind, two composers (a text area
+   in a box that frames it, filled and not, with a button of emoji) and a chat with its tools, in web.PageDark at /, in
+   web.PageLight at /light. Built by hand (cesia build --target wasm tests/web/look.ce) and served beside a page of its
+   own. *)
 use src/browser
 use src/web
 use std/list
@@ -21,9 +22,15 @@ end
 defn composer(v, label, fill)
   (** A text area in a box that frames it, with its tools and Send under it: a composer, filled with fill or not. *)
   web.Stack([web.TextArea(v, label = label, placeholder = label, rows = 2),
-    web.Row([web.IconButton("bold", "Bold", none), web.IconButton("italic", "Italic", none), web.Spacer(), web.Button("Send", none, style = "primary")], gap = 2, pad = 6)],
+    web.Row([web.IconButton("bold", "Bold", none), web.IconButton("italic", "Italic", none), web.EmojiButton(e -> missing), web.Spacer(),
+      web.Button("Send", none, style = "primary")], gap = 2, pad = 6)],
     gap = 0, fill = fill, border = "Line", radius = 12, width = 420)
 end
+
+(* The hits of the search, whatever is typed: people, conversations and messages. *)
+hits = [{Title: "Bo Leroy", Snippet: "bo@exemple.fr", Label: "People"}, {Title: "Ana Martin", Snippet: "ana@exemple.fr", Label: "People"},
+  {Title: "Équipe ventes", Label: "Conversations"}, {Title: "Salut Ana, tu as vu le devis D-104 ?", Snippet: "Équipe ventes · 16:02", Label: "Messages"},
+  {Title: "J'ai relu le devis, deux remarques", Snippet: "Équipe ventes · 16:11", Label: "Messages"}]
 
 asked = web.Signal(false)   (* Has the page of /light asked for its light yet? The button then chooses. *)
 
@@ -46,13 +53,14 @@ defn gallery(p)
       web.Button("Danger", none, style = "danger"), web.Button("Go to…", none, icon = "search", style = "field", key = "C-k")], gap = 8),
     web.Row([web.Input(name, label = "Name", placeholder = "Name"), web.TextArea(note, label = "Message", placeholder = "Write a message", rows = 2, width = 320),
       web.Chips(filter, [web.Chip("all", "All"), web.Chip("unread", "Unread", count = 3), web.Chip("groups", "Groups")], label = "Filter")], gap = 12, align = "start"),
-    web.Row(list.Concat([web.Pill(tone, tone = tone) for tone in ["Ok", "Warn", "Danger", "Info", "Link", "Muted"]],
-      [web.Pill("3", tone = "Accent", dot = false), web.Pill("@", tone = "Warn", dot = false)]), gap = 8),
+    web.Row(list.Concat(list.Concat([web.Pill(tone, tone = tone) for tone in ["Ok", "Warn", "Danger", "Info", "Link", "Muted"]],
+      [web.Pill("3", tone = "Accent", dot = false), web.Pill("@", tone = "Warn", dot = false)]), [web.Icon(name) for name in ["bell-off", "square-pen", "at-sign"]]), gap = 8),
     web.Row([web.Stack([web.Button("AD", none, style = "primary"), web.IconButton("message-square", "Discussions", none), web.IconButton("bell", "Activity", none),
       web.IconButton("settings", "Settings", none)], fill = "Chrome", pad = 10, gap = 6, align = "center"),
       web.Stack([composer(draft, "Write a message", "Panel"), composer(bare, "Write a note", missing)], gap = 10),
       web.Stack([web.Menu("Menu", [web.MenuItem("Open", none, key = "C-o"), web.MenuItem("Rename", none, icon = "pencil")]),
-        web.Button("Dialog", () -> web.Set(open, true)),
+        web.Row([web.Button("Dialog", () -> web.Set(open, true)), web.Tooltip(web.IconButton("square-pen", "New", none), "New discussion")], gap = 8),
+        web.SearchBox(q -> hits, label = "Go to", placeholder = "Go to…", choose = hit -> missing, width = 280),
         web.Dialog(open, "Rename", web.Text("A dialog of the page look."), actions = [web.Button("Cancel", () -> web.Set(open, false)),
           web.Button("Rename", () -> web.Set(open, false), style = "primary")])], gap = 8)], gap = 16, align = "start"),
     web.Chat(messages, m -> m.Id, message, tools = m -> [web.IconButton("reply", "Reply", none), web.IconButton("smile-plus", "React", none)], height = 180)],

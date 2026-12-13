@@ -363,3 +363,94 @@ defn isOnlyTheAreaFrameLit()
   list.All([text.Contains(" #24292e r12", lineWith("frame 12,12 ", lit)), text.Contains(" #14807b r12", lineWith("frame 20,20 ", lit)),
     text.Contains(" #24292e r12", lineWith("frame 12,12 ", onButton)), value.IsEmpty(linesOf("rect 9,9 ", onButton))])
 end
+
+(* ---- Menus, dialogs, the tools strip and the hits of a search of the page look; its three icons. *)
+
+defn placeOf(kind, tail, s)
+  (** The place among the lines of s of the first item of kind ("rect", "frame") whose line ends with tail, or 0. *)
+  ls = text.Split("\n", s)
+  got = [i for i in 1..value.Len(ls) if text.StartsWith("$kind ", text.Trim(ls[i])) and text.EndsWith(tail, ls[i])]
+  if value.IsEmpty(got) 0 else got[1] end
+end
+
+defn isCardOver(r, s)
+  (** Does s draw a floating card of radius r: its shadow, then its fill in Raised, then its frame in Line? *)
+  shadow = placeOf("rect", " #000000 r$r a50", s)
+  fill = placeOf("rect", " #1e2226 r$r", s)
+  edge = placeOf("frame", " #30363c r$r", s)
+  shadow > 0 and shadow < fill and fill < edge
+end
+
+defn isPageMenuRounded()
+  (* a menu is a card of radius 12 over its shadow; its item active keeps the radius of a row *)
+  s = headless.Draw(headless.ClickOn("More", alone(web.Menu("More", [web.MenuItem("Edit", () -> missing)]), web.PageDark)))
+  isCardOver(12, s) and placeOf("rect", " #14807b r8", s) > 0
+end
+
+defn isPageDialogRounded()
+  s = drawn(web.Dialog(web.Signal(true), "Rename", web.Text("A new name.")), web.PageDark)
+  isCardOver(12, s)
+end
+
+defn isPageEmojiPanelRounded()
+  s = headless.Draw(headless.ClickOn("Emoji", alone(web.EmojiButton(e -> missing), web.PageDark)))
+  isCardOver(12, s)
+end
+
+defn isPageTipFlat()
+  (* a tip is rounded as a control, without a shadow: the page look keeps those for menus, dialogs and a chat's tools *)
+  s = headless.Draw(headless.Press("tab", alone(web.Tooltip(web.IconButton("save", "Save", () -> missing), "Save the file"), web.PageDark)))
+  list.All([placeOf("rect", " #1e2226 r8", s) > 0, placeOf("frame", " #24292e r8", s) > 0, text.Contains("\"Save the file\"", s), value.IsEmpty(linesOf(" #000000 ", s))])
+end
+
+defn nodeNamed(name, n)
+  (** The first node of the semantics tree n with this name that has a place, or missing. *)
+  if n.Name == name and n.W > 0
+    return n
+  end
+  for c in n.Kids
+    got = nodeNamed(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+defn isPageToolsStripRounded()
+  rows = web.Signal([{Id: 1, Text: "Message 1"}, {Id: 2, Text: "Message 2"}])
+  tools = m -> [web.IconButton("reply", "Reply", () -> missing), web.IconButton("smile-plus", "React", () -> missing)]
+  p = alone(web.Chat(rows, m -> m.Id, m -> web.Text(m.Text), tools = tools, height = 200), web.PageDark)
+  p = headless.Move(100, nodeNamed("Message 1", web.Semantics(p)).Y + 4, p)
+  isCardOver(8, headless.Draw(p))
+end
+
+hits = [{Title: "Bo Leroy", Label: "People"}, {Title: "Ana Martin", Label: "People"}, {Title: "Équipe ventes", Label: "Conversations"}]
+
+defn searched(theme, chosen)
+  (** A page of a search box whose hits are hits, in theme, "a" typed in it and asked. *)
+  box = web.SearchBox(q -> hits, label = "Go to", choose = hit -> web.Set(chosen, hit.Title))
+  p = headless.Press("tab", headless.Open(web.App([web.Route("/", _ -> web.Stack([box], pad = 10))], theme = theme), width = 700, height = 500))
+  headless.Pass(0.3, headless.Type("a", p))
+end
+
+defn isSearchHitsInSections()
+  (* the hits of a kind under one heading, muted and strong, the kind no more at the right of each; the keys go from
+     hit to hit, the first Down on the first; a desktop theme still writes the kind on each hit *)
+  chosen = web.Signal("")
+  p = searched(web.PageDark, chosen)
+  s = headless.Draw(p)
+  people = linesOf("\"People\"", s)
+  p = headless.Press("enter", headless.Press("down", p))
+  desk = headless.Draw(searched(web.Dark, web.Signal("")))
+  list.All([value.Len(people) == 1, value.Len(linesOf("\"Conversations\"", s)) == 1, text.Contains("\"People\" 12 strong #9aa2a9", people[1] if value.Len(people) > 0 else ""),
+    at("\"People\"", s) < at("\"Bo Leroy\"", s), at("\"Bo Leroy\"", s) < at("\"Conversations\"", s), at("\"Conversations\"", s) < at("\"Équipe ventes\"", s),
+    web.Get(chosen) == "Bo Leroy", value.Len(linesOf("\"People\"", desk)) == 2])
+end
+
+defn isNewIconsKnown()
+  names = ["bell-off", "square-pen", "at-sign"]
+  if not list.All([n in web.Icons for n in names])
+    return false
+  end
+  list.All([web.Icons["bell-off"] == 0xe05a, web.Icons["square-pen"] == 0xe172, web.Icons["at-sign"] == 0xe04e, value.Len(dict.Keys(web.Icons)) == 169,
+    text.Contains("icon 12,12 \"bell-off\" ", drawn(web.Icon("bell-off"), web.PageDark))])
+end

@@ -336,8 +336,10 @@ end
 defn laySearchList(id, maxW, ui)
   (** The list of a search box: a row for each hit, its title with the words found in bold and what it is at its right,
       a line of its text under it, the hit active lit, as many as fit in the window under the field; how many there are
-      when it shows the first only; or a line that says the search waits, failed or found nothing. Cache keeps each
-      row's place. *)
+      when it shows the first only; or a line that says the search waits, failed or found nothing. In a page theme,
+      the hits of a kind that follow each other go under one heading, the kind muted and strong at 12 pixels, and no
+      hit shows its kind at its right. Cache keeps each hit's place (a heading has none: the keys go from hit to
+      hit). *)
   b = ui.Boxes[id]
   a = b.Node.Owner
   if not (a in ui.Boxes)
@@ -361,17 +363,28 @@ defn laySearchList(id, maxW, ui)
   names = []
   lines = []
   y = 4
+  sections = paged(t)
+  hl = lineOf(12, u)
+  last = ""   (* the kind of the heading over the hits drawn so far *)
   rows = list.Take(n.Most, f.Rows)
   (* the rows that fit in the window under the field, at least one, room left for the line of how many there are *)
   room = seenHeight(u) - at(a, u).Y - u.Boxes[a].H - 12 - (sh + 8)
   says = ""
   if f.Kind == "hits" and not value.IsEmpty(rows)
     i = 1
-    while i <= value.Len(rows) and (i == 1 or y + 12 + lh + sh + 2 <= room)
+    kindOf = hit -> if value.IsDict(hit) shown(dict.GetOr("Label", "", hit)) else "" end
+    (* the height of the heading over a hit of kind after the hits of before: 8 over its kind and 4 under, or none *)
+    headOf = (kind, before) -> if sections and kind != "" and kind != before 12 + hl else 0 end
+    while i <= value.Len(rows) and (i == 1 or y + headOf(kindOf(rows[i]), last) + 12 + lh + sh + 2 <= room)
       hit = rows[i]
       title = marked(if value.IsDict(hit) dict.GetOr("Title", "", hit) else hit end, st.Asked)
       line = marked(if value.IsDict(hit) dict.Get("Snippet", hit) else missing end, st.Asked)
-      kind = if value.IsDict(hit) shown(dict.GetOr("Label", "", hit)) else "" end
+      kind = kindOf(hit)
+      if headOf(kind, last) > 0
+        out = list.Append(words(12, y + 8, kind, 12, t.Muted, "strong"), out)
+        y += headOf(kind, last)
+      end
+      last = kind
       rh = 12 + lh + (sh + 2 if line.Text != "" else 0)
       lit = st.Active == i
       if lit
@@ -379,9 +392,9 @@ defn laySearchList(id, maxW, ui)
       end
       ink = if lit role("ChosenInk", t) else t.Ink end
       muted = if lit role("ChosenInk", t) else t.Muted end
-      kw = if kind != "" widthOf(kind, small, "body", u) + 12 else 0 end
+      kw = if kind != "" and not sections widthOf(kind, small, "body", u) + 12 else 0 end
       out = list.Append(group(12, y + 6, w - 24 - kw, lh, true, markedWords(0, 0, title, size, ink, ink, u)), out)
-      if kind != ""
+      if kw > 0
         out = list.Append(words(w - kw, y + 6 + math.Div(lh - sh, 2), kind, small, muted), out)
       end
       if line.Text != ""

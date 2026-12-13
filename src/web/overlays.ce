@@ -72,12 +72,19 @@ defn openContext(a, x, y, ui)
   menuFocused(a, 1, u)
 end
 
+(* ---- What floats over the page: a tip, a menu, a dialog, a panel *)
+
+liftShade(a, t) = if paged(t) 50 else a end   (* The alpha of the shadow under a menu, a dialog or a panel over the page: a, 50 in a page theme. *)
+
+liftEdge(t) = role(if paged(t) "Line" else "Edge" end, t)   (* The frame of a menu, a dialog or a panel over the page: Edge, Line in a page theme. *)
+
 (* ---- Tips *)
 
 tipFns() = {Lay: layTip, Sem: semTip, Place: placeTip}   (* The functions of a tip's layer. *)
 
 defn layTip(id, maxW, ui)
-  (** A tip: its text on the color of a menu, broken at 320 pixels, inside an edge. *)
+  (** A tip: its text on the color of a menu, broken at 320 pixels, inside an edge. In a page theme, rounded as a
+      control, and without a shadow: the page look keeps those for menus, dialogs and a chat's tools. *)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
@@ -87,8 +94,9 @@ defn layTip(id, maxW, ui)
   lines = wrapped(s, list.Min(320, maxW - 16), size, "body", u)
   w = list.Max(list.Concat([0], [widthOf(l, size, "body", u) for l in lines])) + 16
   h = lh * value.Len(lines) + 8
-  r = dict.GetOr("Radius", 4, t)
-  out = [{Kind: "rect", X: 1, Y: 2, W: w, H: h, Color: 0x000000, Radius: r, Alpha: 50}, rect(0, 0, w, h, role("Raised", t), r), frame(0, 0, w, h, role("Edge", t), r)]
+  r = shape("RControl", t, dict.GetOr("Radius", 4, t))
+  shadow = if paged(t) [] else [{Kind: "rect", X: 1, Y: 2, W: w, H: h, Color: 0x000000, Radius: r, Alpha: 50}] end
+  out = list.Concat(shadow, [rect(0, 0, w, h, role("Raised", t), r), frame(0, 0, w, h, role("Edge", t), r)])
   out = list.Concat(out, [words(8, 4 + (k - 1) * lh, lines[k], size, t.Ink) for k in 1..value.Len(lines)])
   cached(id, w, h, out, {Text: s}, u)
 end
@@ -141,7 +149,8 @@ dialogFns() = {Lay: layDialog, Sem: semDialog, Open: openDialog, Own: ownDialog,
 
 defn layDialog(id, maxW, ui)
   (** A dialog's place in the page: nothing to see, its signal followed, which opens or closes its layer. Its layer:
-      the panel, cut to the window's height, scrolled by Off, its bar at the right when it scrolls. *)
+      the panel, cut to the window's height, scrolled by Off, its bar at the right when it scrolls. In a page theme,
+      a card of a menu: raised, framed in Line, its radius RMenu. *)
   n = ui.Boxes[id].Node
   if n.Kind == "view"
     got = watched(id, () -> Get(n.Open) == true, ui)
@@ -159,9 +168,9 @@ defn layDialog(id, maxW, ui)
   u = got.Ui
   off = list.Max(0, list.Min(got.Value, ph - h))
   u = place(panel, 0, -off, u)
-  r = dict.GetOr("Radius", 4, t) + 2
-  out = [{Kind: "rect", X: 2, Y: 6, W: w, H: h, Color: 0x000000, Radius: r, Alpha: 70}, rect(0, 0, w, h, role("Panel", t), r), group(0, 0, w, h, true, kidGroups(u.Boxes[id], u)),
-    frame(0, 0, w, h, role("Edge", t), r)]
+  r = shape("RMenu", t, dict.GetOr("Radius", 4, t) + 2)
+  out = [{Kind: "rect", X: 2, Y: 6, W: w, H: h, Color: 0x000000, Radius: r, Alpha: liftShade(70, t)}, rect(0, 0, w, h, role(if paged(t) "Raised" else "Panel" end, t), r),
+    group(0, 0, w, h, true, kidGroups(u.Boxes[id], u)), frame(0, 0, w, h, liftEdge(t), r)]
   over = 1
   if ph > h
     bar = list.Max(20, math.Div(h * h, ph))
@@ -320,7 +329,7 @@ itemOff(one) = isRule(one) or value.IsSome(dict.Get("Disabled", one)) and valueO
 defn layMenu(id, maxW, ui)
   (** A menu's button, drawn as a web.Button with a chevron after its label; or a menu's layer: its items, a row each,
       the one active lit, their marks, icons, labels, keys and the chevrons of the submenus. Cache keeps each row's
-      place. *)
+      place. In a page theme, the menu is a card of radius RMenu framed in Line, its rows those of a control. *)
   n = ui.Boxes[id].Node
   if n.Kind == "control"
     return layMenuButton(id, maxW, ui)
@@ -338,7 +347,8 @@ defn layMenu(id, maxW, ui)
   kw = list.Max(list.Concat([0], [if value.IsSome(dict.Get("Key", one)) widthOf(keyName(one.Key), size - 1, "code", u) + 24 else if isSub(one) 24 else 0 end for one in n.Items]))
   w = list.Max(160, list.Min(maxW - 8, lx + lw + kw + 12))
   r = dict.GetOr("Radius", 4, t)
-  out = [{Kind: "rect", X: 1, Y: 3, W: w, H: 0, Color: 0x000000, Radius: r, Alpha: 60}, rect(0, 0, w, 0, role("Raised", t), r)]
+  card = shape("RMenu", t, r)
+  out = [{Kind: "rect", X: 1, Y: 3, W: w, H: 0, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}, rect(0, 0, w, 0, role("Raised", t), card)]
   spots = []
   y = 4
   ink = t.Ink
@@ -377,7 +387,7 @@ defn layMenu(id, maxW, ui)
   h = y + 4
   out[1].H = h
   out[2].H = h
-  out = list.Append(frame(0, 0, w, h, role("Edge", t), r), out)
+  out = list.Append(frame(0, 0, w, h, liftEdge(t), card), out)
   cached(id, w, h, out, {Spots: spots, Labels: [r.Label for r in rows], Offs: [r.Off for r in rows], Ons: [r.On for r in rows], Active: got.Value.Active}, u)
 end
 
