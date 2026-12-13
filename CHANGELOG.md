@@ -97,6 +97,7 @@
 
 ### Look
 
+- `web.Title(x, level, lines = n)` cuts a heading to its room with « … » exactly as `web.Text(…, lines = n)` does: it stays a heading, a screen reader reads its whole text, and in a `web.Grow` it takes its share of the row.
 - `web.Tokens.Web = {Dark, Light, Shape, Type}`, the look of a web page, Celestial's: Figtree and IBM Plex Mono, one
   petrol for the action, a bar of modules near black, the list on the paper and the conversation on a card, radii of
   8, 10 and 12. Its `Dark` and `Light` give a value to every token of `web.Tokens.Desktop` and hold the page's own
