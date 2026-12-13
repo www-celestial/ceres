@@ -58,8 +58,8 @@ emoji found*) sont en anglais et passent par le `say` de l'application, comme le
 | Échap, ou un appui dehors | ferme le panneau sans rien choisir |
 
 Un clic sur un émoji le choisit, et un lecteur d'écran entend la grille comme une liste d'options nommées par le nom de
-l'émoji (*grinning face*). Les émojis sont dessinés en couleur sur tous les moteurs. Seules les lignes en vue sont
-dessinées : un panneau s'ouvre aussi vite avec tous les émojis qu'avec quelques-uns.
+l'émoji (*grinning face*). Dans un navigateur, les émojis sont dessinés en couleur ; les polices de SDL n'en ont pas.
+Seules les lignes en vue sont dessinées : un panneau s'ouvre aussi vite avec tous les émojis qu'avec quelques-uns.
 
 ## La recherche
 

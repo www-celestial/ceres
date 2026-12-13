@@ -56,9 +56,9 @@ English and go through the app's `say`, as the other texts of Ceres do.
 | Tab, Shift+Tab | go around the field, the tabs and the grid |
 | Escape, or a press outside | closes the panel and picks nothing |
 
-A click on an emoji picks it, and a screen reader hears the grid as a list of options named by the emoji's name (*grinning face*). The
-emoji are drawn in their colors on every back-end. Only the rows in sight are drawn, so a panel opens as fast with all
-the emoji as with a few.
+A click on an emoji picks it, and a screen reader hears the grid as a list of options named by the emoji's name (*grinning face*). In a
+browser the emoji are drawn in their colors; the fonts of SDL have none. Only the rows in sight are drawn, so a panel
+opens as fast with all the emoji as with a few.
 
 ## The search
 

@@ -947,3 +947,67 @@ defn isDoubleClickBesideAKeycapSelectingItWhole()
   p = headless.Type("Y", p)
   checked(web.Get(got[2]), "a Y")
 end
+
+defn isAreaWithEveryOptionTogether()
+  (** One area with every option, as a composer has it: rows = 1, grows = 4, keys, runs, selection and focus, and a
+      Bold button that keeps the focus, wraps the selection in stars and asks for the focus with the selection. *)
+  v = web.Signal("")
+  sel = web.Signal([0, 0])
+  asked = web.Signal(0)
+  sent = web.Signal([])
+  send = defn (t)
+    web.Set(sent, list.Append(t, web.Get(sent)))
+    web.Set(v, "")
+  end
+  bold = defn ()
+    s = web.Get(v)
+    r = web.Get(sel)
+    lo = list.Min(r[1], r[2])
+    hi = list.Max(r[1], r[2])
+    web.Set(v, "$(text.Slice(1, lo, s))*$(text.Slice(lo + 1, hi, s))*$(text.Slice(hi + 1, value.Len(s), s))")
+    web.Set(sel, [lo + 1, hi + 1])
+    web.Set(asked, web.Get(asked) + 1)
+  end
+  area = web.TextArea(v, label = "Message", rows = 1, grows = 4, keys = {"enter": send}, runs = boldStars, selection = sel, focus = asked)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([area, web.IconButton("bold", "Bold", bold, keepFocus = true),
+    web.Button("Send", () -> missing)], pad = 10))]), width = 600, height = 300)
+  p = headless.ClickOn("Message", p)
+  h1 = heightOf("Message", headless.Tree(p))
+  p = headless.Type("le devis", p)
+  p = headless.Press("left", p, ctrl = true, shift = true)
+  word = web.Get(sel)
+  p = headless.ClickOn("Bold", p)
+  wrapped = [web.Get(v), web.Get(sel)]
+  strong = text.Contains("\"devis\" 14 strong", headless.Draw(p))
+  kept = text.Contains("textarea \"Message\" = \"le *devis*\" focused", headless.Tree(p))
+  p = headless.Type("X", p)
+  typed = web.Get(v)
+  p = headless.Press("z", p, ctrl = true)
+  one = web.Get(v)
+  p = headless.Press("z", p, ctrl = true)
+  two = web.Get(v)
+  p = headless.Press("end", p)
+  p = headless.Type("a", headless.Press("enter", p, shift = true))
+  h2 = heightOf("Message", headless.Tree(p))
+  for k in 1..5
+    p = headless.Type("b", headless.Press("enter", p, shift = true))
+  end
+  h4 = heightOf("Message", headless.Tree(p))
+  line = h2 - h1
+  p = headless.Press("home", p, ctrl = true)
+  p = headless.Press("tab", p)
+  away = text.Contains("button \"Bold\" focused", headless.Tree(p)) and not text.Contains("b\" focused", headless.Tree(p))
+  web.Set(asked, web.Get(asked) + 1)
+  p = web.Update(p)
+  p = headless.Type("Z", p)
+  atEnd = web.Get(v) == "le devis\na$(text.Repeat(5, "\nb"))Z" and text.Contains("bZ\" focused", headless.Tree(p))
+  whole = web.Get(v)
+  p = headless.Press("enter", p)
+  h5 = heightOf("Message", headless.Tree(p))
+  got = [word, wrapped, strong, kept, typed, one, two, line > 0, h4 - h1 == 3 * line, away, atEnd, value.Equal(web.Get(sent), [whole]), web.Get(v), h5 == h1, web.Get(sel)]
+  wanted = [[8, 3], ["le *devis*", [4, 9]], true, true, "le *X*", "le *devis*", "le devis", true, true, true, true, true, "", true, [0, 0]]
+  if not value.Equal(got, wanted)
+    io.Print([got, h1, h2, h4, h5])
+  end
+  checked(got, wanted)
+end
