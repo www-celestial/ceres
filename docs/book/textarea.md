@@ -136,6 +136,22 @@ page = headless.Type(" soon", headless.ClickOn("Edit", page))
 web.Get(note) --> "See you soon"
 ```
 
+A bar of buttons over the area, as Bold and Italic over a message, has to leave the focus in the area, where the
+caret and the selection are: `keepFocus = true` on a `web.Button` or a `web.IconButton` makes its press run its function
+and nothing else. The area keeps the focus, its caret and its selection, and in a browser the keyboard of a phone
+stays open. Tab still reaches such a button, and Enter or Space then presses it.
+
+```cesia
+bolds = web.Signal(0)
+note = web.Signal("See you")
+page = one(web.Stack([web.TextArea(note, label = "Note"), web.IconButton("save", "Bold", () -> web.Set(bolds, web.Get(bolds) + 1), keepFocus = true)]))
+page = headless.Type(" soon", headless.ClickOn("Bold", headless.Type("!", headless.ClickOn("Note", page))))
+web.Get(note) --> "See you! soon"
+web.Get(bolds) --> 1
+```
+
+Ctrl+I, as Ctrl+Z, goes to `keys` (`"C-i"`) before the browser's own action for it.
+
 ## Drawn in runs
 
 `runs` is a function of the area's text that gives its runs, as a [text of runs](text.md) takes them: each a text or

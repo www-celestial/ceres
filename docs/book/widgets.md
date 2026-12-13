@@ -71,7 +71,9 @@ headless.Tree(one(web.Row([web.Text("Total"), web.Spacer(), web.Text(12.5)]))) -
 ## Button
 
 A plain button, its label in an edge of one pixel. `key` gives it a key of its own, "C-s" for Ctrl and s: the button
-shows it beside its label, the band of keys lists it, and the key presses it from anywhere in the page.
+shows it beside its label, the band of keys lists it, and the key presses it from anywhere in the page. `keepFocus = true`
+(also on `web.IconButton`) makes a press leave the focus where it was, as the buttons of a formatting bar over a text
+area: see the [TextArea](textarea.md) chapter.
 
 ```cesia
 saved = web.Signal(0)

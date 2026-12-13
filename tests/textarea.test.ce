@@ -629,3 +629,59 @@ defn isRunsAcrossLineBreaks()
   end
   list.All(got)
 end
+
+defn barOpened(bar)
+  (** A page of a text area then the button bar, the area in focus. *)
+  v = web.Signal("")
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.TextArea(v, label = "Message", rows = 3), bar], pad = 10))]), width = 600, height = 300)
+  headless.ClickOn("Message", p)
+end
+
+defn isAreaKeptFocusedByAKeepFocusButton()
+  (** A press of a keepFocus button runs its function and leaves the focus in the area: what is typed next goes there. *)
+  ran = web.Signal(0)
+  v = web.Signal("")
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.TextArea(v, label = "Message", rows = 3),
+    web.IconButton("save", "Bold", () -> web.Set(ran, web.Get(ran) + 1), keepFocus = true)], pad = 10))]), width = 600, height = 300)
+  p = headless.ClickOn("Message", p)
+  p = headless.Type("ab", p)
+  p = headless.ClickOn("Bold", p)
+  kept = text.Contains("textarea \"Message\" = \"ab\" focused", headless.Tree(p))
+  p = headless.Type("c", p)
+  if not kept
+    io.Print(headless.Tree(p))
+  end
+  list.All([kept, web.Get(ran) == 1, web.Get(v) == "abc", not text.Contains("button \"Bold\" focused", headless.Tree(p))])
+end
+
+defn isButtonTakingTheFocusByDefault()
+  (** A plain button takes the focus on a press, as it always did. *)
+  ran = web.Signal(0)
+  v = web.Signal("")
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.TextArea(v, label = "Message", rows = 3),
+    web.IconButton("save", "Bold", () -> web.Set(ran, web.Get(ran) + 1))], pad = 10))]), width = 600, height = 300)
+  p = headless.ClickOn("Message", p)
+  p = headless.Type("ab", p)
+  p = headless.ClickOn("Bold", p)
+  text.Contains("button \"Bold\" focused", headless.Tree(p)) and web.Get(ran) == 1
+end
+
+defn isKeepFocusButtonReachedByTab()
+  (** Tab from the area reaches a keepFocus button, and Enter then presses it. *)
+  ran = web.Signal(0)
+  p = barOpened(web.Button("Bold", () -> web.Set(ran, web.Get(ran) + 1), keepFocus = true))
+  p = headless.Press("tab", p)
+  reached = text.Contains("button \"Bold\" focused", headless.Tree(p))
+  p = headless.Press("enter", p)
+  list.All([reached, web.Get(ran) == 1])
+end
+
+defn isCtrlIGivenToKeys()
+  (** Ctrl+I runs the function that keys gives "C-i". *)
+  told = web.Signal([])
+  v = web.Signal("")
+  p = headless.Open(web.App([web.Route("/", _ -> web.TextArea(v, label = "Message", rows = 3, keys = {"C-i": t -> web.Set(told, list.Append(t, web.Get(told)))}))]), width = 600, height = 300)
+  p = headless.Type("x", headless.ClickOn("Message", p))
+  p = headless.Press("i", p, ctrl = true)
+  value.Equal(web.Get(told), ["x"]) and web.Get(v) == "x"
+end

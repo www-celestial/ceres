@@ -138,6 +138,22 @@ page = headless.Type(" soon", headless.ClickOn("Edit", page))
 web.Get(note) --> "See you soon"
 ```
 
+Une barre de boutons au-dessus de la zone, comme Gras et Italique au-dessus d'un message, doit laisser le focus dans
+la zone, là où sont le curseur et la sélection : `keepFocus = true` sur un `web.Button` ou un `web.IconButton` fait que
+son appui lance sa fonction et rien d'autre. La zone garde le focus, son curseur et sa sélection, et dans un navigateur
+le clavier d'un téléphone reste ouvert. Tab atteint toujours un tel bouton, et Entrée ou Espace l'appuie alors.
+
+```cesia
+bolds = web.Signal(0)
+note = web.Signal("See you")
+page = one(web.Stack([web.TextArea(note, label = "Note"), web.IconButton("save", "Bold", () -> web.Set(bolds, web.Get(bolds) + 1), keepFocus = true)]))
+page = headless.Type(" soon", headless.ClickOn("Bold", headless.Type("!", headless.ClickOn("Note", page))))
+web.Get(note) --> "See you! soon"
+web.Get(bolds) --> 1
+```
+
+Ctrl+I, comme Ctrl+Z, va à `keys` (`"C-i"`) avant l'action propre du navigateur.
+
 ## Dessinée en segments
 
 `runs` est une fonction du texte de la zone qui donne ses segments, comme les prend un [texte en segments](text.md) :

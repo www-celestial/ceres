@@ -55,6 +55,15 @@
   text, never for a frame where the text stays; runs whose texts put end to end are not the text are drawn as the
   plain text. In a browser, the `<textarea>` of an area drawn in runs no longer shows its own selection, in one face,
   over the page's. Without `runs`, the area as before. In the TextArea chapter, in English and French.
+- `web.Button(label, onClick, keepFocus = true)` and `web.IconButton(icon, label, onClick, keepFocus = true)`: a press
+  runs the button's function and leaves the focus where it was, as the buttons of a formatting bar over a text: a
+  `web.TextArea` keeps its caret and its selection, and in a browser its `<textarea>` keeps the focus, so the keyboard
+  of a phone stays open. Tab still reaches the button, Enter and Space press it. Without it, a button as before. In a
+  browser, Ctrl+I in a text area goes to its `keys` (`"C-i"`), and the browser's own action for it doesn't happen. In
+  the TextArea chapter, in English and French.
+- Fixed: in a browser, the caret and the selection of a `web.TextArea` after an emoji or any letter of two UTF-16 units
+  were off by one for each between the page and the `<textarea>` (Cesia counts letters as code points, the browser
+  as UTF-16 units); both ways now convert. The whole-tree mirror of a page of a text area drawn in runs keeps its flag.
 - `web.Act(name, args, p, andThen = r -> web.Go("/c/$(r.Id)", p))`: `andThen` is called once with the Ok value of the
   reply when it comes Ok, after the reply's signal holds it, also when the action waited for the page to be back with
   its app; it may set signals and go to another route. An Err never calls it, and stays in the signal. Without

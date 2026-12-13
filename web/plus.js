@@ -26,7 +26,7 @@ const KEYS = { Enter: 'enter', Escape: 'escape', Backspace: 'backspace', Tab: 't
 function keyOf(ev) {
   if (ev.isComposing || ev.keyCode === 229) return null
   let k = KEYS[ev.key] || (/^F\d\d?$/.test(ev.key) ? ev.key.toLowerCase() : null)
-  if (!k && ev.key.length === 1 && (ev.ctrlKey || ev.metaKey) && !ev.altKey && 'azyb'.includes(ev.key.toLowerCase())) k = ev.key.toLowerCase()
+  if (!k && ev.key.length === 1 && (ev.ctrlKey || ev.metaKey) && !ev.altKey && 'azybi'.includes(ev.key.toLowerCase())) k = ev.key.toLowerCase()
   return k ? { Kind: 'key', Key: k, Ctrl: ev.ctrlKey || ev.metaKey, Alt: ev.altKey, Shift: ev.shiftKey } : null
 }
 
@@ -294,7 +294,7 @@ export function Link() {
   more.op = draw
   TAGS.textarea = 'textarea'
   for (const f in ARIA) if (!EXTRAS.includes(f)) EXTRAS.push(f)
-  EXTRAS.push('Sel', 'Font')
+  EXTRAS.push('Sel', 'Font', 'Runs')
   const canvas = document.querySelector('canvas')
   if (canvas) drops(canvas)
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
