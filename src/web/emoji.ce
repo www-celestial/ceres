@@ -9,8 +9,8 @@
    the rows in sight are drawn. A click, or Enter on the one active, picks an emoji; Down goes from the search into the
    grid, the arrows across it, Up from its first row back to the search, a letter typed there into the search; Escape
    or a press outside closes the panel; Tab goes around the field, the tabs and the grid. The search finds by names and
-   keywords, letters of any case and accents aside ("coeur" finds "cœur"): the names that start with what was typed
-   first, then those where a word does, then the keywords; among equals, the emoji Unicode has had longest, then in its
+   keywords, letters of any case and accents aside ("coeur" finds "cœur"): the names where a word starts with what was
+   typed first, then the keywords; among equals, the most used emoji, then the one Unicode has had longest, then in its
    order. *)
 use std/dict
 use std/fiber
@@ -147,47 +147,62 @@ defn emojiFold(s)
   out
 end
 
+(* The emoji people use most, most used first, in the order of Unicode's emoji frequency ranking (Unicode Emoji
+   Frequency, home.unicode.org/emoji/emoji-frequency/, the first hundred): among emoji that the search finds equally
+   well, the more used comes first, so that "coeur" or "heart" puts the red heart before its relatives. *)
+emojiUsual = ["😂", "❤️", "🤣", "👍", "😭", "🙏", "😘", "🥰", "😍", "😊", "🎉", "😁", "💕", "🥺", "😅", "🔥", "☺️", "🤦", "♥️", "🤔",
+  "😆", "🙄", "👏", "😉", "😎", "💙", "🙂", "😢", "💪", "✨", "💜", "😀", "😔", "😋", "💖", "😬", "😃", "🤗", "🤩", "💗",
+  "😄", "😇", "😳", "🤷", "💯", "👌", "😴", "🥳", "😞", "🤭", "🙌", "😜", "😏", "😑", "💔", "🤪", "🤞", "😤", "😩", "👀",
+  "🥲", "😱", "😒", "😌", "🌹", "😡", "😐", "✅", "🌟", "🤓", "🎂", "👋", "🙈", "😪", "☀️", "😈", "🤨", "😮", "🤝", "😛",
+  "💋", "🤤", "🥹", "🤯", "🌈", "💀", "🥵", "✌️", "👉", "💞", "😝", "😓", "🤙", "🫶", "🙃", "😶", "💚", "🎶", "😕", "🤍"]
+
+usualRank = cell(missing)   (* The emoji of emojiUsual -> its place, made at the first search. *)
+
+defn emojiUsualRank(e)
+  (** The place of the emoji e among the most used, 1 to 100, or 150 when it isn't one of them. *)
+  if value.IsMissing(peek(usualRank))
+    d = dict.Dict()
+    for i in 1..value.Len(emojiUsual)
+      d[emojiUsual[i]] = i
+    end
+    put(d, usualRank)
+  end
+  dict.GetOr(e, 150, peek(usualRank))
+end
+
 defn emojiFound(q, l)
-  (** The emoji of the language l that the text q finds, best first: each word of q in the emoji's name or keywords,
-      the names whose first word starts with it first, then those where a word does, then the keywords, then inside a
-      word; among equals, the emoji Unicode has had longest, then in its order. *)
+  (** The emoji of the language l that the text q finds, best first: each word of q in the emoji's name or keywords;
+      those whose name holds a word that starts with each of them come first, then those whose keywords do, then the
+      rest; among equals, the most used (emojiUsual), then the emoji Unicode has had longest, then in its order. *)
   one = dict.Get(l, peek(emojiSets))
   terms = [t for t in text.Split(" ", emojiFold(q)) if t != ""]
   if value.IsMissing(one) or value.IsMissing(one.Keys) or value.IsEmpty(terms)
     return []
   end
+  rows = nowOf(one.Signal)
   ranks = []
   for i in 1..value.Len(one.Keys)
     r = emojiRank(terms, one.Keys[i])
     if r < 9
-      ranks = list.Append((r * 10 + one.Ages[i]) * 10000 + i, ranks)
+      ranks = list.Append(((r * 200 + emojiUsualRank(rows[i].Emoji)) * 10 + one.Ages[i]) * 10000 + i, ranks)
     end
   end
-  rows = nowOf(one.Signal)
   [rows[math.Mod(k, 10000)].Emoji for k in list.Sort(ranks)]
 end
 
 defn emojiRank(terms, k)
-  (** How well the words terms find an emoji whose keys are k, 0 the best, 9 for not at all. *)
+  (** How well the words terms find an emoji whose keys are k: 0 when its name has a word starting with each of them,
+      1 when its name and keywords do, 2 when they only hold them, 9 for not at all. *)
   all = "$(k.Name)$(k.Words)"
   for t in terms
     return 9 if not text.Contains(t, all)
   end
-  starts = list.All([text.Contains(" $t", k.Name) for t in terms])
-  if starts and text.StartsWith(" $(terms[1]) ", k.Name)
+  if list.All([text.Contains(" $t", k.Name) for t in terms])
     0
-  else if starts and text.StartsWith(" $(terms[1])", k.Name)
-    1
-  else if list.All([text.Contains(" $t ", k.Name) for t in terms])
-    2
-  else if starts
-    3
-  else if list.All([text.Contains(" $t ", all) for t in terms])
-    4
   else if list.All([text.Contains(" $t", all) for t in terms])
-    5
+    1
   else
-    6
+    2
   end
 end
 
@@ -522,12 +537,15 @@ defn emojiView(st)
   items = []
   lines = []
   title = ""
+  c = peek(st.Found)
+  if c.Q != q
+    (* the search changed, from the field or the grid: the grid starts again at its top, no emoji active *)
+    c = {Q: q, Items: if q == "" [] else emojiFound(q, st.Lang) end}
+    put(c, st.Found)
+    Set(st.Off, 0)
+    Set(st.Active, 0)
+  end
   if q != ""
-    c = peek(st.Found)
-    if c.Q != q
-      c = {Q: q, Items: emojiFound(q, st.Lang)}
-      put(c, st.Found)
-    end
     items = c.Items
     title = said(say, "Results")
     lines = if value.IsEmpty(items) [{Title: said(say, "No emoji found")}] else emojiRows(1, value.Len(items)) end

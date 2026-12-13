@@ -63,13 +63,14 @@ the emoji as with a few.
 ## The search
 
 It finds by the names and the keywords of the language `lang`, whatever the case and the accents: in French, `coeur`
-and `COEUR` find the *cœur rouge* and its relatives. The names that start with what was typed come first, then those
-where a word does, then the keywords; among equals, the emoji Unicode has had longest, in Unicode's order. Several
+and `COEUR` find the *cœur rouge* and its relatives. The emoji whose name has a word that starts with what was typed come first, then those found by their
+keywords; among equals, the most used (as Unicode's emoji frequency ranking has them: ❤️ first for `coeur` or `heart`),
+then the one Unicode has had longest, in Unicode's order. Typing a new text starts the grid again at its top. Several
 words must all be found.
 
 ## Emojis
 
-`web.Emojis(lang = "en")` is the list that the panel reads, a signal of `{Emoji, Name, Words, Group}` (`Group` one of
+`web.Emojis(lang = "en")` is the list that the panel reads, a signal of `{Emoji, Name, Words, Group}` (`Words` are the keywords that the name doesn't already say: in French those of ❤️ are `amour` and `sentiment`, without `cœur`; `Group` one of
 `"smileys"`, `"people"`, `"nature"`, `"food"`, `"travel"`, `"activities"`, `"objects"`, `"symbols"`, `"flags"`), in
 Unicode's order, without the tones of skin. It is `[]` until the file of its language came; the first call asks for it.
 A page uses it for a suggestion of emoji as one types `:coeur`, for instance.
@@ -99,8 +100,50 @@ and calls no `web.Emojis`, never fetches them, and draws and behaves as it did.
 ## The licence of the data
 
 The emoji, their names and their keywords come from [emojibase-data](https://github.com/milesj/emojibase) 18.0.0
-(MIT, © Miles Johnson), whose names and keywords are those of [Unicode CLDR](https://cldr.unicode.org) (Unicode
-License v3). `tools/emoji.sh` makes the two files again from that package, fetched with `npm pack` at a pinned version
+(MIT, © Miles Johnson), whose names and keywords are those of [Unicode CLDR](https://cldr.unicode.org), under the
+Unicode License v3, whose notice follows; the notice of emojibase-data's MIT is at the head of each file. `tools/emoji.sh` makes the two files again from that package, fetched with `npm pack` at a pinned version
 and checked against its sum: it keeps the nine groups, drops the tones of skin, the components and the emoji after
 Emoji 15.1 (a system's fonts that don't know a newer one draw a box), and writes the MIT notice at the head of each
 file. To take another version, change the version and the sum in the script and run it.
+
+```text
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+```

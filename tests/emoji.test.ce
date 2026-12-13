@@ -50,6 +50,18 @@ defn nodeNamed(name, n)
   missing
 end
 
+defn nodeRole(role, n)
+  (** The first node of the semantics tree n with this role, or missing. *)
+  if n.Role == role
+    return n
+  end
+  for c in n.Kids
+    got = nodeRole(role, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
 defn isEmojisLoaded()
   (** web.Emojis("fr") is [] until the page took its file, then more than 1,500 emoji, ❤️ named in French. *)
   p = headless.Open(web.App([web.Route("/", _ -> web.Text("Hi"))]))
@@ -171,6 +183,66 @@ defn isPanelOverTheButtonWithoutRoomUnder()
   ok = value.IsSome(d) and value.IsSome(b) and b.Role == "button" and d.Y + d.H <= b.Y and d.Y >= 0
   if not ok
     io.Print(headless.Tree(p))
+  end
+  ok
+end
+
+defn firstFound(q, lang)
+  (** The first emoji that the search q finds in the language lang, read from the panel's grid with Enter. *)
+  picked = web.Signal("")
+  p = headless.Press("enter", headless.Type(q, opened(picked, lang = lang)))
+  web.Get(picked)
+end
+
+defn isRankingPuttingTheUsualFirst()
+  (** Among equal finds the most used emoji comes first: coeur and coe in French, heart in English give ❤️, pouce
+      still 👍. *)
+  got = [firstFound("coeur", "fr"), firstFound("coe", "fr"), firstFound("heart", "en"), firstFound("pouce", "fr")]
+  if not value.Equal(got, ["❤️", "❤️", "❤️", "👍"])
+    io.Print("first found: $got")
+  end
+  value.Equal(got, ["❤️", "❤️", "❤️", "👍"])
+end
+
+defn isNameBeforeKeywordsInTheRanking()
+  (** A name with a word that starts with the query comes before an emoji found by its keywords only: in French,
+      "coeur" finds every cœur by its name first, and 🥰 (keywords only, not in its name) after them. *)
+  p = headless.Type("coeur", opened(web.Signal(""), lang = "fr"))
+  found = options(p)
+  names = [r.Name for r in web.Get(web.Emojis("fr"))]
+  inName = [n for n in found if text.Contains("cœur", n)]
+  seenOther = false
+  ok = true
+  for n in found
+    if not text.Contains("cœur", n)
+      seenOther = true
+    else if seenOther
+      ok = false
+    end
+  end
+  if not ok or value.IsEmpty(inName)
+    io.Print("found: $found")
+  end
+  ok and not value.IsEmpty(inName) and value.Len(names) > 0
+end
+
+defn isSearchStartingAtTheTopAfterAScroll()
+  (** The grid scrolled down, then a letter typed in the field: the first emoji shown is the first found, which Enter
+      picks. *)
+  picked = web.Signal("")
+  p = opened(picked)
+  tree = web.Semantics(p)
+  g = nodeRole("listbox", tree)
+  p = headless.Wheel(g.X + 20, g.Y + 20, -5, p)
+  scrolled = not ("grinning face" in options(p))
+  p = headless.ClickOn("Search emoji", p)
+  p = headless.Type("c", p)
+  first = options(p)[1]
+  p = headless.Press("enter", p)
+  name = list.FindFirst(r -> r.Emoji == web.Get(picked), web.Get(web.Emojis("en")))
+  ok = scrolled and value.IsSome(name) and name.Name == first
+  if not ok
+    io.Print("scrolled $scrolled, first shown $first, picked $(web.Get(picked))")
   end
   ok
 end

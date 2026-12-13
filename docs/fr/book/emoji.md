@@ -64,13 +64,14 @@ dessinées : un panneau s'ouvre aussi vite avec tous les émojis qu'avec quelque
 ## La recherche
 
 Elle trouve par les noms et les mots-clés de la langue `lang`, sans tenir compte des majuscules ni des accents : en
-français, `coeur` et `COEUR` trouvent le *cœur rouge* et ses proches. Les noms qui commencent par ce qui a été tapé
-viennent d'abord, puis ceux où un mot commence ainsi, puis les mots-clés ; à égalité, l'émoji qu'Unicode a depuis le
-plus longtemps, dans l'ordre d'Unicode. Plusieurs mots doivent tous être trouvés.
+français, `coeur` et `COEUR` trouvent le *cœur rouge* et ses proches. Les émojis dont le nom a un mot qui commence par ce qui a été tapé
+viennent d'abord, puis ceux trouvés par leurs mots-clés ; à égalité, le plus utilisé (selon le classement de fréquence
+des émojis d'Unicode : ❤️ en premier pour `coeur` ou `heart`), puis celui qu'Unicode a depuis le plus longtemps, dans
+l'ordre d'Unicode. Taper un nouveau texte ramène la grille à son début. Plusieurs mots doivent tous être trouvés.
 
 ## Emojis
 
-`web.Emojis(lang = "en")` est la liste que lit le panneau, un signal de `{Emoji, Name, Words, Group}` (`Group` : l'un
+`web.Emojis(lang = "en")` est la liste que lit le panneau, un signal de `{Emoji, Name, Words, Group}` (`Words` sont les mots-clés que le nom ne dit pas déjà : ceux de ❤️ sont `amour` et `sentiment`, sans `cœur` ; `Group` : l'un
 de `"smileys"`, `"people"`, `"nature"`, `"food"`, `"travel"`, `"activities"`, `"objects"`, `"symbols"`, `"flags"`),
 dans l'ordre d'Unicode, sans les teintes de peau. Elle vaut `[]` tant que le fichier de sa langue n'est pas arrivé ;
 le premier appel le demande. Une page s'en sert pour proposer des émojis pendant qu'on tape `:coeur`, par exemple.
@@ -100,9 +101,51 @@ un tiers de cela sur le réseau une fois compressés). Une page qui n'en demande
 ## La licence des données
 
 Les émojis, leurs noms et leurs mots-clés viennent d'[emojibase-data](https://github.com/milesj/emojibase) 18.0.0
-(MIT, © Miles Johnson), dont les noms et mots-clés sont ceux d'[Unicode CLDR](https://cldr.unicode.org) (licence
-Unicode v3). `tools/emoji.sh` refait les deux fichiers depuis ce paquet, pris avec `npm pack` à une version fixée et
+(MIT, © Miles Johnson), dont les noms et mots-clés sont ceux d'[Unicode CLDR](https://cldr.unicode.org), sous la
+Unicode License v3, dont voici la notice (en anglais, seul texte qui fait foi) ; la notice MIT d'emojibase-data est en tête de chaque fichier. `tools/emoji.sh` refait les deux fichiers depuis ce paquet, pris avec `npm pack` à une version fixée et
 vérifié contre sa somme : il garde les neuf groupes, retire les teintes de peau, les composants et les émojis
 postérieurs à Emoji 15.1 (une police de système qui ne connaît pas un plus récent dessine un carré), et écrit la
 notice MIT en tête de chaque fichier. Pour prendre une autre version, changez la version et la somme dans le script et
 lancez-le.
+
+```text
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+```
