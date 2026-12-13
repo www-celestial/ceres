@@ -1,0 +1,136 @@
+(* The clusters of a text, what a person sees as one letter, for web.TextArea's caret: Cesia counts the letters of a text
+   as code points, and an emoji or an accented letter can be several. ❤️ is U+2764 and U+FE0F, 👍🏽 a hand and a skin
+   tone, 👨‍👩‍👧 three faces joined by two U+200D, 🇫🇷 two regional indicators, é an e and U+0301 (as NFD writes it). A
+   cluster here is a subset of Unicode's extended grapheme cluster (UAX #29, unicode.org/reports/tr29), enough for emoji
+   and accents: a code point, then any number of variation selectors (U+FE00–U+FE0F), skin tones (U+1F3FB–U+1F3FF),
+   the keycap (U+20E3), combining marks (U+0300–U+036F, U+1AB0–U+1AFF, U+1DC0–U+1DFF, U+20D0–U+20FF, U+FE20–U+FE2F),
+   tags (U+E0020–U+E007F), and a ZWJ (U+200D) with the code point after it; two regional indicators (U+1F1E6–U+1F1FF)
+   in a row are one, a flag, counted in pairs from the start of their run; CR LF is one, and a line break joins no
+   other (UAX #29's GB3 to GB5). The rest of UAX #29 is not there: Hangul jamo, Indic conjuncts and spacing marks are
+   each a cluster of their own code point. A place in a text is the number of letters before it, from 0; the
+   functions look at the code points near the place they are given, and further only for a cluster or a run of flags
+   longer than that. *)
+use std/list
+use std/math
+use std/text
+use std/value
+
+clusterNear = 16   (* The letters looked at on each side of a place, at first; twice as many each time it isn't enough. *)
+
+(* The code points that join the one before them: combining marks (the keycap U+20E3 among them), the ZWJ, variation
+   selectors, half marks, skin tones, tags. *)
+joiners = [[0x300, 0x36F], [0x1AB0, 0x1AFF], [0x1DC0, 0x1DFF], [0x200D, 0x200D], [0x20D0, 0x20FF], [0xFE00, 0xFE0F], [0xFE20, 0xFE2F],
+  [0x1F3FB, 0x1F3FF], [0xE0020, 0xE007F]]
+
+defn joining(cp)
+  (** Does the code point cp join the one before it in a cluster? *)
+  if cp < 0x300
+    return false
+  end
+  for r in joiners
+    if cp >= r[1] and cp <= r[2]
+      return true
+    end
+  end
+  false
+end
+
+regional(cp) = cp >= 0x1F1E6 and cp <= 0x1F1FF   (* Is cp a regional indicator, half of a flag? *)
+
+defn codesAround(s, k, m, w)
+  (** The code points of the text s, of m letters, from w letters before the place k to w letters after it: {Lo, Cps},
+      Lo the letters before the first. *)
+  lo = list.Max(0, k - w)
+  hi = list.Min(m, k + w)
+  {Lo: lo, Cps: if hi > lo [text.Code(c) for c in text.Chars(text.Slice(lo + 1, hi, s))] else [] end}
+end
+
+defn clusterCut(near, k, m)
+  (** Does a cluster end at the place k of a text of m letters, whose code points near k are near (codesAround)? missing
+      when it takes letters that near doesn't have. *)
+  if k <= 0 or k >= m
+    return true
+  end
+  if k <= near.Lo or k >= near.Lo + value.Len(near.Cps)
+    return missing
+  end
+  a = near.Cps[k - near.Lo]
+  b = near.Cps[k - near.Lo + 1]
+  if a == 13 and b == 10
+    return false
+  end
+  if a == 10 or a == 13 or b == 10 or b == 13
+    return true
+  end
+  if a == 0x200D or joining(b)
+    return false
+  end
+  if not (regional(a) and regional(b))
+    return true
+  end
+  (* two regional indicators: a flag ends after the second of each pair, counted from the start of their run *)
+  j = k - 1
+  while j > near.Lo and regional(near.Cps[j - near.Lo])
+    j -= 1
+  end
+  if j == near.Lo and j > 0
+    return missing
+  end
+  math.Mod(k - j, 2) == 0
+end
+
+defn clusterEdge(s, k, step)
+  (** The place of the text s where a cluster ends, from the place k: k itself when one ends there and step is 0, the
+      first after k for 1, the first before k for -1. *)
+  m = value.Len(s)
+  w = clusterNear
+  while true
+    near = codesAround(s, k, m, w)
+    j = k + step
+    cut = clusterCut(near, j, m)
+    while value.IsBool(cut) and not cut and step != 0
+      j += step
+      cut = clusterCut(near, j, m)
+    end
+    if value.IsSome(cut) or w >= m
+      (* near holds the whole text once w reaches m: it always knows by then *)
+      return if step == 0 (value.IsMissing(cut) or cut) else j end
+    end
+    w *= 2
+  end
+end
+
+clusterEnd(s, k) = if k >= value.Len(s) value.Len(s) else clusterEdge(s, k, 1) end   (* Where Right and Delete go from the place k of s. *)
+clusterStart(s, k) = if k <= 0 0 else clusterEdge(s, k, -1) end   (* Where Left and Backspace go from the place k of s. *)
+
+defn wholeCut(s, k)
+  (** Where a word s too long for its line breaks, k of its letters fitting there: at k, or at the last end of a cluster
+      before it, or after its first cluster when not even that fits. *)
+  if clusterEdge(s, k, 0)
+    return k
+  end
+  start = clusterStart(s, k)
+  if start > 0 start else clusterEnd(s, k) end
+end
+
+defn wholeAt(s, k)
+  (** The place k of the text s, within it, at the end of the cluster it is in: k itself when it is between two. *)
+  c = list.Max(0, list.Min(value.Len(s), k))
+  if clusterEdge(s, c, 0) c else clusterEnd(s, c) end
+end
+
+defn wholeSpan(s, a, c)
+  (** A selection of the text s from a to c, the caret, each end within the text and out of the cluster it is in: a
+      caret alone at the end of its cluster; the lower end of a selection at the start of its cluster and the higher at
+      the end of its own, so that it holds whole clusters: [a, c]. *)
+  if a == c
+    k = wholeAt(s, c)
+    return [k, k]
+  end
+  m = value.Len(s)
+  lo = list.Max(0, list.Min(m, list.Min(a, c)))
+  hi = list.Max(0, list.Min(m, list.Max(a, c)))
+  lo = if clusterEdge(s, lo, 0) lo else clusterStart(s, lo) end
+  hi = wholeAt(s, hi)
+  if a < c [lo, hi] else [hi, lo] end
+end

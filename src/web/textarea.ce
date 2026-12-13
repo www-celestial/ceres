@@ -1,7 +1,8 @@
 (* web.TextArea: a field of many lines, a widget of the kit of plus.ce. Its text breaks between words at its width (a
    word too long for a line breaks between letters), scrolls inside its rows, and is edited as a field of a desktop's:
-   the caret and the selection move by letters, words (Ctrl), lines, pages and to the ends, Shift extends the
-   selection, a double click selects a word and a triple click a line, Ctrl+A all; Ctrl+Z undoes (typing in a row is
+   the caret and the selection move by letters as one sees them (an emoji or an accented letter of several code points
+   is one, clusters.ce), words (Ctrl), lines, pages and to the ends, Shift extends the selection, a double click
+   selects a word and a triple click a line, Ctrl+A all; Ctrl+Z undoes (typing in a row is
    undone at once) and Ctrl+Y or Ctrl+Shift+Z does again. In a browser a real <textarea> under the canvas holds the
    text and the selection: there the browser types, an IME composes, a screen reader reads, and copy, cut and paste
    work as everywhere. That is how VS Code's editor, Monaco, edits over its own drawing (MIT, github.com/microsoft/vscode,
@@ -114,6 +115,9 @@ defn carried(ed, s)
     e.C = mapped(e.C, p, n - q, m - q, m)
     e.A = mapped(e.A, p, n - q, m - q, m)
   end
+  whole = wholeSpan(s, e.A, e.C)
+  e.A = whole[1]
+  e.C = whole[2]
   e
 end
 
@@ -142,9 +146,9 @@ defn caught(ed, s, n)
     e.Redo = []
     e.Last = ""
   end
-  m = value.Len(s)
-  e.A = list.Max(0, list.Min(m, to[1]))
-  e.C = list.Max(0, list.Min(m, to[2]))
+  whole = wholeSpan(s, to[1], to[2])
+  e.A = whole[1]
+  e.C = whole[2]
   e.Goal = missing
   e
 end
@@ -158,7 +162,8 @@ caughtUp(id, ui) = withEdit(id, caught(editOf(id, ui), textOfArea(ui.Boxes[id].N
 
 defn paraLines(p, start, maxW, size, ui)
   (** The lines of a paragraph p whose first letter is the start-th of the text (from 0), broken between words to fit
-      in maxW: [{S, T}], S the first letter of each. A break between words takes the space there. *)
+      in maxW: [{S, T}], S the first letter of each. A break between words takes the space there; a word too long for
+      a line breaks between its clusters (clusters.ce), never inside an emoji. *)
   if widthOf(p, size, "body", ui) <= maxW
     return [{S: start, T: p}]
   end
@@ -187,6 +192,10 @@ defn paraLines(p, start, maxW, size, ui)
         else
           hi = mid - 1
         end
+      end
+      lo = wholeCut(line, lo)
+      if lo >= value.Len(line)
+        break   (* one emoji wider than the line: on a line of its own *)
       end
       out = list.Append({S: s, T: head(line, lo)}, out)
       s += lo
@@ -263,7 +272,7 @@ end
 defn runParaLines(pr, start, maxW, size, u)
   (** The lines of a paragraph given in the runs pr, its first letter the start-th of the text (from 0), as paraLines
       breaks a plain one: [{S, T, P}]. Its words are measured once each, in their faces (runWords); a break between
-      words takes the space there, and a word too long for a line breaks between letters, as many as fit. A line is
+      words takes the space there, and a word too long for a line breaks between clusters, as many as fit. A line is
       made of bits, [run, text], the pieces of its words and the spaces between them. *)
   if value.IsEmpty(pr)
     return [{S: start, T: "", P: []}]
@@ -293,7 +302,11 @@ defn runParaLines(pr, start, maxW, size, u)
     end
     while used > maxW and list.Sum([value.Len(b[2]) for b in bits]) > 1
       (* a word longer than the line, alone on it: as many of its letters as fit, in their faces *)
-      k = fitting(bits, maxW, pr, size, u)
+      word = text.Join("", [b[2] for b in bits])
+      k = wholeCut(word, fitting(bits, maxW, pr, size, u))
+      if k >= value.Len(word)
+        break   (* one emoji wider than the line: on a line of its own *)
+      end
       cut = cutBits(bits, k)
       out = list.Append(areaLine(s, cut[1], pr, size, u), out)
       s += k
@@ -398,6 +411,22 @@ defn offsetAt(line, x, size, ui)
     end
   end
   if lo < m and x - xIn(line, lo, size, ui) > xIn(line, lo + 1, size, ui) - x lo + 1 + line.S else lo + line.S end
+end
+
+defn caretNear(line, x, s, size, ui)
+  (** The place of a text area's text s nearest x pixels into one of its lines, never inside a cluster (clusters.ce):
+      offsetAt's letter, or the nearer end of the cluster it is in, its end on a tie; the end on the line when the
+      cluster goes on over another line. A click and Up and Down put the caret there. *)
+  k = offsetAt(line, x, size, ui)
+  if clusterEdge(s, k, 0)
+    return k
+  end
+  a = clusterStart(s, k)
+  b = clusterEnd(s, k)
+  if a < line.S or b > line.S + value.Len(line.T)
+    return if a < line.S b else a end
+  end
+  if x - xIn(line, a - line.S, size, ui) < xIn(line, b - line.S, size, ui) - x a else b end
 end
 
 defn layTextArea(id, maxW, ui)
@@ -716,10 +745,10 @@ defn areaKey(e, ui)
     Set(n.Value, again.T)
     return touch(id, withEdit(id, ed, ui))
   else if k == "left"
-    to = if hi > lo and not shift lo else if ctrl wordLeft(s, c) else list.Max(0, c - 1) end
+    to = if hi > lo and not shift lo else if ctrl wordLeft(s, c) else clusterStart(s, c) end
     return caretMoved(id, to, shift, ui)
   else if k == "right"
-    to = if hi > lo and not shift hi else if ctrl wordRight(s, c) else list.Min(m, c + 1) end
+    to = if hi > lo and not shift hi else if ctrl wordRight(s, c) else clusterEnd(s, c) end
     return caretMoved(id, to, shift, ui)
   else if k == "up" or k == "down" or k == "pageup" or k == "pagedown"
     i = lineAt(lines, c)
@@ -728,14 +757,14 @@ defn areaKey(e, ui)
     page = list.Max(1, math.Div(c0.View, c0.Line) - 1)
     step = if k == "up" (-1) else if k == "down" 1 else if k == "pageup" (-page) else page end
     j = i + step
-    to = if j < 1 0 else if j > value.Len(lines) m else offsetAt(lines[j], goal, size, ui) end
+    to = if j < 1 0 else if j > value.Len(lines) m else caretNear(lines[j], goal, s, size, ui) end
     return caretMoved(id, to, shift, ui, goal = goal)
   else if k == "home" or k == "end"
     if ctrl
       return caretMoved(id, if k == "home" 0 else m end, shift, ui)
     end
     l = lines[lineAt(lines, c)]
-    return caretMoved(id, if k == "home" l.S else l.S + value.Len(l.T) end, shift, ui)
+    return caretMoved(id, wholeAt(s, if k == "home" l.S else l.S + value.Len(l.T) end), shift, ui)
   end
   if n.ReadOnly
     return ui
@@ -747,10 +776,10 @@ defn areaKey(e, ui)
       return changed(id, "$(head(s, lo))$(tail(s, hi + 1))", lo, lo, "cut", ui)
     end
     if k == "backspace" and c > 0
-      from = if ctrl wordLeft(s, c) else c - 1 end
+      from = if ctrl wordLeft(s, c) else clusterStart(s, c) end
       return changed(id, "$(head(s, from))$(tail(s, c + 1))", from, from, "back", ui)
     else if k == "delete" and c < m
-      to = if ctrl wordRight(s, c) else c + 1 end
+      to = if ctrl wordRight(s, c) else clusterEnd(s, c) end
       return changed(id, "$(head(s, c))$(tail(s, to + 1))", c, c, "delete", ui)
     end
   end
@@ -763,7 +792,8 @@ defn textFrom(m, ui)
   (** What the browser's <textarea> did: ["edit", id, text, start, end, before], its whole text and selection after
       the browser typed, an IME wrote or a paste landed, and the text it held before. When the page changed its text
       meanwhile (emptied once sent, a mention put in), the <textarea> wasn't told yet: only what was typed there, the
-      difference between before and text, goes in, at the caret, over the selection. *)
+      difference between before and text, goes in, at the caret, over the selection. A selection that the browser
+      puts inside a cluster (clusters.ce: a screen reader or a phone's handles may) is taken out of it. *)
   id = boxOfNode(m[2])[1]
   if m[1] != "edit" or off(ui.Boxes[id].Node) or ui.Boxes[id].Node.ReadOnly
     return ui
@@ -777,7 +807,8 @@ defn textFrom(m, ui)
   if value.IsSome(before) and before != textOfArea(n)
     return replaced(id, typedIn(before, s), "type", ui)
   end
-  changed(id, s, m[5], m[4], "type", ui)
+  whole = wholeSpan(s, m[4], m[5])
+  changed(id, s, whole[2], whole[1], "type", ui)
 end
 
 defn typedIn(before, after)
@@ -800,10 +831,10 @@ end
 (* ---- The mouse *)
 
 defn caretUnder(id, x, y, ui)
-  (** The letter of the text area id nearest x, y in its box. *)
+  (** The place of the text area id nearest x, y in its box, between two clusters. *)
   c = ui.Boxes[id].Cache
   i = list.Max(1, list.Min(value.Len(c.Lines), math.Div(y - padY + c.Top, c.Line) + 1))
-  offsetAt(c.Lines[i], x - padX, c.Size, ui)
+  caretNear(c.Lines[i], x - padX, c.Value, c.Size, ui)
 end
 
 defn textDown(h, e, ui)

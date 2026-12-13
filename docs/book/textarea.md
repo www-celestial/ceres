@@ -64,6 +64,10 @@ The field was one line high, and is two now.
 
 The mouse places the caret, drags a selection, chooses a word with a double click and a line with three.
 
+A letter is what one sees as one: an emoji of several code points (❤️, 👍🏽, 👨‍👩‍👧, a flag) or a letter with its combining
+accents is crossed, selected and deleted whole, and neither a click, nor the page's `selection`, nor a line too narrow
+for a long run of emoji ever puts the caret inside it.
+
 ## Keys for the page
 
 `keys` gives keys to the page, for a field that sends what it holds, as a message's: a dictionary of keys named as a

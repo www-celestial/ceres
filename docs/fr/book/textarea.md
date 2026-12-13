@@ -64,6 +64,10 @@ Le champ avait une ligne de haut, il en a deux.
 
 La souris place le curseur, tire une sélection, choisit un mot d'un double clic et une ligne d'un triple.
 
+Une lettre est ce qu'on voit comme une : un émoji de plusieurs points de code (❤️, 👍🏽, 👨‍👩‍👧, un drapeau) ou une lettre avec
+ses accents combinants se traverse, se sélectionne et s'efface d'un bloc, et ni un clic, ni la `selection` de la page,
+ni une ligne trop étroite pour une longue suite d'émojis ne mettent jamais le curseur au milieu.
+
 ## Des touches pour la page
 
 `keys` donne des touches à la page, pour un champ qui envoie ce qu'il tient, comme celui d'un message : un dictionnaire

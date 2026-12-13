@@ -1,0 +1,42 @@
+(* The page of a text area whose caret goes through emoji and accents whole, to look at in a browser: a button puts its
+   text in the area, the caret at its start: a❤️b, ok👍🏽, a family, two flags, or an e with a combining accent; the line
+   under it says the area's selection and how many code points its text has. Under it, a formatting bar's icons (bold,
+   italic, strikethrough, quote, smile), whose buttons leave the area the focus, and a narrow area of ten 👍🏽 in a row,
+   longer than its line. Built by hand (cesia build --target wasm tests/web/whole.ce) and served beside the pages of
+   tests/web. *)
+use std/text
+use std/value
+use src/browser
+use src/web
+
+points(xs) = text.Join("", [text.Char(x) for x in xs])   (* The text of these code points. *)
+
+thumb = points([0x1F44D, 0x1F3FD])
+
+samples = [["Heart", "a$(points([0x2764, 0xFE0F]))b"], ["Tone", "ok$thumb"], ["Family", "a$(points([0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467]))b"],
+  ["Flags", points([0x1F1EB, 0x1F1F7, 0x1F1E9, 0x1F1EA])], ["Accent", "e$(text.Char(0x301))x"]]
+
+defn putting(v, sel, asked, s)
+  (** A button's function that puts s in the area, the caret at its start, and gives it the focus. *)
+  defn ()
+    web.Set(v, s)
+    web.Set(sel, [0, 0])
+    web.Set(asked, web.Get(asked) + 1)
+  end
+end
+
+defn page(p)
+  v = web.Signal("")
+  sel = web.Signal([0, 0])
+  asked = web.Signal(0)
+  pressed = web.Signal("none")
+  narrow = web.Signal(text.Join("", [thumb for k in 1..10]))
+  bar = [web.IconButton(x, x, () -> web.Set(pressed, x), keepFocus = true) for x in ["bold", "italic", "strikethrough", "text-quote", "smile"]]
+  web.Stack([web.Row([web.Button(x[1], putting(v, sel, asked, x[2]), keepFocus = true) for x in samples], gap = 8),
+    web.TextArea(v, label = "Message", rows = 2, focus = asked, selection = sel),
+    web.Text(() -> "Selection $(value.Text(web.Get(sel))) of $(value.Len(web.Get(v))) code points, pressed $(web.Get(pressed))"),
+    web.Row(bar, gap = 4),
+    web.TextArea(narrow, label = "Narrow", rows = 3, width = 140)], gap = 8, pad = 8)
+end
+
+browser.Run(web.App([web.Route("/", page)], title = "Whole — Ceres", theme = web.System()))

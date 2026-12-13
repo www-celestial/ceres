@@ -686,6 +686,207 @@ defn isCtrlIGivenToKeys()
   value.Equal(web.Get(told), ["x"]) and web.Get(v) == "x"
 end
 
+(* ---- Emoji and accents kept whole. A cluster is what a person sees as one letter, of one code point or several: ❤️
+   is U+2764 U+FE0F, 👍🏽 a hand and a skin tone, 👨‍👩‍👧 three faces joined by two U+200D, 🇫🇷 two regional indicators, é an e
+   and U+0301. The caret never stops inside one. *)
+
+points(xs) = text.Join("", [text.Char(x) for x in xs])   (* The text of these code points. *)
+
+heart = points([0x2764, 0xFE0F])
+thumb = points([0x1F44D, 0x1F3FD])
+family = points([0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467])
+fr = points([0x1F1EB, 0x1F1F7])   (* the flag of France, two regional indicators *)
+acute = text.Char(0x301)   (* a combining acute accent *)
+
+defn emojiArea(s)
+  (** A page of a text area of the text s, its selection signal, the area in focus: [page, text, selection]. *)
+  v = web.Signal(s)
+  sel = web.Signal([0, 0])
+  [opened(web.TextArea(v, label = "Message", rows = 3, selection = sel)), v, sel]
+end
+
+defn checked(got, wanted)
+  (** Is got wanted? It prints got when it isn't. *)
+  if not value.Equal(got, wanted)
+    io.Print(got)
+  end
+  value.Equal(got, wanted)
+end
+
+defn isHeartKeptWhole()
+  (** a, ❤️ and b typed: Left puts the caret before b, once more before the heart, never between its two code points;
+      X typed there goes before it. *)
+  v = web.Signal("")
+  sel = web.Signal([0, 0])
+  p = opened(web.TextArea(v, label = "Message", rows = 3, selection = sel))
+  p = headless.Type("a", p)
+  p = headless.Type(heart, p)
+  p = headless.Type("b", p)
+  p = headless.Press("left", p)
+  one = web.Get(sel)
+  p = headless.Press("left", p)
+  two = web.Get(sel)
+  p = headless.Type("X", p)
+  checked([one, two, web.Get(v)], [[3, 3], [1, 1], "aX$(heart)b"])
+end
+
+defn isSkinToneDeletedWhole()
+  (** Backspace after 👍🏽 deletes the hand and its skin tone together. *)
+  got = emojiArea("ok$thumb")
+  p = headless.Press("end", got[1])
+  p = headless.Press("backspace", p)
+  checked(web.Get(got[2]), "ok")
+end
+
+defn isFamilyCrossedInOneStep()
+  (** Right crosses a family of five code points in one step; Shift+Left then selects it exactly, and Y typed over it
+      replaces it whole. *)
+  got = emojiArea("a$(family)b")
+  p = headless.Press("home", got[1])
+  p = headless.Press("right", headless.Press("right", p))
+  after = web.Get(got[3])
+  p = headless.Press("left", p, shift = true)
+  selected = web.Get(got[3])
+  p = headless.Type("Y", p)
+  checked([after, selected, web.Get(got[2])], [[6, 6], [6, 1], "aYb"])
+end
+
+defn isFlagPairKept()
+  (** Two flags, four regional indicators: Backspace deletes the last flag whole, then the first. *)
+  got = emojiArea("$fr$(points([0x1F1E9, 0x1F1EA]))")
+  p = headless.Press("end", got[1])
+  p = headless.Press("backspace", p)
+  one = web.Get(got[2])
+  p = headless.Press("backspace", p)
+  checked([one, web.Get(got[2])], [fr, ""])
+end
+
+defn isClickInsideAClusterSnapping()
+  (** The page puts the caret between the two code points of the heart: the caret goes after it, and Z typed there
+      after it too. *)
+  got = emojiArea("a$(heart)b")
+  web.Set(got[3], [2, 2])
+  p = web.Update(got[1])
+  p = headless.Type("Z", p)
+  checked([web.Get(got[2]), web.Get(got[3])], ["a$(heart)Zb", [4, 4]])
+end
+
+defn isAccentCombiningKept()
+  (** An e and a combining acute accent are one letter: Right from the start goes after both. *)
+  got = emojiArea("e$(acute)x")
+  p = headless.Press("home", got[1])
+  p = headless.Press("right", p)
+  after = web.Get(got[3])
+  p = headless.Type("Z", p)
+  checked([after, web.Get(got[2])], [[2, 2], "e$(acute)Zx"])
+end
+
+defn isDeleteTakingTheWholeEmoji()
+  (** Delete before the heart deletes it whole. *)
+  got = emojiArea("a$(heart)b")
+  p = headless.Press("home", got[1])
+  p = headless.Press("right", p)
+  p = headless.Press("delete", p)
+  checked(web.Get(got[2]), "ab")
+end
+
+defn pressedAt(s, x)
+  (** The text of an area of the text s once pressed x pixels into its first line, then Z typed. The headless back-end
+      measures each code point 7 pixels wide: the heart of a❤️b, two code points, spans 7 to 21. *)
+  got = emojiArea(s)
+  n = areaNode(web.Semantics(got[1]))
+  p = headless.Click(n.X + 8 + x, n.Y + 12, got[1])
+  p = headless.Type("Z", p)
+  web.Get(got[2])
+end
+
+defn isPressInsideAnEmojiSnapping()
+  (** A press inside the heart puts the caret at its nearer end, before it or after it, never between its code
+      points. *)
+  checked([pressedAt("a$(heart)b", 12), pressedAt("a$(heart)b", 16)], ["aZ$(heart)b", "a$(heart)Zb"])
+end
+
+defn isBrowserSelectionSnapped()
+  (** The browser's <textarea> tells a caret inside the heart (a screen reader or a phone's handles put it there): the
+      area keeps it after the heart. *)
+  got = emojiArea("a$(heart)b")
+  id = areaNode(web.Semantics(got[1])).Id
+  p = headless.Tell(["edit", id, "a$(heart)b", 2, 2, "a$(heart)b"], got[1])
+  p = headless.Type("Z", p)
+  checked(web.Get(got[2]), "a$(heart)Zb")
+end
+
+defn isUpAndDownLandingBesideAnEmoji()
+  (** Down from the end of a line lands at the nearer end of the family under it: before it from "ab", after it from
+      "abcd". *)
+  wanted = ["ab\nZ$(family)x", "abcd\n$(family)Zx"]
+  got = []
+  for first in ["ab", "abcd"]
+    one = emojiArea("$first\n$(family)x")
+    p = headless.Press("home", one[1], ctrl = true)
+    p = headless.Press("end", p)
+    p = headless.Press("down", p)
+    p = headless.Type("Z", p)
+    got = list.Append(web.Get(one[2]), got)
+  end
+  checked(got, wanted)
+end
+
+defn isCaretCarriedOutOfAnEmoji()
+  (** The page turns the x after a hand into a skin tone, the caret before it: the caret goes after the hand and its
+      tone, now one emoji. *)
+  got = emojiArea("a$(text.Char(0x1F44D))xb")
+  p = headless.Press("home", got[1])
+  p = headless.Press("right", headless.Press("right", p))
+  web.Set(got[2], "a$(thumb)b")
+  p = web.Update(p)
+  p = headless.Type("Z", p)
+  checked(web.Get(got[2]), "a$(thumb)Zb")
+end
+
+defn isPageRangeWidenedToWholeEmoji()
+  (** A selection that the page sets over half the heart takes it whole: Y typed replaces the heart. *)
+  got = emojiArea("a$(heart)b")
+  web.Set(got[3], [1, 2])
+  p = web.Update(got[1])
+  p = headless.Type("Y", p)
+  checked(web.Get(got[2]), "aYb")
+end
+
+defn isLongClusterKeptWhole()
+  (** Clusters longer than what the area looks at first: an e with twenty accents is crossed in one step, and in a run
+      of twelve flags Backspace deletes one flag. *)
+  marks = text.Join("", [acute for k in 1..20])
+  flags = text.Join("", [fr for k in 1..12])
+  one = emojiArea("e$(marks)x")
+  p = headless.Press("home", one[1])
+  p = headless.Press("right", p)
+  crossed = web.Get(one[3])
+  two = emojiArea("x$flags")
+  q = headless.Press("end", two[1])
+  q = headless.Press("backspace", q)
+  q = headless.Press("left", q)
+  checked([crossed, value.Len(web.Get(two[2])), web.Get(two[3])], [[21, 21], 23, [21, 21]])
+end
+
+defn wrappedHome(runs)
+  (** The text of a narrow area of four 👍🏽 in a row, too long for its line of 35 pixels (five code points), drawn plain
+      or in runs, once Z is typed at the start of its second line. *)
+  v = web.Signal(text.Join("", [thumb for k in 1..4]))
+  p = opened(web.TextArea(v, label = "Message", rows = 3, width = 59, runs = runs))
+  p = headless.Press("end", p, ctrl = true)
+  p = headless.Press("home", p)
+  p = headless.Type("Z", p)
+  web.Get(v)
+end
+
+defn isLongEmojiWordBrokenBetweenClusters()
+  (** A word of emoji too long for its line breaks between two of them, never inside one: its second line starts with
+      a whole 👍🏽, plain or in runs. *)
+  wanted = "$thumb$(thumb)Z$thumb$thumb"
+  checked([wrappedHome(missing), wrappedHome(s -> [s])], [wanted, wanted])
+end
+
 defn isFormattingBarDrawn()
   (** The icons of a formatting bar are in web.Icons: a bar of them over the area, each button leaving it the focus,
       draws an icon for each. *)
