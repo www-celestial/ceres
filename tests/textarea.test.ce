@@ -900,3 +900,50 @@ defn isFormattingBarDrawn()
   known = list.All([value.IsNumber(web.Icons[x]) for x in names])
   known and value.Len(icons) == 5 and text.Contains("textarea \"Message\" = \"a\" focused", headless.Tree(p))
 end
+
+(* The keycaps #️⃣ and *️⃣, which the emoji picker offers: a sign that is no letter of a word, then U+FE0F and U+20E3,
+   which are. A move by words never stops inside one. *)
+star = points([0x2A, 0xFE0F, 0x20E3])
+hash = points([0x23, 0xFE0F, 0x20E3])
+
+defn isCtrlBackspaceTakingAKeycapWhole()
+  (** Ctrl+Backspace at the end of "a *️⃣" deletes the keycap whole, no lone * left. *)
+  got = emojiArea("a $star")
+  p = headless.Press("end", got[1])
+  p = headless.Press("backspace", p, ctrl = true)
+  checked([text.Code(x) for x in text.Chars(web.Get(got[2]))], [97, 32])
+end
+
+defn isCtrlLeftStoppingBeforeAKeycap()
+  (** Ctrl+Left from the end of "a *️⃣" goes before the keycap: X typed there goes before it. *)
+  got = emojiArea("a $star")
+  p = headless.Press("end", got[1])
+  p = headless.Press("left", p, ctrl = true)
+  p = headless.Type("X", p)
+  checked(web.Get(got[2]), "a X$star")
+end
+
+defn isCtrlRightCrossingAKeycap()
+  (** Ctrl+Right from the start of "*️⃣ b" goes after the keycap, and Ctrl+Delete before it deletes it whole. *)
+  got = emojiArea("$star b")
+  p = headless.Press("home", got[1])
+  p = headless.Press("right", p, ctrl = true)
+  p = headless.Type("X", p)
+  one = web.Get(got[2])
+  two = emojiArea("a $star")
+  q = headless.Press("home", two[1])
+  q = headless.Press("right", q, ctrl = true)
+  q = headless.Press("delete", q, ctrl = true)
+  checked([one, web.Get(two[2])], ["$(star)X b", "a"])
+end
+
+defn isDoubleClickBesideAKeycapSelectingItWhole()
+  (** A double click just right of the keycap of "a #️⃣" selects the whole keycap: Y typed replaces it. The headless
+      back-end measures each code point 7 pixels wide: the keycap, three of them, spans 14 to 35. *)
+  got = emojiArea("a $hash")
+  n = areaNode(web.Semantics(got[1]))
+  p = headless.Click(n.X + 8 + 34, n.Y + 12, got[1])
+  p = headless.Click(n.X + 8 + 34, n.Y + 12, p)
+  p = headless.Type("Y", p)
+  checked(web.Get(got[2]), "a Y")
+end

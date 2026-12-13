@@ -74,11 +74,11 @@
   were off by one for each between the page and the `<textarea>` (Cesia counts letters as code points, the browser
   as UTF-16 units); both ways now convert. The whole-tree mirror of a page of a text area drawn in runs keeps its flag.
 - Fixed: a `web.TextArea` moves its caret, selects and deletes an emoji or an accented letter of several code points
-  whole (❤️, 👍🏽, 👨‍👩‍👧, 🇫🇷, an e and its combining accent): Left, Right, Backspace, Delete, Up, Down, Home, End, a click,
-  a drag, a selection that the page or the browser sets, and a text that the page changes never leave the caret inside
-  one, and a word too long for its line breaks between them. What is one letter is a subset of Unicode's grapheme
-  clusters (UAX #29), enough for emoji and accents. A text without them is as before. In the TextArea chapter, in
-  English and French.
+  whole (❤️, 👍🏽, 👨‍👩‍👧, 🇫🇷, the keycaps #️⃣ and *️⃣, an e and its combining accent): Left, Right, Backspace, Delete,
+  by a letter or with Ctrl by a word, Up, Down, Home, End, a click, a double click, a drag, a selection that the page
+  or the browser sets, and a text that the page changes never leave the caret inside one, and a word too long for its
+  line breaks between them. What is one letter is a subset of Unicode's grapheme clusters (UAX #29), enough for emoji and
+  accents. A text without them is as before. In the TextArea chapter, in English and French.
 - `web.Act(name, args, p, andThen = r -> web.Go("/c/$(r.Id)", p))`: `andThen` is called once with the Ok value of the
   reply when it comes Ok, after the reply's signal holds it, also when the action waited for the page to be back with
   its app; it may set signals and go to another route. An Err never calls it, and stays in the signal. Without
