@@ -19,6 +19,14 @@ const FOCUS = { checkbox: 1, switch: 1, radio: 1, slider: 1, menuitem: 1, menuit
   grid: 1, gridcell: 1, row: 1, columnheader: 1, option: 1, listbox: 1, region: 1, group: 0 }
 const ACTS = { checkbox: 1, switch: 1, radio: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, option: 1, gridcell: 1, columnheader: 1 }
 const field = (e, name) => e[9] ? e[9][name] : undefined
+// Cesia counts the letters of a text as code points, the browser as UTF-16 units (an emoji is one and two): a place in a
+// text, from one count to the other.
+function units(s, n) { let i = 0; while (n > 0 && i < s.length) { i += s.codePointAt(i) > 0xFFFF ? 2 : 1; n-- } return i }
+function points(s, i) {
+  let n = 0
+  for (let j = 0; j < i && j < s.length; j++) { const c = s.charCodeAt(j); if (c >= 0xD800 && c <= 0xDBFF && j + 1 < s.length) j++; n++ }
+  return n
+}
 
 // The keys a text area sends to the page, as web/ceres.js names them; the others type in it.
 const KEYS = { Enter: 'enter', Escape: 'escape', Backspace: 'backspace', Tab: 'tab', Delete: 'delete', Home: 'home', End: 'end', PageUp: 'pageup',
@@ -66,7 +74,7 @@ function area(el, e, host) {
     el.style.whiteSpace = 'pre-wrap'
     el.spellcheck = true
     // with the text the page last gave it, or that went to the page: a page that changed it since sees what was typed
-    const sent = () => { tell('edit', el._id, el.value, el.selectionStart, el.selectionEnd, el._base); el._base = el.value }
+    const sent = () => { tell('edit', el._id, el.value, points(el.value, el.selectionStart), points(el.value, el.selectionEnd), el._base); el._base = el.value }
     el.addEventListener('input', ev => { if (!ev.isComposing) sent() })
     el.addEventListener('compositionend', sent)
     el.addEventListener('keydown', ev => {
@@ -105,7 +113,9 @@ function unselectable() {
 // A text area's element given the selection that the page last gave it.
 function selected(el) {
   const sel = el._sel
-  if (sel && (el.selectionStart !== sel[0] || el.selectionEnd !== sel[1])) el.setSelectionRange(sel[0], sel[1])
+  if (!sel) return
+  const a = units(el.value, sel[0]), b = units(el.value, sel[1])
+  if (el.selectionStart !== a || el.selectionEnd !== b) el.setSelectionRange(a, b)
 }
 
 // ---- Pictures: each a texture, drawn by op 10 of the draw list [10, x, y, w, h, n, radius, alpha] in the page's own
