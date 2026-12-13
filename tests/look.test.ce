@@ -216,3 +216,70 @@ defn isCaretKeptAcrossFonts()
   p = headless.Type("X", p)
   list.All([web.Get(v) == "helXlo", value.IsSome(before), value.IsSome(after) and after - before == 6])
 end
+
+(* ---- The controls of the page look: buttons, fields, key caps and links. *)
+
+alone(widget, theme) = headless.Open(web.App([web.Route("/", _ -> web.Stack([widget]))], theme = theme))   (* A page of one widget. *)
+
+defn drawn(widget, theme)
+  (** The draw lines of a page of one widget. *)
+  headless.Draw(alone(widget, theme))
+end
+
+defn linesOf(words, s)
+  (** The lines of the text s that hold words. *)
+  [l for l in text.Split("\n", s) if text.Contains(words, l)]
+end
+
+defn at(words, s)
+  (** The place of the first line of s that holds words, or 0 when none: its position among the lines. *)
+  ls = text.Split("\n", s)
+  got = [i for i in 1..value.Len(ls) if text.Contains(words, ls[i])]
+  if value.IsEmpty(got) 0 else got[1] end
+end
+
+defn isPageButtonRounded()
+  s = drawn(web.Button("Send", () -> missing, style = "primary"), web.PageDark)
+  list.All([value.IsSome(list.FindFirst(l -> text.StartsWith("rect 12,12 ", l) and text.Contains("x32 #14807b r8", l), text.Split("\n", s))),
+    text.Contains("\"Send\" 14 strong #ffffff", s)])
+end
+
+defn isPageSecondaryButtonEdged()
+  s = drawn(web.Button("Add", () -> missing), web.PageDark)
+  list.All([value.IsEmpty(linesOf("rect 12,12 ", s)), text.Contains(" #30363c r8", lineWith("frame ", s))])
+end
+
+defn isPageFieldFocusHalo()
+  v = web.Signal("")
+  p = alone(web.Input(v, label = "Name"), web.PageDark)
+  rest = headless.Draw(p)
+  focused = headless.Draw(headless.Press("tab", p))
+  halo = at("rect 9,9 ", focused)
+  fill = at("rect 12,12 ", focused)
+  edge = at("frame ", focused)
+  list.All([text.Contains("#16191d r8", lineWith("rect 12,12 ", focused)), text.Contains("#5dd0c6 r11 a56", lineWith("rect 9,9 ", focused)),
+    text.Contains("#14807b r8", lineWith("frame ", focused)), halo > 0, halo < fill, fill < edge,
+    text.Contains("#30363c r8", lineWith("frame ", rest)), value.IsEmpty(linesOf("rect 9,9 ", rest))])
+end
+
+defn isPageKeyCapInCode()
+  s = drawn(web.Button("Go to…", () -> missing, key = "C-k", style = "field"), web.PageDark)
+  list.All([text.Contains("\"Ctrl K\" 11 code #9aa2a9", s), text.Contains("x18 #30363c r4", s)])
+end
+
+defn isPageLinkInk()
+  p = alone(web.Link("Équipe ventes", "/c/1"), web.PageLight)
+  rest = headless.Draw(p)
+  over = headless.Draw(headless.Move(20, 18, p))
+  list.All([text.Contains("14 strong #15181c", lineWith("\"Équipe ventes\"", rest)), value.IsEmpty(linesOf("rect 12,", rest)),
+    text.Contains("x1 #0f6e6e", lineWith("rect 12,", over))])
+end
+
+defn isPageTextAreaFocusHalo()
+  v = web.Signal("")
+  p = alone(web.TextArea(v, label = "Message", rows = 2), web.PageDark)
+  rest = headless.Draw(p)
+  focused = headless.Draw(headless.Press("tab", p))
+  list.All([text.Contains("#30363c r8", lineWith("frame ", rest)), value.IsEmpty(linesOf("rect 9,9 ", rest)),
+    text.Contains("#14807b r8", lineWith("frame ", focused)), text.Contains("#5dd0c6 r11 a56", lineWith("rect 9,9 ", focused))])
+end

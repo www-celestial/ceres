@@ -444,6 +444,14 @@ defn keycap(x, y, k, t, u, on = missing)
   (** A key drawn as a key of the keyboard: its name in small letters on a tile 18 pixels high, at x, y, filled with
       on (a color) or edged in the text's color when on is missing: {Items, W}. *)
   s = keyName(k)
+  if paged(t)
+    (* the page look: its name in the code face at 11, in a frame of one pixel, no fill (white at a fifth on a primary button) *)
+    pw = widthOf(s, 11, "code", u) + 10
+    pk = t.Tokens
+    edge = if value.IsSome(on) {Kind: "frame", X: x, Y: y, W: pw, H: 18, Color: pk.InputLine, Radius: shape("RKey", t, 4), Alpha: 255}
+      else {Kind: "frame", X: x, Y: y, W: pw, H: 18, Color: t.ChosenInk, Radius: shape("RKey", t, 4), Alpha: 102} end
+    return {Items: [edge, words(x + 5, y + math.Div(18 - lineOf(11, u), 2), s, 11, if value.IsSome(on) pk.FgMuted else t.ChosenInk end, "code")], W: pw}
+  end
   size = t.Size - 2
   w = widthOf(s, size, "body", u) + 10
   h = 18 if t.Field >= 26 else 16
@@ -480,34 +488,40 @@ defn layKey(id, maxW, ui)
   hover = u.Hover == id
   down = u.Pressed == id
   pad = 10 if t.Field >= 28 else 8
+  page = paged(t)
+  r = shape("RControl", t, 4)
+  face = if page and style == "primary" "strong" else "body" end
   kc = if value.IsSome(n.Key) and not bare and style != "ghost" keycap(0, 0, n.Key, t, u, on = if style == "primary" missing else if style == "field" k.Dropdown else k.Header end) else missing end
   iw = if value.IsMissing(icon) 0 else ic + (6 if label != "" and not bare else 0) end
-  lw = if bare 0 else widthOf(label, t.Size, "body", u) end
+  lw = if bare 0 else widthOf(label, t.Size, face, u) end
   kw = if value.IsSome(kc) kc.W + 8 else 0 end
   w = if bare h else if style == "field" maxW else pad + iw + lw + kw + pad end
   back = if style == "primary" (k.PrimaryPress if down else k.PrimaryHover if hover else k.Primary)
     else if style == "ghost" or bare (k.GhostPress if down else k.GhostHover if hover else missing)
     else if style == "field" k.Input
     else if style == "danger" (k.Dropdown if down else k.GhostHover if hover else missing)
+    else if page (k.GhostPress if down else k.GhostHover if hover else missing)
     else (k.Header if down else k.Hover if hover else k.Dropdown) end
   ink = if style == "primary" k.SelectInk else if style == "field" k.FgMuted else if style == "danger" k.Err else if style == "ghost" or bare (k.FgStrong if hover else k.Icon) else k.FgStrong end
-  out = if value.IsMissing(back) [] else [rect(0, 0, w, h, back, 4)] end
+  out = if value.IsMissing(back) [] else [rect(0, 0, w, h, back, r)] end
   if style == "field"
-    out = list.Append(frame(0, 0, w, h, k.InputLineHover if hover else k.InputLine, 4), out)
+    out = list.Append(frame(0, 0, w, h, k.InputLineHover if hover else k.InputLine, r), out)
+  else if page and style == "secondary" and not bare
+    out = list.Append(frame(0, 0, w, h, k.InputLine, r), out)
   end
   x = if bare math.Div(h - ic, 2) else pad end
   if value.IsSome(icon)
     out = list.Append(iconItem(x, math.Div(h - ic, 2), icon, ic, ink if style == "primary" or style == "danger" or hover and style != "field" else k.Icon), out)
   end
   if not bare
-    out = list.Append(words(x + iw, math.Div(h - lineOf(t.Size, u), 2), label, t.Size, ink), out)
+    out = list.Append(words(x + iw, math.Div(h - lineOf(t.Size, u), 2), label, t.Size, ink, face), out)
   end
   if value.IsSome(kc)
     kx = if style == "field" w - pad - kc.W + 4 else x + iw + lw + 8 end
     out = list.Concat(out, [moved1(one, kx, math.Div(h - (18 if t.Field >= 26 else 16), 2)) for one in kc.Items])
   end
   if u.Focus == id and u.Ring
-    out = list.Concat(out, ringItems(w, h, t))
+    out = list.Concat(out, ringItems(w, h, t, r))
   end
   cached(id, w, h, out, {Text: label}, u)
 end
@@ -518,9 +532,14 @@ defn layLink(id, ui)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
-  w = widthOf(n.Label, t.Size, "body", u)
   h = lineOf(t.Size, u)
   c = role("Link", t)
+  if paged(t)
+    (* the page look: a link is read as ink, strong; the underline in the link's color comes only under the mouse *)
+    pw = widthOf(n.Label, t.Size, "strong", u)
+    return sized(id, pw, h, list.Concat([words(0, 0, n.Label, t.Size, t.Ink, "strong")], [rect(0, h - 2, pw, 1, c)] if u.Hover == id else []), u)
+  end
+  w = widthOf(n.Label, t.Size, "body", u)
   sized(id, w, h, [words(0, 0, n.Label, t.Size, c), rect(0, h - 2, w, 1, c)], u)
 end
 
@@ -529,6 +548,13 @@ defn fieldEdge(id, bad, w, h, u)
       theme of tokens: the field's fill, its quiet edge, lighter under the mouse, the focus's with its halo. *)
   t = u.Theme
   k = dict.Get("Tokens", t)
+  if paged(t)
+    r = shape("RControl", t, 4)
+    pedge = if bad k.Err else if u.Focus == id k.Focus else if u.Hover == id k.InputLineHover else k.InputLine end
+    lit = u.Focus == id or bad
+    halo = if bad [k.Err, 89] else k.FocusHalo end
+    return list.Concat([{Kind: "rect", X: -3, Y: -3, W: w + 6, H: h + 6, Color: halo[1], Radius: r + 3, Alpha: halo[2]}] if lit else [], [rect(0, 0, w, h, k.Input, r), frame(0, 0, w, h, pedge, r)])
+  end
   if value.IsDict(k)
     edge = if bad k.Err else if u.Focus == id k.Focus else if u.Hover == id k.InputLineHover else k.InputLine end
     out = [rect(0, 0, w, h, k.Input, 4), frame(0, 0, w, h, edge, 4)]

@@ -122,6 +122,7 @@
   system's. A `web.Title` of a page theme has a face of its own, `"title"`, Figtree Bold (font 5 of the draw list's
   bytes); its strong face stays SemiBold. On SDL, `sdl.Run` draws an app of the page look in the TTFs of
   `src/sdl/fonts`, a title in Figtree Bold, unless it is given fonts.
+- In a page theme, buttons have a radius of 8: `"primary"` in `Primary` with its label in the strong face, `"secondary"` no fill and a frame in `InputLine`; a key cap is code text at 11 in a frame (4) with no fill; fields (`Input`, `Select`, `DateInput`, `TextArea`, a field-style button) are filled with `Input`, framed in `InputLine` (`InputLineHover` under the mouse) and, with the focus, framed in `Focus` after a 3 pixel halo (`Err` when wrong); a `web.Link` is strong ink, underlined in `Link` only under the mouse. Nothing changes in another theme.
 
 ## 0.1.0 (2026-12-10)
 
