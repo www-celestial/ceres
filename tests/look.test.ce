@@ -1,0 +1,61 @@
+(* The look of a web page, Celestial's (web.Tokens.Web): its tokens hold a value for each token of the desktop look and
+   the roles of their own (the bar of modules, the faint text, the mention), and its two themes, web.PageDark and
+   web.PageLight, every field of web.Dark with those roles and the families of their faces, at their own sizes for
+   each density. *)
+use src/web
+use src/headless
+use std/dict
+use std/list
+use std/value
+
+own = ["Chrome", "ChromeRaised", "ChromeInk", "Faint", "Mention", "MentionInk"]
+
+lacking(names, d) = [k for k in names if value.IsMissing(dict.Get(k, d))]   (* The names that d has no value for. *)
+
+defn isPageTokensComplete()
+  (* every token of the desktop look has its page value, in each of the two, and the page's own roles are there *)
+  gaps = []
+  for pair in [[web.Tokens.Desktop.Dark, web.Tokens.Web.Dark], [web.Tokens.Desktop.Light, web.Tokens.Web.Light]]
+    gaps = list.Concat(gaps, lacking(list.Concat(dict.Keys(pair[1]), own), pair[2]))
+  end
+  (* the violet of a state and the colors of a graph's series are the desktop's own *)
+  w = web.Tokens.Web
+  d = web.Tokens.Desktop
+  moved = [k for k in ["Violet", "S1", "S2", "S3", "S4", "S5"] if w.Dark[k] != d.Dark[k] or w.Light[k] != d.Light[k]]
+  list.All([value.IsEmpty(gaps), value.IsEmpty(moved), web.Tokens.Web.Shape.RControl == 8, web.Tokens.Web.Shape.RCard == 12, web.Tokens.Web.Type.Font == "Figtree",
+    web.Tokens.Web.Type.Code == "IBM Plex Mono"])
+end
+
+defn isPageThemeComplete()
+  (* each page theme has every field of web.Dark, the page's own roles and its faces; each is named as the desktop's *)
+  gaps = []
+  for theme in [web.PageDark, web.PageLight]
+    gaps = list.Concat(gaps, lacking(list.Concat(dict.Keys(web.Dark), list.Append("Fonts", own)), theme))
+  end
+  list.All([value.IsEmpty(gaps), web.PageDark.Name == "dark", web.PageLight.Name == "light"])
+end
+
+differing(t, wanted) = [k for k in dict.Keys(wanted) if dict.Get(k, t) != wanted[k]]   (* The fields of wanted that t holds otherwise. *)
+
+defn isPageThemeValues()
+  (* the roles of the spec's table, the edges of the mockup, the page's sizes *)
+  dark = differing(web.PageDark, {Back: 0x101316, Panel: 0x16191d, Raised: 0x1e2226, Paper: 0x0e1114, Hover: 0x1c2024, Soft: 0x13302e, Edge: 0x24292e,
+    Line: 0x30363c, Ink: 0xe8ebed, Muted: 0x9aa2a9, Faint: 0x8b939a, Accent: 0x14807b, Link: 0x5dd0c6, Danger: 0xf2706a, Ok: 0x3fb26b, Mention: 0x2a2413,
+    MentionInk: 0xf2c35b, Chrome: 0x0a0c0e, Radius: 8, Size: 14, Field: 32})
+  light = differing(web.PageLight, {Back: 0xf2f3f4, Panel: 0xffffff, Paper: 0xf7f8f8, Soft: 0xe3f0ef, Ink: 0x15181c, Muted: 0x5c6166, Accent: 0x0f6e6e,
+    Danger: 0xbb2626, Ok: 0x267241, Chrome: 0x15181c, ChromeInk: 0xb7bdc2})
+  fonts = {Body: "Figtree", Code: "IBM Plex Mono"}
+  list.All([value.IsEmpty(dark), value.IsEmpty(light), value.Equal(web.PageDark.Fonts, fonts), value.Equal(web.PageLight.Fonts, fonts)])
+end
+
+defn sized(theme, density)
+  (** The size of the text and the height of a field of a page opened in theme at density. *)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Text("a"))], theme = theme, density = density))
+  [p.Theme.Size, p.Theme.Field]
+end
+
+defn isPageThemeAtDensity()
+  (* a page theme's text is a pixel larger than the desktop's, its fields four higher, at each density; a desktop theme's stay *)
+  list.All([value.Equal(sized(web.PageDark, "dense"), [13.5, 28]), value.Equal(sized(web.PageDark, "compact"), [14, 32]),
+    value.Equal(sized(web.PageDark, "comfortable"), [15, 38]), value.Equal(sized(web.Dark, "compact"), [13, 28])])
+end

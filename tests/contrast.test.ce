@@ -1,6 +1,7 @@
-(* What can be read, in both themes: the pairs of the tokens of the desktop look that its design measures (a text over
-   each surface it sits on, 4.5:1 for WCAG 2.2 AA; the focus, the edge of a field of high contrast, 3:1), and every text
-   that a page of a desktop tool draws, measured against what is painted under it (headless.Contrasts). *)
+(* What can be read, in both themes of each look, the desktop's and the page's: the pairs of their tokens that the
+   design measures (a text over each surface it sits on, 4.5:1 for WCAG 2.2 AA; the focus, the edge of a field of high
+   contrast, 3:1), and every text that a page of a desktop tool draws, measured against what is painted under it
+   (headless.Contrasts). *)
 use src/web
 use src/headless
 use std/list
@@ -55,7 +56,53 @@ defn isTokensAA()
       end
     end
   end
-  value.IsEmpty(bad) and web.Tokens.Web == missing
+  value.IsEmpty(bad)
+end
+
+defn isPageTokensAA()
+  (* the tokens of the page look, as those of the desktop: each text over each surface; the bar's icons on the bar and
+     on its lit button, white on it and on the fills of the action, the texts of a mention on it, each state on its
+     tint, 4.5:1; the focus and the edge of high contrast, 3:1; each page theme's link on each of its surfaces, 4.5:1 *)
+  texts = ["Fg", "FgStrong", "FgMuted", "FgDisabled", "TabOff", "Icon", "Ok", "Warn", "Err", "Info", "Violet"]
+  surfaces = ["Desk", "Recessed", "Panel", "Header", "Dropdown", "Input", "Ground", "Card", "PropBg", "GhostHover", "GhostPress", "SelectInactive"]
+  bad = []
+  for t in [web.Tokens.Web.Dark, web.Tokens.Web.Light]
+    for ink in texts
+      for back in surfaces
+        if web.Contrast(t[ink], t[back]) < 4.5
+          bad = list.Append("$ink on $back $(web.Contrast(t[ink], t[back]))", bad)
+        end
+      end
+    end
+    for pair in [["ChromeInk", "Chrome"], ["ChromeInk", "ChromeRaised"], ["MentionInk", "Mention"], ["Fg", "Mention"], ["Faint", "Mention"]]
+      if web.Contrast(t[pair[1]], t[pair[2]]) < 4.5
+        bad = list.Append("$(pair[1]) on $(pair[2])", bad)
+      end
+    end
+    for back in ["ChromeRaised", "Primary", "PrimaryHover", "PrimaryPress"]
+      if web.Contrast(0xffffff, t[back]) < 4.5
+        bad = list.Append("white on $back", bad)
+      end
+    end
+    for status in ["Ok", "Warn", "Err", "Info", "Violet"]
+      if web.Contrast(t[status], tint(t[status], t.Recessed)) < 4.5
+        bad = list.Append("$status on its tint", bad)
+      end
+    end
+    for pair in [["Focus", "Panel"], ["Focus", "Desk"], ["InputLineHigh", "Panel"]]
+      if web.Contrast(t[pair[1]], t[pair[2]]) < 3
+        bad = list.Append("$(pair[1]) on $(pair[2])", bad)
+      end
+    end
+  end
+  for theme in [web.PageDark, web.PageLight]
+    for back in ["Back", "Panel", "Raised", "Paper", "Hover", "Soft"]
+      if web.Contrast(theme.Link, theme[back]) < 4.5
+        bad = list.Append("Link on $back", bad)
+      end
+    end
+  end
+  value.IsEmpty(bad)
 end
 
 defn bare(p)
@@ -107,4 +154,16 @@ defn isCheckerSeesBadText()
   got = headless.Contrasts(headless.Open(app))
   hit = list.FindFirst(c -> c.Text == "faint", got)
   value.IsSome(hit) and hit.Ratio < 1.5 and hit.Back == 0x666666
+end
+
+defn isPageDrawnAA()
+  (* the page of a desktop tool and a bare page, drawn in each page theme: each text 4.5:1 on what is under it *)
+  low = list.Concat(unreadable(web.PageDark), unreadable(web.PageLight))
+  measured = 0
+  for theme in [web.PageDark, web.PageLight]
+    got = headless.Contrasts(headless.Open(web.App([web.Route("/", bare)], theme = theme), width = 600, height = 400))
+    measured += value.Len(got)
+    low = list.Concat(low, ["$(c.Text) $(c.Ratio)" for c in got if c.Ratio < 4.5])
+  end
+  value.IsEmpty(low) and measured >= 18
 end

@@ -95,6 +95,18 @@
   dark blobs. The letters around them, and every text without any, are drawn as before. tools/webshot.sh checks them,
   dark and light (tests/web/emoji.html).
 
+### Look
+
+- `web.Tokens.Web = {Dark, Light, Shape, Type}`, the look of a web page, Celestial's: Figtree and IBM Plex Mono, one
+  petrol for the action, a bar of modules near black, the list on the paper and the conversation on a card, radii of
+  8, 10 and 12. Its `Dark` and `Light` give a value to every token of `web.Tokens.Desktop` and hold the page's own
+  roles: `Chrome`, `ChromeRaised`, `ChromeInk`, `Faint`, `Mention`, `MentionInk`. Two themes carry it, `web.PageDark`
+  and `web.PageLight`: the fields of `web.Dark` with those roles and `Fonts` (`{Body: "Figtree", Code: "IBM Plex
+  Mono"}`), a text a pixel larger and fields four pixels higher at each density. Every text on every surface reaches
+  WCAG 2.2 AA (`tests/contrast.test.ce`), with three values of the design moved to the nearest shade of their hue that
+  does: the dark `Faint` `#858d95` → `#8b939a`, the light `Ok` `#2e8a4f` → `#267241`, the light `Danger` `#c62828` →
+  `#bb2626`. Nothing changes for a page in another theme.
+
 ## 0.1.0 (2026-12-10)
 
 The first release: a `[deps]` table at `v0.1.0`, as the README's Install says. Ceres needs Cesia 1.3. Versions below

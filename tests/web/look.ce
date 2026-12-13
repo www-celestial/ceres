@@ -1,0 +1,45 @@
+(* The gallery of the page look, to look at in a browser beside the design: a title, the texts of each role, the
+   buttons of each style, the fields, the chips, the pills of each tone, a bar of icons on the chrome, a menu, a dialog
+   and a chat with its tools, in web.PageDark at /, in web.PageLight at /light. Built by hand (cesia build --target
+   wasm tests/web/look.ce) and served beside a page of its own. *)
+use src/browser
+use src/web
+
+none() = missing   (* What a button of the gallery does: nothing. *)
+
+messages = web.Signal([{Id: 1, Who: "Léa Martin", Text: "The quote for the workshop is ready, I put it in the folder."},
+  {Id: 2, Who: "Bo Durand", Text: "Thanks! I'll read it before noon."},
+  {Id: 3, Who: "Léa Martin", Text: "Tell me if a line is off, I can change it today."}])
+
+defn message(m)
+  (** A message of the chat: its author and its text. *)
+  web.Stack([web.Text(m.Who, font = "strong"), web.Text(m.Text)], gap = 2, pad = 6)
+end
+
+defn gallery(p)
+  if p.Path == "/light"
+    web.SetLook(p, theme = web.PageLight)
+  end
+  name = web.Signal("")
+  note = web.Signal("")
+  filter = web.Signal("all")
+  open = web.Signal(false)
+  web.Stack([web.Title("Discussions"),
+    web.Row([web.Text("Ink"), web.Text("Muted", color = "Muted"), web.Text("Faint", color = "Faint"), web.Text("Link", color = "Link"),
+      web.Text("Danger", color = "Danger"), web.Text("Ok", color = "Ok")], gap = 16),
+    web.Row([web.Button("Secondary", none), web.Button("Primary", none, style = "primary"), web.Button("Ghost", none, style = "ghost"),
+      web.Button("Danger", none, style = "danger"), web.Button("Go to…", none, icon = "search", style = "field", key = "C-k")], gap = 8),
+    web.Row([web.Input(name, label = "Name", placeholder = "Name"), web.TextArea(note, label = "Message", placeholder = "Write a message", rows = 2, width = 320),
+      web.Chips(filter, [web.Chip("all", "All"), web.Chip("unread", "Unread", count = 3), web.Chip("groups", "Groups")], label = "Filter")], gap = 12, align = "start"),
+    web.Row([web.Pill(tone, tone = tone) for tone in ["Ok", "Warn", "Danger", "Info", "Link", "Muted"]], gap = 8),
+    web.Row([web.Stack([web.IconButton("message-square", "Discussions", none), web.IconButton("bell", "Activity", none), web.IconButton("settings", "Settings", none)],
+      fill = "Chrome", pad = 10, gap = 6),
+      web.Stack([web.Menu("Menu", [web.MenuItem("Open", none, key = "C-o"), web.MenuItem("Rename", none, icon = "pencil")]),
+        web.Button("Dialog", () -> web.Set(open, true)),
+        web.Dialog(open, "Rename", web.Text("A dialog of the page look."), actions = [web.Button("Cancel", () -> web.Set(open, false)),
+          web.Button("Rename", () -> web.Set(open, false), style = "primary")])], gap = 8)], gap = 16, align = "start"),
+    web.Chat(messages, m -> m.Id, message, tools = m -> [web.IconButton("reply", "Reply", none), web.IconButton("smile-plus", "React", none)], height = 180)],
+    gap = 14, pad = 20)
+end
+
+browser.Run(web.App([web.Route("/", gallery), web.Route("/light", gallery)], title = "Look — Ceres", theme = web.PageDark))
