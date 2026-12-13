@@ -2,8 +2,8 @@
 // to the hidden DOM of web/ceres.js what their nodes say to a screen reader (aria-checked, aria-valuenow...), and a
 // screen reader's click on one; a real <textarea> for web.TextArea, where the browser's typing, IME, dictation and
 // paste happen; pictures drawn by the page's WebGL; files chosen or dropped, and sent to a Centauri app with their
-// progress, resumed after a cut. What happens comes to the page as [kind, node, ...] on the channel that Link gives,
-// and wakes it.
+// progress, resumed after a cut; the emoji of web.Emojis, fetched at the first ask. What happens comes to the page as
+// [kind, node, ...] on the channel that Link gives, and wakes it.
 import { more, TAGS, EXTRAS } from './ceres.js'
 
 const tell = (...m) => { if (more.tell) more.tell(m) }
@@ -293,6 +293,21 @@ export function Send(id, n, url, headers) {
 export function Cancel(n) { const j = sending.get(n); if (j) { j.stop = true; clearTimeout(j.timer); if (j.xhr) j.xhr.abort(); sending.delete(n) } }
 // Forgets the file n.
 export function Forget(n) { Cancel(n); files.delete(n) }
+
+// ---- The emoji of web.Emojis: a file for each language, web/emoji-en.js and web/emoji-fr.js, which the build puts
+// beside this file, each imported the first time the page asks for its language, so that a page that never asks
+// fetches neither. Emojis(lang) gives the text of its Data once it came, false when it can't come, null meanwhile; the
+// page is told when it comes (['emojis', 0, lang]), and asks again.
+const emojis = {}
+export function Emojis(lang) {
+  const l = textOf(lang) === 'fr' ? 'fr' : 'en'
+  const had = emojis[l]
+  if (had) return had.data !== undefined ? had.data : had.failed ? false : null
+  const got = emojis[l] = {}
+  const file = l === 'fr' ? import('./emoji-fr.js') : import('./emoji-en.js')
+  file.then(m => { got.data = m.Data; tell('emojis', 0, l) }, () => { got.failed = true; tell('emojis', 0, l) })
+  return null
+}
 
 // ---- The clipboard: a text put there, as Ctrl+C copies a selection of the page.
 export function Copy(t) { try { navigator.clipboard.writeText(textOf(t)).catch(() => { }) } catch (e) { } }

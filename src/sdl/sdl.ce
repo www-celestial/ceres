@@ -75,6 +75,22 @@ ttfSpecs = {Init: ["TTF_Init", [], "bool"], Engine: ["TTF_CreateRendererTextEngi
 (* The fonts that come with Ceres, from the root of a project that is Ceres or that takes it. *)
 fontFolders = ["src/sdl/fonts", "deps/www-celestial/ceres/src/sdl/fonts"]
 
+(* Where Ceres's web/ is, from the root of a project that is Ceres or that takes it. *)
+ownFolders = ["web", "deps/www-celestial/ceres/web"]
+
+defn ownFile(name)
+  (** The text of a file of Ceres's web/, as "emoji-fr.js", read from disk, or missing: none there, or the program may
+      not read it (the reason is printed). *)
+  for f in ownFolders
+    path = "$f/$name"
+    got = fiber.Wait(fiber.Spawn(() -> if sys.Exists(path) sys.Read(path) else missing end))
+    if result.IsOk(got) and value.IsSome(got.Value) and result.IsOk(got.Value)
+      return got.Value.Value
+    end
+  end
+  missing
+end
+
 defn defaultFonts()
   (** The fonts of Ceres, as Cemacs has them: Adwaita Sans for the body, Noto Sans Medium for the strong face and
       JetBrains Mono for code and numbers, and Adwaita Sans Italic, the italic of the body's family, for the italic
@@ -500,9 +516,12 @@ defn Run(app, origin = missing, title = missing, width = 1100, height = 860, pat
   (** Opens a window and runs the app in it until the window is closed: an Ok of missing, or an Err of the kind "sdl".
       Its live screen, if it has one, opens at origin, as "http://127.0.0.1:8080". A frame is drawn only when the page
       changed or the window asks for one; a still page waits in SDL, waking every 50 ms with a live screen, so that
-      what the app pushes is drawn, and every 250 ms without. driver and hidden are as for Open. *)
+      what the app pushes is drawn, and every 250 ms without. driver and hidden are as for Open. The files of Ceres's
+      web/ that a widget asks for (web.Emojis's) are read from disk: read=web in cesia.toml, or
+      read=deps/www-celestial/ceres/web in a project that takes Ceres, lets the program read them. *)
   w = Open(if value.IsMissing(title) app.Title else title end, width, height, fonts = fonts, driver = driver, hidden = hidden)?
   ui = web.Start(app, width, height, Measure(w), origin = origin, path = path, dark = dark(w))
+  ui.Disk = ownFile
   rest = 50 if value.IsSome(app.Live) and value.IsSome(origin) else 250
   copies = 0
   while true
@@ -568,6 +587,7 @@ defn Shot(app, path, origin = missing, width = 1100, height = 860, settle = miss
       web.Handle takes them; writes it as a PNG at path: Ok(path), or an Err. It needs write= for path. *)
   w = Open(app.Title, width, height, fonts = fonts, vsync = false, driver = "dummy")?
   ui = web.Start(app, width, height, Measure(w), origin = origin, dark = dark(w))
+  ui.Disk = ownFile
   start = sys.Now()
   while value.IsSome(settle) and not settle(ui) and sys.Now() - start < 5
     sys.Sleep(0.01)

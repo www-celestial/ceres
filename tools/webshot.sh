@@ -14,6 +14,7 @@ command -v "$chrome" > /dev/null || { echo "webshot: no browser $chrome; set CHR
 cesia build --target wasm examples/invoices/browser.ce
 cesia build --target wasm tests/web/align.ce
 cesia build --target wasm tests/web/emoji.ce
+cesia build --target wasm tests/web/picker.ce
 cesia build --target wasm tests/web/route.ce
 cesia build --target wasm tools/docshots/kit.ce
 axe=/tmp/ceres-webshot/axe-core.js

@@ -20,6 +20,7 @@ ordinateur. Chacun a sa page, avec une page qui s'en sert, les touches qu'il pre
 | une image | `web.Image` | [Image](image.md) |
 | un texte à copier | `web.Selectable` | [Texte sélectionnable](selectable.md) |
 | une recherche pendant qu'on tape | `web.SearchBox` | [Champ de recherche](searchbox.md) |
+| un panneau d'émojis à choisir | `web.EmojiButton`, `web.Emojis` | [EmojiButton](emoji.md) |
 | des messages, une conversation en direct | `web.Chat`, `web.Screen` | [Conversation](chat.md) |
 
 ## Ce que fait chacun

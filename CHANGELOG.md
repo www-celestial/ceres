@@ -14,6 +14,15 @@
 
 ### Conversations
 
+- `web.EmojiButton(onPick, label = "Emoji", recent = missing, lang = "en")` and `web.Emojis(lang = "en")`: a button that
+  opens a panel of emoji under it (over it when there is no room): a search field with the focus, a row of the `recent`
+  ones (a signal the page keeps, the emoji picked put first, 16 at most), a tab for each group and a grid of 8 columns,
+  with the arrows, Enter and Escape. The search finds by name and keywords in English or French, without regard to
+  accents or case (`coeur` finds `cœur`). `Emojis(lang)` is the list, a signal of `{Emoji, Name, Words, Group}`, `[]`
+  until its file came. The data, from emojibase-data 18.0.0 (MIT, Unicode CLDR names), is a file for each language,
+  `web/emoji-en.js` and `web/emoji-fr.js`, made by `tools/emoji.sh`: a browser fetches it at the first press of the
+  button (a page without one fetches nothing), the headless and SDL back-ends read it from disk (`read=web` in
+  `cesia.toml`). In the Emoji chapter, in English and French.
 - `web.Text` of runs, for a message's body: a list, each run a text or `{Text, Font, Strike, Color}`, its words in bold,
   italics, struck, in code or in a color of their own. It breaks between words across its runs, never inside a word
   that spans two, each part in its run's face, and a screen reader reads it as one text. `"italic"`, a new face on every

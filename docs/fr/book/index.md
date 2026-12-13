@@ -23,7 +23,7 @@ application web sur le web, comme des panneaux ancrés dans une fenêtre.
    [des boutons radio](radio.md), [un curseur et une plage](slider.md), [une progression](progress.md),
    [une zone de texte](textarea.md), [un dialogue](dialog.md), [un menu](menu.md), [une bulle d'aide](tooltip.md),
    [une grille de données](grid.md), [un envoi de fichiers](upload.md), [une image](image.md),
-   [des textes à copier](selectable.md), [un champ de recherche](searchbox.md) et [une conversation](chat.md), chacun sur sa page, depuis les
+   [des textes à copier](selectable.md), [un champ de recherche](searchbox.md), [un sélecteur d'émoji](emoji.md) et [une conversation](chat.md), chacun sur sa page, depuis les
    touches, un doigt et un lecteur d'écran, en sombre et en clair.
 5. [Formulaires](forms.md) : un seul jeu de règles pour la page et pour l'application.
 6. [Données en direct](live.md) : affichages, actions et grands tableaux depuis le serveur de l'application, par

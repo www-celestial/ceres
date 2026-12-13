@@ -1,0 +1,823 @@
+(* web.Emojis and web.EmojiButton: the emoji, with their names and keywords in English or in French, and a button that
+   opens a panel of them. The emoji come from emojibase-data (MIT, (c) Miles Johnson, github.com/milesj/emojibase), its
+   names and keywords from Unicode CLDR, which tools/emoji.sh cuts to what the panel needs into web/emoji-en.js and
+   web/emoji-fr.js: a file for each language, taken the first time a page asks for its emoji, so that a page that never
+   does carries none of them. In a browser web/plus.js imports it; the headless and SDL back-ends read it from disk
+   (the page's Disk). The panel is a dialog that leaves the page as it is, a layer of the kit of plus.ce, under its
+   button or over it when there is no room under, as a menu opens: a search field, which has the focus as it opens, a
+   tab for each group, and a grid of 8 columns, the recent emoji then the group chosen, or what the search found; only
+   the rows in sight are drawn. A click, or Enter on the one active, picks an emoji; Down goes from the search into the
+   grid, the arrows across it, Up from its first row back to the search, a letter typed there into the search; Escape
+   or a press outside closes the panel; Tab goes around the field, the tabs and the grid. The search finds by names and
+   keywords, letters of any case and accents aside ("coeur" finds "cœur"): the names that start with what was typed
+   first, then those where a word does, then the keywords; among equals, the emoji Unicode has had longest, then in its
+   order. *)
+use std/dict
+use std/fiber
+use std/js
+use std/list
+use std/math
+use std/text
+use std/value
+
+(* ---- The emoji of each language *)
+
+(* What each language's emoji are, once asked: lang -> {Signal, Keys, Ages, Names, Groups}, the signal of web.Emojis,
+   and once they came their names and keywords folded for the search, how old each is, the name of each emoji and the
+   emoji of each group. *)
+emojiSets = cell(dict.Dict())
+
+emojiLang(lang) = "fr" if lang == "fr" else "en"   (* The language of a page's emoji: French, or English for any other. *)
+
+(* The groups of the panel, in Unicode's order: their names in web.Emojis, in English (a page's Say gives them in its
+   language), and the emoji of their tabs. *)
+emojiGroups = [["smileys", "Smileys & emotion", "😀"], ["people", "People & body", "👋"], ["nature", "Animals & nature", "🐻"],
+  ["food", "Food & drink", "🍔"], ["travel", "Travel & places", "✈️"], ["activities", "Activities", "⚽"], ["objects", "Objects", "💡"],
+  ["symbols", "Symbols", "🔣"], ["flags", "Flags", "🏁"]]
+
+defn Emojis(lang = "en")
+  (** The emoji, a signal of a list of {Emoji, Name, Words, Group}: each emoji whole, as Unicode writes it (❤️ with its
+      selector), its name and its keywords (a list of texts) in the language lang, "fr" or "en" (any other is "en"),
+      and its group, "smileys", "people", "nature", "food", "travel", "activities", "objects", "symbols" or "flags", in
+      Unicode's order; without the tones of skin. The list is [] until the file of that language came: the first call
+      asks for it, which the page loads at its next update, the same signal then holding them for every page. A browser
+      fetches web/emoji-en.js or web/emoji-fr.js beside the page; the headless and SDL back-ends read it from disk,
+      which a project allows (read=web, or read=deps/www-celestial/ceres/web in a project that takes Ceres). The names
+      and keywords are Unicode CLDR's, through emojibase-data (MIT).
+
+        IsSignal(Emojis("fr")) --> true *)
+  l = emojiLang(lang)
+  sets = peek(emojiSets)
+  got = dict.Get(l, sets)
+  if value.IsSome(got)
+    return got.Signal
+  end
+  s = Signal([])
+  put(dict.Put(l, {Signal: s, Keys: missing, Ages: [], Names: dict.Dict(), Groups: dict.Dict()}, sets), emojiSets)
+  fiber.Send(u -> emojiLoad(l, u), hostAsks)
+  s
+end
+
+defn emojiLoad(l, ui)
+  (** The emoji of the language l taken in by the page ui at its update: in a browser from web/plus.js, which imports
+      web/emoji-l.js and tells the page once it came, the page asking again then; else from that file as the back-end
+      reads it (Disk). Their signal gets them; a file that can't be had leaves it empty. *)
+  got = if dict.Get("Host", ui) == "browser" js.Call("../../web/plus.js", "Emojis", [l])
+    else if value.IsFunction(dict.Get("Disk", ui)) emojiData(ui.Disk("emoji-$l.js")) else false end
+  if value.IsMissing(got)
+    fiber.Send(u -> emojiLoad(l, u), hostAsks)
+  else if value.IsText(got)
+    emojiTook(l, got)
+  end
+  ui
+end
+
+defn emojiData(file)
+  (** The Data of a file web/emoji-*.js, the text between its backquotes, or false for no file. *)
+  if not value.IsText(file)
+    return false
+  end
+  a = text.ByteFind("`", 1, file)
+  z = text.ByteLength(file)
+  while z > 0 and text.ByteSlice(z, z, file) != "`"
+    z -= 1
+  end
+  if value.IsMissing(a) or z <= a false else text.ByteSlice(a + 1, z - 1, file) end
+end
+
+defn emojiTook(l, s)
+  (** The emoji of the language l from the text of their file: a line a group's name, or an emoji, its name, its
+      keywords between | and how old it is, between tabs. Their signal gets them. *)
+  rows = []
+  ages = []
+  names = dict.Dict()
+  groups = dict.Dict()
+  group = "smileys"
+  for line in text.Split("\n", s)
+    f = text.Split("\t", line)
+    if value.Len(f) >= 4
+      rows = list.Append({Emoji: f[1], Name: f[2], Words: if f[3] == "" [] else text.Split("|", f[3]) end, Group: group}, rows)
+      ages = list.Append(text.Number(f[4]), ages)
+      names[f[1]] = f[2]
+      groups[group] = list.Append(f[1], dict.GetOr(group, [], groups))
+    else if line != ""
+      group = line
+    end
+  end
+  one = peek(emojiSets)[l]
+  one.Keys = emojiKeys(rows)
+  one.Ages = ages
+  one.Names = names
+  one.Groups = groups
+  put(dict.Put(l, one, peek(emojiSets)), emojiSets)
+  Set(one.Signal, rows)
+end
+
+defn emojiKeys(rows)
+  (** What the search looks in for each emoji: {Name, Words}, its name and its keywords folded, a space around each
+      word. One text of them all is folded at once. *)
+  all = emojiFold(text.Join("\n", ["$(r.Name)\t$(text.Join(" ", r.Words))" for r in rows]))
+  out = []
+  for line in text.Split("\n", all)
+    p = text.Split("\t", line)
+    out = list.Append({Name: " $(p[1]) ", Words: " $(if value.Len(p) > 1 p[2] else "" end) "}, out)
+  end
+  out
+end
+
+(* The letters that the search takes as others: accents aside (é is e, œ is oe), in either case, since text.Lower
+   lowers only A to Z in WebAssembly; the signs between words (an apostrophe, a hyphen, a colon) as spaces. *)
+foldPairs = [["à", "a"], ["â", "a"], ["ä", "a"], ["á", "a"], ["ã", "a"], ["å", "a"], ["ā", "a"], ["À", "a"], ["Â", "a"], ["Ä", "a"],
+  ["Á", "a"], ["Å", "a"], ["æ", "ae"], ["Æ", "ae"], ["ç", "c"], ["Ç", "c"], ["é", "e"], ["è", "e"], ["ê", "e"], ["ë", "e"],
+  ["ē", "e"], ["É", "e"], ["È", "e"], ["Ê", "e"], ["Ë", "e"], ["î", "i"], ["ï", "i"], ["í", "i"], ["ì", "i"], ["ī", "i"],
+  ["ǐ", "i"], ["Î", "i"], ["Ï", "i"], ["Í", "i"], ["ñ", "n"], ["Ñ", "n"], ["ô", "o"], ["ö", "o"], ["ó", "o"], ["ò", "o"],
+  ["õ", "o"], ["ø", "o"], ["ō", "o"], ["Ô", "o"], ["Ö", "o"], ["Ó", "o"], ["Ø", "o"], ["œ", "oe"], ["Œ", "oe"], ["û", "u"],
+  ["ü", "u"], ["ù", "u"], ["ú", "u"], ["ū", "u"], ["Û", "u"], ["Ü", "u"], ["Ù", "u"], ["Ú", "u"], ["ÿ", "y"], ["ý", "y"],
+  ["Ÿ", "y"], ["’", " "], ["'", " "], ["-", " "], [":", " "], [",", " "], [".", " "], ["!", " "], ["(", " "], [")", " "],
+  ["/", " "], ["“", " "], ["”", " "], ["\"", " "]]
+
+defn emojiFold(s)
+  (** A text as the search compares it: lowered, its accents aside, the signs between words made spaces. *)
+  out = text.Lower(s)
+  for p in foldPairs
+    if text.Contains(p[1], out)
+      out = text.Replace(p[1], p[2], out)
+    end
+  end
+  out
+end
+
+defn emojiFound(q, l)
+  (** The emoji of the language l that the text q finds, best first: each word of q in the emoji's name or keywords,
+      the names whose first word starts with it first, then those where a word does, then the keywords, then inside a
+      word; among equals, the emoji Unicode has had longest, then in its order. *)
+  one = dict.Get(l, peek(emojiSets))
+  terms = [t for t in text.Split(" ", emojiFold(q)) if t != ""]
+  if value.IsMissing(one) or value.IsMissing(one.Keys) or value.IsEmpty(terms)
+    return []
+  end
+  ranks = []
+  for i in 1..value.Len(one.Keys)
+    r = emojiRank(terms, one.Keys[i])
+    if r < 9
+      ranks = list.Append((r * 10 + one.Ages[i]) * 10000 + i, ranks)
+    end
+  end
+  rows = nowOf(one.Signal)
+  [rows[math.Mod(k, 10000)].Emoji for k in list.Sort(ranks)]
+end
+
+defn emojiRank(terms, k)
+  (** How well the words terms find an emoji whose keys are k, 0 the best, 9 for not at all. *)
+  all = "$(k.Name)$(k.Words)"
+  for t in terms
+    return 9 if not text.Contains(t, all)
+  end
+  starts = list.All([text.Contains(" $t", k.Name) for t in terms])
+  if starts and text.StartsWith(" $(terms[1]) ", k.Name)
+    0
+  else if starts and text.StartsWith(" $(terms[1])", k.Name)
+    1
+  else if list.All([text.Contains(" $t ", k.Name) for t in terms])
+    2
+  else if starts
+    3
+  else if list.All([text.Contains(" $t ", all) for t in terms])
+    4
+  else if list.All([text.Contains(" $t", all) for t in terms])
+    5
+  else
+    6
+  end
+end
+
+defn emojiNameOf(l, e)
+  (** The name of the emoji e in the language l, or the emoji itself when it has none there (a tone of skin). *)
+  one = dict.Get(l, peek(emojiSets))
+  got = if value.IsSome(one) dict.Get(e, one.Names) else missing end
+  if value.IsSome(got) got else e end
+end
+
+(* ---- The button *)
+
+defn EmojiButton(onPick, label = "Emoji", recent = missing, lang = "en")
+  (** A button that opens a panel of emoji, its icon a smile, label what a screen reader says of it and its tip. The
+      first press asks for the emoji (web.Emojis), and the panel opens under the button once they came, or over it
+      when there is no room under: a search field, which has the focus, the emoji picked lately, a tab for each group,
+      a grid of the group chosen or of what the search found. onPick(emoji) runs with the emoji picked (a click, or
+      Enter: in the search, the first found); the panel then closes, the focus back on the button, and the page puts
+      it where it wants. Escape or a press outside closes it. recent, a signal of a list of emoji that the page keeps
+      where it wants, gets each emoji picked first, 16 at most, and shows as the row Recent; without it, no such row.
+      lang, "en" or "fr", is the language of the names the search finds. The panel's texts are English, in the app's
+      language through its Say.
+
+        EmojiButton(e -> missing).Kids[1].Is --> "emojibutton" *)
+  b = {Kind: "control", Is: "emojibutton", Label: label, Icon: "smile", Bare: true, Key: missing, On: onPick, Recent: recent, Lang: emojiLang(lang),
+    Open: Signal(false), Pack: "plus", Kit: plus, Fns: emojiButtonFns}
+  Tooltip(b, label)
+end
+
+emojiButtonFns() = {Lay: layEmojiButton, Sem: semEmojiButton, Down: emojiButtonDown, Key: emojiButtonKey, Act: (id, ui) -> emojiAsked(id, ui),
+  Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "pointer"}, Open: openEmojiPanel}   (* The functions of an emoji button. *)
+
+defn layEmojiButton(id, maxW, ui)
+  (** An emoji button, drawn as a web.IconButton; its panel wanted once it was pressed and the emoji came. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> if Get(n.Open) not value.IsEmpty(Get(Emojis(n.Lang))) else false end, ui)
+  u = got.Ui
+  u.Plus.Want[id] = got.Value
+  layButton(id, maxW, u)
+end
+
+defn semEmojiButton(b, x, y, ui, inner)
+  (** An emoji button: a button that opens a dialog, Expanded while it is open. *)
+  one = node("button", b.Cache.Text, b, x, y, ui)
+  one.Expanded = value.IsSome(ui.Plus) and value.IsSome(layerOf("d$(b.Id)", ui))
+  one.Popup = "dialog"
+  [one]
+end
+
+defn emojiButtonDown(h, e, ui)
+  (** A press on an emoji button gives it the focus, as a button takes it, and opens its panel. *)
+  emojiAsked(h.Id, focus(h.Id, ui))
+end
+
+defn emojiButtonKey(e, ui)
+  (** Enter, Space or Down on an emoji button opens its panel. *)
+  if e.Key in ["enter", "space", "down"] and not dict.GetOr("Ctrl", false, e) and not dict.GetOr("Alt", false, e)
+    return emojiAsked(ui.Focus, ui)
+  end
+  ui
+end
+
+defn emojiAsked(a, ui)
+  (** The panel of the button a asked for: its emoji too, now, so that the page's update takes them in before it lays
+      the button out, which opens the panel once they are there. *)
+  n = ui.Boxes[a].Node
+  _ = Emojis(n.Lang)
+  Set(n.Open, true)
+  touch(a, tipHidden(ui))
+end
+
+defn emojiClosed(a, ui)
+  (** The panel of the button a closed, the focus back on the button. *)
+  u = ui
+  if a in u.Boxes
+    Set(u.Boxes[a].Node.Open, false)
+    u = touch(a, u)
+  end
+  closeLayer("d$a", u)
+end
+
+defn emojiPicked(a, e, ui)
+  (** The emoji e picked in the panel of the button a: first of its recent ones, the panel closed, the focus back on
+      the button; then onPick(e), which may put the focus elsewhere. *)
+  if not (a in ui.Boxes)
+    return ui
+  end
+  n = ui.Boxes[a].Node
+  if isSignal(n.Recent)
+    was = nowOf(n.Recent)
+    Set(n.Recent, list.Take(16, list.Prepend(e, [x for x in (if value.IsArray(was) was else [] end) if x != e])))
+  end
+  u = emojiClosed(a, ui)
+  n.On(e)
+  u
+end
+
+(* ---- The panel: a layer that holds its search field, its tabs and its grid, which share what it shows (St): {Owner,
+   Lang, Recent, Query, Group, Active, Off, Found, Say}, the button, the language, the recent emoji, the text searched,
+   the group chosen, the emoji active in the grid (0 for none), how far the grid is scrolled, what the last search
+   found ({Q, Items}, a cell) and the app's Say. *)
+
+defn openEmojiPanel(a, ui)
+  (** The panel of the button a opened under it, the focus in its search field. *)
+  n = ui.Boxes[a].Node
+  say = dict.Get("Say", ui)
+  u = tipHidden(ui)   (* the button's tip, shown or about to, would cover the field *)
+  q = Signal("")
+  st = {Owner: a, Lang: n.Lang, Recent: n.Recent, Query: q, Group: Signal(1), Active: Signal(0), Off: Signal(0), Found: cell({Q: "", Items: []}), Say: say}
+  field = Input(q, label = said(say, "Search emoji"), placeholder = said(say, "Search"), icon = "search", width = 1000)
+  parts = [{Kind: "area", Is: "emojisearch", St: st, Kids: [field], Pack: "plus", Kit: plus, Fns: emojiSearchFns},
+    {Kind: "control", Is: "emojitabs", St: st, Pack: "plus", Kit: plus, Fns: emojiTabsFns},
+    {Kind: "control", Is: "emojigrid", St: st, Pack: "plus", Kit: plus, Fns: emojiGridFns}]
+  u = layer("d$a", "emojipanel", a, {Kind: "layer", Is: "emojipanel", Owner: a, Label: n.Label, St: st, Kids: [Stack(parts, gap = 6, pad = 8)],
+    Pack: "plus", Kit: plus, Fns: emojiPanelFns}, false, u)
+  l = layerOf("d$a", u)
+  all = focusables(l.Root, u)
+  u = focus(if value.IsEmpty(all) l.Root else all[1] end, u, ring = u.Ring)
+  touch(a, u)
+end
+
+emojiPanelFns() = {Lay: layEmojiPanel, Sem: semEmojiPanel, Own: ownEmojiPanel, Holds: true, Modal: emojiModal, Place: (l, ui) -> anchorBelow(l.Root, l.Anchor, 4, ui),
+  Wheel: (id, by, ui) -> ui.Boxes[id].Node.Kind == "layer"}   (* The functions of an emoji panel's layer. *)
+
+emojiCell(maxW) = list.Max(28, list.Min(36, math.Div(maxW - 24, 8)))   (* The side of a cell of the grid, in a window maxW wide. *)
+
+defn layEmojiPanel(id, maxW, ui)
+  (** An emoji panel: its parts on the color of a menu, inside an edge, 8 cells of the grid wide. *)
+  b = ui.Boxes[id]
+  t = ui.Theme
+  w = emojiCell(maxW) * 8 + 16
+  inner = b.Kids[1]
+  u = layout(inner, w, false, ui)
+  u = place(inner, 0, 0, u)
+  h = u.Boxes[inner].H
+  r = dict.GetOr("Radius", 4, t) + 2
+  out = [{Kind: "rect", X: 1, Y: 4, W: w, H: h, Color: 0x000000, Radius: r, Alpha: 60}, rect(0, 0, w, h, role("Raised", t), r),
+    group(0, 0, w, h, true, kidGroups(u.Boxes[id], u)), frame(0, 0, w, h, role("Edge", t), r)]
+  boxed(id, w, h, out, {Text: shown(b.Node.Label)}, u, over = 1, wrap = true)
+end
+
+ownEmojiPanel(b, x, y, ui) = node("dialog", b.Cache.Text, b, x, y, ui)   (* The node of an emoji panel itself: a dialog named as its button. *)
+
+defn semEmojiPanel(b, x, y, ui, inner)
+  (** An emoji panel: a dialog, its field, tabs and grid inside. *)
+  one = ownEmojiPanel(b, x, y, ui)
+  one.Kids = inner
+  [one]
+end
+
+defn emojiParts(st, ui)
+  (** The boxes of the search field, the tabs and the grid of the panel of st, or missing once it closed. *)
+  l = layerOf("d$(st.Owner)", ui)
+  if value.IsMissing(l) or not (l.Root in ui.Boxes)
+    return missing
+  end
+  kids = ui.Boxes[ui.Boxes[l.Root].Kids[1]].Kids
+  {Field: ui.Boxes[kids[1]].Kids[1], Tabs: kids[2], Grid: kids[3]}
+end
+
+defn emojiModal(l, e, ui)
+  (** The events while an emoji panel is open: Escape or a press outside it closes it (the press goes no further); the
+      other keys go to its widgets, Tab and Shift+Tab around them. *)
+  a = ui.Boxes[l.Root].Node.Owner
+  if e.Kind == "mouse"
+    if e.Action == "down" and not isOver(l.Root, e, ui)
+      return emojiClosed(a, ui)
+    end
+    return missing
+  end
+  if e.Kind != "key"
+    return missing
+  end
+  if e.Key == "escape"
+    return emojiClosed(a, ui)
+  end
+  u = ui
+  if not inLayer(u.Focus, l.Root, u)
+    all = focusables(l.Root, u)
+    u = focus(if value.IsEmpty(all) l.Root else all[1] end, u, ring = true)
+  end
+  page = u.Root
+  u.Root = l.Root
+  u = keyOn(e, u)
+  u.Root = page
+  u
+end
+
+(* ---- Its search field *)
+
+emojiSearchFns() = {Lay: layEmojiSearch, Field: emojiSearchKey}   (* The functions of the area of the panel's search field. *)
+
+defn layEmojiSearch(id, maxW, ui)
+  (** The area of the search field: the field, as wide as the panel. *)
+  f = ui.Boxes[id].Kids[1]
+  u = layout(f, maxW, false, ui)
+  u = place(f, 0, 0, u)
+  fb = u.Boxes[f]
+  boxed(id, fb.W, fb.H, kidGroups(u.Boxes[id], u), missing, u)
+end
+
+defn emojiSearchKey(a, e, ui)
+  (** A key of the search field before the field takes it: Enter picks the first emoji the grid shows, the first
+      found; Down goes into the grid, on its first emoji. Missing for the others, which edit the field. *)
+  if dict.GetOr("Ctrl", false, e) or dict.GetOr("Alt", false, e) or dict.GetOr("Shift", false, e) or not (e.Key in ["enter", "down"])
+    return missing
+  end
+  st = ui.Boxes[a].Node.St
+  items = emojiView(st).Items
+  if e.Key == "enter"
+    return if value.IsEmpty(items) ui else emojiPicked(st.Owner, items[1], ui) end
+  end
+  p = emojiParts(st, ui)
+  if value.IsMissing(p) or value.IsEmpty(items)
+    return ui
+  end
+  Set(st.Active, 1)
+  focus(p.Grid, ui, ring = true)
+end
+
+(* ---- Its tabs *)
+
+emojiTabsFns() = {Lay: layEmojiTabs, Sem: semEmojiTabs, Key: emojiTabsKey, Down: emojiTabsDown, Hover: emojiTabsHover, Act: emojiTabsAct}   (* The functions of the panel's tabs. *)
+
+(* A screen reader's click on a tab chooses its group. *)
+emojiTabsAct(id, ui, part = missing) = if value.IsSome(part) emojiShowGroup(ui.Boxes[id].Node.St, part, ui) else ui end
+
+defn layEmojiTabs(id, maxW, ui)
+  (** The tabs of the groups: a square for each, its emoji in the middle, the one chosen lit and marked under it, the
+      one under the mouse lit; the ring of the focus around the one chosen. *)
+  st = ui.Boxes[id].Node.St
+  got = watched(id, () -> Get(st.Group), ui)
+  u = got.Ui
+  t = u.Theme
+  g = got.Value
+  m = value.Len(emojiGroups)
+  tw = math.Div(maxW, m)
+  h = list.Min(tw, 34)
+  size = math.Div(h * 9, 16)
+  lh = lineOf(size, u)
+  out = []
+  for i in 1..m
+    x = (i - 1) * tw
+    if i == g or u.Hover == id and u.HoverPart == i
+      out = list.Append(rect(x + 1, 1, tw - 2, h - 2, role("Hover", t), 6), out)
+    end
+    if i == g
+      out = list.Append(rect(x + 6, h - 3, tw - 12, 2, tok("Focus", t, "Accent"), 1), out)
+    end
+    e = emojiGroups[i][3]
+    out = list.Append(words(x + math.Div(tw - widthOf(e, size, "body", u), 2), math.Div(h - lh, 2), e, size, t.Ink), out)
+  end
+  if u.Focus == id and u.Ring
+    out = list.Concat(out, [moved1(one, (g - 1) * tw, 0) for one in ringItems(tw, h, t, r = 6)])
+  end
+  say = st.Say
+  cached(id, tw * m, h, out, {Tw: tw, Group: g, Names: [said(say, x[2]) for x in emojiGroups], Text: said(say, "Groups")}, u)
+end
+
+defn semEmojiTabs(b, x, y, ui, inner)
+  (** The tabs: a tablist of a tab for each group, the one chosen selected, and in focus while the tabs have it. *)
+  c = b.Cache
+  kids = []
+  for i in 1..value.Len(c.Names)
+    k = {Id: "$(b.Id)t$i", Role: "tab", Name: c.Names[i], Value: missing, X: x + (i - 1) * c.Tw, Y: y, W: c.Tw, H: b.H, Focused: ui.Focus == b.Id and c.Group == i, Kids: []}
+    if c.Group == i
+      k.Selected = true
+    end
+    kids = list.Append(k, kids)
+  end
+  one = node("tablist", c.Text, b, x, y, ui)
+  one.Focused = false
+  one.Kids = kids
+  [one]
+end
+
+defn emojiShowGroup(st, i, ui)
+  (** The panel of st showing the group i, from its top, no emoji active. *)
+  Set(st.Group, i)
+  Set(st.Off, 0)
+  Set(st.Active, 0)
+  ui
+end
+
+defn emojiTabsKey(e, ui)
+  (** Left and Right choose the group before or after (around the ends), Home and End the first and the last; Down or
+      Enter goes into the grid, on its first emoji. *)
+  b = ui.Boxes[ui.Focus]
+  st = b.Node.St
+  m = value.Len(emojiGroups)
+  g = b.Cache.Group
+  k = e.Key
+  if k == "left" or k == "right" or k == "home" or k == "end"
+    i = if k == "home" 1 else if k == "end" m else math.Mod(g - 1 + (1 if k == "right" else m - 1), m) + 1 end
+    return emojiShowGroup(st, i, ui)
+  end
+  p = emojiParts(st, ui)
+  if (k == "down" or k == "enter") and value.IsSome(p)
+    Set(st.Active, 1)
+    return focus(p.Grid, ui, ring = true)
+  end
+  ui
+end
+
+defn emojiTabsDown(h, e, ui)
+  (** A press on a tab chooses its group. *)
+  b = ui.Boxes[h.Id]
+  i = math.Div(h.X, b.Cache.Tw) + 1
+  if i >= 1 and i <= value.Len(emojiGroups) emojiShowGroup(b.Node.St, i, ui) else ui end
+end
+
+defn emojiTabsHover(h, ui)
+  (** The tab under the mouse, lit. *)
+  b = ui.Boxes[h.Id]
+  i = math.Div(h.X, b.Cache.Tw) + 1
+  {Id: h.Id, Part: if i >= 1 and i <= value.Len(emojiGroups) i else missing end, Cursor: "pointer"}
+end
+
+(* ---- Its grid *)
+
+emojiGridFns() = {Lay: layEmojiGrid, Sem: semEmojiGrid, Key: emojiGridKey, Down: emojiGridDown, Up: emojiGridUp, Hover: emojiGridHover, Wheel: emojiGridWheel,
+  Typed: emojiGridTyped, Act: emojiGridAct}   (* The functions of the panel's grid. *)
+
+emojiGridAct(id, ui, part = missing) = if value.IsSome(part) emojiGridPicked(id, part, ui) else ui end   (* A screen reader's click on an emoji picks it. *)
+
+defn emojiView(st)
+  (** What the grid shows, its signals read: {Items, Lines, Title}: the emoji in order, and its lines, a title
+      ({Title}) or a row of cells ({First, Count}, the place of its first emoji in Items and how many). Without a
+      search, the recent emoji then the group chosen; with one, what it found, or a line that says none was. *)
+  say = st.Say
+  q = text.Trim(textOf(Get(st.Query)))
+  items = []
+  lines = []
+  title = ""
+  if q != ""
+    c = peek(st.Found)
+    if c.Q != q
+      c = {Q: q, Items: emojiFound(q, st.Lang)}
+      put(c, st.Found)
+    end
+    items = c.Items
+    title = said(say, "Results")
+    lines = if value.IsEmpty(items) [{Title: said(say, "No emoji found")}] else emojiRows(1, value.Len(items)) end
+  else
+    _ = Get(Emojis(st.Lang))
+    recent = if isSignal(st.Recent) Get(st.Recent) else missing end
+    if value.IsArray(recent) and not value.IsEmpty(recent)
+      items = [x for x in recent if value.IsText(x)]
+      lines = list.Prepend({Title: said(say, "Recent")}, emojiRows(1, value.Len(items)))
+    end
+    g = list.Max(1, list.Min(value.Len(emojiGroups), Get(st.Group)))
+    one = dict.Get(st.Lang, peek(emojiSets))
+    mine = if value.IsSome(one) dict.GetOr(emojiGroups[g][1], [], one.Groups) else [] end
+    title = said(say, emojiGroups[g][2])
+    lines = list.Concat(lines, list.Prepend({Title: title}, emojiRows(value.Len(items) + 1, value.Len(mine))))
+    items = list.Concat(items, mine)
+  end
+  {Items: items, Lines: lines, Title: title}
+end
+
+emojiRows(first, n) = if n <= 0 [] else [{First: first + k, Count: list.Min(8, n - k)} for k in 0..(n - 1) if math.Mod(k, 8) == 0] end   (* The rows of 8 cells of n emoji, the first at first. *)
+
+defn emojiSeen(st, cell, foot, ui)
+  (** The height of the grid's view: six rows and a title, or less when the window has no room for that under the
+      button nor over it. *)
+  a = st.Owner
+  most = 6 * cell + foot
+  if not (a in ui.Boxes)
+    return most
+  end
+  p = at(a, ui)
+  room = list.Max(p.Y, seenHeight(ui) - p.Y - ui.Boxes[a].H) - ui.Theme.Field - 112
+  list.Max(2 * cell + foot, list.Min(most, room))
+end
+
+defn layEmojiGrid(id, maxW, ui)
+  (** The grid: in a view of a few rows, scrolled by Off, the titles and the rows of cells in sight, each emoji in the
+      middle of its cell, the one under the mouse lit, the one active lit and ringed while the grid has the focus; a
+      bar at the right when it holds more than it shows; under it, the emoji under the mouse or active, and its name. *)
+  b = ui.Boxes[id]
+  st = b.Node.St
+  got = watched(id, () -> {View: emojiView(st), Active: Get(st.Active), Off: Get(st.Off)}, ui)
+  u = got.Ui
+  t = u.Theme
+  v = got.Value.View
+  cell = math.Div(maxW, 8)
+  small = t.Size - 1.5
+  th = lineOf(small, u) + 8
+  size = math.Div(cell * 5, 8)
+  lh = lineOf(size, u)
+  ys = []
+  y = 0
+  for line in v.Lines
+    ys = list.Append(y, ys)
+    y += if value.IsSome(dict.Get("Title", line)) th else cell end
+  end
+  total = y
+  view = emojiSeen(st, cell, th, u)
+  off = list.Max(0, list.Min(got.Value.Off, total - view))
+  n = value.Len(v.Items)
+  focused = u.Focus == id
+  (* the first emoji active when the grid takes the focus (Tab) with none, as its keys take it *)
+  active = if n == 0 0 else list.Max(if focused 1 else 0 end, list.Min(n, got.Value.Active)) end
+  hover = if u.Hover == id dict.Get("HoverPart", u) else missing end
+  inside = []
+  spots = []
+  for k in 1..value.Len(v.Lines)
+    line = v.Lines[k]
+    ly = ys[k] - off
+    title = value.IsSome(dict.Get("Title", line))
+    if ly + (th if title else cell) > 0 and ly < view
+      if title
+        inside = list.Append(words(4, ly + th - lineOf(small, u) - 2, line.Title, small, t.Muted), inside)
+      else
+        for j in 0..(line.Count - 1)
+          i = line.First + j
+          x = j * cell
+          if hover == i or focused and active == i
+            inside = list.Append(rect(x + 1, ly + 1, cell - 2, cell - 2, role("Hover", t), 6), inside)
+          end
+          if focused and active == i and u.Ring
+            inside = list.Append(frame(x + 1, ly + 1, cell - 2, cell - 2, tok("Focus", t, "Accent"), 6), inside)
+          end
+          e = v.Items[i]
+          inside = list.Append(words(x + math.Div(cell - widthOf(e, size, "body", u), 2), ly + math.Div(cell - lh, 2), e, size, t.Ink), inside)
+          spots = list.Append({I: i, X: x, Y: ly}, spots)
+        end
+      end
+    end
+  end
+  out = [group(0, 0, maxW, view, true, inside)]
+  if total > view
+    bar = list.Max(20, math.Div(view * view, total))
+    out = list.Append({Kind: "rect", X: maxW - 4, Y: math.Div((view - bar) * off, total - view), W: 3, H: bar, Color: t.Muted, Radius: 1, Alpha: 140}, out)
+  end
+  shownOne = if value.IsSome(hover) hover else if focused and active > 0 active else 0 end
+  foot = lineOf(t.Size, u) + 10
+  if shownOne > 0 and shownOne <= n
+    e = v.Items[shownOne]
+    name = emojiNameOf(st.Lang, e)
+    fs = math.Div(foot * 3, 4)
+    out = list.Append(rect(0, view + 2, maxW, 1, role("Edge", t)), out)
+    out = list.Append(words(4, view + 4 + math.Div(foot - lineOf(fs, u), 2), e, fs, t.Ink), out)
+    out = list.Append(group(fs + 14, view + 4, maxW - fs - 14, foot, true, [words(0, math.Div(foot - lineOf(small, u), 2), name, small, t.Muted)]), out)
+  end
+  cached(id, maxW, view + 4 + foot, out, {Items: v.Items, Lines: v.Lines, Ys: ys, Spots: spots, Cell: cell, View: view, Off: off, Most: list.Max(0, total - view),
+    Active: active, Count: n, Title: v.Title, Th: th}, u)
+end
+
+defn emojiCellAt(c, x, y)
+  (** The emoji of the grid whose cell holds x, y of the grid, or missing. *)
+  if y < 0 or y >= c.View
+    return missing
+  end
+  for s in c.Spots
+    return s.I if x >= s.X and x < s.X + c.Cell and y >= s.Y and y < s.Y + c.Cell
+  end
+  missing
+end
+
+defn semEmojiGrid(b, x, y, ui, inner)
+  (** The grid: a listbox of the emoji in sight, each an option named by its name, its place among them all; the one
+      active in focus while the grid has it; or, when the search found none, the line that says so. *)
+  c = b.Cache
+  st = b.Node.St
+  if c.Count == 0
+    return [node("text", if value.IsEmpty(c.Lines) "" else dict.GetOr("Title", "", c.Lines[1]) end, b, x, y, ui)]
+  end
+  focused = ui.Focus == b.Id
+  kids = []
+  seen = false
+  for s in c.Spots
+    on = focused and c.Active == s.I
+    seen = seen or on
+    k = {Id: "$(b.Id)o$(s.I)", Role: "option", Name: emojiNameOf(st.Lang, c.Items[s.I]), Value: missing, X: x + s.X, Y: y + s.Y, W: c.Cell, H: c.Cell, Focused: on,
+      Kids: [], Index: s.I, Count: c.Count}
+    if on
+      k.Selected = true
+    end
+    kids = list.Append(k, kids)
+  end
+  one = node("listbox", c.Title, b, x, y, ui)
+  one.Focused = focused and not seen
+  one.Kids = kids
+  [one]
+end
+
+defn emojiGridPicked(id, i, ui)
+  (** The emoji i of the grid id picked. *)
+  b = ui.Boxes[id]
+  if i < 1 or i > b.Cache.Count
+    return ui
+  end
+  emojiPicked(b.Node.St.Owner, b.Cache.Items[i], ui)
+end
+
+defn emojiLineOf(c, i)
+  (** The line of the grid that holds the emoji i, from 1. *)
+  for k in 1..value.Len(c.Lines)
+    line = c.Lines[k]
+    if value.IsSome(dict.Get("First", line)) and i >= line.First and i < line.First + line.Count
+      return k
+    end
+  end
+  0
+end
+
+defn emojiNextLine(c, k, step)
+  (** The line of cells after the line k (before it, step -1), or 0 for none. *)
+  j = k + step
+  while j >= 1 and j <= value.Len(c.Lines)
+    return j if value.IsSome(dict.Get("First", c.Lines[j]))
+    j += step
+  end
+  0
+end
+
+defn emojiGridKey(e, ui)
+  (** The keys of the grid: the arrows move the emoji active across it (Up from its first row back to the search),
+      Home and End to the first and the last, Page Up and Page Down by what it shows; Enter or Space picks it. The
+      grid scrolls to show it. *)
+  id = ui.Focus
+  b = ui.Boxes[id]
+  st = b.Node.St
+  c = b.Cache
+  n = c.Count
+  k = e.Key
+  p = emojiParts(st, ui)
+  if n == 0
+    return if k == "up" and value.IsSome(p) focus(p.Field, ui, ring = true) else ui end
+  end
+  a = list.Max(1, list.Min(n, c.Active))
+  if k == "enter" or k == "space"
+    return emojiGridPicked(id, a, ui)
+  end
+  line = emojiLineOf(c, a)
+  col = a - c.Lines[line].First
+  dest = a
+  if k == "right"
+    dest = list.Min(n, a + 1)
+  else if k == "left"
+    dest = list.Max(1, a - 1)
+  else if k == "home"
+    dest = 1
+  else if k == "end"
+    dest = n
+  else if k == "down" or k == "up" or k == "pagedown" or k == "pageup"
+    step = if k == "down" or k == "pagedown" 1 else -1 end
+    times = if k == "down" or k == "up" 1 else list.Max(1, math.Div(c.View, c.Cell) - 1) end
+    j = line
+    for z in 1..times
+      nj = emojiNextLine(c, j, step)
+      if nj != 0
+        j = nj
+      end
+    end
+    if j == line and k == "up" and value.IsSome(p)
+      return focus(p.Field, ui, ring = true)
+    end
+    dest = c.Lines[j].First + list.Min(col, c.Lines[j].Count - 1)
+  else
+    return ui
+  end
+  Set(st.Active, dest)
+  emojiShowRow(st, c, emojiLineOf(c, dest))
+  touch(id, ui)
+end
+
+defn emojiShowRow(st, c, k)
+  (** The grid scrolled so that its line k shows, with the title over it when it is its block's first row. *)
+  top = c.Ys[k]
+  if k > 1 and value.IsSome(dict.Get("Title", c.Lines[k - 1]))
+    top = c.Ys[k - 1]
+  end
+  bottom = c.Ys[k] + c.Cell
+  if top < c.Off
+    Set(st.Off, top)
+  else if bottom > c.Off + c.View
+    Set(st.Off, bottom - c.View)
+  end
+end
+
+defn emojiGridDown(h, e, ui)
+  (** A press on an emoji is held until the button comes up over it. *)
+  u = ui
+  u.Drag = {Kind: "plus", Box: h.Id, Part: emojiCellAt(ui.Boxes[h.Id].Cache, h.X, h.Y), X: e.X, Y: e.Y, Clicks: 1}
+  u
+end
+
+defn emojiGridUp(d, e, ui)
+  (** The button comes up over the emoji pressed: it is picked. *)
+  b = ui.Boxes[d.Box]
+  if value.IsMissing(d.Part) or not isOver(d.Box, e, ui)
+    return ui
+  end
+  p = at(d.Box, ui)
+  if emojiCellAt(b.Cache, e.X - p.X, e.Y - p.Y) != d.Part
+    return ui
+  end
+  emojiGridPicked(d.Box, d.Part, ui)
+end
+
+defn emojiGridHover(h, ui)
+  (** The emoji under the mouse, lit, its name under the grid. *)
+  i = emojiCellAt(ui.Boxes[h.Id].Cache, h.X, h.Y)
+  {Id: h.Id, Part: i, Cursor: if value.IsSome(i) "pointer" else "default" end}
+end
+
+defn emojiGridWheel(id, by, ui)
+  (** The wheel over the grid scrolls it, when it holds more than it shows. *)
+  b = ui.Boxes[id]
+  if b.Node.Kind != "control" or b.Cache.Most <= 0
+    return false
+  end
+  Set(b.Node.St.Off, list.Max(0, list.Min(b.Cache.Most, b.Cache.Off + by)))
+  true
+end
+
+defn emojiGridTyped(more, ui)
+  (** A text typed while the grid has the focus goes into the search, the focus with it. *)
+  st = ui.Boxes[ui.Focus].Node.St
+  p = emojiParts(st, ui)
+  if value.IsMissing(p)
+    return ui
+  end
+  s = "$(textOf(nowOf(st.Query)))$more"
+  Set(st.Query, s)
+  Set(st.Active, 0)
+  Set(st.Off, 0)
+  u = focus(p.Field, ui, ring = true)
+  u.Caret = value.Len(s)
+  touch(p.Field, u)
+end

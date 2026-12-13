@@ -1,0 +1,176 @@
+(* web.Emojis and web.EmojiButton on the headless back-end, which reads web/emoji-en.js and web/emoji-fr.js from disk:
+   the emoji there once the page took their file; the button's panel, open with the focus in its search, an emoji
+   picked by a click, by Enter in the search, by the arrows and Enter in its grid, closed by Escape, the focus back on
+   the button; the search in French, whatever the case and the accents; the recent ones first, 16 at most; and the
+   panel over its button when there is no room under it. *)
+use src/web
+use src/headless
+use std/dict
+use std/io
+use std/list
+use std/text
+use std/value
+
+defn picker(picked, lang = "en", recent = missing, low = false)
+  (** A page of a text and an emoji button, the emoji it picks put in picked; low puts the button near the bottom of
+      the window. *)
+  button = web.EmojiButton(e -> web.Set(picked, e), recent = recent, lang = lang)
+  parts = if low [web.Text("Composer"), web.Spacer(size = 480), button] else [web.Text("Composer"), button] end
+  headless.Open(web.App([web.Route("/", _ -> web.Stack(parts, pad = 10))]), width = 800, height = 600)
+end
+
+opened(picked, lang = "en", recent = missing) = headless.ClickOn("Emoji", picker(picked, lang = lang, recent = recent))   (* The page with the panel open. *)
+
+defn focusedOn(tree, start)
+  (** Has the line of the tree that starts with start (its indent aside) the focus? *)
+  list.Any([text.StartsWith(start, text.Trim(l)) and text.Contains(" focused", l) for l in text.Split("\n", tree)])
+end
+
+defn options(p)
+  (** The names of the emoji that the panel's grid shows, in order. *)
+  out = []
+  for l in text.Split("\n", headless.Tree(p))
+    s = text.Trim(l)
+    if text.StartsWith("option \"", s)
+      out = list.Append(text.Split("\"", s)[2], out)
+    end
+  end
+  out
+end
+
+defn nodeNamed(name, n)
+  (** The first node of the semantics tree n with this name, or missing. *)
+  if n.Name == name
+    return n
+  end
+  for c in n.Kids
+    got = nodeNamed(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+defn isEmojisLoaded()
+  (** web.Emojis("fr") is [] until the page took its file, then more than 1,500 emoji, ❤️ named in French. *)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Text("Hi"))]))
+  s = web.Emojis("fr")
+  p = headless.Settle(p, until = q -> value.Len(web.Get(s)) > 0)
+  rows = web.Get(s)
+  heart = list.FindFirst(r -> r.Emoji == "❤️", rows)
+  ok = value.Len(rows) > 1500 and value.IsSome(heart) and (text.Contains("cœur", heart.Name) or list.Any([text.Contains("cœur", w) for w in heart.Words]))
+  if not ok
+    io.Print("$(value.Len(rows)) rows, the heart $heart")
+  end
+  ok and list.All([r.Group in ["smileys", "people", "nature", "food", "travel", "activities", "objects", "symbols", "flags"] for r in rows])
+end
+
+defn isPanelOpenWithSearchFocused()
+  (** A click on the button opens its panel under it: a dialog with its search field, which has the focus, and its
+      grid of emoji, a listbox of options named as the emoji are; the button says it is expanded. *)
+  p = opened(web.Signal(""))
+  tree = headless.Tree(p)
+  ok = list.All([focusedOn(tree, "textbox \"Search emoji\""), text.Contains("dialog \"Emoji\"", tree), text.Contains("listbox", tree),
+    text.Contains("option \"grinning face\"", tree), text.Contains("button \"Emoji\" expanded", tree)])
+  if not ok
+    io.Print(tree)
+  end
+  ok
+end
+
+defn isEmojiPickedByClick()
+  (** A click on 😀 gives it to onPick, closes the panel and gives the focus back to the button. *)
+  picked = web.Signal("")
+  p = headless.ClickOn("grinning face", opened(picked))
+  tree = headless.Tree(p)
+  ok = web.Get(picked) == "😀" and not text.Contains("listbox", tree) and focusedOn(tree, "button \"Emoji\"")
+  if not ok
+    io.Print("picked \"$(web.Get(picked))\"")
+    io.Print(tree)
+  end
+  ok
+end
+
+defn isSearchFindingFrenchWords()
+  (** In French, coeur finds ❤️ (cœur rouge) in the first row of what it found, and so does COEUR. *)
+  oks = []
+  for q in ["coeur", "COEUR"]
+    p = headless.Type(q, opened(web.Signal(""), lang = "fr"))
+    found = options(p)
+    first = list.Take(8, found)
+    oks = list.Append("cœur rouge" in first, oks)
+    if not ("cœur rouge" in first)
+      io.Print("$q: $found")
+    end
+  end
+  list.All(oks)
+end
+
+defn isEnterInSearchPickingTheFirst()
+  (** Enter in the search picks the first emoji found: pouce, 👍. *)
+  picked = web.Signal("")
+  p = headless.Type("pouce", opened(picked, lang = "fr"))
+  p = headless.Press("enter", p)
+  if web.Get(picked) != "👍"
+    io.Print("picked \"$(web.Get(picked))\", found $(options(p))")
+  end
+  web.Get(picked) == "👍" and not text.Contains("listbox", headless.Tree(p))
+end
+
+defn isEscapeClosing()
+  (** Escape closes the panel, picks nothing, and gives the focus back to the button. *)
+  picked = web.Signal("")
+  p = headless.Press("escape", opened(picked))
+  tree = headless.Tree(p)
+  web.Get(picked) == "" and not text.Contains("dialog", tree) and focusedOn(tree, "button \"Emoji\"")
+end
+
+defn isArrowsMovingInTheGrid()
+  (** Down from the search goes to the first emoji of the grid; Right, then Down, then Enter picks the second of the
+      second row of 8. *)
+  picked = web.Signal("")
+  p = opened(picked)
+  p = headless.Press("down", p)
+  first = focusedOn(headless.Tree(p), "option \"grinning face\"")
+  for k in ["right", "down", "enter"]
+    p = headless.Press(k, p)
+  end
+  smileys = [r.Emoji for r in web.Get(web.Emojis("en")) if r.Group == "smileys"]
+  if not first or web.Get(picked) != smileys[10]
+    io.Print("first $first, picked \"$(web.Get(picked))\", not $(smileys[10])")
+  end
+  first and web.Get(picked) == smileys[10]
+end
+
+defn isRecentFirst()
+  (** The emoji picked goes first in recent, once: 👍 then 😀 picked gives [😀, 👍], then 👍 picked from the Recent row
+      gives [👍, 😀]; there are never more than 16. *)
+  recent = web.Signal(["👍"])
+  picked = web.Signal("")
+  p = headless.ClickOn("grinning face", opened(picked, recent = recent))
+  once = web.Get(recent)
+  p = headless.ClickOn("Emoji", p)
+  row = text.Contains("Recent", headless.Draw(p))
+  p = headless.ClickOn("thumbs up", p)
+  twice = web.Get(recent)
+  many = web.Signal([r.Emoji for r in list.Take(16, web.Get(web.Emojis("en")))])
+  p = headless.Press("enter", headless.Type("thumbs up", opened(picked, recent = many)))
+  full = web.Get(many)
+  ok = value.Equal(once, ["😀", "👍"]) and row and value.Equal(twice, ["👍", "😀"]) and value.Len(full) == 16 and full[1] == "👍"
+  if not ok
+    io.Print("once $once, row $row, twice $twice, full $full")
+  end
+  ok
+end
+
+defn isPanelOverTheButtonWithoutRoomUnder()
+  (** A button near the bottom of the window opens its panel over it. *)
+  p = headless.ClickOn("Emoji", picker(web.Signal(""), low = true))
+  tree = web.Semantics(p)
+  d = list.FindFirst(n -> n.Role == "dialog", tree.Kids)
+  b = nodeNamed("Emoji", tree)
+  ok = value.IsSome(d) and value.IsSome(b) and b.Role == "button" and d.Y + d.H <= b.Y and d.Y >= 0
+  if not ok
+    io.Print(headless.Tree(p))
+  end
+  ok
+end

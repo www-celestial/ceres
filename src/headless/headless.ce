@@ -8,6 +8,7 @@ use std/dict
 use std/fiber
 use std/list
 use std/math
+use std/result
 use std/sys
 use std/text
 use std/value
@@ -17,11 +18,33 @@ use std/value
 Measure = {Width: (s, size, font) -> size if font == "icon" else value.Len(s) * math.Div(math.Round(size), 2), Line: size -> math.Round(size) + math.Div(math.Round(size), 2),
   Base: (size, font) -> size}
 
-(** An app mounted in a page of width by height pixels at path, its live screen at origin if it has one; dark says
-    whether the system is dark, for a theme that follows it, and store is where a web.Dock keeps its layout
-    (headless.Store()), nowhere by default; clip, the clipboard, {Put: route -> missing}, none by default; now, the
-    page's clock in seconds, stopped there, which Pass moves on. *)
-Open(app, width = 800, height = 600, origin = missing, path = "/", dark = missing, store = missing, clip = missing, now = 0) = web.Start(app, width, height, Measure, origin = origin, path = path, dark = dark, store = store, clip = clip, now = now)
+defn Open(app, width = 800, height = 600, origin = missing, path = "/", dark = missing, store = missing, clip = missing, now = 0)
+  (** An app mounted in a page of width by height pixels at path, its live screen at origin if it has one; dark says
+      whether the system is dark, for a theme that follows it, and store is where a web.Dock keeps its layout
+      (headless.Store()), nowhere by default; clip, the clipboard, {Put: route -> missing}, none by default; now, the
+      page's clock in seconds, stopped there, which Pass moves on. The files of Ceres's web/ that a widget asks for
+      (web.Emojis's) are read from disk. *)
+  p = web.Start(app, width, height, Measure, origin = origin, path = path, dark = dark, store = store, clip = clip, now = now)
+  p.Disk = ownFile
+  p
+end
+
+(* Where Ceres's web/ is, from the root of a project that is Ceres or that takes it. *)
+ownFolders = ["web", "deps/www-celestial/ceres/web"]
+
+defn ownFile(name)
+  (** The text of a file of Ceres's web/, as "emoji-fr.js", read from disk, or missing: none there, or the project
+      may not read it (cesia.toml's read=web, or read=deps/www-celestial/ceres/web in a project that takes Ceres; the
+      reason is printed). *)
+  for f in ownFolders
+    path = "$f/$name"
+    got = fiber.Wait(fiber.Spawn(() -> if sys.Exists(path) sys.Read(path) else missing end))
+    if result.IsOk(got) and value.IsSome(got.Value) and result.IsOk(got.Value)
+      return got.Value.Value
+    end
+  end
+  missing
+end
 
 defn Store()
   (** A store in memory, as a back-end gives web.Start one, for a test of what a page keeps: the same store given to
