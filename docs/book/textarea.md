@@ -28,6 +28,22 @@ Typing in a row is undone at once: Ctrl+Z took "two" away, and leaves the line t
 
 ![The text area Notes of two lines, Call Ana about invoice 1017. and Send the reminder on Monday., in focus, its caret at the end.](images/elements-textarea-dark.png)
 
+## Growing
+
+`grows` lets the field grow with its text, as a message's does: it is as high as its text has lines, a long line
+counting as the lines it breaks into, from `rows` (the least: a `grows` smaller than `rows` is `rows`) up to `grows`
+lines, and past them its text scrolls as it does past `rows`. Without `grows` it is `rows` high, as before. What is
+under the field moves with it.
+
+```cesia
+message = web.Signal("")
+page = headless.Type("one", headless.ClickOn("Message", one(web.TextArea(message, label = "Message", rows = 1, grows = 8))))
+page = headless.Type("two", headless.Press("enter", page, shift = true))
+web.Get(message) --> "one\ntwo"
+```
+
+The field was one line high, and is two now.
+
 ## Keys
 
 | Key | What it does |

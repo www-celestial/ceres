@@ -28,6 +28,22 @@ Une frappe d'affilée s'annule d'un coup : Ctrl+Z a retiré "two", et laisse la 
 
 ![La zone de texte Notes de deux lignes, Call Ana about invoice 1017. et Send the reminder on Monday., avec le focus, son curseur à la fin.](../../book/images/elements-textarea-dark.png)
 
+## Grandir
+
+`grows` laisse le champ grandir avec son texte, comme celui d'un message : il a autant de lignes que son texte, une
+longue ligne comptant pour les lignes où elle passe, de `rows` (le moins : un `grows` plus petit que `rows` vaut `rows`)
+jusqu'à `grows` lignes, et au-delà son texte défile comme il le fait au-delà de `rows`. Sans `grows`, il a `rows`
+lignes, comme avant. Ce qui est dessous le suit.
+
+```cesia
+message = web.Signal("")
+page = headless.Type("one", headless.ClickOn("Message", one(web.TextArea(message, label = "Message", rows = 1, grows = 8))))
+page = headless.Type("two", headless.Press("enter", page, shift = true))
+web.Get(message) --> "one\ntwo"
+```
+
+Le champ avait une ligne de haut, il en a deux.
+
 ## Touches
 
 | Touche | Ce qu'elle fait |

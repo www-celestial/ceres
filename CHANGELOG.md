@@ -37,6 +37,10 @@
   key unless it gives false; a key not taken does what the area does, and Shift+Enter always makes a new line. When the
   page sets the area's text (emptied once sent, a word replaced by a mention), the caret stays before what changed,
   follows its text after it, and goes after what was put where it was. Without keys, the area as before.
+- `web.TextArea(v, rows = 1, grows = 8)`: a field that grows with its text, a line for each line it holds (a long line
+  counting as the lines it breaks into), from `rows` (the least) up to `grows` lines, where it scrolls as it does past
+  `rows`; what is under it moves with it. Without `grows`, the area as before. In the TextArea chapter, in English and
+  French.
 - `web.Act(name, args, p, andThen = r -> web.Go("/c/$(r.Id)", p))`: `andThen` is called once with the Ok value of the
   reply when it comes Ok, after the reply's signal holds it, also when the action waited for the page to be back with
   its app; it may set signals and go to another route. An Err never calls it, and stays in the signal. Without

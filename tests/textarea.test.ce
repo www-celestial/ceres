@@ -149,8 +149,7 @@ defn isTabGivenToKeys()
   p = headless.Press("tab", p)
   left = text.Contains("button \"Send\" focused", headless.Tree(p))
   if not (stayed and left)
-    io.Print(headless.Tree(p))
-  end
+    end
   list.All([stayed, left, web.Get(chosen) == 1, web.Get(v) == "Hi @Marc"])
 end
 
@@ -185,4 +184,74 @@ defn isEditWithoutBaseWhole()
   id = areaNode(web.Semantics(p)).Id
   p = headless.Tell(["edit", id, "abcd", 4, 4], p)
   web.Get(v) == "abcd"
+end
+
+defn heightOf(label, tree)
+  (** The height of the control called label, read from its line of the tree (... at x,y wxh; a text of many lines
+      goes on over the lines after it, which don't start with a blank); -1 when there is none. *)
+  for line in text.Split("\n  ", tree)
+    if text.Contains("textarea \"$label\"", line)
+      got = text.Split("x", list.Last(text.Split(" at ", line)))
+      return text.Number(list.Last(got))
+    end
+  end
+  -1
+end
+
+defn buttonY(tree)
+  (** The y of the button Send, read from its line of the tree. *)
+  for line in text.Split("\n", tree)
+    if text.Contains("\"Send\"", line)
+      return text.Number(list.First(text.Split(" ", text.Split(",", list.Last(text.Split(" at ", line)))[2])))
+    end
+  end
+  -1
+end
+
+defn isAreaGrowingWithItsText()
+  (** rows = 1, grows = 3: the area is one line high while empty, a line more for each new line up to three, and the
+      button under it follows; back to one line, it is as high as it began. *)
+  v = web.Signal("")
+  p = opened(web.TextArea(v, label = "Message", rows = 1, grows = 3))
+  h1 = heightOf("Message", headless.Tree(p))
+  y1 = buttonY(headless.Tree(p))
+  p = headless.Press("enter", headless.Type("a", p), shift = true)
+  p = headless.Type("b", p)
+  h2 = heightOf("Message", headless.Tree(p))
+  y2 = buttonY(headless.Tree(p))
+  for k in 1..3
+    p = headless.Type("c", headless.Press("enter", p, shift = true))
+  end
+  h3 = heightOf("Message", headless.Tree(p))
+  y3 = buttonY(headless.Tree(p))
+  while text.Contains("\n", web.Get(v))
+    p = headless.Press("backspace", p)
+  end
+  h4 = heightOf("Message", headless.Tree(p))
+  line = h2 - h1
+  got = [h2 - h1 > 0, h3 - h1 == 2 * line, y2 - y1 == line, y3 - y1 == 2 * line, h4 == h1]
+  if not list.All(got)
+    io.Print([h1, h2, h3, h4, y1, y2, y3])
+  end
+  list.All(got)
+end
+
+defn isLongLineGrowingTheArea()
+  (** A single line of 200 letters in a narrow area wraps in several lines, and the area grows with them. *)
+  v = web.Signal("")
+  p = opened(web.TextArea(v, label = "Message", rows = 1, grows = 5, width = 300))
+  h1 = heightOf("Message", headless.Tree(p))
+  p = headless.Type(text.Repeat(40, "word "), p)
+  h2 = heightOf("Message", headless.Tree(p))
+  if not h2 > h1
+    io.Print([h1, h2])
+  end
+  h2 > h1
+end
+
+defn isGrowsBelowRowsKeepingRows()
+  (** grows smaller than rows: the area keeps its rows. *)
+  v = web.Signal("")
+  p = opened(web.TextArea(v, label = "Message", rows = 3, grows = 1))
+  heightOf("Message", headless.Tree(p)) == heightOf("Message", headless.Tree(opened(web.TextArea(web.Signal(""), label = "Message", rows = 3))))
 end
