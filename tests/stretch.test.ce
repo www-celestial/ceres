@@ -1,0 +1,63 @@
+(* What a list on a phone and a palette need: a dialog that stands near the top of the window. On the headless
+   back-end a character is half its size wide, a line one size and a half high, and a page has a margin of 12. *)
+use src/headless
+use src/web
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+none() = missing   (* What a button of the test does: nothing. *)
+
+defn nodes(role, n)
+  (** The nodes of the semantics tree n of this role. *)
+  own = if n.Role == role [n] else [] end
+  list.Concat(own, list.FlatMap(c -> nodes(role, c), n.Kids))
+end
+
+defn one(role, p)
+  (** The first node of this role in the page p, or missing. *)
+  got = nodes(role, web.Semantics(p))
+  if value.IsEmpty(got) missing else got[1] end
+end
+
+(* ---- web.Dialog(top = true) *)
+
+defn dialogPage(lines, top, width)
+  (** A page whose dialog is open, its body a text of each of lines, a signal, standing near the top with top; in a
+      window of width by 800. *)
+  body = web.Stack([() -> web.Stack([web.Text(s) for s in web.Get(lines)], gap = 4)])
+  open = web.Signal(true)
+  headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Text("Page"), web.Dialog(open, "Go to", body, top = top)]))], theme = web.PageDark),
+    width = width, height = 800))
+end
+
+defn isDialogNearTheTop()
+  (* a dialog with top stands at 12 % of the window's height: 96 of 800; its body growing leaves its top where it was *)
+  lines = web.Signal(["One hit"])
+  p = dialogPage(lines, true, 1280)
+  first = one("dialog", p).Y
+  web.Set(lines, ["One hit", "Two hits", "Three hits", "Four hits", "Five hits", "Six hits"])
+  p = headless.Settle(web.Update(p))
+  grown = one("dialog", p)
+  list.All([math.Abs(first - 96) <= 2, grown.Y == first, grown.H > 150])
+end
+
+defn isDialogCentredWithoutTop()
+  (* without top, the dialog stands as before, a little above the middle, and moves up as its body grows *)
+  lines = web.Signal(["One hit"])
+  p = dialogPage(lines, false, 1280)
+  first = one("dialog", p).Y
+  web.Set(lines, ["One hit", "Two hits", "Three hits", "Four hits", "Five hits", "Six hits"])
+  p = headless.Settle(web.Update(p))
+  list.All([first > 200, one("dialog", p).Y < first])
+end
+
+defn isTopDialogAsBeforeOnAPhone()
+  (* on a phone (under 760) a dialog with top stands where one without it stands *)
+  lines = web.Signal(["One hit", "Two hits"])
+  topped = one("dialog", dialogPage(lines, true, 390))
+  plain = one("dialog", dialogPage(lines, false, 390))
+  list.All([topped.Y == plain.Y, topped.X == plain.X, topped.H == plain.H])
+end

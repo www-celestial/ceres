@@ -134,7 +134,7 @@ end
 
 (* ---- Dialogs *)
 
-defn Dialog(open, title, body, actions = [], close = true, width = 480, alert = false)
+defn Dialog(open, title, body, actions = [], close = true, width = 480, alert = false, top = false)
   (** A dialog over the page, while the signal open is true: its title, body (a widget), and actions (buttons, at its
       foot, at the right); the page under it is dimmed and takes neither the mouse nor the keys. The focus goes to the
       first widget of body, else of actions, and comes back where it was when it closes. With close, a button at the
@@ -143,9 +143,19 @@ defn Dialog(open, title, body, actions = [], close = true, width = 480, alert = 
       width is its width in pixels, at most the window's less 32; a body taller than the window scrolls inside it. It
       stands where it is in the page, which it takes no room of.
 
-        Dialog(Signal(false), "Rename", Text("...")).Is --> "dialog" *)
-  {Kind: "view", Is: "dialog", Open: open, Title: title, Body: body, Actions: actions, Close: close and not alert, Width: width, Alert: alert,
+      It stands a little above the middle of the window, and moves up as its body grows. top = true stands it near the
+      top instead, its top at 12 % of the window's height (48 pixels at least), where it stays as its body grows, as a
+      palette whose hits come under its field: the field doesn't move under the eyes. It moves up only when it
+      wouldn't fit under that; on a phone (under 760 pixels) it stands as without top.
+
+        Dialog(Signal(false), "Rename", Text("...")).Is --> "dialog"
+        Dialog(Signal(false), "Go to", Text("..."), top = true).Top --> true *)
+  out = {Kind: "view", Is: "dialog", Open: open, Title: title, Body: body, Actions: actions, Close: close and not alert, Width: width, Alert: alert,
     Pack: "plus", Kit: plus, Fns: dialogFns}
+  if top
+    out.Top = true
+  end
+  out
 end
 
 dialogFns() = {Lay: layDialog, Sem: semDialog, Open: openDialog, Own: ownDialog, Holds: true, Modal: dialogModal, Outside: dialogOutside, Place: placeDialog,
@@ -215,7 +225,7 @@ defn openDialog(a, ui)
   end
   panel = Stack(parts, gap = 16, pad = 20)
   u = layer("d$a", "dialog", a, {Kind: "layer", Is: "dialog", Title: n.Title, Alert: n.Alert, Close: n.Close, Open: n.Open, Width: n.Width, Off: Signal(0),
-    Kids: [panel], Pack: "plus", Kit: plus, Fns: dialogFns}, true, ui)
+    Top: dict.GetOr("Top", false, n), Kids: [panel], Pack: "plus", Kit: plus, Fns: dialogFns}, true, ui)
   l = layerOf("d$a", u)
   p = u.Boxes[l.Root].Kids[1]
   parts = u.Boxes[p].Kids
@@ -262,10 +272,14 @@ defn dialogOutside(l, ui)
 end
 
 defn placeDialog(l, ui)
-  (** A dialog in the middle of the window, a little above it. *)
+  (** A dialog in the middle of the window, a little above it; with top (web.Dialog's), on a window wider than a
+      phone's, its top at 12 % of the window's height, 48 at least, unless it wouldn't fit under that. *)
   b = ui.Boxes[l.Root]
   x = math.Div(ui.Width - b.W, 2)
   y = list.Max(16, math.Div((seenHeight(ui) - b.H) * 2, 5))
+  if dict.GetOr("Top", false, b.Node) and ui.Width >= phoneWidth
+    y = list.Max(16, list.Min(list.Max(48, math.Div(ui.Height * 12, 100)), seenHeight(ui) - b.H - 16))
+  end
   place(l.Root, x, y + ui.ScrollY, ui)
 end
 
