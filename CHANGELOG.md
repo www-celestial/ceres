@@ -98,7 +98,8 @@
 ### Look
 
 - `web.Motion(item, kind)`, the one way to move a widget, driven by the frame clock: `"fade"` (from clear over 120 ms,
-  as a message sent that shows before the server answers), `"pop"` (from 0.8 of its size over 160 ms, as a new
+  as a message sent that shows before the server answers), `"panel"` (the same over 180 ms, a panel that opens beside
+  the page), `"pop"` (from 0.8 of its size over 160 ms, as a new
   reaction) and `"shimmer"` (a light across it every 1.2 s, as the rows of a list that is coming). In a page theme the
   colors of every widget change in 120 ms, easing out, with no call: a row or a button under the mouse, a chip chosen,
   « Send » turned on. A move belongs to a box (`ui.Moves`); the page asks for a frame only while one moves, so a page
