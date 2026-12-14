@@ -97,6 +97,7 @@
 
 ### Look
 
+- The wheel over a list that scrolls in a page of the browser no longer goes dead one way: the part of a `web.Wide` with a `phone` that isn't shown is laid out too, over the other, and its copy of the list took the wheel there (and said it couldn't go down).
 - `web.Tokens.Web = {Dark, Light, Shape, Type}`, the look of a web page, Celestial's: Figtree and IBM Plex Mono, one
   petrol for the action, a bar of modules near black, the list on the paper and the conversation on a card, radii of
   8, 10 and 12. Its `Dark` and `Light` give a value to every token of `web.Tokens.Desktop` and hold the page's own
