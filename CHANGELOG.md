@@ -135,6 +135,7 @@
 - A pressed toggle (`web.Button`, `web.IconButton` or `web.Tile` with `pressed`) answers the mouse in every theme: it keeps its `Soft` and its `Link`, with a shade of its `Link` over the `Soft`, at alpha 20 under the mouse and 40 held down; it looked the same.
 - A `web.SearchBox` whose search answers later (a signal, as `web.Act` gives) keeps the hits it shows, and their count, while the reply of a text typed further waits, over the page and with `inline = true`, so that the list (and what follows it in the page) no longer jumps at each key; « Searching… » shows only while there are no hits yet.
 - `web.Dialog(…, top = true)` stands near the top of the window, its top at 12 % of the window's height (48 pixels at least), and stays there as its body grows, as a palette whose hits come under its field: the field doesn't move. It moves up only when it wouldn't fit under that; on a phone (under 760 pixels) it stands as without `top`. Without it, a dialog stands as before.
+- `web.Stack(…, width = w, phoneFill = true)` and `web.Row(…, width = w, phoneFill = true)` keep `w` on a window of 760 pixels and more and fill the place they are given on a phone, laid out again as the window crosses 760: a list 300 pixels wide beside a conversation on a desk and as wide as the window on a phone is one widget, mounted and laid out once. Without it, a width holds at every width, as before.
 
 ## 0.1.0 (2026-12-10)
 

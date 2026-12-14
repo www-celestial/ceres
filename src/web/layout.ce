@@ -295,13 +295,17 @@ end
 
 spaced(h, gap) = if h > 0 h + gap else 0 end   (* A part of a stack and the gap after it: none for a part that shows nothing (a live part of missing). *)
 
+phoneFilled(n, u) = dict.GetOr("PhoneFill", false, n) and u.Width < phoneWidth   (* Does a stack or a row fill its place, its width aside, on a phone (phoneFill)? *)
+
+widthGiven(n, u) = if phoneFilled(n, u) missing else dict.Get("Width", n) end   (* The width of a stack or a row (web.Stack's width), or missing: none on a phone for phoneFill. *)
+
 defn layStack(id, maxW, fit, ui)
   u = ui
   b = u.Boxes[id]
   n = b.Node
   pad = 0 if id == u.Root and pageFills(u) else dict.GetOr("Pad", 0, n)
   gap = u.Theme.Gap if value.IsMissing(n.Gap) else n.Gap
-  fixed = dict.Get("Width", n)
+  fixed = widthGiven(n, u)
   inner = (maxW if value.IsMissing(fixed) else fixed) - 2 * pad
   given = b.Gh
   growing = if value.IsSome(given) [c for c in b.Kids if grows(c, u)] else [] end
@@ -331,7 +335,7 @@ defn layStack(id, maxW, fit, ui)
   if y > pad
     y -= gap
   end
-  w = if value.IsSome(fixed) fixed else if fit widest + 2 * pad else maxW end
+  w = if value.IsSome(fixed) fixed else if fit and not phoneFilled(n, u) widest + 2 * pad else maxW end
   h = if value.IsSome(dict.Get("Height", n)) n.Height else if value.IsEmpty(growing) y + pad else list.Max(given, y + pad) end
   align = dict.GetOr("Align", "start", n)
   room = w - 2 * pad
@@ -353,7 +357,8 @@ defn layRow(id, maxW, fit, ui)
     return layFlow(id, maxW, fit, u)
   end
   gap = u.Theme.Gap if value.IsMissing(n.Gap) else n.Gap
-  w0 = maxW if value.IsMissing(n.Width) else n.Width
+  fixed = widthGiven(n, u)
+  w0 = maxW if value.IsMissing(fixed) else fixed
   inner = w0 - 2 * n.Pad
   gaps = gap * list.Max(0, value.Len(b.Kids) - 1)
   (* given a height (by web.Fill, or a stack's growing share), the children that fill take it, inside its padding *)
@@ -393,7 +398,7 @@ defn layRow(id, maxW, fit, ui)
     u = place(c, x, y, u)
     x += u.Boxes[c].W + (0 if c in idle else gap)
   end
-  w = if value.IsSome(n.Width) n.Width else if fit and shares == 0 used + gaps + 2 * n.Pad else maxW end
+  w = if value.IsSome(fixed) fixed else if fit and shares == 0 and not phoneFilled(n, u) used + gaps + 2 * n.Pad else maxW end
   sized(id, w, h, list.Concat(decor(id, w, h, u), kidGroups(u.Boxes[id], u)), u)
 end
 
@@ -404,7 +409,8 @@ defn layFlow(id, maxW, fit, ui)
   b = u.Boxes[id]
   n = b.Node
   gap = u.Theme.Gap if value.IsMissing(n.Gap) else n.Gap
-  inner = (maxW if value.IsMissing(n.Width) else n.Width) - 2 * n.Pad
+  fixed = widthGiven(n, u)
+  inner = (maxW if value.IsMissing(fixed) else fixed) - 2 * n.Pad
   lines = []
   line = []
   x = 0
@@ -435,7 +441,7 @@ defn layFlow(id, maxW, fit, ui)
     y += tall + gap
   end
   h = y - gap + n.Pad
-  w = if fit widest + n.Pad else maxW end
+  w = if fit and not phoneFilled(n, u) widest + n.Pad else maxW end
   sized(id, w, h, list.Concat(decor(id, w, h, u), kidGroups(u.Boxes[id], u)), u)
 end
 

@@ -1,5 +1,6 @@
-(* What a list on a phone and a palette need: a dialog that stands near the top of the window. On the headless
-   back-end a character is half its size wide, a line one size and a half high, and a page has a margin of 12. *)
+(* What a list on a phone and a palette need: a width that holds on a desk only, and a dialog that stands near the top
+   of the window. On the headless back-end a character is half its size wide, a line one size and a half high, and a
+   page has a margin of 12 (none in a web.Fill). *)
 use src/headless
 use src/web
 use std/dict
@@ -60,4 +61,46 @@ defn isTopDialogAsBeforeOnAPhone()
   topped = one("dialog", dialogPage(lines, true, 390))
   plain = one("dialog", dialogPage(lines, false, 390))
   list.All([topped.Y == plain.Y, topped.X == plain.X, topped.H == plain.H])
+end
+
+(* ---- phoneFill = true: a width on a desk, the whole place on a phone *)
+
+defn widthOf300(p)
+  (** The width of the box of the page p given a width of 300. *)
+  ids = [id for id in dict.Keys(p.Boxes) if dict.Get("Width", p.Boxes[id].Node) == 300]
+  p.Boxes[ids[1]].W
+end
+
+defn widthAt(box, width)
+  (** The width of box (given a width of 300), the first part of a row that fills the window beside a page shown on a
+      desk only, in a window width pixels wide: as the list of conversations beside a conversation. *)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Fill(web.Row([box, web.Grow(web.Wide(web.Text("The page")))], gap = 0)))], theme = web.PageDark),
+    width = width, height = 600)
+  widthOf300(p)
+end
+
+defn isPhoneFillHoldsOnADesk()
+  (* a stack or a row of width 300 with phoneFill is 300 wide on a desk, and fills the window on a phone *)
+  stack = () -> web.Stack([web.Text("Conversations")], width = 300, phoneFill = true)
+  row = () -> web.Row([web.Text("Conversations")], width = 300, phoneFill = true)
+  list.All([widthAt(stack(), 1280) == 300, widthAt(stack(), 390) == 390, widthAt(row(), 1280) == 300, widthAt(row(), 390) == 390])
+end
+
+defn isWidthWithoutPhoneFillAsBefore()
+  (* without phoneFill, the width holds at every width, as it did *)
+  list.All([widthAt(web.Stack([web.Text("Conversations")], width = 300), 1280) == 300, widthAt(web.Stack([web.Text("Conversations")], width = 300), 390) == 300,
+    widthAt(web.Row([web.Text("Conversations")], width = 300), 390) == 300])
+end
+
+defn isPhoneFillFollowsTheWindow()
+  (* the window crossing 760 lays the box out again, in a desktop theme too, even where the place it is given stays
+     the same (a column of 640) *)
+  box = web.Stack([web.Text("Conversations")], width = 300, phoneFill = true)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Fill(web.Row([web.Stack([box], width = 640, gap = 0), web.Grow(web.Text("The page"))], gap = 0)))],
+    theme = web.Dark), width = 1280, height = 600)
+  desk = widthOf300(p)
+  p = web.Update(web.Handle({Kind: "resize", Width: 700, Height: 600}, p))
+  phone = widthOf300(p)
+  p = web.Update(web.Handle({Kind: "resize", Width: 1280, Height: 600}, p))
+  list.All([desk == 300, phone == 640, widthOf300(p) == 300])
 end
