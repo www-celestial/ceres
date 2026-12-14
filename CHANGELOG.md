@@ -132,6 +132,7 @@
 - A rectangle or a frame whose radius is past half its smaller side is painted in a browser at that half, as it is on SDL: a radius of 999 (the `RPill` of `web.Tokens.Web.Shape`) draws a pill, where it drew nothing.
 - A ghost button or a `web.IconButton` alone in a `web.Stack` or `web.Row` with a `border` and no `pad` (the pill of a reaction) fills only the inside of that frame under the mouse, held down or pressed, in its shape, so that the frame stays seen; it covered it.
 - A `web.Row` (one that wraps too) counts no gap beside a part of `web.Wide` that takes no room: hidden on a phone, or the empty part of `web.Wide(web.Stack([]), phone = x)` on a desk, as a `web.Stack` already did; what follows it moved by a gap (the top bar of a `web.Shell` on a desk starts 4 pixels further left). A part of no width of another kind keeps its gap.
+- A pressed toggle (`web.Button`, `web.IconButton` or `web.Tile` with `pressed`) answers the mouse in every theme: it keeps its `Soft` and its `Link`, with a shade of its `Link` over the `Soft`, at alpha 20 under the mouse and 40 held down; it looked the same.
 
 ## 0.1.0 (2026-12-10)
 

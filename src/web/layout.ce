@@ -20,6 +20,10 @@ rect(x, y, w, h, color, radius = 0) = {Kind: "rect", X: x, Y: y, W: w, H: h, Col
 (* A rect of a token's color: 0xRRGGBB, or [color, alpha] drawn over what is under it, as the desktop look's rows. *)
 washed(x, y, w, h, c, radius = 0) = if value.IsArray(c) {Kind: "rect", X: x, Y: y, W: w, H: h, Color: c[1], Radius: radius, Alpha: c[2]}
   else rect(x, y, w, h, c, radius) end
+(* A pressed toggle's shade over its Soft, at x, y, w by h, round at r: its ink at alpha 20 under the mouse, 40 held
+   down, nothing else; so that a toggle pressed answers the mouse as one that isn't. *)
+pressedShade(x, y, w, h, r, ink, hover, down) = if down [washed(x, y, w, h, [ink, 40], r)] else if hover [washed(x, y, w, h, [ink, 20], r)] else [] end
+
 frame(x, y, w, h, color, radius = 0) = {Kind: "frame", X: x, Y: y, W: w, H: h, Color: color, Radius: radius}
 words(x, y, s, size, color, font = "body") = {Kind: "text", X: x, Y: y, Text: s, Size: size, Color: color, Font: font}
 group(x, y, w, h, clip, items) = {Kind: "group", X: x, Y: y, W: w, H: h, Clip: clip, Items: items}
@@ -520,7 +524,8 @@ tooled(n, t) = value.IsSome(dict.Get("Raised", t)) or value.IsSome(dict.Get("Ico
 
 defn layTool(id, on, ui)
   (** A button of a desktop tool: raised, or flat in a toolbar, lighter under the mouse, darker held down; its icon,
-      its label, its key in the muted color; on, a toggle pressed, filled with Soft, its icon and label in Link. *)
+      its label, its key in the muted color; on, a toggle pressed, filled with Soft, its icon and label in Link, shaded
+      under the mouse and held down (pressedShade). *)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
@@ -538,6 +543,9 @@ defn layTool(id, on, ui)
   back = if on role("Soft", t) else if u.Pressed == id role("Pressed", t) else if u.Hover == id role("Hover", t) else if flat missing else role("Raised", t) end
   ink = role("Link", t) if on else t.Ink
   out = if value.IsMissing(back) [] else [rect(0, 0, w, h, back, r)] end
+  if on
+    out = list.Concat(out, pressedShade(0, 0, w, h, r, ink, u.Hover == id, u.Pressed == id))
+  end
   if not flat
     out = list.Append(frame(0, 0, w, h, t.Accent if u.Focus == id else role("Edge", t), r), out)
   end
@@ -624,9 +632,9 @@ defn layKey(id, maxW, on, ui)
       of its icon. Its icon, its label and its key, as a key of the keyboard. In a page theme, on the bar of modules
       (onChrome), a ghost or icon button is in the bar's ink, raised and white under the mouse, and a secondary one
       raised and white. on, a toggle pressed, is filled with Soft, unedged, its icon and label in Link, whatever its
-      style: the chosen chip of a page theme, the band of a selection in web.Dark and web.Light. A ghost or icon button
-      alone in a box with a border and no padding (the pill of a reaction) fills the inside of that frame only, in its
-      shape. *)
+      style: the chosen chip of a page theme, the band of a selection in web.Dark and web.Light; shaded under the
+      mouse and held down (pressedShade). A ghost or icon button alone in a box with a border and no padding (the pill
+      of a reaction) fills the inside of that frame only, in its shape. *)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
@@ -666,9 +674,13 @@ defn layKey(id, maxW, on, ui)
     ink = role("Link", t)
   end
   edged = if style == "ghost" or bare framedAlone(id, u) else missing end
-  out = if value.IsMissing(back) []
-    else if value.IsSome(edged) [rect(1, 1, w - 2, h - 2, back, list.Max(0, edged.Radius - 1))]
-    else [rect(0, 0, w, h, back, r)] end
+  (* the fill's place and radius: inside the frame of a box that holds the button alone, else the button's *)
+  fx = if value.IsSome(edged) 1 else 0 end
+  fr = if value.IsSome(edged) list.Max(0, edged.Radius - 1) else r end
+  out = if value.IsMissing(back) [] else [rect(fx, fx, w - 2 * fx, h - 2 * fx, back, fr)] end
+  if on
+    out = list.Concat(out, pressedShade(fx, fx, w - 2 * fx, h - 2 * fx, fr, ink, hover, down))
+  end
   if style == "field" and not on
     out = list.Append(frame(0, 0, w, h, k.InputLineHover if hover else k.InputLine, r), out)
   else if page and style == "secondary" and not bare and not chromed and not on
@@ -697,7 +709,7 @@ defn layTile(id, maxW, on, ui)
       pixels at each side, so that a word of ten letters fits in each of four tiles across 276 pixels (a screen reader
       reads it whole). In a page theme it is framed in Line with the radius of a tile (RFile), and has no fill but Hover under
       the mouse; in another theme it is flat, as a ghost button. on, pressed, it is filled with Soft, unedged, its
-      icon and label in Link. *)
+      icon and label in Link, shaded under the mouse and held down (pressedShade). *)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
@@ -715,6 +727,9 @@ defn layTile(id, maxW, on, ui)
   cut = cutText(label, w - 4, size, "body", u)
   top = math.Div(h - ic - 4 - lineOf(size, u), 2)
   out = if value.IsMissing(back) [] else [rect(0, 0, w, h, back, r)] end
+  if on
+    out = list.Concat(out, pressedShade(0, 0, w, h, r, ink, hover, u.Pressed == id))
+  end
   if page and not on
     out = list.Append(frame(0, 0, w, h, t.Line, r), out)
   end

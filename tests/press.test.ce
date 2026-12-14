@@ -5,6 +5,7 @@
 use src/headless
 use src/web
 use std/dict
+use std/io
 use std/json
 use std/list
 use std/text
@@ -96,6 +97,35 @@ defn isNotPressedAsToday()
   pairs = [[web.Button("Mute", none, pressed = false), web.Button("Mute", none)], [web.IconButton("pin", "Pin", none, pressed = false), web.IconButton("pin", "Pin", none)],
     [web.Button("Send", none, icon = "send", style = "primary", pressed = false), web.Button("Send", none, icon = "send", style = "primary")]]
   list.All([list.All([same(pair[1], pair[2], t) for t in [web.PageDark, web.PageLight, web.Dark, web.Light, web.Theme]]) for pair in pairs])
+end
+
+defn isPressedFeltUnderTheMouse()
+  (* a pressed toggle keeps its Soft and its Link under the mouse and held down, with a shade of its Link over the
+     Soft: at alpha 20 under the mouse, 40 held down; a button of a theme of tokens (the page look, web.Dark), a tile,
+     and a desktop tool's button (web.Theme, with an icon) *)
+  down = (x, y, p) -> web.Handle({Kind: "mouse", Action: "down", X: x, Y: y, Button: 1, Amount: 0}, headless.Move(x, y, p))
+  cases = [[web.Button("Mute", none, pressed = true), web.PageDark], [web.Button("Mute", none, pressed = true), web.Dark],
+    [web.Row([web.Tile("bell-off", "Mute", none, pressed = true)], width = 120), web.PageDark], [web.Button("Mute", none, icon = "bell-off", pressed = true), web.Theme]]
+  bad = []
+  for c in cases
+    p = alone(c[1], c[2])
+    rest = headless.Draw(p)
+    over = headless.Draw(headless.Move(20, 20, p))
+    held = headless.Draw(down(20, 20, p))
+    soft = lineWith("rect 12,12 ", rest)
+    box = text.Join(" ", list.Take(3, text.Split(" ", soft)))
+    ink = list.Last(text.Split(" ", lineWith("\"Mute\"", rest)))
+    r = list.Last(text.Split(" ", soft))
+    round = if text.StartsWith("r", r) " $r" else "" end
+    shade = (s, a) -> value.Equal(linesOf("rect 12,12 ", s), [soft, "$box $ink$round a$a"]) and lineWith("\"Mute\"", s) == lineWith("\"Mute\"", rest)
+    if not (value.Len(linesOf("rect 12,12 ", rest)) == 1 and shade(over, 20) and shade(held, 40))
+      bad = list.Append(text.Join("\n", [rest, over, held]), bad)
+    end
+  end
+  if not value.IsEmpty(bad)
+    io.Print(text.Join("\n\n", bad))
+  end
+  value.IsEmpty(bad)
 end
 
 (* ---- Tiles *)
