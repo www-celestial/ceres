@@ -1,6 +1,7 @@
-(* What a list on a phone and a palette need: a bar of tabs at the foot of the window, a width that holds on a desk
-   only, and a dialog that stands near the top of the window. On the headless back-end a character is half its size wide, a line one size and a half high, and a
-   page has a margin of 12 (none in a web.Fill). *)
+(* What a list on a phone and a palette need: a bar of tabs at the foot of the window, rows that go to a route on a
+   click anywhere in them, a width that holds on a desk only, and a dialog that stands near the top of the window. On
+   the headless back-end a character is half its size wide, a line one size and a half high, and a page has a margin
+   of 12 (none in a web.Fill). *)
 use src/headless
 use src/web
 use std/dict
@@ -276,4 +277,119 @@ defn isTabBarFlatOnADesk()
   s = headless.Draw(tabPage("/starred", theme = web.Dark, width = 800))
   list.All([text.Contains(" 11 strong #61adff", lineWith("\"Starred\"", s)), text.Contains(" #242424", lineWith("rect 0,704 800x56", s)),
     value.IsEmpty([l for l in text.Split("\n", s) if text.StartsWith("frame ", text.Trim(l))])])
+end
+
+(* ---- web.Row(to = ...) and web.Stack(to = ...): a box that goes to a route on a click anywhere in it *)
+
+pins = web.Signal(0)
+
+defn conversation(k, name, preview, pinned)
+  (** A row of a list of conversations that goes to "/c/k": its initials, its name a link to the same route over its
+      preview, and with pinned a button of its own. *)
+  pin = if pinned [web.Button("Pin", () -> web.Set(pins, web.Get(pins) + 1), style = "ghost")] else [] end
+  body = web.Grow(web.Stack([web.Link(name, "/c/$k"), web.Text(preview)], gap = 2))
+  web.Row(list.Concat([web.Text(text.Upper(text.Slice(1, 2, name))), body], pin), gap = 10, pad = 8, radius = 8, to = "/c/$k")
+end
+
+defn rowsPage(path = "/", theme = web.PageDark)
+  (** A page of three conversations, the second with a button, in a window of 390 by 760, at path. *)
+  page = p -> web.Fill(web.Stack([conversation(1, "Ana Martin", "See you tomorrow", false), conversation(2, "Bo Durand", "The quote is ready", true),
+    conversation(3, "Cy Lee", "Thanks!", false), web.Text(p.Path)], gap = 0))
+  headless.Open(web.App([web.Route("/", page), web.Route("/c/:id", page)], theme = theme), width = 390, height = 760, path = path)
+end
+
+defn boxTo(to, p)
+  (** The place of the box that goes to to in the window: {X, Y, W, H}. *)
+  ids = [id for id in dict.Keys(p.Boxes) if dict.Get("To", p.Boxes[id].Node) == to and p.Boxes[id].Node.Kind == "row"]
+  b = p.Boxes[ids[1]]
+  x = 0
+  y = 0
+  at = ids[1]
+  while at != 0
+    x += p.Boxes[at].X
+    y += p.Boxes[at].Y
+    at = p.Boxes[at].Parent
+  end
+  {X: x, Y: y, W: b.W, H: b.H}
+end
+
+defn isRowToGoesOnAClick()
+  (* a click on a text of the row, its initials or its preview, goes to its route, as one on its link does *)
+  p = rowsPage()
+  r = boxTo("/c/2", p)
+  byPreview = web.Path(headless.Click(r.X + 60, r.Y + r.H - 12, p))
+  byInitials = web.Path(headless.Click(r.X + 12, r.Y + math.Div(r.H, 2), p))
+  r3 = boxTo("/c/3", p)
+  byGap = web.Path(headless.Click(r3.X + r3.W - 20, r3.Y + math.Div(r3.H, 2), p))
+  list.All([byPreview == "/c/2", byInitials == "/c/2", byGap == "/c/3"])
+end
+
+defn isRowToButtonsKeepTheirClicks()
+  (* a click on a button inside the row runs the button only: the route shown stays *)
+  web.Set(pins, 0)
+  p = rowsPage()
+  b = list.FindFirst(n -> n.Name == "Pin", nodes("button", web.Semantics(p)))
+  p = headless.Click(b.X + 4, b.Y + 4, p)
+  list.All([web.Get(pins) == 1, web.Path(p) == "/"])
+end
+
+defn isRowToNoNodeOfItsOwn()
+  (* the row has no node of its own: a screen reader reaches its route by its link, the one link of the row, which
+     stands over the whole row, as a stretched link of a web page *)
+  p = rowsPage()
+  links = nodes("link", web.Semantics(p))
+  r = boxTo("/c/2", p)
+  bo = linkNamed("Bo Durand", p)
+  all = nodes("text", web.Semantics(p))
+  list.All([value.Len(links) == 3, value.Equal([n.Href for n in links], ["/c/1", "/c/2", "/c/3"]), bo.X == r.X, bo.Y == r.Y, bo.W == r.W, bo.H == r.H,
+    value.Equal([n.Name for n in all], ["AN", "See you tomorrow", "BO", "The quote is ready", "CY", "Thanks!", "/"])])
+end
+
+defn isRowToLitUnderTheMouse()
+  (* the row under the mouse is filled with Hover at its radius, over its texts and over its button alike, and is
+     plain again once the mouse leaves it *)
+  p = rowsPage()
+  r = boxTo("/c/2", p)
+  lit = "rect $(r.X),$(r.Y) $(r.W)x$(r.H) #1c2024 r8"
+  p = headless.Move(r.X + 60, r.Y + r.H - 12, p)
+  overText = text.Contains(lit, headless.Draw(p))
+  b = list.FindFirst(n -> n.Name == "Pin", nodes("button", web.Semantics(p)))
+  p = headless.Move(b.X + 4, b.Y + 4, p)
+  overButton = text.Contains(lit, headless.Draw(p))
+  p = headless.Move(200, 700, p)
+  gone = not text.Contains(" #1c2024 r8", headless.Draw(p))
+  list.All([overText, overButton, gone])
+end
+
+defn isRowToOneTabStop()
+  (* Tab reaches the link of each row, and the button of the second, not the rows: the row of the link in focus is
+     ringed at its radius, and Enter goes to its route *)
+  p = rowsPage()
+  steps = []
+  for k in 1..4
+    p = headless.Press("tab", p)
+    f = list.FindFirst(n -> n.Focused, list.Concat(nodes("link", web.Semantics(p)), nodes("button", web.Semantics(p))))
+    steps = list.Append(if value.IsSome(f) f.Name else "" end, steps)
+  end
+  q = headless.Press("tab", rowsPage())
+  r = boxTo("/c/1", q)
+  ringed = text.Contains("frame $(r.X),$(r.Y) $(r.W)x$(r.H) #14807b r8", headless.Draw(q))
+  q = headless.Press("enter", q)
+  list.All([value.Equal(steps, ["Ana Martin", "Bo Durand", "Pin", "Cy Lee"]), ringed, web.Path(q) == "/c/1"])
+end
+
+defn isRowToMirrored()
+  (* the hidden DOM keeps the rows from the patches: the links over their rows, the focus, as the mouse and the keys
+     move *)
+  p = rowsPage()
+  r = boxTo("/c/2", p)
+  mirrored([q -> headless.Move(r.X + 60, r.Y + 10, q), q -> headless.Press("tab", q), q -> headless.Press("tab", q), q -> headless.Click(r.X + 60, r.Y + 10, q)], p)
+end
+
+defn isStackToGoes()
+  (* a stack goes to its route as a row does *)
+  page = p -> web.Fill(web.Stack([web.Stack([web.Link("Ana Martin", "/c/1"), web.Text("See you tomorrow")], pad = 8, radius = 8, to = "/c/1"), web.Text(p.Path)]))
+  p = headless.Open(web.App([web.Route("/", page), web.Route("/c/:id", page)], theme = web.PageDark), width = 390, height = 760, path = "/")
+  t = list.FindFirst(n -> n.Name == "See you tomorrow", nodes("text", web.Semantics(p)))
+  web.Path(headless.Click(t.X + 4, t.Y + 4, p)) == "/c/1"
 end

@@ -1190,13 +1190,22 @@ export function Start(events, form, net) {
   // the input in focus keeps it: the page moves focus; a scroller's bar is the browser's
   box.addEventListener('mousedown', ev => { const s = scrolls.at(ev.target); if (!s || !scrolls.onBar(s, ev)) ev.preventDefault() })
   // A link (or a row of an outliner that is one) pressed with Ctrl, Cmd or the middle button opens in a new tab, as a
-  // link of a web page does; the page doesn't see that press.
+  // link of a web page does; the page doesn't see that press. The links are those of the layer and of the scrollers
+  // (the page's, whose nodes live in it), where the scroller shows them. The link of a row that goes to a route
+  // (web.Row's to) stands over the whole row: of the links and the controls under the press, the smallest is the one
+  // pressed, so that a button inside the row is pressed as itself.
+  const CONTROLS = 'a[href], button, input, [role=combobox], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=slider], [role=option], [role=treeitem]'
+  const inside = (ev, r) => ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom
   const linkAt = ev => {
-    for (const a of layer.querySelectorAll('a[href]')) {
-      const r = a.getBoundingClientRect()
-      if (ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom) return a
+    let best = null, least = Infinity
+    for (const el of box.querySelectorAll(CONTROLS)) {
+      const r = el.getBoundingClientRect(), s = el.closest('[id^="ceres-scroller-"]')
+      if (inside(ev, r) && r.width * r.height < least && (!s || inside(ev, s.parentNode.getBoundingClientRect()))) {
+        best = el
+        least = r.width * r.height
+      }
     }
-    return null
+    return best && best.matches('a[href]') ? best : null
   }
   let opened = false
   box.addEventListener('pointerdown', ev => {

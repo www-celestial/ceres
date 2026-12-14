@@ -79,6 +79,31 @@ end
 
 active = ["button", "link", "input", "select", "table", "split", "tabs", "tree", "scroll", "section", "nav", "chips", "picks", "metric", "asked", "vtabs", "date", "control", "area", "layer"]   (* The kinds of widgets that take the mouse. *)
 
+(* Is the box id a stack or a row that goes to a route (web.Row's to), which takes the mouse where no child does? *)
+goesTo(id, ui) = id in ui.Boxes and ui.Boxes[id].Node.Kind in ["stack", "row"] and value.IsSome(dict.Get("To", ui.Boxes[id].Node))
+
+takesMouse(id, ui) = ui.Boxes[id].Node.Kind in active or goesTo(id, ui)   (* Does the widget of the box id take the mouse? *)
+
+defn toAbove(id, ui)
+  (** The nearest box at or above the box id that goes to a route (web.Row's to), or 0. *)
+  at = id
+  while at != 0 and at in ui.Boxes and not goesTo(at, ui)
+    at = ui.Boxes[at].Parent
+  end
+  if at in ui.Boxes at else 0 end
+end
+
+defn standsFor(id, ui)
+  (** The box that the link id stands for, or 0: the nearest box above it that goes to a route, when that route is the
+      link's. The link is then the box's stop of Tab and its node for a screen reader, which covers the box. *)
+  b = ui.Boxes[id]
+  if b.Node.Kind != "link" or b.Parent == 0
+    return 0
+  end
+  s = toAbove(b.Parent, ui)
+  if s != 0 and ui.Boxes[s].Node.To == b.Node.To s else 0 end
+end
+
 defn hitIn(id, x, y, ui)
   (** The deepest box under x, y, given in the box's own coordinates, or 0. *)
   b = ui.Boxes[id]
@@ -109,7 +134,7 @@ defn pageHit(x, y, ui)
     return missing
   end
   k = hitIn(ui.Root, x - root.X, y + ui.ScrollY - root.Y, ui)
-  while k != 0 and not (ui.Boxes[k].Node.Kind in active)
+  while k != 0 and not takesMouse(k, ui)
     k = ui.Boxes[k].Parent
   end
   if k == 0
@@ -176,6 +201,7 @@ defn hovered(e, ui)
     over = if k == "button" and (tooled(n, ui.Theme) or tokens) or k == "section" {Id: h.Id, Part: missing, Cursor: "pointer" if tokens else "default"}
     else if k == "input" or k == "select" or k == "date" {Id: h.Id if tokens else 0, Part: missing, Cursor: "text" if k == "input" else "pointer"}
     else if k == "link" {Id: h.Id if paged(ui.Theme) or dict.GetOr("Tab", false, n) else 0, Part: missing, Cursor: "pointer"}
+    else if goesTo(h.Id, ui) {Id: 0, Part: missing, Cursor: "pointer"}
     else if value.IsSome(ui.Kit) ui.Kit.Hover(h, ui)
     else if k == "table" and tokens hoverRow(h, ui)
     else over end
@@ -193,6 +219,14 @@ defn hovered(e, ui)
     u.Cross = cross
   end
   u.Cursor = over.Cursor
+  to = if value.IsSome(h) toAbove(h.Id, ui) else 0 end
+  if to != dict.GetOr("HoverTo", 0, u)
+    (* the box that goes to a route that the mouse is in, over a child of it or not, is lit, the one it left plain *)
+    left = dict.GetOr("HoverTo", 0, u)
+    u.HoverTo = to
+    u = if left != 0 and left in u.Boxes touch(left, u) else u end
+    u = if to != 0 touch(to, u) else u end
+  end
   if over.Id == u.Hover and same(over.Part, u.HoverPart)
     return u
   end
@@ -265,10 +299,11 @@ defn mouseOn(e, ui)
   end
   n = u.Boxes[h.Id].Node
   k = n.Kind
-  if k == "button" or k == "link" or k == "section"
+  to = goesTo(h.Id, u)
+  if k == "button" or k == "link" or k == "section" or to
     u.Pressed = h.Id
     u = touch(h.Id, u)
-    return if k == "link" or dict.GetOr("KeepFocus", false, n) u else focus(h.Id, u) end
+    return if k == "link" or to or dict.GetOr("KeepFocus", false, n) u else focus(h.Id, u) end
   else if k in ["split", "tabs", "tree", "scroll", "nav", "chips", "picks", "asked", "vtabs", "date", "control", "area", "layer"]
     return u.Kit.Down(h, e, u)
   else if k == "input"
@@ -427,11 +462,11 @@ defn released(e, ui)
 end
 
 defn clicked(id, ui)
-  (** Runs what a click on a button or a link does. *)
+  (** Runs what a click on a button, a link or a box that goes to a route (web.Row's to) does. *)
   n = ui.Boxes[id].Node
   if n.Kind == "button"
     n.On()
-  else if n.Kind == "link"
+  else if n.Kind == "link" or goesTo(id, ui)
     if value.IsSome(ui.Router) going(ui.Router, n.To, missing) else Set(ui.Nav, n.To) end
   else if n.Kind == "section"
     Set(n.Open, not Get(n.Open))
@@ -578,11 +613,12 @@ defn focusables(id, ui)
 end
 
 defn takesFocus(id, ui)
-  (** Does the widget of the box id take the focus: a field, a button, a table, a chat that has tools... *)
+  (** Does the widget of the box id take the focus: a field, a button, a table, a chat that has tools, an item of a
+      bar of tabs, the link of a box that goes to its route (web.Row's to)... *)
   n = ui.Boxes[id].Node
   k = n.Kind
   k in ["input", "select", "button", "table", "tree", "tabs", "section", "nav", "chips"] or k == "control" and ui.Kit.Tabs(id, ui) or k == "scroll" and hasTools(n) or
-    k == "link" and dict.GetOr("Tab", false, n)
+    k == "link" and (dict.GetOr("Tab", false, n) or standsFor(id, ui) != 0)
 end
 
 defn focusedFrom(id, ui)

@@ -223,7 +223,8 @@ end
 defn decor(id, w, h, u)
   (** The background and the edge of the container id, each a color or a role of the theme. In a page theme, a box
       that frames the text area in focus is edged in the focus's color, its halo 3 pixels outside it: under its fill,
-      or a ring of three frames when it has none, so that its inside is never tinted. *)
+      or a ring of three frames when it has none, so that its inside is never tinted. A box that goes to a route
+      (web.Row's to) is filled with Hover while the mouse is in it, and with Pressed while it is held down. *)
   n = u.Boxes[id].Node
   t = u.Theme
   out = []
@@ -236,10 +237,32 @@ defn decor(id, w, h, u)
   if value.IsSome(n.Fill)
     out = list.Append(rect(0, 0, w, h, tone(n.Fill, t), n.Radius), out)
   end
+  if value.IsSome(dict.Get("To", n))
+    (* a box that goes to a route (web.Row's to): lit under the mouse, over its children as over itself, held down *)
+    back = if u.Pressed == id role("Pressed", t) else if dict.GetOr("HoverTo", 0, u) == id role("Hover", t) else missing end
+    out = if value.IsSome(back) list.Append(rect(0, 0, w, h, back, n.Radius), out) else out end
+  end
   if value.IsSome(n.Border)
     out = list.Append(frame(0, 0, w, h, t.Tokens.Focus if lit else tone(n.Border, t), n.Radius), out)
   end
   out
+end
+
+defn laidBox(id, w, h, ui)
+  (** Gives the stack or the row id its size and its items, its children laid out and placed: its background and its
+      edge, its children, and over them, for a box that goes to a route (web.Row's to) whose link has the focus that
+      the keyboard brought, the ring of the focus at its radius. *)
+  u = ui
+  b = u.Boxes[id]
+  n = b.Node
+  ring = if value.IsSome(dict.Get("To", n)) and u.Ring and u.Focus != 0 and u.Focus in u.Boxes and standsFor(u.Focus, u) == id ringItems(w, h, u.Theme, n.Radius)
+    else [] end
+  b.W = w
+  b.H = h
+  b.Items = list.Concat(list.Concat(decor(id, w, h, u), kidGroups(b, u)), ring)
+  b.Over = value.Len(ring)
+  u.Boxes[id] = b
+  u
 end
 
 defn borderedAbove(id, u)
@@ -346,7 +369,7 @@ defn layStack(id, maxW, fit, ui)
     u = place(c, x, y, u)
     y += spaced(dict.GetOr(c, u.Boxes[c].H, took), gap)
   end
-  sized(id, w, h, list.Concat(decor(id, w, h, u), kidGroups(u.Boxes[id], u)), u)
+  laidBox(id, w, h, u)
 end
 
 defn layRow(id, maxW, fit, ui)
@@ -399,7 +422,7 @@ defn layRow(id, maxW, fit, ui)
     x += u.Boxes[c].W + (0 if c in idle else gap)
   end
   w = if value.IsSome(fixed) fixed else if fit and shares == 0 and not phoneFilled(n, u) used + gaps + 2 * n.Pad else maxW end
-  sized(id, w, h, list.Concat(decor(id, w, h, u), kidGroups(u.Boxes[id], u)), u)
+  laidBox(id, w, h, u)
 end
 
 defn layFlow(id, maxW, fit, ui)
@@ -442,7 +465,7 @@ defn layFlow(id, maxW, fit, ui)
   end
   h = y - gap + n.Pad
   w = if fit and not phoneFilled(n, u) widest + n.Pad else maxW end
-  sized(id, w, h, list.Concat(decor(id, w, h, u), kidGroups(u.Boxes[id], u)), u)
+  laidBox(id, w, h, u)
 end
 
 defn layLive(id, maxW, fit, ui)

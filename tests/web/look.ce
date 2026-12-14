@@ -1,14 +1,16 @@
 (* The gallery of the page look, to look at in a browser beside the design: a title, the texts of each role, the
    buttons of each style, the fields, the chips, a panel's four tiles (one pressed), the pills of each tone and the
-   badges, icons, a list of three conversations as wide as the window on a phone, a bar of icons on the chrome, a list
-   of conversations whose names and last messages are cut to their room with « … », a menu, a dialog, a palette in a dialog near the top of the window, a tip, a search whose hits go under the heading of their kind, two composers (a
-   text area in a box that frames it, filled and not, with a button of emoji), a chat with its tools and a palette (a
-   card whose search lays its hits in it, over a foot of keys) and a bar of tabs, the one of the route shown current, in
-   web.PageDark at /, in web.PageLight at /light.
+   badges, icons, a list of three conversations as wide as the window on a phone, each row going to its conversation
+   on a click anywhere in it, a bar of icons on the chrome, a list of conversations whose names and last messages are
+   cut to their room with « … », a menu, a dialog, a palette in a dialog near the top of the window, a tip, a search
+   whose hits go under the heading of their kind, two composers (a text area in a box that frames it, filled and not,
+   with a button of emoji), a chat with its tools and a palette (a card whose search lays its hits in it, over a foot
+   of keys) and a bar of tabs, the one of the route shown current, in web.PageDark at /, in web.PageLight at /light.
    Built by hand (cesia build --target wasm tests/web/look.ce) and served beside a page of its own. *)
 use src/browser
 use src/web
 use std/list
+use std/value
 
 none() = missing   (* What a button of the gallery does: nothing. *)
 
@@ -50,12 +52,16 @@ defn palette()
     inline = true)], pad = 12), web.Divider(), foot], gap = 0, width = 620, fill = "Raised", border = "Line", radius = 12)
 end
 
-defn conversation(initials, name, preview, pills)
+defn conversation(initials, name, preview, pills, to = missing)
   (** A row of a list of conversations, as Celestial's: a face, the name cut to its room on one line with the time at
-      the right edge, and under it the last message cut the same way with the pills at the right edge. *)
+      the right edge, and under it the last message cut the same way with the pills at the right edge. With to, the
+      whole row goes there, lit under the mouse, its name a link to it. *)
   face = web.Row([web.Spacer(), web.Text(initials, font = "strong", color = 0xffffff), web.Spacer()], width = 36, height = 36, fill = "Accent", radius = 18)
-  top = web.Row([web.Grow(web.Link(name, "/", lines = 1)), web.Text("16:02", size = 12, color = "Faint")], gap = 6)
+  top = web.Row([web.Grow(web.Link(name, if value.IsSome(to) to else "/" end, lines = 1)), web.Text("16:02", size = 12, color = "Faint")], gap = 6)
   bottom = web.Row(list.Concat([web.Grow(web.Text(preview, size = 13, color = "Muted", lines = 1))], pills), gap = 6)
+  if value.IsSome(to)
+    return web.Row([face, web.Grow(web.Stack([top, bottom], gap = 2))], gap = 10, pad = 10, radius = 6, to = to)
+  end
   web.Row([face, web.Grow(web.Stack([top, bottom], gap = 2))], gap = 10, pad = 10)
 end
 
@@ -68,10 +74,12 @@ defn conversations()
 end
 
 defn rows()
-  (** A list of three conversations, 300 pixels wide on a desk and as wide as its place on a phone (phoneFill). *)
-  web.Stack([conversation("ÉV", "Équipe ventes", "Bo : Je préviens le client.", [web.Pill("2", tone = "Accent", dot = false)]),
-    conversation("AM", "Ana Martin", "À demain !", []), conversation("CL", "Chantier Lyon", "Hugo : Photo-chantier.jpg", [web.Pill("@", tone = "Warn", dot = false)])],
-    gap = 0, width = 300, phoneFill = true, fill = "Paper", border = "Line", radius = 8)
+  (** A list of three conversations, 300 pixels wide on a desk and as wide as its place on a phone (phoneFill), each
+      row going to its conversation on a click anywhere in it. *)
+  web.Stack([conversation("ÉV", "Équipe ventes", "Bo : Je préviens le client.", [web.Pill("2", tone = "Accent", dot = false)], to = "/c/ev"),
+    conversation("AM", "Ana Martin", "À demain !", [], to = "/c/am"),
+    conversation("CL", "Chantier Lyon", "Hugo : Photo-chantier.jpg", [web.Pill("@", tone = "Warn", dot = false)], to = "/c/cl")],
+    gap = 0, pad = 4, width = 300, phoneFill = true, fill = "Paper", border = "Line", radius = 8)
 end
 
 muted = web.Signal(true)   (* Is the conversation of the tiles muted? Its tile is pressed while it is. *)
@@ -134,5 +142,5 @@ defn gallery(p)
     gap = 14, pad = 20)
 end
 
-browser.Run(web.App([web.Route("/", gallery), web.Route("/light", gallery), web.Route("/activity", gallery)], title = "Look — Ceres", theme = web.PageDark,
-  look = "page"))
+browser.Run(web.App([web.Route("/", gallery), web.Route("/light", gallery), web.Route("/activity", gallery), web.Route("/c/:id", gallery)], title = "Look — Ceres",
+  theme = web.PageDark, look = "page"))
