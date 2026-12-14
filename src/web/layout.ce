@@ -278,6 +278,17 @@ defn place(id, x, y, ui)
   u
 end
 
+defn roomless(id, u)
+  (** Does the box id, laid out, take no room across a row: a part of web.Wide (or a live part that gives one) of no
+      width, as one on a phone or the empty part of web.Wide(web.Stack([]), phone = x) on a desk? A row counts no gap
+      beside it, as a stack counts none beside a part of no height. *)
+  b = u.Boxes[id]
+  while b.Node.Kind == "live" and not value.IsEmpty(b.Kids)
+    b = u.Boxes[b.Kids[1]]
+  end
+  b.Node.Kind == "narrow" and b.W == 0
+end
+
 spaced(h, gap) = if h > 0 h + gap else 0 end   (* A part of a stack and the gap after it: none for a part that shows nothing (a live part of missing). *)
 
 defn layStack(id, maxW, fit, ui)
@@ -355,6 +366,9 @@ defn layRow(id, maxW, fit, ui)
       used += u.Boxes[c].W
     end
   end
+  (* a part of web.Wide that takes no room at this width has no gap beside it *)
+  idle = [c for c in b.Kids if dict.GetOr("Grow", 0, u.Boxes[c].Node) == 0 and roomless(c, u)]
+  gaps = gap * list.Max(0, value.Len(b.Kids) - value.Len(idle) - 1)
   left = list.Max(0, inner - used - gaps)
   for c in b.Kids
     g = dict.GetOr("Grow", 0, u.Boxes[c].Node)
@@ -373,7 +387,7 @@ defn layRow(id, maxW, fit, ui)
     ch = u.Boxes[c].H
     y = n.Pad + (0 if n.Align == "start" else math.Div(room - ch, 2) if n.Align == "center" else room - ch)
     u = place(c, x, y, u)
-    x += u.Boxes[c].W + gap
+    x += u.Boxes[c].W + (0 if c in idle else gap)
   end
   w = if value.IsSome(n.Width) n.Width else if fit and shares == 0 used + gaps + 2 * n.Pad else maxW end
   sized(id, w, h, list.Concat(decor(id, w, h, u), kidGroups(u.Boxes[id], u)), u)
@@ -393,13 +407,14 @@ defn layFlow(id, maxW, fit, ui)
   for c in b.Kids
     u = layout(c, inner, true, u)
     cw = u.Boxes[c].W
-    if x > 0 and x + cw > inner
+    idle = roomless(c, u)
+    if x > 0 and x + cw > inner and not idle
       lines = list.Append(line, lines)
       line = []
       x = 0
     end
     line = list.Append(c, line)
-    x += cw + gap
+    x += 0 if idle else cw + gap
   end
   lines = list.Append(line, lines)
   y = n.Pad
@@ -410,7 +425,7 @@ defn layFlow(id, maxW, fit, ui)
     for c in l
       ch = u.Boxes[c].H
       u = place(c, x, y + (0 if n.Align == "start" else math.Div(tall - ch, 2) if n.Align == "center" else tall - ch), u)
-      x += u.Boxes[c].W + gap
+      x += 0 if roomless(c, u) else u.Boxes[c].W + gap
     end
     widest = list.Max(widest, x - gap)
     y += tall + gap

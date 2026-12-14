@@ -5,6 +5,7 @@
 use src/web
 use src/headless
 use std/dict
+use std/io
 use std/list
 use std/text
 use std/value
@@ -119,4 +120,48 @@ defn isLastOfRailAtTheFoot()
     ok = list.Append(text.Contains("button \"Me\" at 10,464", headless.Tree(p)), ok)
   end
   list.All(ok)
+end
+
+defn flatOf(n)
+  (** The nodes of the semantics tree n, each before those under it. *)
+  list.Prepend(n, list.FlatMap(flatOf, n.Kids))
+end
+
+defn nodeOf(name, p)
+  (** The node of the page p named name. *)
+  [n for n in flatOf(web.Semantics(p)) if n.Name == name][1]
+end
+
+defn isNoGapBesideAPartThatTakesNoRoom()
+  (** A part of web.Wide takes no room on a phone, nor the empty part of a web.Wide on a desk whose phone part shows on
+      a phone only (web.Wide(web.Stack([]), phone = x)): in a row, a row that wraps and a stack, no gap is counted
+      beside it, at 390 and at 1280, what follows it where it would be without it. A part of no width of another kind
+      keeps its gap, as a rule of one pixel between two columns. *)
+  parts = s -> [web.Text("A$s"), web.Wide(web.Text("Wide$s")), web.Wide(web.Stack([]), phone = web.Text("Phone$s")), web.Text("B$s")]
+  page = _ -> web.Stack([web.Row(parts("r"), gap = 10), web.Row(parts("w"), gap = 10, wrap = true), web.Stack(parts("s"), gap = 10),
+    web.Row([web.Stack([], width = 0), web.Text("Cr")], gap = 10)], gap = 20)
+  bad = []
+  for width in [390, 1280]
+    p = headless.Open(web.App([web.Route("/", page)]), width = width, height = 900)
+    shown = if width < 760 "Phone" else "Wide" end
+    for s in ["r", "w"]
+      a = nodeOf("A$s", p)
+      m = nodeOf("$shown$s", p)
+      if nodeOf("B$s", p).X != m.X + m.W + 10 or m.X != a.X + a.W + 10
+        bad = list.Append("$s at $width", bad)
+      end
+    end
+    a = nodeOf("As", p)
+    m = nodeOf("$(shown)s", p)
+    if nodeOf("Bs", p).Y != m.Y + m.H + 10 or m.Y != a.Y + a.H + 10
+      bad = list.Append("s at $width", bad)
+    end
+    if nodeOf("Cr", p).X != a.X + 10
+      bad = list.Append("rule at $width", bad)
+    end
+  end
+  if not value.IsEmpty(bad)
+    io.Print(text.Join(", ", bad))
+  end
+  value.IsEmpty(bad)
 end
