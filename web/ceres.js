@@ -33,11 +33,12 @@
 //                            again in them
 // Nothing is drawn while nothing changes: a frame is asked only by Wake.
 
-// The CSS fonts of the faces, by their number in the draw list: body, strong, code, icon, italic, title, medium, heavy. The system's,
+// The CSS fonts of the faces, by their number in the draw list: body, strong, code, icon, italic, title, medium, heavy, then
+// the icons at the strokes 1.5 and 1.75 (a theme's IconStroke, web/icons-15.js and web/icons-175.js). The system's,
 // until a page theme's own are loaded (Fonts); fontsEpoch counts their changes, so that a painter makes again what it
 // measured and drew in the faces before.
 let FONTS = ['system-ui, sans-serif', '600 system-ui, sans-serif', 'ui-monospace, Menlo, Consolas, monospace', 'ceres-icons', 'italic system-ui, sans-serif', '700 system-ui, sans-serif',
-  '500 system-ui, sans-serif', '800 system-ui, sans-serif']
+  '500 system-ui, sans-serif', '800 system-ui, sans-serif', 'ceres-icons-15', 'ceres-icons-175']
 let fontsEpoch = 0
 const perFont = () => FONTS.map(() => new Map()) // a cache for each face
 // The faces of a page theme, the families body and code, in web/fonts.js, which the build puts beside this file:
@@ -50,23 +51,30 @@ export function Fonts(body, code) {
   const b = text(body), c = text(code)
   import('./fonts.js').then(m => m.Load()).then(() => {
     FONTS = [`${b}, system-ui, sans-serif`, `600 ${b}, system-ui, sans-serif`, `'${c}', ui-monospace, Menlo, Consolas, monospace`, 'ceres-icons',
-      `italic ${b}, system-ui, sans-serif`, `700 ${b}, system-ui, sans-serif`, `500 ${b}, system-ui, sans-serif`, `800 ${b}, system-ui, sans-serif`]
+      `italic ${b}, system-ui, sans-serif`, `700 ${b}, system-ui, sans-serif`, `500 ${b}, system-ui, sans-serif`, `800 ${b}, system-ui, sans-serif`,
+      'ceres-icons-15', 'ceres-icons-175']
     fontsEpoch++
     globalThis.ceresFonts = 'ready'
     dispatchEvent(new Event('ceres-fonts'))
   }, () => { globalThis.ceresFonts = 'failed' })
 }
-// The font of the icons, in web/icons.js, which the build puts beside this file: imported the first time a page draws an
-// icon, so that a page without icons never fetches it. Until it is ready, an icon isn't drawn, and the page is painted
-// again once it is (the event ceres-icons). globalThis.ceresIcons says where it is: 'loading', 'ready' or 'failed'.
-const iconsReady = () => globalThis.ceresIcons === 'ready'
+// The fonts of the icons, one for each stroke: web/icons.js (Lucide's 2, face 3), web/icons-15.js (1.5, face 8) and
+// web/icons-175.js (1.75, face 9), which the build puts beside this file: each imported the first time a page draws one
+// of its icons, so that a page fetches only the set its theme draws, and a page without icons none. Until one is ready,
+// its icons aren't drawn, and the page is painted again once it is (the event ceres-icons). globalThis.ceresIcons says
+// where the set of face 3 is, ceresIcons15 and ceresIcons175 those of 8 and 9: 'loading', 'ready' or 'failed'.
+const ICONS = { 3: ['ceresIcons', () => import('./icons.js')], 8: ['ceresIcons15', () => import('./icons-15.js')], 9: ['ceresIcons175', () => import('./icons-175.js')] }
+const isIcon = face => face === 3 || face === 8 || face === 9
+const iconsReady = face => globalThis[ICONS[face][0]] === 'ready'
 function iconsWanted() {
-  if (globalThis.ceresIcons) return
-  globalThis.ceresIcons = 'loading'
-  import('./icons.js').then(m => m.Load()).then(() => { globalThis.ceresIcons = 'ready'; dispatchEvent(new Event('ceres-icons')) },
-    () => { globalThis.ceresIcons = 'failed' })
+  for (const face of iconsMissed) {
+    const [name, get] = ICONS[face]
+    if (globalThis[name]) continue
+    globalThis[name] = 'loading'
+    get().then(m => m.Load()).then(() => { globalThis[name] = 'ready'; dispatchEvent(new Event('ceres-icons')) }, () => { globalThis[name] = 'failed' })
+  }
 }
-let iconsMissed = false
+const iconsMissed = new Set() // the faces of icons left out of a frame, their font not yet loaded
 // A vertex: its place p, its color c, its place in the atlas t, the box b of its rectangle (center, half sizes), r its
 // corner's radius and whether it is an edge (r.x -1 for a text, -2 for an emoji of a text, from the color atlas), k the
 // clip in pixels of the canvas (x, y from its bottom, width, height): what a scissor would cut, so that a whole frame is
@@ -297,14 +305,14 @@ export function painter(canvas) {
     if (e !== undefined) return e
     const c = font(f, size * dpr)
     if (stripFont !== c) { strip.font = c; stripFont = c }
-    if (f !== 3 && PICTO.test(text) && (e = split(text)) !== null) { bySize.set(key, e); return e }
+    if (!isIcon(f) && PICTO.test(text) && (e = split(text)) !== null) { bySize.set(key, e); return e }
     if (track) strip.letterSpacing = track * dpr + 'px'
     try { return lay(text, size, f, key, bySize, track) } finally { if (track) strip.letterSpacing = '0px' }
   }
   function lay(text, size, f, key, bySize, track) {
     let e
     const [asc, desc] = boxOf(f, size * dpr)
-    const line = (f === 3 ? size : lineOf(size)) * dpr, lead = (line - asc - desc) / 2, above = Math.max(0, Math.ceil(-lead))
+    const line = (isIcon(f) ? size : lineOf(size)) * dpr, lead = (line - asc - desc) / 2, above = Math.max(0, Math.ceil(-lead))
     const w = Math.min(ATLAS, Math.ceil(strip.measureText(text).width) + 2), h = line + 2 * above + 2
     if (shelfX + w > ATLAS) { upload(); strip.clearRect(0, 0, ATLAS, strip.canvas.height); shelfX = 0; shelfY += shelfH; shelfH = 0 }
     if (shelfY + h > ATLAS) { flush(); restart(); return run(text, size, f, track) } // full: what is drawn so far is painted, then it starts again, as Cemacs does
@@ -469,7 +477,7 @@ export function painter(canvas) {
         if (op === 3) kept = false // a text by its place in the texts, which a scroller's texts before it move
         const len = f[k + (op === 3 ? 8 : 7)], start = op === 3 ? f[k + 7] : next, x = f[k + 1] + dx, y = f[k + 2] + dy, size = f[k + 3]
         if (x >= sx1 || y - size >= sy1 || y + 2 * size <= sy0) { } // out of sight: its text isn't even read
-        else if ((f[k + 6] & 15) !== 3 || iconsReady()) {
+        else if (!isIcon(f[k + 6] & 15) || iconsReady(f[k + 6] & 15)) {
           // the font's slot: its face, and above 16 the letter spacing of the text in hundredths of a pixel, 1000 up
           const fv = f[k + 6], face = fv & 15, track = fv >= 16 ? (Math.floor(fv / 16) - 1000) / 100 : 0
           const text = whole ? all.substring(place[start], place[start + len]) : dec.decode(tb.subarray(start, start + len))
@@ -477,7 +485,7 @@ export function painter(canvas) {
           color(f[k + 4], f[k + 5])
           if (e.parts === undefined) quad(x - 1 / dpr, y - e.y, e.w, e.h, -1, 0, e.u0, e.v0, e.u1, e.v1)
           else pieces(e.parts, x, y, size, face)
-        } else iconsMissed = true
+        } else iconsMissed.add(f[k + 6] & 15)
         if (op === 9) next += len
         k += op === 3 ? 10 : 9
       } else if (op === 4) {
@@ -544,9 +552,9 @@ export function painter(canvas) {
     on = on13 = null
     flush()
     filled()
-    if (!dry) last = kept && !iconsMissed ? { f: f.slice(), t: tb.slice(), heads } : null
+    if (!dry) last = kept && iconsMissed.size === 0 ? { f: f.slice(), t: tb.slice(), heads } : null
     dry = fresh = false
-    if (iconsMissed) iconsWanted()
+    if (iconsMissed.size) iconsWanted()
   }
   // A frame whose items outside its scrollers are those of the frame painted last, number for number and text for
   // text, leaves the canvas as it is (dry): no GL call, so the browser composes no new frame of the canvas; its walk
@@ -578,7 +586,7 @@ export function painter(canvas) {
     begin(c, x0, y0)
     items(k, end, next)
     flush()
-    if (iconsMissed) iconsWanted()
+    if (iconsMissed.size) iconsWanted()
   }
   // The holes of the frame, [x, y, w, h, covered]: is anything painted over a scroller after its hole (a dialog, a
   // menu)? Where nothing is, the scroller can go over the canvas, where the browser finds it under the wheel by itself.
@@ -1352,7 +1360,7 @@ export function Start(events, form, net) {
     if (k) { ev.preventDefault(); scrolls.sync(); send(keyOf(k, ev)) }
   })
   // the icons left out while their font loaded: the same size sent again, which paints the page again
-  const again = () => { if (iconsMissed) { iconsMissed = false; scrolls.stale(); const r = canvas.parentNode.getBoundingClientRect(); send({ Kind: 'resize', Width: r.width, Height: r.height }) } }
+  const again = () => { if (iconsMissed.size) { iconsMissed.clear(); scrolls.stale(); const r = canvas.parentNode.getBoundingClientRect(); send({ Kind: 'resize', Width: r.width, Height: r.height }) } }
   addEventListener('ceres-icons', again)
   // the fonts of a page theme loaded (Fonts): the page laid out again in them, the scrollers' tiles painted again too
   addEventListener('ceres-fonts', () => { scrolls.stale(); send({ Kind: 'fonts' }) })

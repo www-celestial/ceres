@@ -123,6 +123,15 @@
   band, as the pinned message's), `SoftInk` (the ink on the selection), `SoftHover` (the selection under the mouse),
   `ChromeMark` and `ChromeMarkInk` (the mark of the module shown, the button of the space), `Count` (the fill of a
   count's badge, white on it). Each text reaches WCAG 2.2 AA on what it is drawn on (`tests/contrast.test.ce`).
+- The page look's fonts in the browser: Figtree's variable font (every weight from 300 to 900 in one file, as Google
+  Fonts serves it and its boards were drawn in) in place of its five faces of one weight each: `web/fonts.js` from
+  145,686 to 90,232 bytes (Figtree's upright WOFF2 from 62,852 to 22,200 bytes); SDL keeps the static TTFs.
+- The icons of the page look at the strokes of its boards: a theme's `IconStroke`, 1.5 on a desk and 1.75 on a phone's
+  width (a theme without one draws Lucide's own 2, as before). `tools/icons.sh` draws Ceres's icons again from Lucide's
+  SVGs at those strokes, their strokes made outlines, as `src/sdl/fonts/Lucide-15.ttf` and `Lucide-175.ttf` for SDL and
+  `web/icons-15.js` (19.6 kB) and `web/icons-175.js` (18.7 kB) for the browser, beside `web/icons.js`; a back-end
+  loads only the set its page's theme draws, the first time it draws one of its icons. In the bytes of a frame an icon
+  of those sets is the font 8 or 9 (`web.Encoded`, and `web.Encode(items, theme)` given a theme).
 - The tokens of the page look that its new boards changed, each by its name (`web.Tokens.Web`), from the page look's
   values before them:
   - light `Title` `#0e3a3a` (was `#15181c`), the bar of modules' petrol;

@@ -6,7 +6,9 @@
 #   src/sdl/fonts/{Figtree-Regular,Figtree-Medium,Figtree-SemiBold,Figtree-Bold,Figtree-ExtraBold,Figtree-Italic,
 #   IBMPlexMono-Regular}.ttf, whole and
 #   unmodified, for SDL, with Figtree-OFL.txt and IBMPlexMono-OFL.txt beside them;
-#   web/fonts.js for the browser: Figtree cut to latin + latin-ext as WOFF2, and IBM's own split files of Plex Mono
+#   web/fonts.js for the browser: Figtree's variable font (its weights 300 to 900 in one file, 22 kB as WOFF2 where its
+#   five upright faces of 400 to 800 weigh 63 kB, and the face that Google Fonts serves, which the boards of the page
+#   look were drawn in) and its italic, cut to latin + latin-ext as WOFF2, and IBM's own split files of Plex Mono
 #   (Latin1 and Latin2) as they are, in base64.
 # Each download is checked against its sha256. It needs curl, unzip and python3 with fontTools and brotli (pip install
 # fonttools brotli); PYTHON names another interpreter, as the one of a venv.
@@ -29,6 +31,7 @@ fetch "$raw/fonts/ttf/Figtree-SemiBold.ttf" a63306f13cbf3864b092672073864b71df0b
 fetch "$raw/fonts/ttf/Figtree-Bold.ttf" 2a33fa55aa9411948d2ae776ffa9eaf97d72b8847b34857e7d59d6c8e26c563e Figtree-Bold.ttf
 fetch "$raw/fonts/ttf/Figtree-ExtraBold.ttf" 31990321d2ea87d80497fc046eca0b783d1f90c1e577c8511d66a97a80f4234b Figtree-ExtraBold.ttf
 fetch "$raw/fonts/ttf/Figtree-Italic.ttf" 5983a0320ffe6776f3a7b848a3b8eac72706e23121977787490b80ef06599439 Figtree-Italic.ttf
+fetch "$raw/fonts/variable/Figtree%5Bwght%5D.ttf" 6d7fb937ffd4ec82f3030857d910846c0d510eb1a0cb5b23f832a980de39c305 Figtree-Variable.ttf
 fetch "$raw/OFL.txt" 140d37233e7f3ce7313798befa9600893bcceaf41a55fa0fa5ad52f7f657a268 Figtree-OFL.txt
 fetch "https://github.com/IBM/plex/releases/download/%40ibm%2Fplex-mono%40$PLEX/ibm-plex-mono.zip" 6d23f01257663d8cc49a0d64c22ced630b79e0e2a0ac08a0da86e9a38bbc481c plex.zip
 
@@ -48,9 +51,10 @@ cp "$tmp/plex/IBMPlexMono-Regular.ttf" src/sdl/fonts/IBMPlexMono-Regular.ttf
 cp "$tmp/Figtree-OFL.txt" src/sdl/fonts/Figtree-OFL.txt
 cp "$tmp/plex/LICENSE.txt" src/sdl/fonts/IBMPlexMono-OFL.txt
 
-# Browser: Figtree cut to latin + latin-ext (the ranges of Google Fonts' two subsets), Plex Mono as IBM split it
+# Browser: Figtree's variable font and its italic cut to latin + latin-ext (the ranges of Google Fonts' two subsets),
+# Plex Mono as IBM split it
 unicodes='U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+2215,U+FEFF,U+FFFD,U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF'
-for f in Figtree-Regular Figtree-Medium Figtree-SemiBold Figtree-Bold Figtree-ExtraBold Figtree-Italic; do
+for f in Figtree-Variable Figtree-Italic; do
   "$PYTHON" -I -m fontTools.subset "$tmp/$f.ttf" --unicodes="$unicodes" --layout-features=kern,liga,calt,ccmp,locl,mark,mkmk,tnum \
     --flavor=woff2 --no-hinting --desubroutinize --name-IDs='*' --output-file="$tmp/$f.woff2" 2> /dev/null
 done
@@ -65,8 +69,7 @@ def cmap(*files):
     for f in files:
         got |= set(TTFont(f).getBestCmap())
     return got
-faces = [["Figtree", 400, "normal", "Figtree-Regular"], ["Figtree", 500, "normal", "Figtree-Medium"], ["Figtree", 600, "normal", "Figtree-SemiBold"],
-         ["Figtree", 700, "normal", "Figtree-Bold"], ["Figtree", 800, "normal", "Figtree-ExtraBold"], ["Figtree", 400, "italic", "Figtree-Italic"]]
+faces = [["Figtree", "300 900", "normal", "Figtree-Variable"], ["Figtree", "400", "italic", "Figtree-Italic"]]
 ranges = {}
 css = open(tmp + "/plex/IBMPlexMono-Regular.css").read()
 for name in ("Latin1", "Latin2"):
@@ -92,24 +95,25 @@ for name in ("Latin1", "Latin2"):
     data = open(path, "rb").read()
     print("IBMPlexMono-Regular-" + name, len(data), "bytes")
     plex.append(path)
-    rows.append(("IBM Plex Mono", 400, "normal", ranges[name], data))
+    rows.append(("IBM Plex Mono", "400", "normal", ranges[name], data))
 lost = [c for c in need if ord(c) not in cmap(*plex)]
 if lost:
     missing = True
     print("fonts.sh: Plex Mono Latin1 + Latin2 lack " + "".join(lost), file=sys.stderr)
 if missing:
     sys.exit(1)
-head = """// fonts.js: the fonts of the page look for the browser, as WOFF2 in base64: Figtree v2.0.3 (400, 500, 600, 700, 800 and
-// italic 400, cut to latin + latin-ext; SIL OFL 1.1, src/sdl/fonts/Figtree-OFL.txt) and IBM Plex Mono 2.5.0 (400, IBM's
-// own split files Latin1 and Latin2, unmodified; SIL OFL 1.1 with the Reserved Font Name "Plex",
-// src/sdl/fonts/IBMPlexMono-OFL.txt). tools/fonts.sh writes this file. ceres.js imports it once a page theme asks for
-// its fonts and calls Load: the promise it gives is kept once the eight faces are added to the document's fonts and loaded.
+head = """// fonts.js: the fonts of the page look for the browser, as WOFF2 in base64: Figtree v2.0.3 (its variable font, the
+// weights 300 to 900 in one face, which the page look draws at 400, 500, 600, 700 and 800, and its italic 400, cut to
+// latin + latin-ext; SIL OFL 1.1, src/sdl/fonts/Figtree-OFL.txt) and IBM Plex Mono 2.5.0 (400, IBM's own split files
+// Latin1 and Latin2, unmodified; SIL OFL 1.1 with the Reserved Font Name "Plex", src/sdl/fonts/IBMPlexMono-OFL.txt).
+// tools/fonts.sh writes this file. ceres.js imports it once a page theme asks for its fonts and calls Load: the promise
+// it gives is kept once the four faces are added to the document's fonts and loaded.
 const FACES = [
 """
 tail = """]
 export function Load() {
   return Promise.all(FACES.map(([family, weight, style, range, b]) => {
-    const face = new FontFace(family, Uint8Array.from(atob(b), c => c.charCodeAt(0)), {weight: String(weight), style, unicodeRange: range})
+    const face = new FontFace(family, Uint8Array.from(atob(b), c => c.charCodeAt(0)), {weight, style, unicodeRange: range})
     document.fonts.add(face)
     return face.load()
   }))
@@ -118,7 +122,7 @@ export function Load() {
 with open(out, "w") as o:
     o.write(head)
     for fam, w, st, rng, data in rows:
-        o.write("  ['%s', %d, '%s', '%s', '%s'],\n" % (fam, w, st, rng, base64.b64encode(data).decode()))
+        o.write("  ['%s', '%s', '%s', '%s', '%s'],\n" % (fam, w, st, rng, base64.b64encode(data).decode()))
     o.write(tail)
 PY
 ls -l web/fonts.js | awk '{print $5, $9}'

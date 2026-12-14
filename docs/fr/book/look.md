@@ -373,26 +373,30 @@ palette se tient à 91 pixels du haut, 12 % de 760, et la barre des chemins est 
 
 ## Les fonts
 
-Le page look est dessiné en **Figtree** (le corps, sa face grasse SemiBold, un titre en Bold, et un italique) et en **IBM Plex
-Mono** (le code, et les chiffres d'un montant). Une **face** est ici une font dans une graisse et un style ; un theme de
-page en a cinq, chacune une font de la liste de dessin, la liste de ce qu'une page dessine que lisent les back-ends (une
-sixième face de cette liste est celle des icônes) : `"body"` (Figtree 400), `"strong"` (Figtree 600), `"title"` (Figtree 700, que seul `web.Title` emploie),
-`"italic"` (Figtree italique 400) et `"code"` (IBM Plex Mono 400). Un theme de page nomme les deux familles dans son
+Le page look est dessiné en **Figtree** (le corps, sa face grasse SemiBold, un titre en Bold, une face medium et une
+face heavy, et un italique) et en **IBM Plex Mono** (le code, et les chiffres d'un montant). Une **face** est ici une font
+dans une graisse et un style ; un theme de page en a sept, chacune une font de la liste de dessin, la liste de ce qu'une
+page dessine que lisent les back-ends (les icônes sont aussi des faces de cette liste, une par épaisseur de trait) :
+`"body"` (Figtree 400), `"medium"` (Figtree 500), `"strong"` (Figtree 600), `"title"` (Figtree 700), `"heavy"` (Figtree
+800), `"italic"` (Figtree italique 400) et `"code"` (IBM Plex Mono 400). Un theme de page nomme les deux familles dans son
 champ `Fonts`, `{Body: "Figtree", Code: "IBM Plex Mono"}`.
 
 **Dans un navigateur**, les fonts sont un seul fichier, `web/fonts.js`, que `cesia build --target wasm` copie à côté de la
 page comme il copie les icônes : les fonts en WOFF2 (un format compressé de fonts du web), écrites en base64 (des lettres
-et des chiffres pour des octets) afin qu'une page n'ait aucun fichier de fonts à aller chercher. Il tient six fichiers pour les cinq faces, car l'unique face
-d'IBM Plex Mono est coupée en deux fichiers par plages de caractères :
+et des chiffres pour des octets) afin qu'une page n'ait aucun fichier de fonts à aller chercher. Il tient quatre fichiers
+pour les sept faces : la **variable font** de Figtree, un seul fichier qui tient toutes les graisses de 300 à 900 (le
+navigateur en tire chaque graisse que la page demande, comme Google Fonts sert Figtree), son italique, et l'unique face
+d'IBM Plex Mono, coupée en deux fichiers par plages de caractères :
 
 | Face | Source | Découpe |
 |---|---|---|
-| Figtree 400, 600, 700 et italique 400 | Figtree v2.0.3 | découpée en latin et latin-ext (un **subset** : seulement les lettres de ces écritures), 50 864 octets de WOFF2 |
+| Figtree 400, 500, 600, 700 et 800, une variable font | Figtree v2.0.3 | découpée en latin et latin-ext (un **subset** : seulement les lettres de ces écritures), 22 200 octets de WOFF2, là où ses cinq faces d'une graisse chacune pesaient 62 852 |
+| Figtree italique 400 | Figtree v2.0.3 | la même découpe, 13 020 octets de WOFF2 |
 | IBM Plex Mono 400, deux fois | IBM Plex Mono 2.5.0 | les fichiers découpés d'IBM, Latin1 et Latin2, tels qu'IBM les a faits, 30 804 octets de WOFF2 ; ils couvrent latin et latin-ext |
 
-Le budget est de **`web/fonts.js` à 112 000 octets au plus** : il en fait 111 662, soit 81 668 octets de WOFF2 écrits en
-108 896 caractères de base64 (six chaînes, chacune complétée à part : 16 748 + 16 924 + 16 792 + 17 360 + 23 392 + 17 680), et un test (`tests/look.test.ce`) échoue quand le fichier dépasse le budget. Sur une connexion mobile
-lente (50 Ko/s, 400 ms pour un aller-retour), les fonts arrivent environ 2,6 secondes après le script de la page ; rien ne
+Le budget est de **`web/fonts.js` à 112 000 octets au plus** : il en fait 90 232, soit 66 024 octets de WOFF2 écrits en
+88 032 caractères de base64 (quatre chaînes, chacune complétée à part : 29 600 + 17 360 + 23 392 + 17 680), et un test (`tests/look.test.ce`) échoue quand le fichier dépasse le budget. Sur une connexion mobile
+lente (50 Ko/s, 400 ms pour un aller-retour), les fonts arrivent environ 2,2 secondes après le script de la page ; rien ne
 les attend.
 
 Une page du page look dessine sa **première image dans les fonts du système**, jamais plus tard à cause des fonts, et la
@@ -404,7 +408,7 @@ redemande pas et n'échoue pas. Un texte est mesuré à la taille où il est des
 d'une ligne se rejoignent quel que soit l'écran.
 
 **Sur SDL**, une fenêtre du page look emploie les fichiers TTF (des fichiers TrueType, le format que lit SDL) entiers et non modifiés de `src/sdl/fonts` (Figtree Regular,
-SemiBold, Bold et Italic, IBM Plex Mono Regular, environ 406 Ko), sauf si l'on donne ses propres fonts à `sdl.Run`.
+Medium, SemiBold, Bold, ExtraBold et Italic, une face chacun, IBM Plex Mono Regular), sauf si l'on donne ses propres fonts à `sdl.Run`.
 
 **Les récupérer et les redécouper** se fait avec `tools/fonts.sh` :
 

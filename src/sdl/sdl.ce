@@ -111,7 +111,8 @@ defn pageFonts()
   (** The fonts of the page look (web.PageDark, web.PageLight): Figtree 2.0.3 for the body, its SemiBold for the
       strong face, its Bold for a title, its Medium and ExtraBold for the faces "medium" and "heavy", and its Italic,
       and IBM Plex Mono 2.5.0 for code, each as its makers give it, under the SIL Open Font License (Figtree-OFL.txt,
-      IBMPlexMono-OFL.txt); the icons are Ceres's. *)
+      IBMPlexMono-OFL.txt); the icons are Ceres's, at the strokes of the page look (Lucide-15.ttf on a desk,
+      Lucide-175.ttf on a phone's width: the theme's IconStroke). *)
   f = fontFolder()
   {Body: "$f/Figtree-Regular.ttf", Strong: "$f/Figtree-SemiBold.ttf", Title: "$f/Figtree-Bold.ttf", Code: "$f/IBMPlexMono-Regular.ttf",
     Italic: "$f/Figtree-Italic.ttf", Medium: "$f/Figtree-Medium.ttf", Heavy: "$f/Figtree-ExtraBold.ttf", Icon: "$f/Lucide.ttf"}
@@ -171,7 +172,7 @@ defn opened(title, width, height, fonts, vsync, driver, hidden)
   _ = api.StartText(win)
   paths = if value.IsMissing(fonts) defaultFonts() else fonts end
   engine = ttf.Engine(ren)
-  w = {Sdl: api, Ttf: ttf, Win: win, Ren: ren, Engine: engine, Paths: paths, Fonts: cell(dict.Dict()), Texts: cell(dict.Dict()),
+  w = {Sdl: api, Ttf: ttf, Win: win, Ren: ren, Engine: engine, Paths: paths, Fonts: cell(dict.Dict()), Texts: cell(dict.Dict()), Icons: cell("icon"),
     Masks: cell(dict.Dict()), Sizes: cell(dict.Dict()), Rect: c.Alloc(16), IRect: c.Alloc(16), Out: c.Alloc(8), Event: c.Alloc(128),
     Buffer: cell({Block: c.Alloc(65536), Size: 65536}), Drops: cell(dict.Dict()), Width: width, Height: height}
   for face in ["body", "strong", "code"]
@@ -181,15 +182,16 @@ defn opened(title, width, height, fonts, vsync, driver, hidden)
 end
 
 defn fontOf(size, face, w)
-  (** The font of a size and a face, "body", "strong", "title", "italic" or "code", opened at its first use: an Ok of
-      it, or an Err. A window whose fonts have no Title draws a title in its strong face. *)
+  (** The font of a size and a face, "body", "strong", "title", "italic" or "code", or of the icons, "icon" (at
+      Lucide's stroke of 2), "icon15" or "icon175" (at 1.5 and 1.75: iconsOf), opened at its first use: an Ok of it,
+      or an Err. A window whose fonts have no Title draws a title in its strong face. *)
   px = math.Div(math.Round(size), 1)
   key = "$face$px"
   fonts = peek(w.Fonts)
   if key in fonts
     return result.Ok(fonts[key])
   end
-  path = w.Paths.Strong if face == "strong" else w.Paths.Code if face == "code" else iconFont(w) if face == "icon" else italicFont(w) if face == "italic" else titleFont(w) if face == "title" else weightFont(face, w)
+  path = w.Paths.Strong if face == "strong" else w.Paths.Code if face == "code" else iconFont(w) if face == "icon" else strokeFont(face, w) if face == "icon15" or face == "icon175" else italicFont(w) if face == "italic" else titleFont(w) if face == "title" else weightFont(face, w)
   f = w.Ttf.Open(path, px * 1.0)
   if value.IsMissing(f)
     return result.Err({Kind: "sdl", Message: "The font $path can't be opened: $(w.Sdl.Error())"})
@@ -201,6 +203,11 @@ defn fontOf(size, face, w)
 end
 
 iconFont(w) = dict.GetOr("Icon", defaultFonts().Icon, w.Paths)   (* The font of the icons: the window's, or Ceres's. *)
+(* The font of the icons at a stroke of 1.5 ("icon15") or 1.75 ("icon175"): the window's Icon15 or Icon175, or Ceres's,
+   Lucide-15.ttf and Lucide-175.ttf beside Lucide.ttf. *)
+strokeFont(face, w) = if face == "icon15" dict.GetOr("Icon15", "$(fontFolder())/Lucide-15.ttf", w.Paths) else dict.GetOr("Icon175", "$(fontFolder())/Lucide-175.ttf", w.Paths) end
+(* The face of the icons of a theme, as its IconStroke says: "icon15" at 1.5, "icon175" at 1.75, else "icon". *)
+iconsOf(t) = if dict.GetOr("IconStroke", 2, t) == 1.5 "icon15" else if dict.GetOr("IconStroke", 2, t) == 1.75 "icon175" else "icon" end
 italicFont(w) = dict.GetOr("Italic", defaultFonts().Italic, w.Paths)   (* The font of the italic face: the window's, or Ceres's. *)
 titleFont(w) = dict.GetOr("Title", w.Paths.Strong, w.Paths)   (* The font of a title in a page theme: the window's, or its strong one. *)
 
@@ -250,7 +257,7 @@ defn dropOf(size, face, w)
   if value.IsSome(got)
     return got
   end
-  room = if face == "icon" math.Div(math.Round(size), 1) else lineOf(size, w) end
+  room = if text.StartsWith("icon", face) math.Div(math.Round(size), 1) else lineOf(size, w) end
   d = math.Div(room - w.Ttf.Height(font(size, face, w)) + 1, 2)
   put(dict.Put(key, d, drops), w.Drops)
   d
@@ -445,7 +452,8 @@ defn paint(items, dx, dy, cl, w)
           _ = w.Sdl.Edge(w.Ren, area(one.X + dx, one.Y + dy, one.W, one.H, w))
         end
       else if k == "text"
-        face = dict.GetOr("Font", "body", one)
+        (* an icon in the set of the page's theme (iconsOf), which the window was told as it painted *)
+        face = if dict.GetOr("Font", "body", one) == "icon" peek(w.Icons) else dict.GetOr("Font", "body", one) end
         t = textObject(one.Text, one.Size, face, w)
         _ = w.Ttf.Color(t, red(one.Color), green(one.Color), blue(one.Color), alphaOf(one))
         _ = w.Ttf.Draw(t, one.X + dx, one.Y + dy + dropOf(one.Size, face, w))
@@ -583,6 +591,7 @@ defn Run(app, origin = missing, title = missing, width = 1100, height = 860, pat
       copies = now
     end
     if web.Changed(ui) or window
+      put(iconsOf(ui.Theme), w.Icons)
       _ = Paint(web.Frame(ui), w)
       ui = web.Painted(ui)
     else if web.Pending(ui)
@@ -631,6 +640,7 @@ defn Shot(app, path, origin = missing, width = 1100, height = 860, settle = miss
     ui = steps(ui)
   end
   clipTo(missing, w)
+  put(iconsOf(ui.Theme), w.Icons)
   _ = paint(web.Frame(ui), 0, 0, missing, w)
   saved = Save(w, path)
   Close(w)

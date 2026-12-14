@@ -361,26 +361,29 @@ The button is 132 pixels wide on the desk with its key cap and 84 on the phone w
 
 ## The fonts
 
-The page look is drawn in **Figtree** (the body, its strong face SemiBold, a title in Bold, and an italic) and **IBM Plex
-Mono** (code, and the figures of an amount). A **face** here is one font in one weight and style; a page theme has five, each a font of the draw list, the list of what a page draws that the back-ends read (a sixth face of that
-list is the icons):
-`"body"` (Figtree 400), `"strong"` (Figtree 600), `"title"` (Figtree 700, used only by `web.Title`), `"italic"` (Figtree
-italic 400) and `"code"` (IBM Plex Mono 400). A page theme names the two families in its field `Fonts`, `{Body: "Figtree",
+The page look is drawn in **Figtree** (the body, its strong face SemiBold, a title in Bold, a medium and a heavy face,
+and an italic) and **IBM Plex Mono** (code, and the figures of an amount). A **face** here is one font in one weight and
+style; a page theme has seven, each a font of the draw list, the list of what a page draws that the back-ends read (the
+icons are faces of that list too, one for each stroke):
+`"body"` (Figtree 400), `"medium"` (Figtree 500), `"strong"` (Figtree 600), `"title"` (Figtree 700), `"heavy"` (Figtree
+800), `"italic"` (Figtree italic 400) and `"code"` (IBM Plex Mono 400). A page theme names the two families in its field `Fonts`, `{Body: "Figtree",
 Code: "IBM Plex Mono"}`.
 
 **In a browser** the fonts are one file, `web/fonts.js`, which `cesia build --target wasm` copies beside the page as it
 copies the icons: the fonts as WOFF2 (a compressed format of web fonts), written in base64 (letters and figures for
-bytes) so that a page needs no file of fonts to fetch. It holds six files for the five faces, as IBM Plex Mono's one face is
-split in two files by range of characters:
+bytes) so that a page needs no file of fonts to fetch. It holds four files for the seven faces: Figtree's **variable
+font**, one file that holds every weight from 300 to 900 (the browser draws each weight the page asks for from it, as
+Google Fonts serves Figtree), its italic, and IBM Plex Mono's one face, split in two files by range of characters:
 
 | Face | Source | Cut |
 |---|---|---|
-| Figtree 400, 600, 700 and italic 400 | Figtree v2.0.3 | cut to latin and latin-ext (a **subset**: only the letters of these scripts), 50,864 bytes of WOFF2 |
+| Figtree 400, 500, 600, 700 and 800, one variable font | Figtree v2.0.3 | cut to latin and latin-ext (a **subset**: only the letters of these scripts), 22,200 bytes of WOFF2, where its five faces of one weight each weighed 62,852 |
+| Figtree italic 400 | Figtree v2.0.3 | the same cut, 13,020 bytes of WOFF2 |
 | IBM Plex Mono 400, twice | IBM Plex Mono 2.5.0 | IBM's own split files, Latin1 and Latin2, as IBM made them, 30,804 bytes of WOFF2; they cover latin and latin-ext |
 
-The budget is **`web/fonts.js` at 112,000 bytes at most**: it is 111,662, which is 81,668 bytes of WOFF2 written in
-108,896 characters of base64 (six strings, each padded on its own: 16,748 + 16,924 + 16,792 + 17,360 + 23,392 + 17,680), and a test (`tests/look.test.ce`) fails when the file passes the budget. On a slow mobile connection
-(50 KB/s, 400 ms for a round trip) the fonts arrive in about 2.6 seconds after the page's script; nothing waits for them.
+The budget is **`web/fonts.js` at 112,000 bytes at most**: it is 90,232, which is 66,024 bytes of WOFF2 written in
+88,032 characters of base64 (four strings, each padded on its own: 29,600 + 17,360 + 23,392 + 17,680), and a test (`tests/look.test.ce`) fails when the file passes the budget. On a slow mobile connection
+(50 KB/s, 400 ms for a round trip) the fonts arrive in about 2.2 seconds after the page's script; nothing waits for them.
 
 A page of the page look draws its **first frame in the system's fonts**, never later because of the fonts, and the page is
 laid out once more when they have loaded: that **relayout** is the event `{Kind: "fonts"}` of `web.Handle`. The text
@@ -389,8 +392,8 @@ without `web/fonts.js`, stays in the system's fonts, draws, and neither asks aga
 size it is drawn at, times the **device pixel ratio** (how many pixels of the screen make one pixel of the page: 2 on a
 Mac, most laptops and many phones, 3 on some), so that the parts of a line meet whatever the screen.
 
-**On SDL**, a window of the page look uses the whole, unmodified TTF files in `src/sdl/fonts` (TrueType files, the format SDL reads; Figtree Regular, SemiBold,
-Bold and Italic, IBM Plex Mono Regular, about 406 KB), unless `sdl.Run` is given fonts of its own.
+**On SDL**, a window of the page look uses the whole, unmodified TTF files in `src/sdl/fonts` (TrueType files, the format SDL reads; Figtree Regular, Medium, SemiBold,
+Bold, ExtraBold and Italic, one face each, IBM Plex Mono Regular), unless `sdl.Run` is given fonts of its own.
 
 **Fetching and cutting them again** is `tools/fonts.sh`:
 
