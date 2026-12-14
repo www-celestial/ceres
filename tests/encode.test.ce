@@ -4,6 +4,7 @@
 use src/web
 use src/headless
 use std/bug
+use std/io
 use std/list
 use std/math
 use std/text
@@ -98,6 +99,22 @@ defn isEncodedPaintsTheFrame()
     ui = web.Painted(got.Ui)
   end
   list.All([value.IsEmpty(bad), value.Len(last) > 100, text.Contains(" Bytes ", text.Join("\n", last)), text.Contains("Client n° 99", text.Join("\n", last))])
+end
+
+defn isRadiusPastHalfClamped()
+  (** A rectangle or a frame whose radius is past half its smaller side is painted at that half, as one given it is:
+      a radius of 999 draws a pill, where the painter would draw nothing. A radius under half stays as it is; a page's
+      pill is painted so, its frame (40 by 33 on the headless back-end) round at half its height. *)
+  box = (k, w, h, r) -> painted(web.Encode([{Kind: k, X: 0, Y: 0, W: w, H: h, Color: 0x30363c, Radius: r}]))
+  pill = list.All([value.Equal(box("rect", 120, 32, 999), box("rect", 120, 32, 16)), value.Equal(box("frame", 120, 32, 999), box("frame", 120, 32, 16)),
+    value.Equal(box("rect", 40, 90, 25), box("rect", 40, 90, 20)), not value.Equal(box("rect", 120, 32, 8), box("rect", 120, 32, 16))])
+  ui = headless.Open(web.App([web.Route("/", _ -> web.Row([web.Stack([web.Text("Pill")], border = "Line", radius = 999, pad = 6)]))]), width = 400, height = 200)
+  frames = [l for l in painted(web.Encoded(ui).Bytes) if text.StartsWith("2.0 12.0 12.0 40.0 33.0 ", l)]
+  half = value.Len(frames) == 1 and text.EndsWith(" 16.5", frames[1])
+  if not (pill and half)
+    io.Print(text.Join("\n", frames))
+  end
+  pill and half
 end
 
 defn isEncodedPaintsAChatsTools()
