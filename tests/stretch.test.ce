@@ -400,6 +400,28 @@ defn isRowToMirrored()
   mirrored([q -> headless.Move(r.X + 60, r.Y + 10, q), q -> headless.Press("tab", q), q -> headless.Press("tab", q), q -> headless.Click(r.X + 60, r.Y + 10, q)], p)
 end
 
+defn isRowToFilledKeepsItsFill()
+  (* a row with a fill, a conversation chosen on Soft, keeps it under the mouse and held down, shaded with the ink
+     over it (20, then 40), as a pressed toggle; a row without a fill is filled with Hover, then Pressed, as before *)
+  chosen = web.Row([web.Text("AN"), web.Grow(web.Stack([web.Link("Ana Martin", "/c/1"), web.Text("See you tomorrow")]))], gap = 10, pad = 8, radius = 8,
+    fill = "Soft", to = "/c/1")
+  page = q -> web.Fill(web.Stack([chosen, conversation(2, "Bo Durand", "The quote is ready", false), web.Text(q.Path)], gap = 0))
+  p = headless.Open(web.App([web.Route("/", page), web.Route("/c/:id", page)], theme = web.PageDark), width = 390, height = 760, path = "/")
+  r = boxTo("/c/1", p)
+  soft = "rect $(r.X),$(r.Y) $(r.W)x$(r.H) #13302e r8"
+  rest = headless.Draw(p)
+  p = headless.Move(r.X + 60, r.Y + 10, p)
+  lit = headless.Draw(p)
+  (* held down on its initials, which the row takes, not its link *)
+  held = headless.Draw(web.Handle({Kind: "mouse", Action: "down", X: r.X + 12, Y: r.Y + math.Div(r.H, 2), Button: 1, Amount: 0}, p))
+  shade = "rect $(r.X),$(r.Y) $(r.W)x$(r.H) #e8ebed r8"
+  r2 = boxTo("/c/2", p)
+  q = headless.Move(r2.X + 60, r2.Y + 10, p)
+  plainLit = text.Contains("rect $(r2.X),$(r2.Y) $(r2.W)x$(r2.H) #1c2024 r8", headless.Draw(q))
+  list.All([text.Contains(soft, rest), not text.Contains(shade, rest), text.Contains(soft, lit), text.Contains("$shade a20", lit), not text.Contains(" #1c2024 r8", lit),
+    text.Contains(soft, held), text.Contains("$shade a40", held), plainLit])
+end
+
 defn isStackToGoes()
   (* a stack goes to its route as a row does *)
   page = p -> web.Fill(web.Stack([web.Stack([web.Link("Ana Martin", "/c/1"), web.Text("See you tomorrow")], pad = 8, radius = 8, to = "/c/1"), web.Text(p.Path)]))

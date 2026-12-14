@@ -224,7 +224,8 @@ defn decor(id, w, h, u)
   (** The background and the edge of the container id, each a color or a role of the theme. In a page theme, a box
       that frames the text area in focus is edged in the focus's color, its halo 3 pixels outside it: under its fill,
       or a ring of three frames when it has none, so that its inside is never tinted. A box that goes to a route
-      (web.Row's to) is filled with Hover while the mouse is in it, and with Pressed while it is held down. *)
+      (web.Row's to) is filled with Hover while the mouse is in it, and with Pressed while it is held down; one that
+      has a fill keeps it, shaded with its ink over it (pressedShade), as a pressed toggle on its Soft. *)
   n = u.Boxes[id].Node
   t = u.Theme
   out = []
@@ -238,9 +239,13 @@ defn decor(id, w, h, u)
     out = list.Append(rect(0, 0, w, h, tone(n.Fill, t), n.Radius), out)
   end
   if value.IsSome(dict.Get("To", n))
-    (* a box that goes to a route (web.Row's to): lit under the mouse, over its children as over itself, held down *)
-    back = if u.Pressed == id role("Pressed", t) else if dict.GetOr("HoverTo", 0, u) == id role("Hover", t) else missing end
-    out = if value.IsSome(back) list.Append(rect(0, 0, w, h, back, n.Radius), out) else out end
+    (* a box that goes to a route (web.Row's to): lit under the mouse, over its children as over itself, held down; a
+       filled one (a row chosen, on Soft) keeps its fill, shaded over it as a pressed toggle is *)
+    down = u.Pressed == id
+    hover = dict.GetOr("HoverTo", 0, u) == id
+    back = if down role("Pressed", t) else if hover role("Hover", t) else missing end
+    out = if value.IsSome(n.Fill) list.Concat(out, pressedShade(0, 0, w, h, n.Radius, t.Ink, hover, down))
+      else if value.IsSome(back) list.Append(rect(0, 0, w, h, back, n.Radius), out) else out end
   end
   if value.IsSome(n.Border)
     out = list.Append(frame(0, 0, w, h, t.Tokens.Focus if lit else tone(n.Border, t), n.Radius), out)
