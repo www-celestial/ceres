@@ -157,9 +157,11 @@ defn pageHit(x, y, ui)
   while k != 0 and not takesMouse(k, ui)
     k = ui.Boxes[k].Parent
   end
-  if dict.GetOr("Phone", false, ui.Theme) and (k == 0 or not (ui.Boxes[k].Node.Kind in targets or goesTo(k, ui)))
-    (* on a phone, a target smaller than a finger's (a chip, a reaction's pill) takes it within reach around its middle *)
-    near = nearIn(ui.Root, x - root.X, y + ui.ScrollY - root.Y, ui)
+  least = reachOf(ui.Theme)
+  if least > 0 and (k == 0 or not (ui.Boxes[k].Node.Kind in targets or goesTo(k, ui)))
+    (* in a page theme, a target smaller than a finger's on a phone (44) or than a pointer's on a desk (32), a chip
+       or a reaction's pill, takes it within that around its middle *)
+    near = nearIn(ui.Root, x - root.X, y + ui.ScrollY - root.Y, ui, least)
     k = if value.IsSome(near) near.Id else k end
   end
   if k == 0
@@ -171,33 +173,36 @@ end
 
 targets = ["button", "link", "chips", "input", "select", "control", "area", "date"]   (* The kinds of widgets that a finger aims at, on a phone. *)
 reach = 44   (* The least a target takes on a phone, across and down: its box grows to it around its middle, its drawing stays (states). *)
+deskReach = 32   (* The least a target takes on a desk of a page theme, as the states of its design ask: a chip, a reaction's pill. *)
+
+reachOf(t) = if dict.GetOr("Phone", false, t) reach else if paged(t) deskReach else 0 end   (* The least a target takes in the theme t, 0 for none. *)
 
 (* The controls drawn as a button, which grow as one: the emoji button, a menu's button, a switch and a check box. *)
 pressed1 = ["emojibutton", "menubutton", "switch", "checkbox"]
 
 growsToReach(n) = n.Kind in ["button", "link", "chips"] or n.Kind == "control" and dict.GetOr("Is", "", n) in pressed1   (* Does a target of this node grow to reach? *)
 
-defn nearIn(id, x, y, ui)
-  (** On a phone, the button, link, chips or control drawn as a button (pressed1) whose box, grown to reach by reach
-      around its middle, holds x, y (in the box id's coordinates), the nearest to its middle of those: {Id, D}, or
-      missing. A box is searched within the most a target grows of it, a scroll within its own edges only (what it
-      cuts takes nothing); a box of no size (a part that a window's width hides) is none. *)
+defn nearIn(id, x, y, ui, least = reach)
+  (** The button, link, chips or control drawn as a button (pressed1) whose box, grown to least by least around its
+      middle (reachOf: 44 on a phone, 32 on a desk), holds x, y (in the box id's coordinates), the nearest to its
+      middle of those: {Id, D}, or missing. A box is searched within the most a target grows of it, a scroll within
+      its own edges only (what it cuts takes nothing); a box of no size (a part that a window's width hides) is none. *)
   b = ui.Boxes[id]
-  g = if b.Node.Kind == "scroll" 0 else math.Div(reach, 2) end
+  g = if b.Node.Kind == "scroll" 0 else math.Div(least, 2) end
   if b.W == 0 or b.H == 0 or x < 0 - g or y < 0 - g or x >= b.W + g or y >= b.H + g
     return missing
   end
   best = missing
   if growsToReach(b.Node)
-    gw = math.Div(list.Max(0, reach - b.W) + 1, 2)
-    gh = math.Div(list.Max(0, reach - b.H) + 1, 2)
+    gw = math.Div(list.Max(0, least - b.W) + 1, 2)
+    gh = math.Div(list.Max(0, least - b.H) + 1, 2)
     if x >= 0 - gw and x < b.W + gw and y >= 0 - gh and y < b.H + gh
       best = {Id: id, D: math.Abs(2 * x - b.W) + math.Abs(2 * y - b.H)}
     end
   end
   for c in b.Kids
     cb = ui.Boxes[c]
-    got = nearIn(c, x - cb.X, y - cb.Y, ui)
+    got = nearIn(c, x - cb.X, y - cb.Y, ui, least)
     if value.IsSome(got) and (value.IsMissing(best) or got.D < best.D)
       best = got
     end

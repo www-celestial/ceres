@@ -108,23 +108,44 @@
   or new fonts are drawn at once. `headless.Open` draws a page still unless given `motion = true`
   (`tests/motion.test.ce`). SDL draws each step through `web.Frame`; it does not yet hear the system's setting.
 - The desk of the page look, to its boards: the light bar of modules deep petrol (`Chrome` `#0e3a3a`, `ChromeRaised`
-  `#1a5654`, `ChromeInk` `#b9d3d1`), the light tokens of the boards (paper `#f2f4f5`, hover `#eef2f3`, pressed `#e6ecee`,
-  selection `#dcefed`, line `#e7eaec`, border `#cdd3d7`, ink `#14181c`, muted `#545b61`, faint `#6b7278`, mention
-  `#fff4dc`), the dark hover of the accent `#117570`, and roles of their own: `Notice` (a band, as the pinned message's),
-  `SoftInk` (the ink on the selection), `SoftHover` (the selection under the mouse), `ChromeMark` and `ChromeMarkInk`
-  (the mark of the module shown, the button of the space). Each text reaches WCAG 2.2 AA on what it is drawn on
-  (`tests/contrast.test.ce`); the light `Faint` does on cards and menus, not on the paper, where a page draws `Muted`.
+  `#1a5654`, `ChromeInk` `#b9d3d1`), the light tokens of the boards (paper `#f2f4f5`, selection `#dcefed`, line
+  `#e7eaec`, border `#cdd3d7`, ink `#14181c`, muted `#545b61`, mention `#fff4dc`), and roles of their own: `Notice` (a
+  band, as the pinned message's), `SoftInk` (the ink on the selection), `SoftHover` (the selection under the mouse),
+  `ChromeMark` and `ChromeMarkInk` (the mark of the module shown, the button of the space), `Count` (the fill of a
+  count's badge, white on it). Each text reaches WCAG 2.2 AA on what it is drawn on (`tests/contrast.test.ce`).
+- The tokens of the page look that its new boards changed, each by its name (`web.Tokens.Web`), from the page look's
+  values before them:
+  - light `Title` `#0e3a3a` (was `#15181c`), the bar of modules' petrol;
+  - light `Hover`, `RowHover` and `GhostHover` `#e6ecee` (were `#f4f5f6`), the boards' hover, and `GhostPress`
+    `#e6ecee` (was `#e3e5e7`): a row held down keeps the hover's color in the light, a deeper one would put `Faint`
+    under 4.5:1; light `PhoneHover` `#e6ecee` (was `#eef2f3`), `PhonePress` `#e6ecee`;
+  - light `Faint` `#646b71` (was `#62676c`) and `PhoneFaint` `#646b71` (was `#6b7278`);
+  - light `PrimaryHover` `#0e6565` (was `#0b5454`), 8 % darker than the accent, and `PrimaryPress` `#0d5f5f` (was
+    `#094545`), 14 %: held down deeper than under the mouse; light `PhoneBrandHover` `#0e6565` (was `#0c5f5f`);
+  - dark `PrimaryHover` `#117570` (was `#0f6e6e`) and `PrimaryPress` `#116e6a` (was `#0b5454`), 8 % and 14 % darker
+    than the accent;
+  - `Count`, new: dark `#d93a3a` (white on it 4.55:1; the dark `Danger`, a text's, stays `#f2706a`), light `#c62828`.
+  A `web.TabBar`'s count is a badge of `Count`.
 - On a desk's page theme a chosen row, a chosen chip and a pressed toggle turn `SoftHover` under the mouse; a field's
   text and placeholder are 2 pixels further in, as a browser's `<input>` holds them; a tip shows after 0.5 s of rest.
 - A page theme's chips (`web.Chips`) are one line of pills that never wraps, fading over its last 32 pixels (40 on a
   phone): 28 high on a desk, each edged in the border, its label 13 regular (medium on a phone); the chosen one on the
   selection, edged in the accent, its label bold in `SoftInk`.
-- More of the desk of the page look, to its boards: a quiet button on `Chrome` (a bar of modules) is 40 square,
-  rounded at 10, its icon 20, and on `ChromeRaised` (the module shown) white; a primary button 13.5 bold, 8 between its
-  icon and its label, 12 at its right; a reaction pill (a framed, rounded stack 24 high around a quiet button) 12.5,
-  padded 9, bold in `Link` on `Soft`; a button drawn as a field 2 higher than a field, 13.5, its icon 11 in. The page
-  is dimmed under a dialog in the boards' near black (`#0a0c0e` at 45 %). A text set with letter spacing is measured in
-  whole pixels, rounded up.
+- More of the desk of the page look, to its boards, each asked by its option, none guessed from the boxes around:
+  `web.IconButton(style = "rail")`, a button of the bar of modules, 40 square, rounded at 10, its icon 20, white on
+  `ChromeRaised` (the module shown); `web.Button(style = "pill")`, a reaction in a framed, rounded stack that gives it
+  its height, on a desk 12.5 and padded 9, `pressed` (one's own) bold in `Link` on `Soft`; `web.Button(height = 34)`, a
+  button of its own height. A primary button is 13.5 bold, 8 between its icon and its label, 12 at its right; a button
+  drawn as a field 13.5, its icon 11 in and 8 from its label. The page is dimmed under a dialog in the boards' near
+  black (`#0a0c0e` at 45 %). A text set with letter spacing is measured in whole pixels, rounded up.
+- A target smaller than 32 by 32 on a desk of a page theme (a chip, a reaction's pill) takes a click within 32 by 32
+  around its middle, as 44 by 44 on a phone, its drawing as it was; on a phone the emoji button and the other controls
+  drawn as a button (a menu's button, a switch, a check box) take one within 44 too.
+- A key cap of the page look is as the board's `.kbd`: its name 5 from a frame of 1 at each side (12 wider than its
+  name, were 10), the frame's foot 2 thick.
+- A move of colors whose box is laid out again at another size or shape is dropped (its pairs were the old items').
+  The first hit of a palette's list on a desk is active as it is read, never written while the list is laid out, so
+  Down goes to the second.
 - `web.Title(size, lineHeight)`: a heading of its own size (16 for a conversation's head) and line height, in its
   level's face.
 - `web.TextArea(lineHeight)`: each line that many times its size high, its letters and its caret in its middle (22 for
@@ -154,7 +175,7 @@
 - `web.Stack` and `web.Row`: `fill`, `border` and `radius` may each be a function, read as the box is laid out and again as what it reads changes, so that a box that looks one way on a phone and another on a desk (`web.LookOf(p).Phone`) keeps its children across 760 pixels: a composer keeps its text area, its focus and a phone's keyboard.
 - `web.IconButton(size = ...)` and `web.EmojiButton(size = ...)`: a round button drawn smaller than its target, as the 40 of a phone's composer.
 - A line of `web.Chips` of a page theme that its width cuts slides sideways under a finger and the wheel, as far as its ends, and stays there until the chosen chip changes; each chip is as wide as its board's (its edge of 1 pixel counted at each side), on a desk and on a phone. The browser sends a finger dragged across as a wheel with `Across: true`.
-- The light `Faint` and `PhoneFaint` are `0x646b71` (were `0x6b7278`), as the boards now draw them: AA on every ground a page draws them on. The light `PhoneBrandHover` is 8 % darker than the accent (`0x0e6565`), its `PhoneBrandPress` 14 % (`0x0d5f5f`).
+- The light `Faint` and `PhoneFaint` are AA on every ground a page draws them on (`tests/contrast.test.ce`).
 - Lucide's `pen-line` among `web.Icons`.
 - `PhoneBack`, a token of the page look (`web.Tokens.Web`, a field of `web.PageDark` and `web.PageLight`): the page's ground on a phone's width, white in the light look and the same as `Back` in the dark one; an app may set it like any token.
 - The wheel over a list that scrolls in a page of the browser no longer goes dead one way: the part of a `web.Wide` with a `phone` that isn't shown is laid out too, over the other, and its copy of the list took the wheel there (and said it couldn't go down).

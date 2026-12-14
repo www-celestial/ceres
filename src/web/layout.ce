@@ -736,12 +736,15 @@ defn keycap(x, y, k, t, u, on = missing, plain = false)
       keyName), or with plain the words shown, as they are ("Échap", "Alt N"). *)
   s = if plain k else keyName(k) end
   if paged(t)
-    (* the page look: its name in the code face at 11, in a frame of one pixel, no fill (white at a fifth on a primary button) *)
-    pw = widthOf(s, 11, "code", u) + 10
+    (* the page look, as the board's .kbd: its name in the code face at 11, 5 from a frame of one pixel at each side
+       (its width the name's and 12), whose foot is 2 thick, no fill (white at a fifth on a primary button) *)
+    pw = widthOf(s, 11, "code", u) + 12
     pk = t.Tokens
-    edge = if value.IsSome(on) {Kind: "frame", X: x, Y: y, W: pw, H: 18, Color: pk.InputLine, Radius: shape("RKey", t, 4), Alpha: 255}
-      else {Kind: "frame", X: x, Y: y, W: pw, H: 18, Color: t.ChosenInk, Radius: shape("RKey", t, 4), Alpha: 102} end
-    return {Items: [edge, words(x + 5, y + math.Div(18 - lineOf(11, u), 2), s, 11, if value.IsSome(on) pk.FgMuted else t.ChosenInk end, "code")], W: pw}
+    ec = if value.IsSome(on) pk.InputLine else t.ChosenInk end
+    ea = if value.IsSome(on) 255 else 102 end
+    edge = {Kind: "frame", X: x, Y: y, W: pw, H: 18, Color: ec, Radius: shape("RKey", t, 4), Alpha: ea}
+    foot = {Kind: "rect", X: x + 3, Y: y + 16, W: pw - 6, H: 1, Color: ec, Radius: 0, Alpha: ea}
+    return {Items: [edge, foot, words(x + 6, y + 1 + math.Div(15 - lineOf(11, u) + 1, 2), s, 11, if value.IsSome(on) pk.FgMuted else t.ChosenInk end, "code")], W: pw}
   end
   size = t.Size - 2
   w = widthOf(s, size, "body", u) + 10
@@ -819,25 +822,29 @@ defn layKey(id, maxW, on, ui, off = false)
   icon = dict.Get("Icon", n)
   phone = dict.GetOr("Phone", false, t)
   linky = style == "link"
-  quiet = style == "ghost" or linky or bare and style != "primary"
+  (* the kinds that its style names, each said, none guessed from the boxes around it: "rail", an icon button of the
+     bar of modules, 40 square, its icon 20, radius 10, as the board's; "pill", a reaction's, quiet *)
+  railed = bare and style == "rail"
+  pilled = style == "pill" and not bare
+  quiet = style == "ghost" or linky or pilled or bare and style != "primary"
   edged = if quiet framedAlone(id, u) else missing end
   (* in a page theme, a quiet button alone in a framed box of a height of its own (the pill of a reaction, 30 high on a
      phone) takes it *)
-  (* on the bar of modules of a desk's page theme (Chrome, or ChromeRaised, the module shown), an icon button is 40
-     square, its icon 20, radius 10, as the board's *)
-  bar = if paged(t) and (style == "ghost" or style == "secondary") chromeOf(id, u) else missing end
-  railed = bare and not phone and value.IsSome(bar)
-  (* a field that opens something on a desk's page theme, as the board's « Aller à… »: 2 higher than a field, its
-     icon 11 from its left and 8 from its label, 13.5 *)
+  (* on the bar of modules of a page theme (Chrome, or ChromeRaised, the module shown), a quiet or secondary button
+     is in its colors *)
+  bar = if paged(t) and (style == "ghost" or style == "secondary" or railed) chromeOf(id, u) else missing end
+  (* a field that opens something on a desk's page theme, as the board's « Aller à… »: its icon 11 from its left and
+     8 from its label, 13.5; as high as a field, or as its height says (web.Button's height, the board's 34) *)
   deskField = paged(t) and not phone and style == "field"
   (* an icon button of a size of its own (web.IconButton's size): that square, round, its target on a phone still 44 *)
   drawn = bare and value.IsNumber(dict.Get("Size", n))
-  h = if railed 40 else if drawn n.Size else if deskField t.Field + 2 else if paged(t) and value.IsSome(edged) and value.IsNumber(dict.Get("Height", edged)) edged.Height else t.Field end
-  pill = phone and value.IsSome(edged) and not bare
-  (* the same on a desk (a reaction, 24 high, as the board's .rx): 12.5, 9 from the frame's edge, one's own (on
-     Soft) semibold in Link, the others in Ink *)
-  deskPill = paged(t) and not phone and value.IsSome(edged) and not bare and value.IsNumber(dict.Get("Height", edged))
-  mine = value.IsSome(edged) and dict.Get("Fill", edged) == "Soft"
+  tall = not bare and value.IsNumber(dict.Get("Height", n))
+  h = if railed 40 else if drawn n.Size else if tall n.Height else if paged(t) and value.IsSome(edged) and value.IsNumber(dict.Get("Height", edged)) edged.Height else t.Field end
+  (* a reaction's pill (style "pill"): on a phone 11 from its frame, as its board; on a desk (24 high, as the board's
+     .rx) 12.5, 9 from the frame's edge; one's own (pressed) semibold in Link, the others in Ink *)
+  pill = phone and pilled
+  deskPill = paged(t) and not phone and pilled
+  mine = pilled and on
   ic = if railed 20 else if not phone 16 else if bare or linky 22 else if style == "field" 20 else if style == "primary" 18 else 16 end
   hover = u.Hover == id and not off
   down = u.Pressed == id and not off
@@ -886,7 +893,7 @@ defn layKey(id, maxW, on, ui, off = false)
   deep = on and page and not phone
   if on
     back = if deep and (hover or down) role("SoftHover", t) else t.Soft end
-    ink = role("Link", t)
+    ink = if pill role("SoftInk", t) else role("Link", t) end
   end
   filled = style == "primary" or style == "field"
   if off and filled

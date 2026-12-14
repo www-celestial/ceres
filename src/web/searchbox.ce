@@ -248,8 +248,9 @@ defn semSearch(b, x, y, ui, inner)
       k.Expanded = shows
       if shows
         k.Controls = "ceres-$r"
-        if st.Active > 0
-          k.Active = "ceres-$(r)o$(st.Active)"
+        act = activeOf(b.Id, st, ui)
+        if act > 0
+          k.Active = "ceres-$(r)o$(act)"
         end
       end
     end
@@ -308,9 +309,21 @@ defn searchKey(a, e, ui)
     return kept1(a, st, ui)
   end
   if m > 0
-    st.Active = if k == "down" math.Mod(st.Active, m) + 1 else if st.Active <= 1 m else st.Active - 1 end
+    cur = activeOf(a, st, ui)
+    st.Active = if k == "down" math.Mod(cur, m) + 1 else if cur <= 1 m else cur - 1 end
   end
   kept1(a, st, ui)
+end
+
+defn activeOf(a, st, ui)
+  (** The hit active in the search box a of state st: the one the keys or the mouse made so; else, for a list in the
+      page (SearchBox's inline) in a page theme on a desk, the first once hits came, as the palette's board, that
+      Enter opens; else 0. Read where it is drawn, said and moved from, never written while laying out. *)
+  if st.Active > 0 or not dict.GetOr("Inline", false, ui.Boxes[a].Node) or not paged(ui.Theme) or dict.GetOr("Phone", false, ui.Theme)
+    return st.Active
+  end
+  f = foundOf(st)
+  if f.Kind == "hits" and not value.IsEmpty(f.Rows) 1 else 0 end
 end
 
 defn hitPicked(a, i, ui)
@@ -410,7 +423,7 @@ defn laySearchRows(id, maxW, ui)
   (** The list of a search box in the page, under its field (SearchBox's inline): as wide as maxW, without a card, all
       of its first most hits, as tall as what it shows; nothing while it is closed. The hit that the mouse comes over is
       made active, as in the list over the page; in a page theme on a desk, the first once hits came, as the palette
-      board's. *)
+      board's (activeOf). *)
   a = ui.Boxes[id].Parent
   st = stateOf(a, ui)
   if not wants(st)
@@ -418,16 +431,6 @@ defn laySearchRows(id, maxW, ui)
   end
   u = ui
   over = if u.Hover == id dict.Get("HoverPart", u) else missing end
-  if st.Active == 0 and paged(u.Theme) and not dict.GetOr("Phone", false, u.Theme)
-    (* a palette's on a desk, as its board: its first hit active once hits came, that Enter opens *)
-    f = foundOf(st)
-    if f.Kind == "hits" and not value.IsEmpty(f.Rows)
-      st.Active = 1
-      all = u.Plus.Search
-      all[a] = st
-      u.Plus.Search = all
-    end
-  end
   if not same(over, dict.Get("Over", st))
     st.Over = over
     if value.IsSome(over)
@@ -450,6 +453,7 @@ defn listed(id, a, w, room, floats, ui)
       menu in a page theme. Cache keeps each hit's place (a heading has none: the keys go from hit to hit). *)
   n = ui.Boxes[a].Node
   st = stateOf(a, ui)
+  act = activeOf(a, st, ui)
   got = watched(id, () -> foundOf(st), ui)
   u = got.Ui
   f = got.Value
@@ -492,7 +496,7 @@ defn listed(id, a, w, room, floats, ui)
       end
       last = kind
       rh = 2 * over + lh + (sh + 2 if line.Text != "" else 0)
-      lit = st.Active == i
+      lit = act == i
       if lit
         out = list.Append(rect(in1, y, w - 2 * in1, rh, pickFill(t), r), out)
       end
@@ -559,7 +563,7 @@ defn listed(id, a, w, room, floats, ui)
     out = list.Concat([{Kind: "rect", X: 1, Y: 3, W: w, H: h, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}, rect(0, 0, w, h, role("Raised", t), card)], out)
     out = list.Append(frame(0, 0, w, h, liftEdge(t), card), out)
   end
-  cached(id, w, h, out, {Spots: spots, Found: f, Names: names, Lines: lines, Says: says, Active: st.Active, Label: n.Label}, u)
+  cached(id, w, h, out, {Spots: spots, Found: f, Names: names, Lines: lines, Says: says, Active: act, Label: n.Label}, u)
 end
 
 defn semSearchList(b, x, y, ui, inner)
