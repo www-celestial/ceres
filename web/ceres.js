@@ -1164,14 +1164,17 @@ const addressOf = route => base === null ? '#' + route : route === '/' && base !
 const hrefOf = href => typeof href === 'string' && href.startsWith('/') ? addressOf(href) : href
 // The browser's own keys always reach it, as in Flutter web, which lets a key through unless the app handled it; the
 // page's answer comes after the key is gone, so a short list stands in: Alt+Left and Alt+Right (Back and Forward, which
-// the page follows by the address), F5 and F11 and F12, Ctrl or Cmd with R (reload), L (the address bar), + - = 0
-// (zoom), and Shift with I, J, C (the developer tools). Every other key is the page's.
+// the page follows by the address), F5 and F11 and F12, Ctrl or Cmd with R (reload), L (the address bar), and + - = 0
+// (zoom, with or without Shift, whatever the layout makes of them: the key's code counts too), and Shift with I, J, C
+// (the developer tools). Every other key is the page's.
+const ZOOM = /^(Digit0|Numpad0|Equal|Minus|NumpadAdd|NumpadSubtract)$/
 const browsers = ev => {
   const k = ev.key.toLowerCase(), cmd = ev.ctrlKey || ev.metaKey
   if (ev.altKey && !cmd && !ev.shiftKey) return k === 'arrowleft' || k === 'arrowright'
   if (/^f(5|11|12)$/.test(k)) return true
   if (!cmd || ev.altKey) return false
-  return ev.shiftKey ? 'ijcr'.includes(k) && k.length === 1 : 'rl+-=0'.includes(k) && k.length === 1
+  if (k.length === 1 && '+-=0'.includes(k) || ZOOM.test(ev.code || '')) return true
+  return k.length === 1 && (ev.shiftKey ? 'ijcr' : 'rl').includes(k)
 }
 export function Start(events, form, net) {
   const canvas = document.querySelector('canvas')

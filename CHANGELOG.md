@@ -145,10 +145,7 @@
 - In a browser, a text is measured as it is drawn, at its size times the device's pixel ratio, in whole css pixels: at a ratio of 2 (a Mac, most laptops and phones) a text measured at its css size was up to some pixels wider or narrower than drawn, so that the parts of a text of runs (a strong or marked word in a line) had a hole or an overlap between them and a line could break or be cut at the wrong place. A new ratio (the page zoomed, the window on another screen) lays the page out again, measured at it, and the canvas takes it.
 - Every `web.Link` is a stop of Tab, in every theme (WCAG 2.1.1): Tab reaches it in the order of the page, Enter follows it, and in a browser Ctrl or Cmd and Enter opens it in a new tab, where the browser lets a page open one. In the focus that the keyboard brought it is ringed at its box, two pixels each side of its label, at the radius of a control (8 in a page theme). The link of a box that goes to its route (`web.Row(…, to = …)`) stays that box's one stop, ringed at the box. A click on a link still leaves the focus where it was.
 - The book's chapter The page look, in English and French: how to turn it on, its tokens and roles, what each widget does in it, a messaging page (list, conversation, menu, dialog, palette, tab bar) checked headless, its fonts, their budget and their licenses, `tools/fonts.sh`. Its pictures, dark and light, come from `tools/docshots.sh` (`tools/docshots/look`).
-
-- The browser keeps its keys: F5, F11, F12, Ctrl or Cmd with R, L, +, -, 0 and Shift with I, J, C, as Alt+Left and
-  Alt+Right already did, reach the browser (reload, full screen, developer tools, the address bar, zoom) and the page
-  no longer takes them; every other key is the page's as before (tests/web/keys.js).
+- The browser keeps its keys: F5, F11, F12, Ctrl or Cmd with R, L, + - = 0 (zoom, with or without Shift), Ctrl or Cmd and Shift with I, J, C, R, as Alt+Left and Alt+Right already did, are reserved for the browser (reload, full screen, developer tools, the address bar, zoom) and never reach the page, so a `web.Button` can't take them (the examples use "f2" now); every other key is the page's as before (tests/web/keys.js).
 
 ## 0.1.0 (2026-12-10)
 
