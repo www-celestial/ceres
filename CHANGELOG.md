@@ -160,6 +160,9 @@
 - A target smaller than 32 by 32 on a desk of a page theme (a chip, a reaction's pill) takes a click within 32 by 32
   around its middle, as 44 by 44 on a phone, its drawing as it was; on a phone the emoji button and the other controls
   drawn as a button (a menu's button, a switch, a check box) take one within 44 too.
+- The parts of a `web.Row` that grow (`web.Grow`, tiles) share what the others leave to the pixel, as a browser's flex
+  does: each takes its share in whole pixels with those before it counted, so that they end at the row's end (four
+  tiles in 282 pixels: 70, 71, 70 and 71, were 70 each and 2 pixels lost).
 - A `web.Tile` on a page desk is as the boards' tiles of details: 52 high, its icon 16 and its label 11.5 (56, 20 and
   11 on a phone and in the other themes).
 - A key cap of the page look is as the board's `.kbd`: its name 5 from a frame of 1 at each side (12 wider than its
