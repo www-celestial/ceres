@@ -20,6 +20,7 @@
 //   Cursor(name)             the mouse's cursor over the canvas, as CSS names it: 'default', 'text', 'col-resize'...
 //   Keep(name, text), Kept(name)  a text kept in the browser's local storage for the page, as a web.Dock keeps its
 //                            layout, and read again ('' for none)
+//   KeptNames(start)         the names kept so that start them, as a JSON list, in order
 //   Paint(bytes)             paints the bytes of a draw list, web.Encode's or web.Encoded's
 //   Mirror(json)             the hidden DOM of the semantics tree, as JSON text (web.Semantics)
 //   Patch(json)              the hidden DOM changed as a patch of the tree says, the JSON text of web.Patch
@@ -1423,6 +1424,11 @@ export const Copy = route => {
 }
 export const Keep = (name, value) => { try { const k = 'ceres ' + text(name), v = text(value); if (v === '') localStorage.removeItem(k); else localStorage.setItem(k, v) } catch (e) { } }
 export const Kept = name => { try { return localStorage.getItem('ceres ' + text(name)) || '' } catch (e) { return '' } }
+export const KeptNames = start => {
+  const out = []
+  try { const s = 'ceres ' + text(start); for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k !== null && k.startsWith(s)) out.push(k.slice(6)) } } catch (e) { }
+  return JSON.stringify(out.sort())
+}
 export function Paint(bytes) {
   const start = performance.now()
   if (glue.size) { glue.p.resize(...glue.size); glue.size = null }
