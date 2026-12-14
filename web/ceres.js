@@ -1413,7 +1413,7 @@ export const Copy = route => {
   const r = text(route), to = base !== null ? location.origin + addressOf(r) : location.origin + location.pathname + location.search + '#' + r
   try { navigator.clipboard.writeText(to).catch(() => { }) } catch (e) { }
 }
-export const Keep = (name, value) => { try { localStorage.setItem('ceres ' + text(name), text(value)) } catch (e) { } }
+export const Keep = (name, value) => { try { const k = 'ceres ' + text(name), v = text(value); if (v === '') localStorage.removeItem(k); else localStorage.setItem(k, v) } catch (e) { } }
 export const Kept = name => { try { return localStorage.getItem('ceres ' + text(name)) || '' } catch (e) { return '' } }
 export function Paint(bytes) {
   const start = performance.now()

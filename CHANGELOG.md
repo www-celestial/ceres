@@ -16,7 +16,7 @@
   its answer, to a band that says so with a button to try again.
 - `web.Keep(page, name, words)` and `web.Kept(page, name)`: a text kept on this device under a name, as the look a
   person chose is (a browser's `localStorage`, the store given to `headless.Open` in a test), found again after the
-  page loads again; `""` forgets it.
+  page loads again; `""` forgets it, its name removed from the device (`headless.Store()` the same).
 - `web.Wider(page, w)`: whether the window is at least `w` pixels wide, read as `web.LookOf(page).Phone` is: a live
   part that reads it is made again only as the window crosses `w` (a list that stays beside a conversation's details
   on a desk wide enough for the four columns). `web.Stack` and `web.Row` take `pad` as a function too, as `fill`,
