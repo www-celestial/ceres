@@ -1,0 +1,143 @@
+(* Motion: the colors of a page theme that change in 120 ms, the widgets of web.Motion that fade in, pop and shimmer,
+   each step at the page's clock; nothing that moves with the setting of less motion, at start-up or at rest. *)
+use src/web
+use src/headless
+use std/dict
+use std/list
+use std/text
+use std/value
+
+none() = missing   (* A button that does nothing. *)
+
+defn lineWith(words, s)
+  (** The first line of the drawing s that holds words, trimmed, or "". *)
+  got = [text.Trim(l) for l in text.Split("\n", s) if text.Contains(words, l)]
+  if value.IsEmpty(got) "" else got[1] end
+end
+
+defn page(widget, theme, motion = true)
+  (** A page of one widget, its clock stopped at 0, moving unless motion is false. *)
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([widget]))], theme = theme), motion = motion)
+end
+
+defn isColorsEaseOnHover()
+  (* a quiet button of a page theme under the mouse: its Hover comes from clear over 120 ms, easing out, and its icon
+     from Muted to Ink; the page asks for a frame while it moves, none once it ended *)
+  p = page(web.IconButton("search", "Search", none), web.PageDark)
+  p = headless.Move(20, 20, p)
+  start = headless.Draw(p)
+  half = headless.Draw(headless.Pass(0.06, p))
+  p = headless.Pass(0.2, p)
+  ended = headless.Draw(p)
+  moving = p.Changed
+  p = web.Painted(p)
+  last = p.Changed
+  p = web.Painted(p)
+  list.All([text.EndsWith(" a0", lineWith("rect 12,12 32x32 #1c2024", start)), text.Contains("\"search\" 16 #9aa2a9", start),
+    not text.EndsWith(" a0", lineWith("rect 12,12 32x32", half)), not text.Contains("#1c2024 r8", lineWith("rect 12,12 32x32", half)) or text.Contains(" a", lineWith("rect 12,12 32x32", half)),
+    not text.Contains("\"search\" 16 #9aa2a9", half), not text.Contains("\"search\" 16 #e8ebed", half),
+    lineWith("rect 12,12 32x32", ended) == "rect 12,12 32x32 #1c2024 r8", text.Contains("\"search\" 16 #e8ebed", ended), moving, last, not p.Changed,
+    value.IsEmpty(p.Moves)])
+end
+
+defn isHoverLeavesFading()
+  (* the mouse gone, the Hover fades out over 120 ms, under the icon *)
+  p = page(web.IconButton("search", "Search", none), web.PageDark)
+  p = web.Painted(headless.Pass(1, headless.Move(20, 20, p)))
+  p = headless.Move(300, 300, p)
+  start = headless.Draw(p)
+  ended = headless.Draw(headless.Pass(0.2, p))
+  list.All([lineWith("rect 12,12 32x32", start) == "rect 12,12 32x32 #1c2024 r8", value.IsEmpty([l for l in text.Split("\n", ended) if text.Contains("rect 12,12 32x32", l)])])
+end
+
+defn isStillAtOnce()
+  (* with the setting of less motion (a test's page by default) the Hover is whole at once and nothing moves *)
+  p = page(web.IconButton("search", "Search", none), web.PageDark, motion = false)
+  p = headless.Move(20, 20, p)
+  shimmer = page(web.Motion(web.Stack([], width = 100, height = 10, fill = "Raised"), "shimmer"), web.PageDark, motion = false)
+  list.All([lineWith("rect 12,12 32x32", headless.Draw(p)) == "rect 12,12 32x32 #1c2024 r8", value.IsEmpty(p.Moves), value.IsEmpty(shimmer.Moves)])
+end
+
+defn isStillHeardFromTheSystem()
+  (* the system's setting turned on while a box moves: it ends at once, and nothing moves from then *)
+  p = page(web.IconButton("search", "Search", none), web.PageDark)
+  p = headless.Move(20, 20, p)
+  had = not value.IsEmpty(p.Moves)
+  p = web.Handle({Kind: "motion", Still: true}, p)
+  p = headless.Move(300, 300, p)
+  list.All([had, p.Still, value.IsEmpty(p.Moves), value.IsEmpty([l for l in text.Split("\n", headless.Draw(p)) if text.Contains("rect 12,12 32x32", l)])])
+end
+
+defn isRestFree()
+  (* a page at rest holds no move and asks for no frame: at start-up, and once painted *)
+  p = page(web.Stack([web.Text("Hello"), web.Button("Go", none), web.Chips(web.Signal("a"), [web.Chip("a", "A"), web.Chip("b", "B")], "Show")]), web.PageLight)
+  first = value.IsEmpty(p.Moves)
+  p = web.Painted(p)
+  list.All([first, not p.Changed, value.IsEmpty(p.Moves)])
+end
+
+defn isThemeChangeAtOnce()
+  (* a new theme draws everything in it at once: no color moves *)
+  p = page(web.Stack([web.IconButton("search", "Search", none), web.Text("Hello")]), web.PageDark)
+  web.SetLook({Router: p.Router}, theme = "light")
+  p = web.Update(p)
+  value.IsEmpty(p.Moves) and p.Theme.Name == "light"
+end
+
+defn textNamed(words, items)
+  (** The first text item of a draw list that says words, groups searched, or missing. *)
+  for one in items
+    if one.Kind == "text" and one.Text == words
+      return one
+    end
+    if one.Kind == "group"
+      got = textNamed(words, one.Items)
+      if value.IsSome(got)
+        return got
+      end
+    end
+  end
+  missing
+end
+
+defn isFadeIn()
+  (* a widget of web.Motion "fade", come after the page opened: clear, half way after 30 ms (eased out), then whole
+     after 120 ms *)
+  shown = web.Signal(false)
+  p = page(web.Stack([() -> if web.Get(shown) web.Motion(web.Text("Sent"), "fade") else missing end]), web.PageDark)
+  web.Set(shown, true)
+  p = web.Update(p)
+  start = textNamed("Sent", web.Frame(p))
+  half = textNamed("Sent", web.Frame(headless.Pass(0.03, p)))
+  ended = textNamed("Sent", web.Frame(headless.Pass(0.12, p)))
+  list.All([dict.Get("Alpha", start) == 0, half.Alpha > 100 and half.Alpha < 255, dict.GetOr("Alpha", 255, ended) == 255])
+end
+
+defn isPopGrows()
+  (* a widget of web.Motion "pop" comes at 0.8 of its size, about its middle, and is whole after 160 ms *)
+  shown = web.Signal(false)
+  pill = web.Stack([web.Text("2")], width = 40, height = 20, fill = "Soft", radius = 10)
+  p = page(web.Stack([() -> if web.Get(shown) web.Motion(pill, "pop") else missing end]), web.PageDark)
+  web.Set(shown, true)
+  p = web.Update(p)
+  start = lineWith("#13302e", headless.Draw(p))
+  ended = lineWith("#13302e", headless.Draw(headless.Pass(0.16, p)))
+  list.All([text.StartsWith("rect 16,14 32x16 ", start), text.StartsWith("rect 12,12 40x20 ", ended)])
+end
+
+defn isShimmerRuns()
+  (* a widget of web.Motion "shimmer": its fills lit as a light goes across, every 1.2 s, while it is there; the page
+     asks for a frame each time *)
+  bar = web.Motion(web.Stack([], width = 200, height = 12, fill = "Raised"), "shimmer")
+  p = page(bar, web.PageLight)
+  a = lineWith("rect 12,12 200x12", headless.Draw(p))
+  b = lineWith("rect 12,12 200x12", headless.Draw(headless.Pass(0.5, p)))
+  c = lineWith("rect 12,12 200x12", headless.Draw(headless.Pass(1.2, p)))
+  q = web.Painted(headless.Pass(5, p))
+  list.All([a != b, a == c, q.Changed, value.Len(dict.Keys(q.Moves)) == 1])
+end
+
+defn isMotionKnown()
+  (* web.Motion names its three moves *)
+  web.Motion(web.Text("a"), "fade").Motion == "fade" and web.Motion(web.Text("a"), "pop").Motion == "pop" and web.Motion(web.Text("a"), "shimmer").Motion == "shimmer"
+end

@@ -8,8 +8,8 @@ use std/value
 defn Encode(items)
   (** The draw list as the bytes that web/ceres.js paints: two u32, the count of f32 numbers and the count of bytes of
       text, then the numbers, then the texts in UTF-8. Each item is a code and its numbers: 1 rect and 2 frame, X Y W
-      H Color Alpha Radius; 3 text, X Y Size Color Alpha Font (0 body, 1 strong, 2 code, 3 icon, 4 italic, 5 title)
-      Start Length Angle, Start and Length the place of its text in the bytes of texts; 4 line, n Width Color Alpha
+      H Color Alpha Radius; 3 text, X Y Size Color Alpha Font (0 body, 1 strong, 2 code, 3 icon, 4 italic, 5 title,
+      6 medium, 7 heavy; plus, for a text of letter spacing, 16 times its spacing in hundredths of a pixel plus 1000) Start Length Angle, Start and Length the place of its text in the bytes of texts; 4 line, n Width Color Alpha
       then n points x y; 5 tris, n Color Alpha then n points; 6 a group, X Y W H Clip (1 or 0), whose items follow, up
       to 7, its end; and 9, a text whose bytes follow those of the 9 before it (the first at 0), X Y Size Color Alpha
       Font Length Angle, which web.Encoded writes. A color fits in an f32 exactly, as every integer up to 2^24 does.
@@ -62,9 +62,9 @@ defn item(one, k, pos, seq)
   nums = if k == "rect" or k == "frame"
     [1 if k == "rect" else 2, one.X, one.Y, one.W, one.H, one.Color, a, radiusOf(one)]
   else if k == "text" and seq
-    [9, one.X, one.Y, one.Size, one.Color, a, fonts[fontName(one)], text.ByteLength(one.Text), angleOf(one)]
+    [9, one.X, one.Y, one.Size, one.Color, a, fontSlot(one), text.ByteLength(one.Text), angleOf(one)]
   else if k == "text"
-    [3, one.X, one.Y, one.Size, one.Color, a, fonts[fontName(one)], pos, text.ByteLength(one.Text), angleOf(one)]
+    [3, one.X, one.Y, one.Size, one.Color, a, fontSlot(one), pos, text.ByteLength(one.Text), angleOf(one)]
   else if k == "line"
     list.Concat([4, value.Len(one.Points) / 2, widthOf1(one), one.Color, a], one.Points)
   else if k == "tris"
@@ -85,6 +85,10 @@ dictAlpha(one) = one.Alpha if "Alpha" in one and value.IsSome(one.Alpha) else 25
    so that a radius of 999 (RPill's) is a pill's. *)
 radiusOf(one) = list.Min([one.Radius, one.W / 2, one.H / 2]) if "Radius" in one else 0
 fontName(one) = one.Font if "Font" in one and value.IsSome(one.Font) else "body"   (* The font of a text. *)
+
+(* The font's slot of a text: the number of its font, and for a text of letter spacing (Track, pixels after each
+   letter, web.Text's spacing) 16 times its spacing in hundredths of a pixel, 1000 up. *)
+fontSlot(one) = fonts[fontName(one)] + (16 * (math.Div(math.Round(one.Track * 100), 1) + 1000) if "Track" in one and value.IsNumber(one.Track) and one.Track != 0 else 0)
 angleOf(one) = one.Angle if "Angle" in one else 0   (* The angle of a text. *)
 widthOf1(one) = one.Width if "Width" in one and value.IsSome(one.Width) else 1   (* The width of a line. *)
 
@@ -129,6 +133,17 @@ defn chunked(id, ui)
     return ui
   end
   u = ui
+  m = dict.Get(id, u.Moves)
+  if value.IsSome(m) and m.Kind != "colors" and not b.Wrap
+    (* a widget of web.Motion, at this frame's step: its items and its children's, made at once (src/web/motion.ce) *)
+    got = encoded(itemsNow(id, hotOf(u), clock(u), u), 0, seq = true)
+    u.Boxes[id].Enc = {Laid: b.Laid, Nums: text.Join("", got.Chunks), Count: got.Count, Texts: text.Join("", got.Texts)}
+    return u
+  end
+  if value.IsSome(m) and not b.Wrap
+    (* its colors changing: its own items at this frame's step *)
+    b.Items = movedOwn(b, m, clock(u))
+  end
   n = value.Len(b.Items)
   over = b.Over
   slots = if b.Wrap 1 else value.Len(b.Kids) end

@@ -288,20 +288,27 @@ export function painter(canvas) {
 
   // A text run in the atlas, drawn once by the browser's own text engine: {u0, v0, u1, v1, w, h, y} in css pixels, y
   // where the top of its line is in it; or, for a text with emoji, its parts ({parts}, split).
-  function run(text, size, f) {
+  // track, the letter spacing in css pixels (web.Text's spacing), drawn by the browser after each letter, its kerning kept.
+  function run(text, size, f, track = 0) {
     let bySize = runs[f].get(size)
     if (bySize === undefined) { bySize = new Map(); runs[f].set(size, bySize) }
-    let e = bySize.get(text)
+    const key = track ? text + '\u0001' + track : text
+    let e = bySize.get(key)
     if (e !== undefined) return e
     const c = font(f, size * dpr)
     if (stripFont !== c) { strip.font = c; stripFont = c }
-    if (f !== 3 && PICTO.test(text) && (e = split(text)) !== null) { bySize.set(text, e); return e }
+    if (f !== 3 && PICTO.test(text) && (e = split(text)) !== null) { bySize.set(key, e); return e }
+    if (track) strip.letterSpacing = track * dpr + 'px'
+    try { return lay(text, size, f, key, bySize, track) } finally { if (track) strip.letterSpacing = '0px' }
+  }
+  function lay(text, size, f, key, bySize, track) {
+    let e
     const [asc, desc] = boxOf(f, size * dpr)
     const line = (f === 3 ? size : lineOf(size)) * dpr, lead = (line - asc - desc) / 2, above = Math.max(0, Math.ceil(-lead))
     const w = Math.min(ATLAS, Math.ceil(strip.measureText(text).width) + 2), h = line + 2 * above + 2
     if (shelfX + w > ATLAS) { upload(); strip.clearRect(0, 0, ATLAS, strip.canvas.height); shelfX = 0; shelfY += shelfH; shelfH = 0 }
-    if (shelfY + h > ATLAS) { flush(); restart(); return run(text, size, f) } // full: what is drawn so far is painted, then it starts again, as Cemacs does
-    if (h > strip.canvas.height) { upload(); strip.canvas.height = h; stripFont = ''; strip.textRendering = meter.textRendering; return run(text, size, f) }
+    if (shelfY + h > ATLAS) { flush(); restart(); return run(text, size, f, track) } // full: what is drawn so far is painted, then it starts again, as Cemacs does
+    if (h > strip.canvas.height) { upload(); strip.canvas.height = h; stripFont = ''; strip.textRendering = meter.textRendering; return run(text, size, f, track) }
     strip.textBaseline = 'alphabetic'
     strip.fillStyle = '#fff'
     strip.fillText(text, shelfX + 1, 1 + above + Math.round(lead + asc))
@@ -309,7 +316,7 @@ export function painter(canvas) {
     if (shelfX + w > due1) due1 = shelfX + w
     if (h > dueH) dueH = h
     e = { u0: shelfX / ATLAS, v0: shelfY / ATLAS, u1: (shelfX + w) / ATLAS, v1: (shelfY + h) / ATLAS, w: w / dpr, h: h / dpr, y: (1 + above) / dpr }
-    bySize.set(text, e)
+    bySize.set(key, e)
     shelfX += w; shelfH = Math.max(shelfH, h)
     return e
   }
@@ -462,12 +469,14 @@ export function painter(canvas) {
         if (op === 3) kept = false // a text by its place in the texts, which a scroller's texts before it move
         const len = f[k + (op === 3 ? 8 : 7)], start = op === 3 ? f[k + 7] : next, x = f[k + 1] + dx, y = f[k + 2] + dy, size = f[k + 3]
         if (x >= sx1 || y - size >= sy1 || y + 2 * size <= sy0) { } // out of sight: its text isn't even read
-        else if (f[k + 6] !== 3 || iconsReady()) {
+        else if ((f[k + 6] & 15) !== 3 || iconsReady()) {
+          // the font's slot: its face, and above 16 the letter spacing of the text in hundredths of a pixel, 1000 up
+          const fv = f[k + 6], face = fv & 15, track = fv >= 16 ? (Math.floor(fv / 16) - 1000) / 100 : 0
           const text = whole ? all.substring(place[start], place[start + len]) : dec.decode(tb.subarray(start, start + len))
-          const e = run(text, size, f[k + 6])
+          const e = run(text, size, face, track)
           color(f[k + 4], f[k + 5])
           if (e.parts === undefined) quad(x - 1 / dpr, y - e.y, e.w, e.h, -1, 0, e.u0, e.v0, e.u1, e.v1)
-          else pieces(e.parts, x, y, size, f[k + 6])
+          else pieces(e.parts, x, y, size, face)
         } else iconsMissed = true
         if (op === 9) next += len
         k += op === 3 ? 10 : 9
@@ -1150,7 +1159,7 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
 const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
   : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
-  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : ['resize', e.Width, e.Height]
+  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'motion' ? ['motion', e.Still] : ['resize', e.Width, e.Height]
 // Where the routes are in the address. A page whose canvas says data-base, the path of the page in its site ("" at the
 // root, "/admin" under it), has its routes as the paths under it, with the History API: /admin/users for the route
 // /users, as React Router's BrowserRouter (MIT) does; the server gives the page for each of those paths (Centauri's
@@ -1347,7 +1356,11 @@ export function Start(events, form, net) {
   addEventListener('ceres-fonts', () => { scrolls.stale(); send({ Kind: 'fonts' }) })
   const scheme = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
   if (scheme) scheme.addEventListener('change', () => send({ Kind: 'scheme', Dark: scheme.matches }))
-  return [Math.floor(r.width), Math.floor(r.height), location.origin, routeOf() || canvas.dataset.path || '/', /[?&]ceres-check\b/.test(location.search), scheme ? scheme.matches : null, bar]
+  // the system's setting of less motion: nothing moves while it is on (web.Motion), and the page hears it change
+  const still = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
+  if (still) still.addEventListener('change', () => send({ Kind: 'motion', Still: still.matches }))
+  return [Math.floor(r.width), Math.floor(r.height), location.origin, routeOf() || canvas.dataset.path || '/', /[?&]ceres-check\b/.test(location.search), scheme ? scheme.matches : null, bar,
+    still ? still.matches : false]
 }
 
 // What the page put off until its frame is shown (web.Ahead): 'later' sent in a task of its own, which runs after the

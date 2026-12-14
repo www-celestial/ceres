@@ -27,7 +27,7 @@ end
 
 kids(xs) = [kid(x) for x in xs if value.IsSome(x)]   (* The children of a list, missing left out. *)
 
-defn Text(x, size = missing, color = missing, font = missing, lines = missing)
+defn Text(x, size = missing, color = missing, font = missing, lines = missing, lineHeight = missing, spacing = missing, figures = missing)
   (** A text: a value shown as print shows it, a signal shown as it changes, or a function, a live text. A long text
       breaks between words at the width it is given. size is in pixels, the theme's by default; color 0xRRGGBB; font
       is "body", "strong", the bold face, "italic", or "code", the face of code, whose figures line up: a number is in
@@ -49,26 +49,50 @@ defn Text(x, size = missing, color = missing, font = missing, lines = missing)
       row even when it fits, so that what follows it is at the row's right edge. The cut is measured: it is made again
       when the width or the fonts change.
 
+      lineHeight, a number, makes each line that many times its size high, its letters in the middle, as CSS's
+      line-height: 1.45 for the body of a message of 15.5 pixels gives lines of 22; without it a line is as high as
+      the back-end's line of that size.
+
+      spacing, a number, puts that many times its size after each letter, as CSS's letter-spacing in em: -0.01 draws
+      a title a little tighter, its kerning kept. figures = "tabular" sets every figure in one width, the widest of
+      the ten, as CSS's font-variant-numeric: tabular-nums, so that times and amounts in a column line up.
+
         Text("Invoices").Kind --> "text"
         Text(["Due ", {Text: "today", Font: "strong"}]).Text[2].Font --> "strong"
-        Text("Léa Martin, Bo Durand and 3 others", lines = 1).Lines --> 1 *)
+        Text("Léa Martin, Bo Durand and 3 others", lines = 1).Lines --> 1
+        Text("See you on Thursday", lineHeight = 1.45).LineHeight --> 1.45
+        Text("Discussions", spacing = -0.01).Spacing --> -0.01
+        Text("14:32", figures = "tabular").Figures --> "tabular" *)
   out = {Kind: "text", Text: x, Size: size, Color: color, Font: font, Role: "text"}
   if value.IsSome(lines)
     out.Lines = list.Max(1, lines)
   end
+  if value.IsNumber(lineHeight)
+    out.LineHeight = lineHeight
+  end
+  if value.IsNumber(spacing)
+    out.Spacing = spacing
+  end
+  if value.IsSome(figures)
+    if figures != "tabular"
+      bug.Panic("web.Text's figures is \"tabular\", not $figures.")
+    end
+    out.Figures = figures
+  end
   out
 end
 
-defn Title(x, level = 1, lines = missing)
+defn Title(x, level = 1, lines = missing, spacing = missing)
   (** The title of a page or of a part, larger and strong (in a page theme, web.PageDark's, in the bold of its
       family): a heading for a screen reader, of level 1 (the page's own, an h1 of the hidden DOM in a browser) to 6;
       a part of the page, as a dialog or a card, is 2. lines = n shows n lines at most, cut with « … » to its room as
-      web.Text's lines does (the heading and its whole text stay for a screen reader).
+      web.Text's lines does (the heading and its whole text stay for a screen reader); spacing, web.Text's.
 
         Title("Invoices").Role --> "heading"
         Title("Lines", level = 2).Level --> 2
-        Title("A very long name of a conversation", lines = 1).Lines --> 1 *)
-  t = Text(x, font = "strong", lines = lines)
+        Title("A very long name of a conversation", lines = 1).Lines --> 1
+        Title("Discussions", spacing = -0.01).Spacing --> -0.01 *)
+  t = Text(x, font = "strong", lines = lines, spacing = spacing)
   t.Role = "heading"
   t.Size = "title"
   t.Level = list.Max(1, list.Min(6, level))
@@ -196,7 +220,7 @@ defn Button(label, onClick, key = missing, icon = missing, style = missing, keep
   out
 end
 
-defn IconButton(icon, label, onClick, key = missing, keepFocus = false, pressed = missing, style = missing, count = missing)
+defn IconButton(icon, label, onClick, key = missing, keepFocus = false, pressed = missing, style = missing, count = missing, ink = missing)
   (** A button that shows only its icon, a name of web.Icons, in a square as high as a field: label is what a screen
       reader says of it and what the band of keys lists with its key. Quiet until the mouse is over it, as the tools of
       a top bar. keepFocus = true makes a press leave the focus where it was, as the buttons of a formatting bar over a
@@ -204,15 +228,21 @@ defn IconButton(icon, label, onClick, key = missing, keepFocus = false, pressed 
       web.Button. style = "primary" fills its square with the accent, its icon on it, as the main action of a head (a
       new conversation); "link" draws its icon in the link's color, as a way back; missing keeps it quiet. count, a
       number, is drawn bold after the icon, in its color, as the unread waiting beside a way back; a screen reader still
-      hears label. In a page theme on a phone's width its icon is 22 pixels and its square has a radius of 12.
+      hears label. ink, a color or a role of the theme, is the color of its icon at rest, as the Ink of the tools of a
+      conversation's head where the others are Muted; under the mouse and pressed it is drawn as any other. In a page
+      theme on a phone's width its icon is 22 pixels and its square has a radius of 12.
 
         IconButton("search", "Search", () -> missing, key = "C-k").Bare --> true
         IconButton("pin", "Pin", () -> missing, pressed = false).Pressed --> false
         IconButton("square-pen", "New", () -> missing, style = "primary").Style --> "primary"
-        IconButton("chevron-left", "Back", () -> missing, style = "link", count = 3).Count --> 3 *)
+        IconButton("chevron-left", "Back", () -> missing, style = "link", count = 3).Count --> 3
+        IconButton("search", "Search", () -> missing, ink = "Ink").Ink --> "Ink" *)
   out = {Kind: "button", Label: label, On: onClick, Key: key, Icon: icon, Bare: true}
   if value.IsSome(count)
     out.Count = count
+  end
+  if value.IsSome(ink)
+    out.Ink = ink
   end
   if value.IsSome(style)
     out.Style = style
@@ -284,18 +314,23 @@ defn Each(source, key, item, gap = missing)
   {Kind: "each", Source: source, Key: key, Item: item, Gap: gap, Pad: 0, Fill: missing, Border: missing, Radius: 0, Width: missing, Height: missing, Align: "start"}
 end
 
-defn Link(label, to, lines = missing)
+defn Link(label, to, lines = missing, font = missing)
   (** A link to a route of the app: a click goes there, as web.Go does. Its label is on one line; lines = 1 cuts it to
       the room the link is given, with « … », as web.Text(x, lines = 1) cuts a text, and in a web.Grow the link takes
       its share of the row; a screen reader reads the whole label. Without lines, the label is whole, however long.
       In every theme it is a stop of Tab, ringed when the keyboard brings it there, and Enter follows it; in a browser
-      Ctrl or Cmd and Enter opens it in a new tab. A click leaves the focus where it was.
+      Ctrl or Cmd and Enter opens it in a new tab. A click leaves the focus where it was. font is its face, one of
+      web.Text's ("title" for the name of a row with unread messages), the strong one of a page theme by default.
 
         Link("Invoices", "/invoices").To --> "/invoices"
-        Link("Équipe ventes du nord", "/c/1", lines = 1).Lines --> 1 *)
+        Link("Équipe ventes du nord", "/c/1", lines = 1).Lines --> 1
+        Link("Achats", "/c/2", font = "title").Font --> "title" *)
   out = {Kind: "link", Label: label, To: to}
   if value.IsSome(lines)
     out.Lines = 1
+  end
+  if value.IsText(font)
+    out.Font = font
   end
   out
 end

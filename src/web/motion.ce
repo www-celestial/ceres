@@ -1,0 +1,333 @@
+(* Motion: what moves on a page, driven by the frame clock. A move belongs to a box, ui.Moves by its id, {Kind, Start,
+   Ms, ...}: "colors", the colors of a box of a page theme going from what it showed to what it shows now; "fade",
+   "pop" and "shimmer", the moves that web.Motion asks of a widget. Each frame draws a box that moves as it stands at
+   that frame's time (the page's clock), and while any box moves the page asks for the next frame (web.Painted keeps
+   Changed); a move that ended is dropped. A page where nothing moves holds no move and asks for no frame: nothing
+   costs anything at start-up or at rest. With the system's setting of less motion (ui.Still), no move is made: every
+   change is drawn at once. *)
+use std/bug
+use std/dict
+use std/list
+use std/math
+use std/value
+
+colorMs = 0.12   (* The colors of a box of a page theme change in 120 ms (states: colour changes, ease-out). *)
+mostItems = 40   (* A box that draws more than this of its own (a text, a table) is content, not a control: it never fades its colors. *)
+
+(* The moves that web.Motion names, each its length in seconds; a shimmer is a cycle that runs while its box is there. *)
+motionKinds = {fade: 0.12, pop: 0.16, shimmer: 1.2}
+
+defn Motion(item, kind)
+  (** item, moving as kind says, driven by the frame clock: "fade", it comes in from clear to whole over 120 ms, as a
+      message sent that shows at once, before the server answers; "pop", it grows from 0.8 of its size to its size over
+      160 ms as it comes, as a new reaction; "shimmer", a light goes across it every 1.2 s while it is there, as the
+      rows of a list that is coming. A widget comes when it is first laid out, so make it again, or a new one, to play
+      "fade" or "pop" once more. With the system's setting of less motion nothing moves: it shows whole, at once.
+
+      In a page theme (web.PageDark, web.PageLight), the colors of every widget change in 120 ms, easing out, with no
+      call: a row or a button under the mouse, a chip chosen, « Send » turned on. Nothing moves in a page where nothing
+      changes, and a page holds no move until something changes.
+
+        Motion(Text("Sent"), "fade").Motion --> "fade"
+        Motion(Text("👍 2"), "pop").Kind --> "text" *)
+  if not (value.IsText(kind) and kind in motionKinds)
+    bug.Panic("web.Motion knows \"fade\", \"pop\" and \"shimmer\", not $kind.")
+  end
+  w = kid(item)
+  w.Motion = kind
+  w
+end
+
+eased(p) = 1 - (1 - p) * (1 - p) * (1 - p)   (* Ease-out: fast first, slow at the end, from 0 to 1. *)
+
+defn progressOf(m, now)
+  (** How far the move m is at now, from 0 to 1, eased; a shimmer, where its cycle is. *)
+  if m.Kind == "shimmer"
+    c = (now - m.Start) / m.Ms
+    return c - math.Floor(c)
+  end
+  eased(list.Max(0, list.Min(1, (now - m.Start) / m.Ms)))
+end
+
+itemAlpha(one) = if "Alpha" in one and value.IsSome(one.Alpha) one.Alpha else 255 end   (* The alpha of a draw item. *)
+
+defn mix(a, b, e)
+  (** The color between a and b, e of the way from a, channel by channel. *)
+  out = 0
+  for s in [65536, 256, 1]
+    x = math.Mod(math.Div(a, s), 256)
+    y = math.Mod(math.Div(b, s), 256)
+    out += math.Div(math.Round(x + (y - x) * e), 1) * s
+  end
+  out
+end
+
+defn keyOf(one)
+  (** What tells a draw item from the others of its box, apart from its colors: a fill or an edge by its place and
+      size, a text by its place and words, a group by its place; missing for the others. *)
+  k = one.Kind
+  if k == "rect" or k == "frame"
+    return "$k $(one.X) $(one.Y) $(one.W) $(one.H) $(dict.GetOr("Radius", 0, one))"
+  end
+  if k == "text"
+    return "t $(one.X) $(one.Y) $(one.Size) $(dict.Get("Font", one)) $(one.Text)"
+  end
+  if k == "group" "g $(one.X) $(one.Y) $(one.W) $(one.H)" else missing end
+end
+
+whole(one, w, h) = one.X <= 2 and one.Y <= 2 and one.X + one.W >= w - 2 and one.Y + one.H >= h - 2   (* Does a fill or an edge cover its box, but for 2 pixels? *)
+
+defn colorsMoved(old, new, w, h)
+  (** How the items new of a box w by h come from old, its items before, color by color: {Pairs, Ghosts}, Pairs for
+      each item of new missing (drawn as it is) or the color and the alpha it comes from ({Color, Alpha}; {Sub} for a
+      group, its own items' move), Ghosts the fills and edges of old that new has no more, which fade out under it.
+      A fill or an edge that comes or goes covers the box (a back under the mouse); missing when the box changed
+      otherwise (a fill moved or resized, a caret), which is drawn at once, or changed in nothing. *)
+  if value.Len(old) > mostItems or value.Len(new) > mostItems
+    return missing
+  end
+  keyed = dict.Dict()
+  for o in old
+    key = keyOf(o)
+    if value.IsSome(key)
+      keyed[key] = o
+    end
+  end
+  used = dict.Dict()
+  pairs = []
+  any = false
+  for one in new
+    key = keyOf(one)
+    o = if value.IsSome(key) dict.Get(key, keyed) else missing end
+    pair = missing
+    if value.IsSome(o)
+      used[key] = true
+      if one.Kind == "group"
+        sub = colorsMoved(o.Items, one.Items, one.W, one.H)
+        if value.IsSome(sub)
+          pair = {Sub: sub}
+        end
+      else if o.Color != one.Color or itemAlpha(o) != itemAlpha(one)
+        pair = {Color: o.Color, Alpha: itemAlpha(o)}
+      end
+    else if one.Kind == "rect" or one.Kind == "frame"
+      if not whole(one, w, h)
+        return missing
+      end
+      pair = {Color: one.Color, Alpha: 0}
+    else if one.Kind == "group"
+      return missing
+    end
+    any = any or value.IsSome(pair)
+    pairs = list.Append(pair, pairs)
+  end
+  ghosts = []
+  for o in old
+    key = keyOf(o)
+    if (o.Kind == "rect" or o.Kind == "frame") and not dict.Has(key, used)
+      if not whole(o, w, h)
+        return missing
+      end
+      ghosts = list.Append(o, ghosts)
+    end
+  end
+  if not any and value.IsEmpty(ghosts)
+    return missing
+  end
+  {Pairs: pairs, Ghosts: ghosts}
+end
+
+defn blended(items, move, e)
+  (** The items of a box as its move of colors (colorsMoved) draws them e of the way: the ghosts fading out under them,
+      each paired item from its color and alpha to its own. *)
+  out = if e >= 1 [] else [dict.Put("Alpha", math.Div(math.Round(itemAlpha(g) * (1 - e)), 1), g) for g in move.Ghosts] end
+  for k in 1..value.Len(items)
+    one = items[k]
+    p = if k <= value.Len(move.Pairs) move.Pairs[k] else missing end
+    if value.IsMissing(p)
+      out = list.Append(one, out)
+    else if "Sub" in p
+      out = list.Append(dict.Put("Items", blended(one.Items, p.Sub, e), one), out)
+    else
+      a = math.Div(math.Round(p.Alpha + (itemAlpha(one) - p.Alpha) * e), 1)
+      out = list.Append(dict.Put("Alpha", a, dict.Put("Color", mix(p.Color, one.Color, e), one)), out)
+    end
+  end
+  out
+end
+
+defn faded(items, f)
+  (** The items at f of their alpha, groups through. *)
+  [if one.Kind == "group" dict.Put("Items", faded(one.Items, f), one) else dict.Put("Alpha", math.Div(math.Round(itemAlpha(one) * f), 1), one) end for one in items]
+end
+
+defn scaled(items, s, cx, cy)
+  (** The items s times their size about cx, cy: places, sizes, radii, texts and the points of lines. *)
+  out = []
+  for one in items
+    x = dict.Put("X", cx + (dict.GetOr("X", 0, one) - cx) * s, one)
+    x = dict.Put("Y", cy + (dict.GetOr("Y", 0, one) - cy) * s, x)
+    k = one.Kind
+    if k == "rect" or k == "frame"
+      x = dict.Put("H", one.H * s, dict.Put("W", one.W * s, x))
+      x = dict.Put("Radius", dict.GetOr("Radius", 0, one) * s, x)
+    else if k == "text"
+      x = dict.Put("Size", one.Size * s, x)
+    else if k == "line" or k == "tris"
+      pts = one.Points
+      x = dict.Put("Points", [if math.Mod(j, 2) == 1 cx + (pts[j] - cx) * s else cy + (pts[j] - cy) * s end for j in 1..value.Len(pts)], one)
+    else if k == "group"
+      x = dict.Put("Items", scaled(one.Items, s, 0, 0), dict.Put("H", one.H * s, dict.Put("W", one.W * s, x)))
+    end
+    out = list.Append(x, out)
+  end
+  out
+end
+
+defn shimmered(items, phase, w, ink)
+  (** The items with a light going across them: each fill lit toward ink as the light passes its middle, the light at
+      phase of its way from the left of the box, w wide, to its right. *)
+  at = -w * 0.3 + phase * w * 1.6
+  out = []
+  for one in items
+    if one.Kind == "rect"
+      mid = one.X + one.W / 2
+      d = (mid - at) / list.Max(1, w * 0.35)
+      lit = list.Max(0, 1 - d * d)
+      out = list.Append(dict.Put("Color", mix(one.Color, ink, 0.07 * lit), one), out)
+    else if one.Kind == "group"
+      out = list.Append(dict.Put("Items", shimmered(one.Items, phase, w, ink), one), out)
+    else
+      out = list.Append(one, out)
+    end
+  end
+  out
+end
+
+defn ownCount(b)
+  (** How many of the items of the box b are its own, before the groups of its children and what it draws over them. *)
+  value.Len(b.Items) - (1 if b.Wrap else value.Len(b.Kids)) - b.Over
+end
+
+defn laidMove(id, was, ui)
+  (** The page with the move that the box id takes, laid out again from was ({Items, W, H, Over, Kids}, the box
+      before): a widget of web.Motion that comes, its move from now; in a page theme, a box of the same size whose own
+      colors changed, its move of colors (from where a move it still had stands). None with less motion, nor while a
+      new theme or new fonts lay everything out again. *)
+  if ui.Still or ui.Calm
+    return ui
+  end
+  b = ui.Boxes[id]
+  kind = dict.Get("Motion", b.Node)
+  if value.IsSome(kind)
+    if value.IsEmpty(was.Items) and was.W == 0 and not dict.Has(id, ui.Moves)
+      u = ui
+      u.Moves[id] = {Kind: kind, Start: clock(u), Ms: motionKinds[kind]}
+      return u
+    end
+    return ui
+  end
+  if not paged(ui.Theme) or b.Wrap or value.IsEmpty(was.Items) or was.W != b.W or was.H != b.H or value.Len(was.Kids) != value.Len(b.Kids)
+    return ui
+  end
+  oldOwn = list.Take(value.Len(was.Items) - value.Len(was.Kids) - was.Over, was.Items)
+  now = clock(ui)
+  had = dict.Get(id, ui.Moves)
+  if value.IsSome(had) and had.Kind == "colors"
+    (* still changing: from where it stands *)
+    oldOwn = blended(oldOwn, had, progressOf(had, now))
+  end
+  moved = colorsMoved(oldOwn, list.Take(ownCount(b), b.Items), b.W, b.H)
+  if value.IsMissing(moved)
+    return ui
+  end
+  u = ui
+  u.Moves[id] = {Kind: "colors", Start: now, Ms: colorMs, Pairs: moved.Pairs, Ghosts: moved.Ghosts}
+  u
+end
+
+defn hotOf(ui)
+  (** The boxes that move and those above them, by id. *)
+  out = dict.Dict()
+  for id in dict.Keys(ui.Moves)
+    at = id
+    while at != 0 and at in ui.Boxes and not dict.Has(at, out)
+      out[at] = true
+      at = ui.Boxes[at].Parent
+    end
+  end
+  out
+end
+
+defn movedOwn(b, m, now)
+  (** The own items of the box b as its move of colors m draws them at now. *)
+  own = ownCount(b)
+  list.Concat(blended(list.Take(own, b.Items), m, progressOf(m, now)), list.Skip(own, b.Items))
+end
+
+defn wholeMoved(items, m, b, now, t)
+  (** The items of a box b of web.Motion as its move m draws them at now: faded in, grown, or under the light. *)
+  e = progressOf(m, now)
+  if m.Kind == "fade"
+    return faded(items, e)
+  end
+  if m.Kind == "pop"
+    return scaled(items, 0.8 + 0.2 * e, b.W / 2, b.H / 2)
+  end
+  shimmered(items, e, b.W, t.Ink)
+end
+
+defn itemsNow(id, hot, now, ui)
+  (** The items of the box id as they are drawn at now: those that move, at their step; the others as they were laid
+      out. *)
+  b = ui.Boxes[id]
+  if not dict.Has(id, hot)
+    return b.Items
+  end
+  m = dict.Get(id, ui.Moves)
+  own = ownCount(b)
+  if b.Wrap
+    (* a box that cuts its children (a scroller): their groups in its one, each at its step *)
+    wrap = b.Items[own + 1]
+    inner = [dict.Put("Items", itemsNow(b.Kids[j], hot, now, ui), wrap.Items[j]) for j in 1..value.Len(b.Kids)]
+    return list.Concat(list.Append(dict.Put("Items", inner, wrap), list.Take(own, b.Items)), list.Skip(own + 1, b.Items))
+  end
+  kids = []
+  for j in 1..value.Len(b.Kids)
+    g = b.Items[own + j]
+    kids = list.Append(dict.Put("Items", itemsNow(b.Kids[j], hot, now, ui), g), kids)
+  end
+  mine = list.Take(own, b.Items)
+  if value.IsSome(m) and m.Kind == "colors"
+    mine = blended(mine, m, progressOf(m, now))
+  end
+  all = list.Concat(list.Concat(mine, kids), list.Skip(own + value.Len(b.Kids), b.Items))
+  if value.IsSome(m) and m.Kind != "colors" wholeMoved(all, m, b, now, ui.Theme) else all end
+end
+
+defn movesStepped(ui)
+  (** The page once a frame is painted: the moves that ended dropped, those of boxes gone too; every box that moved,
+      and those above it, to be drawn again at the next frame, which the page asks for while one moved. *)
+  if value.IsEmpty(ui.Moves)
+    return ui
+  end
+  u = ui
+  now = clock(u)
+  kept = dict.Dict()
+  for id in dict.Keys(u.Moves)
+    m = u.Moves[id]
+    if id in u.Boxes
+      if m.Kind == "shimmer" or now < m.Start + m.Ms
+        kept[id] = m
+      end
+      at = id
+      while at != 0 and at in u.Boxes
+        u.Boxes[at].Enc = missing
+        at = u.Boxes[at].Parent
+      end
+    end
+  end
+  u.Moves = kept
+  u.Changed = true
+  u
+end

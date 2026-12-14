@@ -35,6 +35,10 @@ figureOf(t) = if value.IsDict(dict.Get("Sizes", t)) t.Sizes.Figure else 20 end  
 widthOf(s, size, font, u) = u.Measure.Width(s, size, font)   (* The width of a text in pixels, in a font: "body", "strong" or "code". *)
 lineOf(size, u) = u.Measure.Line(size)   (* The height of a line of text. *)
 
+(* The height of each line of a text n of size pixels: size times its lineHeight (web.Text's), rounded, or lh, the line
+   of the back-end, without one. *)
+leadOf(n, size, lh) = if value.IsNumber(dict.Get("LineHeight", n)) math.Round(size * n.LineHeight) else lh end
+
 (* Where the baseline of a line of text is, under its top: the back-end's, which centers the letters of each font in
    their line, or four fifths of the size from a back-end that doesn't say. *)
 baseOf(size, font, u) = if value.IsSome(dict.Get("Base", u.Measure)) u.Measure.Base(size, font) else math.Round(size * 0.8) end
@@ -156,6 +160,8 @@ defn layout(id, maxW, fit, ui, h = missing)
   if not same(b.Gh, h)
     u.Boxes[id].Gh = h
   end
+  (* what it showed, which a move of its colors starts from (src/web/motion.ce) *)
+  was = {Items: b.Items, W: b.W, H: b.H, Over: b.Over, Kids: b.Kids}
   k = b.Node.Kind
   u = if k == "stack" or k == "each" layStack(id, maxW, fit, u)
   else if k == "row" layRow(id, maxW, fit, u)
@@ -178,7 +184,7 @@ defn layout(id, maxW, fit, ui, h = missing)
   done.Dirty = false
   done.Laid = fresh()
   u.Boxes[id] = done
-  u
+  laidMove(id, was, u)
 end
 
 defn sized(id, w, h, items, ui)
@@ -226,7 +232,8 @@ defn decor(id, w, h, u)
       or a ring of three frames when it has none, so that its inside is never tinted; on a phone, the ring of the focus
       around it, only when the keyboard brought the focus to the area. A box that goes to a route
       (web.Row's to) is filled with Hover while the mouse is in it, and with Pressed while it is held down; one that
-      has a fill keeps it, shaded with its ink over it (pressedShade), as a pressed toggle on its Soft. *)
+      has a fill keeps it, shaded with its ink over it (pressedShade), as a pressed toggle on its Soft; on a desk's
+      page theme, a row on Soft turns SoftHover instead. *)
   n = u.Boxes[id].Node
   t = u.Theme
   out = []
@@ -242,14 +249,17 @@ defn decor(id, w, h, u)
     out = if value.IsSome(n.Fill) [{Kind: "rect", X: -3, Y: -3, W: w + 6, H: h + 6, Color: halo[1], Radius: n.Radius + 3, Alpha: halo[2]}]
       else [{Kind: "frame", X: -d, Y: -d, W: w + 2 * d, H: h + 2 * d, Color: halo[1], Radius: n.Radius + d, Alpha: halo[2]} for d in 1..3] end
   end
+  goes = value.IsSome(dict.Get("To", n))
+  down = goes and u.Pressed == id
+  hover = goes and dict.GetOr("HoverTo", 0, u) == id
+  (* a row chosen (on Soft) of a desk's page theme that goes to a route: deeper under the mouse and held down *)
+  deep = goes and paged(t) and not phone and value.IsSome(n.Fill) and tone(n.Fill, t) == t.Soft
   if value.IsSome(n.Fill)
-    out = list.Append(rect(0, 0, w, h, tone(n.Fill, t), n.Radius), out)
+    out = list.Append(rect(0, 0, w, h, role("SoftHover", t) if deep and (hover or down) else tone(n.Fill, t), n.Radius), out)
   end
-  if value.IsSome(dict.Get("To", n))
+  if goes and not deep
     (* a box that goes to a route (web.Row's to): lit under the mouse, over its children as over itself, held down; a
        filled one (a row chosen, on Soft) keeps its fill, shaded over it as a pressed toggle is *)
-    down = u.Pressed == id
-    hover = dict.GetOr("HoverTo", 0, u) == id
     back = if down role("Pressed", t) else if hover role("Hover", t) else missing end
     out = if value.IsSome(n.Fill) list.Concat(out, pressedShade(0, 0, w, h, n.Radius, t.Ink, hover, down))
       else if value.IsSome(back) list.Append(rect(0, 0, w, h, back, n.Radius), out) else out end
@@ -489,6 +499,68 @@ defn layLive(id, maxW, fit, ui)
   sized(id, u.Boxes[c].W, u.Boxes[c].H, kidGroups(u.Boxes[id], u), u)
 end
 
+figureDigits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]   (* The figures that tabular figures set in one width. *)
+
+defn typeOf(n, size, font, u)
+  (** How a text of web.Text's spacing and figures is set: {Track, Fig, Ui}, Track the pixels after each letter, Fig
+      the width of a figure set tabular (the widest of the ten), 0 when its figures are its font's own; Ui, the page
+      whose Measure measures that way, so that the text breaks and cuts as it is drawn. missing for a plain text. *)
+  track = if value.IsNumber(dict.Get("Spacing", n)) size * n.Spacing else 0 end
+  tab = dict.Get("Figures", n) == "tabular"
+  if track == 0 and not tab
+    return missing
+  end
+  m = u.Measure
+  fig = if tab list.Max([m.Width(d, size, font) for d in figureDigits]) else 0 end
+  plain = m.Width
+  out = u
+  out.Measure = dict.Put("Width", (s, z, f) -> setWidth(s, z, f, track, fig, plain), m)
+  {Track: track, Fig: fig, Ui: out}
+end
+
+defn setPieces(s)
+  (** A text cut in pieces, each figure alone and the letters between them together. *)
+  out = []
+  run = ""
+  for c in text.Chars(s)
+    if c in figureDigits
+      if run != ""
+        out = list.Append(run, out)
+        run = ""
+      end
+      out = list.Append(c, out)
+    else
+      run = "$run$c"
+    end
+  end
+  if run != "" list.Append(run, out) else out end
+end
+
+defn setWidth(s, size, font, track, fig, plain)
+  (** The width of s set with track after each letter and, when fig > 0, each figure fig wide. *)
+  if fig == 0
+    return plain(s, size, font) + track * value.Len(s)
+  end
+  list.Sum([(fig if p in figureDigits else plain(p, size, font)) + track * value.Len(p) for p in setPieces(s)])
+end
+
+defn setWords(x, y, s, size, color, font, set, u)
+  (** The items of a line s set as set says (typeOf): one text of letter spacing, or, with tabular figures, its
+      pieces one after the other, each figure in the middle of its width. *)
+  if set.Fig == 0
+    return [dict.Put("Track", set.Track, words(x, y, s, size, color, font))]
+  end
+  out = []
+  at = x
+  for p in setPieces(s)
+    w = widthOf(p, size, font, u)
+    dx = if p in figureDigits (set.Fig - w) / 2 else 0 end
+    out = list.Append(dict.Put("Track", set.Track, words(at + dx, y, p, size, color, font)), out)
+    at += (set.Fig if p in figureDigits else w) + set.Track * value.Len(p)
+  end
+  out
+end
+
 defn layText(id, maxW, ui)
   n = ui.Boxes[id].Node
   got = watched(id, () -> valueOf(n.Text), ui)
@@ -508,16 +580,23 @@ defn layText(id, maxW, ui)
     end
   end
   lh = lineOf(size, u)
+  (* a line height of its own (lineHeight): each line that high, its letters in its middle *)
+  step = leadOf(n, size, lh)
+  dy = math.Div(step - lh, 2)
   s = textOf(got.Value)
   most = dict.Get("Lines", n)
-  lines = wrapped(s, maxW, size, font, u, most = most)
+  (* its letter spacing and its figures (spacing, figures): measured as they are set *)
+  set = typeOf(n, size, font, u)
+  mu = if value.IsSome(set) set.Ui else u end
+  lines = wrapped(s, maxW, size, font, mu, most = most)
   if value.IsSome(most)
-    lines = clipped(lines, most, maxW, size, font, u)
+    lines = clipped(lines, most, maxW, size, font, mu)
   end
-  widest = list.Max([widthOf(l, size, font, u) for l in lines])
+  widest = list.Max([widthOf(l, size, font, mu) for l in lines])
   (* a screen reader reads the whole text, s, whatever is cut *)
-  cached(id, textWidth(n, widest, maxW), lh * value.Len(lines), [words(0, k * lh - lh, lines[k], size, color, font) for k in 1..value.Len(lines) if text.Trim(lines[k]) != ""],
-    {Text: s}, u)
+  drawn = if value.IsMissing(set) [words(0, k * step - step + dy, lines[k], size, color, font) for k in 1..value.Len(lines) if text.Trim(lines[k]) != ""]
+    else list.Flatten([setWords(0, k * step - step + dy, lines[k], size, color, font, set, u) for k in 1..value.Len(lines) if text.Trim(lines[k]) != ""]) end
+  cached(id, textWidth(n, widest, maxW), step * value.Len(lines), drawn, {Text: s}, u)
 end
 
 defn layButton(id, maxW, ui)
@@ -668,12 +747,11 @@ end
 tok(name, t, fallback) = if value.IsDict(dict.Get("Tokens", t)) and value.IsSome(dict.Get(name, t.Tokens)) t.Tokens[name] else role(fallback, t) end   (* A token of the theme's look, or a role in a theme without. *)
 
 defn ringItems(w, h, t, r = 4, inset = false)
-  (** The ring of the focus around a box w by h: one pixel of Focus, and one of its halo outside; in a page theme on a
-      phone's width (its Phone), two pixels of Focus (its Link there) two pixels outside the box, at its radius, or
-      with inset = true, for a box as wide as the scroll area it is in (a row of a list), one pixel inside it, so that
-      the area never cuts it. *)
-  if dict.GetOr("Phone", false, t)
-    c = tok("Focus", t, "Accent")
+  (** The ring of the focus around a box w by h: one pixel of Focus, and one of its halo outside; in a page theme, on a
+      desk as on a phone, two pixels of its Link two pixels outside the box, at its radius, or with inset = true, for a
+      box as wide as the scroll area it is in (a row of a list), one pixel inside it, so that the area never cuts it. *)
+  if paged(t)
+    c = role("Link", t)
     if inset
       return [frame(1, 1, w - 2, h - 2, c, list.Max(0, r - 1)), frame(2, 2, w - 4, h - 4, c, list.Max(0, r - 2))]
     end
@@ -694,8 +772,9 @@ defn layKey(id, maxW, on, ui, off = false)
       of its icon. Its icon, its label and its key, as a key of the keyboard. In a page theme, on the bar of modules
       (onChrome), a ghost or icon button is in the bar's ink, raised and white under the mouse, and a secondary one
       raised and white. on, a toggle pressed, is filled with Soft, unedged, its icon and label in Link, whatever its
-      style: the chosen chip of a page theme, the band of a selection in web.Dark and web.Light; shaded under the
-      mouse and held down (pressedShade). A ghost or icon button alone in a box with a border and no padding (the pill
+      style: the chosen chip of a page theme, the band of a selection in web.Dark and web.Light; on a desk's page
+      theme, SoftHover under the mouse and held down, elsewhere shaded (pressedShade). ink, a color or a role (as
+      "Ink"), is the ink of a quiet button's icon at rest, Icon by default (the icons of a conversation's head). A ghost or icon button alone in a box with a border and no padding (the pill
       of a reaction) fills the inside of that frame only, in its shape. In a page theme on a phone's width (under 760)
       it draws no key cap: there is no keyboard to type it, and its key still presses it from one there may be. *)
   u = ui
@@ -753,8 +832,10 @@ defn layKey(id, maxW, on, ui, off = false)
     back = t.ChromeRaised if raised else missing
     ink = 0xffffff if raised else t.ChromeInk
   end
+  (* a toggle pressed on a desk's page theme: deeper under the mouse and held down (SoftHover); elsewhere shaded *)
+  deep = on and page and not phone
   if on
-    back = t.Soft
+    back = if deep and (hover or down) role("SoftHover", t) else t.Soft end
     ink = role("Link", t)
   end
   filled = style == "primary" or style == "field"
@@ -767,7 +848,7 @@ defn layKey(id, maxW, on, ui, off = false)
   fx = if value.IsSome(edged) 1 else 0 end
   fr = if value.IsSome(edged) list.Max(0, edged.Radius - 1) else r end
   out = if value.IsMissing(back) [] else [rect(fx, fx, w - 2 * fx, h - 2 * fx, back, fr)] end
-  if on
+  if on and not deep
     out = list.Concat(out, pressedShade(fx, fx, w - 2 * fx, h - 2 * fx, fr, ink, hover, down))
   end
   if style == "field" and not on and not phone
@@ -777,7 +858,8 @@ defn layKey(id, maxW, on, ui, off = false)
   end
   x = if bare math.Div(h - ic, 2) else padL end
   if value.IsSome(icon)
-    out = list.Append(iconItem(x, math.Div(h - ic, 2), icon, ic, ink if off or on or linky or style == "primary" or style == "danger" or chromed or hover and style != "field" else k.Icon), out)
+    rest = if value.IsSome(dict.Get("Ink", n)) tone(n.Ink, t) else k.Icon end
+    out = list.Append(iconItem(x, math.Div(h - ic, 2), icon, ic, ink if off or on or linky or style == "primary" or style == "danger" or chromed or hover and style != "field" else rest), out)
   end
   if not bare
     out = list.Append(words(x + iw, math.Div(h - lineOf(size, u), 2), label, size, ink, face), out)
@@ -840,8 +922,8 @@ moved1(one, dx, dy) = dict.Put("Y", one.Y + dy, dict.Put("X", one.X + dx, one)) 
 
 defn layLink(id, maxW, ui)
   (** A link: its label underlined in the link's color, on one line; with lines (web.Link's), cut to maxW with « … »,
-      a screen reader reading the whole label (the node's own, semOf); on a phone in a page theme, the title of a row
-      that goes to its route is 16 pixels. In the focus that the keyboard brought, it is
+      a screen reader reading the whole label (the node's own, semOf); in its font (web.Link's), the strong one of a
+      page theme by default; on a phone in a page theme, the title of a row that goes to its route is 16 pixels. In the focus that the keyboard brought, it is
       ringed at its box, two pixels each side of its label, at the radius of a control (a page theme's 8); the link of
       a box that goes to its route (web.Row's to) leaves its ring to that box. *)
   u = ui
@@ -856,7 +938,7 @@ defn layLink(id, maxW, ui)
   h = lineOf(size, u)
   c = role("Link", t)
   page = paged(t)
-  face = "strong" if page else "body"
+  face = if value.IsText(dict.Get("Font", n)) n.Font else if page "strong" else "body" end
   cut = value.IsSome(dict.Get("Lines", n))
   label = if cut cutText(n.Label, maxW, size, face, u) else n.Label end
   lw = widthOf(label, size, face, u)
@@ -867,7 +949,7 @@ defn layLink(id, maxW, ui)
   ring = if u.Focus == id and u.Ring and standsFor(id, u) == 0 [moved1(one, -2, 0) for one in linkRing(w + 4, h, t)] else [] end
   if page
     (* the page look: a link is read as ink, strong; the underline in the link's color comes only under the mouse *)
-    return sized(id, w, h, list.Concat(list.Concat([words(0, 0, label, size, t.Ink, "strong")], [rect(0, h - 2, lw, 1, c)] if u.Hover == id else []), ring), u)
+    return sized(id, w, h, list.Concat(list.Concat([words(0, 0, label, size, t.Ink, face)], [rect(0, h - 2, lw, 1, c)] if u.Hover == id else []), ring), u)
   end
   sized(id, w, h, list.Concat([words(0, 0, label, size, c), rect(0, h - 2, lw, 1, c)], ring), u)
 end
@@ -919,7 +1001,9 @@ defn layInput(id, maxW, ui)
   font = fieldFont(t)
   icon = dict.Get("Icon", n)
   hint = dict.Get("Hint", n)
-  left = if value.IsSome(icon) 28 else 6 end
+  (* on a desk's page theme, its text 2 pixels further in, as a browser's <input> holds it *)
+  inset = if paged(t) and not dict.GetOr("Phone", false, t) 2 else 0 end
+  left = (if value.IsSome(icon) 28 else 6 end) + inset
   kc = if value.IsSome(hint) and value.IsSome(dict.Get("Tokens", t)) and u.Focus != id keycap(0, 0, hint, t, u, on = t.Tokens.Dropdown) else missing end
   unit = dict.Get("Unit", n)
   uw = if value.IsText(unit) widthOf(unit, t.Size, "body", u) else 0 end

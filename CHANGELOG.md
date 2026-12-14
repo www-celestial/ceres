@@ -97,6 +97,39 @@
 
 ### Look
 
+- `web.Motion(item, kind)`, the one way to move a widget, driven by the frame clock: `"fade"` (from clear over 120 ms,
+  as a message sent that shows before the server answers), `"pop"` (from 0.8 of its size over 160 ms, as a new
+  reaction) and `"shimmer"` (a light across it every 1.2 s, as the rows of a list that is coming). In a page theme the
+  colors of every widget change in 120 ms, easing out, with no call: a row or a button under the mouse, a chip chosen,
+  « Send » turned on. A move belongs to a box (`ui.Moves`); the page asks for a frame only while one moves, so a page
+  at rest or starting costs nothing more. With the system's setting of less motion (the browser's
+  `prefers-reduced-motion`, `web.Start(still = true)`, the event `{Kind: "motion", Still}`) nothing moves; a new theme
+  or new fonts are drawn at once. `headless.Open` draws a page still unless given `motion = true`
+  (`tests/motion.test.ce`). SDL draws each step through `web.Frame`; it does not yet hear the system's setting.
+- The desk of the page look, to its boards: the light bar of modules deep petrol (`Chrome` `#0e3a3a`, `ChromeRaised`
+  `#1a5654`, `ChromeInk` `#b9d3d1`), the light tokens of the boards (paper `#f2f4f5`, hover `#eef2f3`, pressed `#e6ecee`,
+  selection `#dcefed`, line `#e7eaec`, border `#cdd3d7`, ink `#14181c`, muted `#545b61`, faint `#6b7278`, mention
+  `#fff4dc`), the dark hover of the accent `#117570`, and roles of their own: `Notice` (a band, as the pinned message's),
+  `SoftInk` (the ink on the selection), `SoftHover` (the selection under the mouse), `ChromeMark` and `ChromeMarkInk`
+  (the mark of the module shown, the button of the space). Each text reaches WCAG 2.2 AA on what it is drawn on
+  (`tests/contrast.test.ce`); the light `Faint` does on cards and menus, not on the paper, where a page draws `Muted`.
+- On a desk's page theme a chosen row, a chosen chip and a pressed toggle turn `SoftHover` under the mouse; a field's
+  text and placeholder are 2 pixels further in, as a browser's `<input>` holds them; a tip shows after 0.5 s of rest.
+- A page theme's chips (`web.Chips`) are one line of pills that never wraps, fading over its last 32 pixels (40 on a
+  phone): 28 high on a desk, each edged in the border, its label 13 medium; the chosen one on the selection, edged in
+  the accent, its label bold in `SoftInk`.
+- The ring of the focus of a page theme is 2 pixels of `Link` 2 pixels outside a widget, at its radius, on the desk as on
+  a phone, and only when the keyboard brought the focus.
+- Options of type: `web.Text(lineHeight)`, each line that many times its size high, as CSS's line-height;
+  `web.Text(spacing)` and `web.Title(spacing)`, letter spacing in em, as CSS's letter-spacing, drawn by the browser with
+  its kerning (on SDL the text is measured with it, drawn without); `web.Text(figures = "tabular")`, every figure in
+  one width; `web.Link(font)`, the face of a link (a name not read, bold); `web.IconButton(ink)`, the ink of a quiet
+  button's icon at rest.
+- The icons of Lucide keep the room inside their square of 24: `tools/icons.sh` sets each glyph's left side bearing to
+  where its outline starts (Lucide's font gives 0 to all, so every icon was drawn at the left of its square, the
+  chevron 7 pixels off).
+- `web.Wide`'s documentation says to choose between a phone and a desk with `web.LookOf(page).Phone`: `web.Wide` lays
+  out both of its parts.
 - A page theme on a phone's width (under 760 pixels) takes the phone's look: its roles come from new tokens of `web.Tokens.Web` (`PhoneField`, `PhoneLine`, `PhoneBorder`, `PhoneInk`, `PhoneMuted`, `PhoneFaint`, `PhoneBrand`, `PhoneOnBrand`, `PhoneLink`, `PhoneTint`, `PhoneTintInk`, `PhoneBand`, `PhoneMention`, `PhoneMentionBar`, `PhoneMentionInk`, `PhoneGuest`, `PhoneGuestInk`, `PhoneDanger`, `PhoneHover`, `PhonePress`, `PhoneBrandHover`, `PhoneBrandPress`, `PhoneTintHover`, with `ErrBand`, `ErrInk` and `Face1` to `Face6`), each falling back to the role's own value when a theme lacks it and set by an app like any token; chips on one line 36 high, edged, the chosen one on Soft edged in Link, cut at the edge with a fade; a bar of tabs 69 high with a pill on the current item; icon buttons 44 by 44 with a 22-pixel icon, `style = "primary"`, and `style = "link"` with `count = ...` for a way back that shows the unread beside its chevron; primary buttons as pills; a field-style button on the field's fill; a ring of the focus of two pixels at two pixels' gap, from the keyboard only; `web.Button(disabled = ...)`, which does nothing while it is and says so; `web.LookOf(p).Phone`, which a live part reads to be made once for the phone or the desk; and the faces `"medium"` (Figtree 500) and `"heavy"` (800), which `web/fonts.js` (now about 146,000 bytes) and `src/sdl/fonts` add. Once a page theme's fonts are loaded, `web/ceres.js` measures and draws them at their exact widths (a small bold was up to a pixel wider a letter). Nothing else changes on a desk or in another theme.
 - `PhoneBack`, a token of the page look (`web.Tokens.Web`, a field of `web.PageDark` and `web.PageLight`): the page's ground on a phone's width, white in the light look and the same as `Back` in the dark one; an app may set it like any token.
 - The wheel over a list that scrolls in a page of the browser no longer goes dead one way: the part of a `web.Wide` with a `phone` that isn't shown is laid out too, over the other, and its copy of the list took the wheel there (and said it couldn't go down).

@@ -263,7 +263,8 @@ defn LookOf(p)
   (** The look of the page p: {Theme, Density, Phone}, Theme "dark", "light", "system" or "own" (a theme of the app's
       own), Density "dense", "compact" or "comfortable", Phone whether the window is a phone's (under 760 pixels, where
       a page theme takes a phone's sizes and colors), so that a part made only for one of the two is made once. A live
-      part that reads it runs again when it changes: Phone as the window crosses 760.
+      part that reads it runs again when it changes: Phone as the window crosses 760. It is the way to make a part one
+      way on a phone and another on a desk (web.Wide, older, lays out both).
 
         LookOf({Path: "/"}).Density --> "compact"
         LookOf({Path: "/"}).Phone --> false *)
@@ -373,7 +374,7 @@ defn heldAnswered(act, ui)
 end
 
 defn Start(app, width, height, measure, origin = missing, path = "/", theme = missing, headers = [], wake = missing, net = missing, dark = missing, store = missing, clip = missing, telemetry = missing,
-  now = missing, host = missing, native = missing)
+  now = missing, host = missing, native = missing, still = false)
   (** Mounts an app in a window of width by height pixels, at a path: the state that a back-end keeps and gives to
       Handle and Frame. measure is the back-end's {Width: (text, size, font) -> pixels, Line: size -> pixels, Base:
       (size, font) -> pixels}: the width of a text, the height of a line, which holds the letters of every font in its
@@ -391,7 +392,9 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
       back-end's scroll bars in pixels (0 where they float over the page): the back-end scrolls the page by itself,
       as a browser scrolls a page of HTML on its compositor, while Ceres keeps the page's place: the page, or the page
       of a web.Shell, is a scroller of web.Encoded, laid out beside the bar, the back-end tells where it stands ({Kind:
-      "scrolled", Id, Y}), and Ceres asks it to stand elsewhere by the scroller's ask (src/browser). *)
+      "scrolled", Id, Y}), and Ceres asks it to stand elsewhere by the scroller's ask (src/browser). still = true says
+      that the system asks for less motion (the browser's prefers-reduced-motion): nothing moves (web.Motion), every
+      change is drawn at once; the event {Kind: "motion", Still} tells when the setting changes. *)
   looks = dict.GetOr("Look", "desktop", app)
   given = if value.IsSome(theme) theme else if value.IsSome(dict.Get("Theme", app)) app.Theme else if looks == "page" PageDark else Theme end
   mine = keptLook(store)
@@ -399,6 +402,7 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   density = if value.IsSome(mine.Density) mine.Density else if value.IsText(dict.Get("Density", app)) app.Density else "compact" end
   ui = newUi(width, height, measure, phoneSized(atDensity(themeFor(choice, dark), density), width))
   ui.Native = value.IsSome(native)
+  ui.Still = still == true
   ui.Bar = if value.IsSome(native) native else 0 end
   ui.Choice = choice
   ui.Dark = dark
@@ -490,6 +494,7 @@ defn Update(ui)
     (* the timers that are due, and the dialogs, menus and tips over the page, opened, closed and laid out *)
     u = u.Kit.Turn(u)
   end
+  u.Calm = false
   if not value.IsEmpty(u.Later)
     (* what a layout asked to call once the page is laid out (a chat's older and seen), then what they set *)
     calls = u.Later
@@ -522,10 +527,11 @@ end
 Changed(ui) = ui.Changed   (** Does the window need a new frame? *)
 
 defn Painted(ui)
-  (** The page once a back-end painted its frame: Changed is false until something changes. *)
+  (** The page once a back-end painted its frame: Changed is false until something changes, or while a box moves
+      (web.Motion, the colors of a page theme), for the next step at the next frame. *)
   u = ui
   u.Changed = false
-  u
+  movesStepped(u)
 end
 
 defn scrolled(y, ui)
@@ -550,7 +556,9 @@ defn Frame(ui)
       true: a back-end may skip a group that is out of sight. *)
   t = ui.Theme
   root = ui.Boxes[ui.Root]
-  page = list.Concat([rect(0, 0, ui.Width, ui.Height, t.Back), group(0, -ui.ScrollY, root.W, root.H, false, root.Items)], barItems(ui))
+  (* the boxes that move, at this frame's step (src/web/motion.ce) *)
+  drawn = if value.IsEmpty(ui.Moves) root.Items else itemsNow(ui.Root, hotOf(ui), clock(ui), ui) end
+  page = list.Concat([rect(0, 0, ui.Width, ui.Height, t.Back), group(0, -ui.ScrollY, root.W, root.H, false, drawn)], barItems(ui))
   list.Concat(list.Concat(list.Concat(list.Concat(page, layered(ui)), popupItems(ui)), dropped(ui)), bandItems(ui))
 end
 

@@ -170,6 +170,9 @@ end
 defn Wide(item, phone = missing)
   (** A part shown only on a window of 760 pixels and more: on a phone it takes no room, as the start of a path of
       crumbs in a top bar, or phone shows instead, as a way back to a list that stands beside the page on a desk.
+      Both parts are laid out, the one not shown too, at every change. To make a page or a part one way on a phone and
+      another on a desk, read web.LookOf(p).Phone in a live part (or a web.Memo) instead: only the shown one is made,
+      once, and again only as the window crosses 760 pixels. web.Wide stays for the pages that use it.
 
         Wide(Text("Data")).Kind --> "narrow"
         value.Len(Wide(Text("Data"), phone = Text("D")).Kids) --> 2 *)
@@ -922,57 +925,32 @@ defn layChips(id, maxW, ui)
 end
 
 defn pageChips(id, options, now, ui, maxW = missing)
-  (** The chips of a page theme, each a pill of its own, 26 pixels high (32 on a phone), 6 apart: edged in Line, its
-      label muted, its count after it; the one chosen filled with Soft, unedged, its label strong and its count in the
-      link's color. On a phone's width (the theme's Phone), phoneChips. *)
-  u = ui
-  t = u.Theme
-  if dict.GetOr("Phone", false, t) and value.IsSome(maxW)
-    return phoneChips(id, options, now, maxW, u)
+  (** The chips of a page theme, on one line (lineChips): on a desk each a pill 28 pixels high, 6 apart, its label 13
+      medium in Ink, 11 from its sides, its count 11.5 bold in Ink 6 after it; the one chosen filled with Soft and
+      edged in the accent, its label bold in SoftInk; the line fades over its last 32 pixels. On a phone's width (the
+      theme's Phone) each is 36 high, 8 apart, its label at the text's size, 15 from its sides, its count bold in
+      Link, the one chosen edged in Link; the line fades over its last 40. *)
+  t = ui.Theme
+  if dict.GetOr("Phone", false, t)
+    return lineChips(id, options, now, maxW, ui, {H: 36, Pad: 15, Gap: 8, Fade: 40, Size: t.Size, Count: t.Size, CountInk: role("Link", t), CountOn: role("Link", t), Edge: role("Link", t)})
   end
-  h = 32 if t.Field >= 44 else 26
-  r = math.Div(h, 2)
-  small = t.Size - 1.5
-  items = []
-  spans = []
-  x = 0
-  for i in 1..value.Len(options)
-    o = options[i]
-    label = shown(o.Label)
-    cs = if value.IsMissing(o.Count) "" else shown(o.Count) end
-    on = o.Key == now
-    face = if on "strong" else "body" end
-    lw = widthOf(label, t.Size, face, u)
-    cw = if cs == "" 0 else widthOf(cs, small, "body", u) + 6 end
-    w = 10 + lw + cw + 10
-    hot = u.Hover == id and u.HoverPart == i
-    items = list.Append(if on rect(x, 0, w, h, t.Soft, r) else frame(x, 0, w, h, t.Line, r) end, items)
-    ink = if on role("Link", t) else if hot role("Strong", t) else t.Muted end
-    items = list.Append(words(x + 10, math.Div(h - lineOf(t.Size, u), 2), label, t.Size, ink, face), items)
-    if cs != ""
-      items = list.Append(words(x + 10 + lw + 6, math.Div(h - lineOf(small, u), 2), cs, small, role("Link", t) if on else t.Muted), items)
-    end
-    if on and u.Focus == id and u.Ring
-      items = list.Concat(items, [moved1(one, x, 0) for one in ringItems(w, h, t, r = r)])
-    end
-    spans = list.Append([x, w, o.Key, label], spans)
-    x += w + 6
-  end
-  cached(id, list.Max(0, x - 6), h, items, {Spans: spans, Text: u.Boxes[id].Node.Label, Now: now}, u)
+  lineChips(id, options, now, maxW, ui, {H: 28, Pad: 11, Gap: 6, Fade: 32, Size: 13, Count: 11.5, CountInk: t.Ink, CountOn: role("SoftInk", t), Edge: t.Accent})
 end
 
-defn phoneChips(id, options, now, maxW, ui)
-  (** The chips of a page theme on a phone, on one line, each a pill 36 pixels high, 8 apart: on the ground edged in
-      Line, its label in Ink and medium, its count after it, 6 pixels on, bold in Link; the one chosen filled with Soft
-      and edged in Link, its label bold in SoftInk. Those past the width are cut at its edge, which fades into the
-      ground over 40 pixels, and the line slides left as far as the one chosen needs to be seen whole before the fade;
-      under the finger or the mouse a chip is filled with Hover. *)
+defn lineChips(id, options, now, maxW, ui, c)
+  (** The chips of a page theme on one line, as c gives them ({H, Pad, Gap, Fade, Size, Count, CountInk, CountOn,
+      Edge}: their height, the room beside a label, the gap between two, the fade, the sizes of a label and of a count,
+      the ink of a count, on the one chosen too, and the edge of the one chosen): each a pill on the ground edged in Line, its label in Ink and medium, its
+      count after it, 6 pixels on, bold; the one chosen filled with Soft and edged in Edge, its label bold in SoftInk.
+      Those past the width are cut at its edge, which fades into the ground over Fade pixels, and the line slides left
+      as far as the one chosen needs to be seen whole before the fade; under the mouse a chip is filled with Hover, the
+      one chosen with SoftHover. *)
   u = ui
   t = u.Theme
-  h = 36
-  r = 18
-  size = t.Size
-  link = role("Link", t)
+  h = c.H
+  r = math.Div(h, 2)
+  size = c.Size
+  w0 = if value.IsSome(maxW) maxW else 100000 end
   spans = []
   x = 0
   for i in 1..value.Len(options)
@@ -982,14 +960,14 @@ defn phoneChips(id, options, now, maxW, ui)
     on = o.Key == now
     face = if on "title" else "medium" end
     lw = widthOf(label, size, face, u)
-    cw = if cs == "" 0 else widthOf(cs, size, "title", u) + 6 end
-    w = 15 + lw + cw + 15
+    cw = if cs == "" 0 else widthOf(cs, c.Count, "title", u) + 6 end
+    w = c.Pad + lw + cw + c.Pad
     spans = list.Append([x, w, o.Key, label, on, cs, lw, face], spans)
-    x += w + 8
+    x += w + c.Gap
   end
-  full = list.Max(0, x - 8)
+  full = list.Max(0, x - c.Gap)
   chosen = list.FindFirst(s -> s[5], spans)
-  shift = if value.IsMissing(chosen) or full <= maxW 0 else list.Max(0, list.Min(full - maxW, chosen[1] + chosen[2] - (maxW - 40))) end
+  shift = if value.IsMissing(chosen) or full <= w0 0 else list.Max(0, list.Min(full - w0, chosen[1] + chosen[2] - (w0 - c.Fade))) end
   items = []
   for i in 1..value.Len(spans)
     s = spans[i]
@@ -997,23 +975,24 @@ defn phoneChips(id, options, now, maxW, ui)
     hot = u.Hover == id and u.HoverPart == i
     on = s[5]
     back = if on and hot role("SoftHover", t) else if on t.Soft else if hot role("Hover", t) else t.Back end
-    items = list.Concat(items, [rect(sx, 4, s[2], h, back, r), frame(sx, 4, s[2], h, link if on else t.Line, r)])
-    items = list.Append(words(sx + 15, 4 + math.Div(h - lineOf(size, u), 2), s[4], size, role("SoftInk", t) if on else t.Ink, s[8]), items)
+    items = list.Concat(items, [rect(sx, 4, s[2], h, back, r), frame(sx, 4, s[2], h, c.Edge if on else t.Line, r)])
+    items = list.Append(words(sx + c.Pad, 4 + math.Div(h - lineOf(size, u), 2), s[4], size, role("SoftInk", t) if on else t.Ink, s[8]), items)
     if s[6] != ""
-      items = list.Append(words(sx + 15 + s[7] + 6, 4 + math.Div(h - lineOf(size, u), 2), s[6], size, link, "title"), items)
+      items = list.Append(words(sx + c.Pad + s[7] + 6, 4 + math.Div(h - lineOf(c.Count, u), 2), s[6], c.Count, c.CountOn if on else c.CountInk, "title"), items)
     end
     if on and u.Focus == id and u.Ring
       items = list.Concat(items, [moved1(one, sx, 4) for one in ringItems(s[2], h, t, r = r)])
     end
   end
-  w = list.Min(full, maxW)
-  if full - shift > maxW
-    (* the fade at the right edge: the ground over the last 40 pixels, from clear to whole *)
-    items = list.Concat(items, [{Kind: "rect", X: 4 + maxW - 40 + j, Y: 0, W: 1, H: h + 8, Color: t.Back, Radius: 0, Alpha: math.Div(255 * (2 * j + 1), 80)} for j in 0..39])
+  w = list.Min(full, w0)
+  fade = c.Fade
+  if full - shift > w0
+    (* the fade at the right edge: the ground over the last pixels, from clear to whole *)
+    items = list.Concat(items, [{Kind: "rect", X: 4 + w0 - fade + j, Y: 0, W: 1, H: h + 8, Color: t.Back, Radius: 0, Alpha: math.Div(255 * (2 * j + 1), 2 * fade)} for j in 0..(fade - 1)])
   end
   shown1 = [[s[1] - shift, s[2], s[3], s[4]] for s in spans]
   (* cut at the edge of the width when the line goes past it, else with room for the ring of the focus *)
-  cached(id, w, h, [group(-4, -4, w + (4 if full - shift > maxW else 8), h + 8, true, items)], {Spans: shown1, Text: u.Boxes[id].Node.Label, Now: now}, u)
+  cached(id, w, h, [group(-4, -4, w + (4 if full - shift > w0 else 8), h + 8, true, items)], {Spans: shown1, Text: u.Boxes[id].Node.Label, Now: now}, u)
 end
 
 defn layPill(id, ui)
