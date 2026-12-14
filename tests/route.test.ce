@@ -4,7 +4,10 @@
    is a link says where it goes. *)
 use src/web
 use src/headless
+use std/dict
+use std/io
 use std/list
+use std/math
 use std/test
 use std/text
 use std/value
@@ -121,4 +124,60 @@ defn isOutlinerLinks()
   p = alt("left", p)
   back = text.Contains("treeitem \"First\" href / level 1 selected", headless.Tree(p))
   list.All([links, there, back, web.Path(p) == "/", text.Contains("heading \"/\"", headless.Tree(p))])
+end
+
+(* ---- Every link a stop of Tab, in every theme *)
+
+defn linksPage(p)
+  (** Two links and a button between them, a row that goes to a route with its link and a link of its own, and the
+      route shown. *)
+  web.Stack([web.Link("First", "/a"), web.Text("Between"), web.Button("Go", () -> missing), web.Link("Second", "/b"),
+    web.Row([web.Link("Ana Martin", "/c/1"), web.Link("Profile", "/u/1")], gap = 10, pad = 8, radius = 8, to = "/c/1"), web.Text(p.Path)])
+end
+
+defn focusedName(p)
+  (** The name of the node in focus in the page p, or "". *)
+  got = [l for l in text.Split("\n", headless.Tree(p)) if text.Contains(" focused", l)]
+  if value.IsEmpty(got) "" else text.Split("\"", got[1])[2] end
+end
+
+defn linkPlace(name, p)
+  (** The place of the link of this name in the window, as the semantics tree has it: {X, Y, W, H}. *)
+  hits = [l for l in text.Split("\n", headless.Tree(p)) if text.StartsWith("link \"$name\"", text.Trim(l))]
+  at = text.Split(" ", text.Split(" at ", hits[1])[2])
+  xy = text.Split(",", at[1])
+  wh = text.Split("x", at[2])
+  {X: text.Number(xy[1]), Y: text.Number(xy[2]), W: text.Number(wh[1]), H: text.Number(wh[2])}
+end
+
+defn isEveryLinkATabStop()
+  (* in every theme, Tab reaches each link in reading order, between the buttons; the link of a row that goes to its
+     route is the row's one stop, and another link in the row one of its own; the link in focus is ringed at its box
+     (two pixels each side of its label) at the radius of a control, a page theme's 8, and Enter follows it *)
+  bad = []
+  for pair in [[web.Theme, ""], [web.Dark, " r4"], [web.Light, " r4"], [web.PageDark, " r8"], [web.PageLight, " r8"]]
+    theme = pair[1]
+    a = web.App([web.Route("/", linksPage), web.Route("/a", linksPage), web.Route("/b", linksPage), web.Route("/c/:id", linksPage), web.Route("/u/:id", linksPage)], theme = theme)
+    p = headless.Open(a)
+    steps = []
+    for k in 1..6
+      p = headless.Press("tab", p)
+      steps = list.Append(focusedName(p), steps)
+    end
+    q = headless.Press("tab", headless.Open(a))
+    f = linkPlace("First", q)
+    at = "frame $(math.Div(f.X, 1) - 2),$(math.Div(f.Y, 1)) $(math.Div(f.W, 1) + 4)x$(math.Div(f.H, 1)) "
+    rings = [l for l in text.Split("\n", headless.Draw(q)) if text.StartsWith(at, l)]
+    ringed = not value.IsEmpty(rings) and text.EndsWith(pair[2], rings[1])
+    plain = not text.Contains("frame $(math.Div(f.X, 1) - 2),", headless.Draw(headless.Open(a)))
+    went = web.Path(headless.Press("enter", q))
+    second = web.Path(headless.Press("enter", headless.Press("tab", headless.Press("tab", headless.Press("tab", headless.Open(a))))))
+    if not list.All([value.Equal(steps, ["First", "Go", "Second", "Ana Martin", "Profile", "First"]), ringed, plain, went == "/a", second == "/b"])
+      bad = list.Append("$(dict.GetOr("Name", "web.Theme", theme)) $(value.IsSome(dict.Get("Fonts", theme))): steps $(text.Join(", ", steps)), ringed $ringed, plain $plain, went $went, second $second\n$(headless.Draw(q))", bad)
+    end
+  end
+  if not value.IsEmpty(bad)
+    io.Print(text.Join("\n", bad))
+  end
+  value.IsEmpty(bad)
 end

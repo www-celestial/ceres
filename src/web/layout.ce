@@ -778,7 +778,9 @@ moved1(one, dx, dy) = dict.Put("Y", one.Y + dy, dict.Put("X", one.X + dx, one)) 
 
 defn layLink(id, maxW, ui)
   (** A link: its label underlined in the link's color, on one line; with lines (web.Link's), cut to maxW with « … »,
-      a screen reader reading the whole label (the node's own, semOf). *)
+      a screen reader reading the whole label (the node's own, semOf). In the focus that the keyboard brought, it is
+      ringed at its box, two pixels each side of its label, at the radius of a control (a page theme's 8); the link of
+      a box that goes to its route (web.Row's to) leaves its ring to that box. *)
   u = ui
   n = u.Boxes[id].Node
   if dict.GetOr("Tab", false, n)
@@ -797,12 +799,16 @@ defn layLink(id, maxW, ui)
   if cut and label == ""
     return sized(id, w, h, [], u)
   end
+  ring = if u.Focus == id and u.Ring and standsFor(id, u) == 0 [moved1(one, -2, 0) for one in linkRing(w + 4, h, t)] else [] end
   if page
     (* the page look: a link is read as ink, strong; the underline in the link's color comes only under the mouse *)
-    return sized(id, w, h, list.Concat([words(0, 0, label, t.Size, t.Ink, "strong")], [rect(0, h - 2, lw, 1, c)] if u.Hover == id else []), u)
+    return sized(id, w, h, list.Concat(list.Concat([words(0, 0, label, t.Size, t.Ink, "strong")], [rect(0, h - 2, lw, 1, c)] if u.Hover == id else []), ring), u)
   end
-  sized(id, w, h, [words(0, 0, label, t.Size, c), rect(0, h - 2, lw, 1, c)], u)
+  sized(id, w, h, list.Concat([words(0, 0, label, t.Size, c), rect(0, h - 2, lw, 1, c)], ring), u)
 end
+
+(* The ring of the focus of a link w by h: a theme of tokens's, at the radius of a control; else a frame of its accent. *)
+linkRing(w, h, t) = if value.IsDict(dict.Get("Tokens", t)) ringItems(w, h, t, shape("RControl", t, 4)) else [frame(0, 0, w, h, t.Accent, dict.GetOr("Radius", 0, t))] end
 
 defn fieldEdge(id, bad, w, h, u)
   (** The paper and the edge of a field: the accent when it has the focus, the color of danger when it is wrong. In a

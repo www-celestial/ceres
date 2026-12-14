@@ -1290,6 +1290,12 @@ export function Start(events, form, net) {
   }
   window.addEventListener('keydown', ev => {
     if (ev.target.tagName === 'INPUT' || browsers(ev)) return
+    // Ctrl or Cmd and Enter on the link in focus opens it in a new tab, as on a link of a web page, where the browser
+    // lets a page open one; the page doesn't hear it
+    const a = document.activeElement
+    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey) && a && a.matches && a.matches('a[href]') && box.contains(a)) {
+      ev.preventDefault(); window.open(a.href, '_blank', 'noopener'); return
+    }
     const k = keyName(ev, false)
     if (k) { ev.preventDefault(); scrolls.sync(); send(keyOf(k, ev)) }
   })
