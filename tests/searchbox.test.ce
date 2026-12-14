@@ -390,3 +390,38 @@ defn isASearchBoxClosedKeepsNoHitsForTheNext()
   end
   value.IsEmpty(bad)
 end
+
+defn isAPaletteDrawnAsItsBoard()
+  (* inline in a bare dialog, in a page theme on a desk, as the palette board: the dialog 96 down, in the middle,
+     rounded at 14, no title; the field its head, 52 high and its hairline, its icon 18, its text 16, Esc at its right, a hairline under
+     it; the hits 6 in, their kind 12 bold in the link's color, the active one on Soft with Enter, its icon in the link's
+     color, its note at its right; the page under it dimmed in the board's near black *)
+  open = web.Signal(true)
+  hits = q -> [{Title: "Brune Moreau", Label: "People", Icon: "user", Note: "Ventes"}, {Title: "Brunch", Label: "Commands", Icon: "star", Key: "Alt N"}]
+  box = web.SearchBox(hits, label = "Search", inline = true, width = 620)
+  page = web.Stack([web.Text("Under"), web.Dialog(open, "Go to", box, width = 622, top = true, bare = true)])
+  p = headless.Open(web.App([web.Route("/", _ -> page)], theme = web.PageDark), width = 1000, height = 700)
+  p = headless.Pass(0.3, headless.Type("brun", p))
+  drawn = headless.Draw(p)
+  d = nodeOf(web.Semantics(p), "dialog")
+  field = nodeOf(web.Semantics(p), "combobox")
+  ls = [text.Trim(l) for l in text.Lines(drawn)]
+  has1 = s -> list.Any([text.Contains(s, l) for l in ls])
+  ok = list.All([d.Y == 96, d.X == 189, d.W == 622, field.H == 53, field.W == 620, not has1("\"Go to\""), has1(" r14"), has1("rect 0,0 1000x700 #0a0c0e a115"),
+    has1("\"brun\" 16 "), has1("\"People\" 12 title #5dd0c6"), has1("\"Enter\" 11 code"), has1("\"Ventes\" 12 #9aa2a9"), has1("\"Alt N\" 11 code"),
+    has1(" 608x35 #13302e r8"), has1("\"Échap\" 11 code") or has1("\"Esc\" 11 code"), lined(headless.Tree(p), "option \"Brune Moreau, People\"", ["selected"])])
+  if not ok
+    io.Print(headless.Tree(p))
+    io.Print(drawn)
+    io.Print("$d $field")
+  end
+  ok
+end
+
+defn isABareDialogTitledOnAPhone()
+  (* on a phone's width a bare dialog keeps its title and its button to close, where no Escape key is at hand *)
+  open = web.Signal(true)
+  page = web.Stack([web.Dialog(open, "Go to", web.SearchBox(found, label = "Search", inline = true), bare = true)])
+  p = headless.Open(web.App([web.Route("/", _ -> page)], theme = web.PageDark), width = 390, height = 700)
+  text.Contains("\"Go to\"", headless.Draw(p)) and text.Contains("button \"Close\"", headless.Tree(p))
+end

@@ -38,6 +38,14 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
       search box's place and as tall as what it shows (nothing while it is closed), with no card and no shadow of its
       own: the hits of a palette, in the dialog that holds it. Its hits, keys and roles are the same.
 
+      Inline, in a page theme on a desk, it is drawn as the palette board's: the field is its head, 52 high from
+      side to side with no frame, its icon 18 and its text 16, the key Esc at its right and a hairline under it; the
+      hits lie 6 pixels in, each a row 7 pixels over and under its line, its kind over them 12 bold in the link's
+      color, the one active on Soft with the key Enter at its right, the first active once hits came. A hit may also have an Icon (a name of
+      web.Icons, before its title, in the link's color while active, else muted), a Note (a short text, 12 muted, at
+      its right, as where a message was written and when) and a Key (the keys of a command, as "Alt N", a key cap at
+      its right), in every theme.
+
         SearchBox(q -> []).Is --> "searchbox"
         SearchBox(q -> [], hint = "/").Kids[1].Hint --> "/"
         SearchBox(q -> [], inline = true).Kids[2].Is --> "searchrows" *)
@@ -45,6 +53,9 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
   find = if value.IsDict(search) search.Find else search end
   pick = if value.IsSome(choose) choose else if value.IsDict(search) dict.Get("Choose", search) else missing end
   field = Input(v, label = label, placeholder = placeholder, width = width, icon = "search", hint = hint)
+  if inline
+    field.Head = true   (* the head of a palette in a page theme on a desk (layInput) *)
+  end
   kids = if inline [field, {Kind: "area", Is: "searchrows", Kids: [], Pack: "plus", Kit: plus, Fns: searchRowsFns}] else [field] end
   {Kind: "area", Is: "searchbox", Kids: kids, Value: v, Find: find, Choose: pick, Wait: wait, Label: label, Most: most, Inline: inline, Pack: "plus", Kit: plus,
     Fns: searchFns}
@@ -189,9 +200,11 @@ defn laySearch(id, maxW, ui)
     u.Boxes[r].Dirty = true
     u = layout(r, maxW, false, u)
     rh = u.Boxes[r].H
-    u = place(r, 0, if rh > 0 fb.H + 4 else fb.H end, u)
+    (* 4 under the field, none under a palette's head (layInput's Head), whose hairline parts them *)
+    gap = if fb.H > 0 and dict.GetOr("Head", false, fb.Node) and paged(u.Theme) and not dict.GetOr("Phone", false, u.Theme) 0 else 4 end
+    u = place(r, 0, if rh > 0 fb.H + gap else fb.H end, u)
     w = maxW
-    h = if rh > 0 fb.H + 4 + rh else fb.H end
+    h = if rh > 0 fb.H + gap + rh else fb.H end
   else
     u.Plus.Want[id] = wants(st)
   end
@@ -396,7 +409,8 @@ end
 defn laySearchRows(id, maxW, ui)
   (** The list of a search box in the page, under its field (SearchBox's inline): as wide as maxW, without a card, all
       of its first most hits, as tall as what it shows; nothing while it is closed. The hit that the mouse comes over is
-      made active, as in the list over the page. *)
+      made active, as in the list over the page; in a page theme on a desk, the first once hits came, as the palette
+      board's. *)
   a = ui.Boxes[id].Parent
   st = stateOf(a, ui)
   if not wants(st)
@@ -404,6 +418,16 @@ defn laySearchRows(id, maxW, ui)
   end
   u = ui
   over = if u.Hover == id dict.Get("HoverPart", u) else missing end
+  if st.Active == 0 and paged(u.Theme) and not dict.GetOr("Phone", false, u.Theme)
+    (* a palette's on a desk, as its board: its first hit active once hits came, that Enter opens *)
+    f = foundOf(st)
+    if f.Kind == "hits" and not value.IsEmpty(f.Rows)
+      st.Active = 1
+      all = u.Plus.Search
+      all[a] = st
+      u.Plus.Search = all
+    end
+  end
   if not same(over, dict.Get("Over", st))
     st.Over = over
     if value.IsSome(over)
@@ -433,15 +457,19 @@ defn listed(id, a, w, room, floats, ui)
   say = dict.Get("Say", u)
   size = t.Size
   small = t.Size - 1.5
-  lh = lineOf(size, u)
+  page = paged(t)
+  (* a palette's hits in a page theme on a desk, as its board: 6 in, rows 7 over and under a line of 1.5 times the
+     text's size, the kinds in the link's color *)
+  pal = page and not floats and not dict.GetOr("Phone", false, t)
+  lh = if pal math.Round(size * 1.5) else lineOf(size, u) end
   sh = lineOf(small, u)
   r = dict.GetOr("Radius", 4, t)
   out = []
   spots = []
   names = []
   lines = []
-  y = 4
-  page = paged(t)
+  in1 = if pal 6 else 4 end
+  y = in1
   hl = lineOf(12, u)
   last = ""   (* the kind of the heading over the hits drawn so far *)
   rows = list.Take(n.Most, f.Rows)
@@ -451,50 +479,81 @@ defn listed(id, a, w, room, floats, ui)
     kindOf = hit -> if value.IsDict(hit) shown(dict.GetOr("Label", "", hit)) else "" end
     (* the height of the heading over a hit of kind after the hits of before: 8 over its kind and 4 under, or none *)
     headOf = (kind, before) -> if page and kind != "" and kind != before 12 + hl else 0 end
+    over = if pal 7 else 6 end   (* the room over a hit's title *)
     (* the rows that fit in room, at least one *)
-    while i <= value.Len(rows) and (i == 1 or value.IsMissing(room) or y + headOf(kindOf(rows[i]), last) + 12 + lh + sh + 2 <= room)
+    while i <= value.Len(rows) and (i == 1 or value.IsMissing(room) or y + headOf(kindOf(rows[i]), last) + 2 * over + lh + sh + 2 <= room)
       hit = rows[i]
       title = marked(if value.IsDict(hit) dict.GetOr("Title", "", hit) else hit end, f.Asked)
       line = marked(if value.IsDict(hit) dict.Get("Snippet", hit) else missing end, f.Asked)
       kind = kindOf(hit)
       if headOf(kind, last) > 0
-        out = list.Append(words(12, y + 8, kind, 12, t.Muted, "strong"), out)
+        out = list.Append(if pal words(in1 + 10, y + 8, kind, 12, role("Link", t), "title") else words(12, y + 8, kind, 12, t.Muted, "strong") end, out)
         y += headOf(kind, last)
       end
       last = kind
-      rh = 12 + lh + (sh + 2 if line.Text != "" else 0)
+      rh = 2 * over + lh + (sh + 2 if line.Text != "" else 0)
       lit = st.Active == i
       if lit
-        out = list.Append(rect(4, y, w - 8, rh, pickFill(t), r), out)
+        out = list.Append(rect(in1, y, w - 2 * in1, rh, pickFill(t), r), out)
       end
       ink = if lit pickInk(t) else t.Ink end
       muted = if lit and not page role("ChosenInk", t) else t.Muted end
       found = if page role("Link", t) else ink end
+      icon = if value.IsDict(hit) dict.Get("Icon", hit) else missing end
+      note = if value.IsDict(hit) shown(dict.GetOr("Note", "", hit)) else "" end
+      keys = if value.IsDict(hit) dict.Get("Key", hit) else missing end
+      tx = in1 + 8 + (if pal 2 else 0 end)
+      if value.IsText(icon)
+        out = list.Append(iconItem(tx, y + over + math.Div(lh - 16, 2), icon, 16, if lit role("Link", t) else t.Muted end), out)
+        tx += 16 + (if pal 10 else 8 end)
+      end
+      (* at the right, from its edge: the key Enter on the hit active (a palette's), its note, its kind (outside a page theme) *)
+      right = w - in1 - (if pal 10 else 8 end)
+      if pal and lit
+        kc = keycap(0, 0, said(say, "Enter"), t, u, on = t.Tokens.Dropdown, plain = true)
+        right -= kc.W
+        out = list.Concat(out, [moved1(one, right, y + math.Div(rh - 18, 2)) for one in kc.Items])
+        right -= 10
+      end
+      if value.IsText(keys) and keys != ""
+        kk = keycap(0, 0, keys, t, u, on = if value.IsDict(dict.Get("Tokens", t)) t.Tokens.Dropdown else missing end, plain = true)
+        right -= kk.W
+        out = list.Concat(out, [moved1(one, right, y + math.Div(rh - 18, 2)) for one in kk.Items])
+        right -= 10
+      end
+      if note != ""
+        nw = widthOf(note, 12, "body", u)
+        right -= nw
+        out = list.Append(words(right, y + over + math.Div(lh - hl, 2), note, 12, t.Muted), out)
+        right -= 10
+      end
       kw = if kind != "" and not page widthOf(kind, small, "body", u) + 12 else 0 end
-      out = list.Append(group(12, y + 6, w - 24 - kw, lh, true, markedWords(0, 0, title, size, ink, found, u)), out)
+      (* in a palette's taller line, its letters in its middle, as a browser sets them *)
+      dy = if pal math.Div(lh - lineOf(size, u) + 1, 2) else 0 end
+      out = list.Append(group(tx, y + over, right - tx - kw, lh, true, markedWords(0, dy, title, size, ink, found, u)), out)
       if kw > 0
-        out = list.Append(words(w - kw, y + 6 + math.Div(lh - sh, 2), kind, small, muted), out)
+        out = list.Append(words(right - kw + 12, y + over + math.Div(lh - sh, 2), kind, small, muted), out)
       end
       if line.Text != ""
-        out = list.Append(group(12, y + 8 + lh, w - 24, sh, true, markedWords(0, 0, line, small, muted, found, u)), out)
+        out = list.Append(group(tx, y + over + 2 + lh, right - tx, sh, true, markedWords(0, 0, line, small, muted, found, u)), out)
       end
       spots = list.Append({Y: y, H: rh}, spots)
       names = list.Append(if kind != "" "$(title.Text), $kind" else title.Text end, names)
-      lines = list.Append(line.Text, lines)
+      lines = list.Append(text.Join(" · ", [x for x in [line.Text, note, if value.IsText(keys) keys else "" end] if x != ""]), lines)
       y += rh
       i += 1
     end
     if f.Total > value.Len(spots)
       more = "$(value.Len(spots)) $(said(say, "of")) $(f.Total)"
-      out = list.Append(words(12, y + 4, more, small, t.Muted), out)
+      out = list.Append(words(in1 + 8, y + 4, more, small, t.Muted), out)
       y += sh + 8
     end
   else
     says = if f.Kind == "wait" "$(said(say, "Searching"))…" else if f.Kind == "error" saysOf(f, u) else "$(said(say, "No results for")) “$(f.Asked)”" end
-    out = list.Append(words(12, y + 8, says, size, if f.Kind == "error" t.Ink else t.Muted end), out)
+    out = list.Append(words(in1 + 8, y + 8, says, size, if f.Kind == "error" t.Ink else t.Muted end), out)
     y += lh + 16
   end
-  h = y + 4
+  h = y + in1
   if floats
     card = shape("RMenu", t, r)
     out = list.Concat([{Kind: "rect", X: 1, Y: 3, W: w, H: h, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}, rect(0, 0, w, h, role("Raised", t), card)], out)

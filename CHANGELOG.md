@@ -116,8 +116,26 @@
 - On a desk's page theme a chosen row, a chosen chip and a pressed toggle turn `SoftHover` under the mouse; a field's
   text and placeholder are 2 pixels further in, as a browser's `<input>` holds them; a tip shows after 0.5 s of rest.
 - A page theme's chips (`web.Chips`) are one line of pills that never wraps, fading over its last 32 pixels (40 on a
-  phone): 28 high on a desk, each edged in the border, its label 13 medium; the chosen one on the selection, edged in
-  the accent, its label bold in `SoftInk`.
+  phone): 28 high on a desk, each edged in the border, its label 13 regular (medium on a phone); the chosen one on the
+  selection, edged in the accent, its label bold in `SoftInk`.
+- More of the desk of the page look, to its boards: a quiet button on `Chrome` (a bar of modules) is 40 square,
+  rounded at 10, its icon 20, and on `ChromeRaised` (the module shown) white; a primary button 13.5 bold, 8 between its
+  icon and its label, 12 at its right; a reaction pill (a framed, rounded stack 24 high around a quiet button) 12.5,
+  padded 9, bold in `Link` on `Soft`; a button drawn as a field 2 higher than a field, 13.5, its icon 11 in. The page
+  is dimmed under a dialog in the boards' near black (`#0a0c0e` at 45 %). A text set with letter spacing is measured in
+  whole pixels, rounded up.
+- `web.Title(size, lineHeight)`: a heading of its own size (16 for a conversation's head) and line height, in its
+  level's face.
+- `web.TextArea(lineHeight)`: each line that many times its size high, its letters and its caret in its middle (22 for
+  14, a desk's composer). Without it, the area as before.
+- `web.Dialog(bare = true)`: on a window wider than a phone's, its body alone from edge to edge inside its frame, no
+  title drawn (it still names the dialog for a screen reader), no button to close (Escape and a press outside close
+  it), rounded at 14 in a page theme: a palette whose field is its head. On a phone it keeps its title and its button.
+  `top = true` stands it 96 pixels down in a page theme, the board's.
+- `web.SearchBox(inline = true)` in a page theme on a desk is the palette board's: the field is the head, 52 high and a
+  hairline, its icon 18, its text 16, the key Esc at its right; the hits 6 in, on lines of 1.5 times the text, their
+  kind 12 bold in `Link`, the first active once hits came, on `Soft` with the key Enter. A hit may have an `Icon`, a
+  `Note` (12, muted, at its right) and a `Key` (a command's keys, a key cap), in every theme (`tests/searchbox.test.ce`).
 - The ring of the focus of a page theme is 2 pixels of `Link` 2 pixels outside a widget, at its radius, on the desk as on
   a phone, and only when the keyboard brought the focus.
 - Options of type: `web.Text(lineHeight)`, each line that many times its size high, as CSS's line-height;

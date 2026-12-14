@@ -16,7 +16,7 @@ use std/text
 use std/value
 
 defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabled = missing, readOnly = false, most = missing, keys = missing, grows = missing,
-  focus = missing, runs = missing, selection = missing)
+  focus = missing, runs = missing, selection = missing, lineHeight = missing)
   (** A field of many lines bound to a signal v of a text: label names it for a screen reader, placeholder shows,
       muted, while it is empty; rows is its height in lines, width its width in pixels (the width it is given by
       default); most, the most letters it takes; readOnly, its text can be selected and copied, not changed; disabled
@@ -36,11 +36,14 @@ defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabl
       and color, and breaks its lines, places its caret and its selection with the face of each; its text stays the
       plain text typed. It is asked once for each text, never for a frame where the text stays. Runs whose texts put
       end to end are not the text are a mistake of the page: the area draws its text plain, and nothing else says it
-      (Ceres has no mode of its own for tests, where an error could).
+      (Ceres has no mode of its own for tests, where an error could). lineHeight, web.Text's: each line that many
+      times its size high, its letters and its caret in its middle (a desk's composer: 22 for 14, as its board).
 
-        TextArea(Signal(""), label = "Notes").Is --> "textarea" *)
+        TextArea(Signal(""), label = "Notes").Is --> "textarea"
+        TextArea(Signal(""), lineHeight = 22 / 14).LineHeight > 1.5 --> true *)
   {Kind: "control", Is: "textarea", Value: v, Label: label, Placeholder: placeholder, Rows: rows, Width: width, Disabled: disabled, ReadOnly: readOnly,
-    Most: most, Keys: keys, Grows: grows, Focus: focus, Runs: runs, Selection: selection, Pack: "plus", Kit: plus, Fns: areaTextFns}
+    Most: most, Keys: keys, Grows: grows, Focus: focus, Runs: runs, Selection: selection, Pack: "plus", Kit: plus, Fns: areaTextFns,
+    LineHeight: if value.IsNumber(lineHeight) lineHeight else missing end}
 end
 
 areaTextFns() = {Lay: layTextArea, Sem: semTextArea, Down: textDown, Drag: textDrag, Up: (d, e, ui) -> ui, Key: textKey, Typed: textTyped,
@@ -443,7 +446,10 @@ defn layTextArea(id, maxW, ui)
   k = dict.Get("Tokens", t)
   s = got.Value.Text
   size = if dict.GetOr("Phone", false, t) 16 else t.Size end   (* on a phone in a page theme, 16 pixels: a browser zooms on less *)
-  lh = lineOf(size, u)
+  base = lineOf(size, u)
+  (* a line height of its own (lineHeight): each line that high, its letters and its caret in its middle, dy under its top *)
+  lh = if value.IsNumber(dict.Get("LineHeight", n)) math.Round(size * n.LineHeight) else base end
+  dy = math.Div(lh - base, 2)
   w = list.Min(maxW, if value.IsSome(n.Width) n.Width else maxW end)
   inner = list.Max(20, w - 2 * padX - 8)
   ink = if got.Value.Off role("Disabled", t) else t.Ink end
@@ -526,24 +532,24 @@ defn layTextArea(id, maxW, ui)
     if value.IsSome(runs)
       for p in l.P
         if text.Trim(p.Text) != ""
-          shown1 = list.Append(words(padX + p.X, y, p.Text, size, p.Color, p.Font), shown1)
+          shown1 = list.Append(words(padX + p.X, y + dy, p.Text, size, p.Color, p.Font), shown1)
         end
         if p.Strike and p.W > 0
-          shown1 = list.Append(rect(padX + p.X, y + through, p.W, 1, p.Color), shown1)
+          shown1 = list.Append(rect(padX + p.X, y + dy + through, p.W, 1, p.Color), shown1)
         end
       end
     else if l.T != ""
-      shown1 = list.Append(words(padX, y, l.T, size, ink), shown1)
+      shown1 = list.Append(words(padX, y + dy, l.T, size, ink), shown1)
     end
   end
   if s == "" and shown(n.Placeholder) != ""
-    shown1 = list.Append(words(padX, padY, shown(n.Placeholder), size, t.Muted), shown1)
+    shown1 = list.Append(words(padX, padY + dy, shown(n.Placeholder), size, t.Muted), shown1)
   end
   if u.Focus == id and not got.Value.Off
     ci = lineAt(lines, c)
     cl = lines[ci]
     cx = padX + xIn(cl, c - cl.S, size, u)
-    shown1 = list.Append(rect(cx, padY + (ci - 1) * lh - top, 1, lh, t.Ink), shown1)
+    shown1 = list.Append(rect(cx, padY + (ci - 1) * lh - top + dy, 1, base, t.Ink), shown1)
   end
   out = list.Append(group(0, 0, w, h, true, shown1), out)
   if full > view

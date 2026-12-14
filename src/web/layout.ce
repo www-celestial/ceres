@@ -303,13 +303,17 @@ defn framesFocus(id, u)
   f != 0 and f in u.Boxes and dict.Get("Is", u.Boxes[f].Node) == "textarea" and borderedAbove(f, u) == id
 end
 
-defn onChrome(id, u)
-  (** Is the box id on the bar of modules: is the nearest box above it that has a Fill filled with "Chrome"? *)
+onChrome(id, u) = chromeOf(id, u) == "Chrome"   (** Is the box id on the bar of modules: is the nearest box above it that has a Fill filled with "Chrome"? *)
+
+defn chromeOf(id, u)
+  (** The fill of the nearest box above the box id that has one, when it is the bar of modules' ("Chrome") or its
+      raised one ("ChromeRaised", the module shown); missing else. *)
   at = u.Boxes[id].Parent
   while at != 0 and at in u.Boxes and value.IsMissing(dict.Get("Fill", u.Boxes[at].Node))
     at = u.Boxes[at].Parent
   end
-  at != 0 and at in u.Boxes and u.Boxes[at].Node.Fill == "Chrome"
+  f = if at != 0 and at in u.Boxes u.Boxes[at].Node.Fill else missing end
+  if f == "Chrome" or f == "ChromeRaised" f else missing end
 end
 
 kidGroups(b, u) = [group(u.Boxes[c].X, u.Boxes[c].Y, u.Boxes[c].W, u.Boxes[c].H, false, u.Boxes[c].Items) for c in b.Kids]
@@ -537,11 +541,11 @@ defn setPieces(s)
 end
 
 defn setWidth(s, size, font, track, fig, plain)
-  (** The width of s set with track after each letter and, when fig > 0, each figure fig wide. *)
-  if fig == 0
-    return plain(s, size, font) + track * value.Len(s)
-  end
-  list.Sum([(fig if p in figureDigits else plain(p, size, font)) + track * value.Len(p) for p in setPieces(s)])
+  (** The width of s set with track after each letter and, when fig > 0, each figure fig wide: whole pixels, as a
+      measure gives them, rounded up. *)
+  w = if fig == 0 plain(s, size, font) + track * value.Len(s)
+    else list.Sum([(fig if p in figureDigits else plain(p, size, font)) + track * value.Len(p) for p in setPieces(s)]) end
+  math.Div(math.Ceil(w - 0.001), 1)
 end
 
 defn setWords(x, y, s, size, color, font, set, u)
@@ -706,10 +710,11 @@ defn keyName(k)
   text.Join(" ", list.Append(last, parts))
 end
 
-defn keycap(x, y, k, t, u, on = missing)
+defn keycap(x, y, k, t, u, on = missing, plain = false)
   (** A key drawn as a key of the keyboard: its name in small letters on a tile 18 pixels high, at x, y, filled with
-      on (a color) or edged in the text's color when on is missing: {Items, W}. *)
-  s = keyName(k)
+      on (a color) or edged in the text's color when on is missing: {Items, W}. k is a key as a button names it ("C-k",
+      keyName), or with plain the words shown, as they are ("Échap", "Alt N"). *)
+  s = if plain k else keyName(k) end
   if paged(t)
     (* the page look: its name in the code face at 11, in a frame of one pixel, no fill (white at a fifth on a primary button) *)
     pw = widthOf(s, 11, "code", u) + 10
@@ -771,7 +776,8 @@ defn layKey(id, maxW, on, ui, off = false)
       label 15, 2 and 6 from its sides; without, its label 6 from each); a button of web.IconButton is a square
       of its icon. Its icon, its label and its key, as a key of the keyboard. In a page theme, on the bar of modules
       (onChrome), a ghost or icon button is in the bar's ink, raised and white under the mouse, and a secondary one
-      raised and white. on, a toggle pressed, is filled with Soft, unedged, its icon and label in Link, whatever its
+      raised and white; on a box of ChromeRaised there (the module shown), white; on a desk, an icon button there is
+      40 square, its icon 20, radius 10. on, a toggle pressed, is filled with Soft, unedged, its icon and label in Link, whatever its
       style: the chosen chip of a page theme, the band of a selection in web.Dark and web.Light; on a desk's page
       theme, SoftHover under the mouse and held down, elsewhere shaded (pressedShade). ink, a color or a role (as
       "Ink"), is the ink of a quiet button's icon at rest, Icon by default (the icons of a conversation's head). A ghost or icon button alone in a box with a border and no padding (the pill
@@ -797,26 +803,41 @@ defn layKey(id, maxW, on, ui, off = false)
   edged = if quiet framedAlone(id, u) else missing end
   (* in a page theme, a quiet button alone in a framed box of a height of its own (the pill of a reaction, 30 high on a
      phone) takes it *)
-  h = if paged(t) and value.IsSome(edged) and value.IsNumber(dict.Get("Height", edged)) edged.Height else t.Field end
+  (* on the bar of modules of a desk's page theme (Chrome, or ChromeRaised, the module shown), an icon button is 40
+     square, its icon 20, radius 10, as the board's *)
+  bar = if paged(t) and (style == "ghost" or style == "secondary") chromeOf(id, u) else missing end
+  railed = bare and not phone and value.IsSome(bar)
+  (* a field that opens something on a desk's page theme, as the board's « Aller à… »: 2 higher than a field, its
+     icon 11 from its left and 8 from its label, 13.5 *)
+  deskField = paged(t) and not phone and style == "field"
+  h = if railed 40 else if deskField t.Field + 2 else if paged(t) and value.IsSome(edged) and value.IsNumber(dict.Get("Height", edged)) edged.Height else t.Field end
   pill = phone and value.IsSome(edged) and not bare
-  ic = if not phone 16 else if bare or linky 22 else if style == "field" 20 else if style == "primary" 18 else 16 end
+  (* the same on a desk (a reaction, 24 high, as the board's .rx): 12.5, 9 from the frame's edge, one's own (on
+     Soft) semibold in Link, the others in Ink *)
+  deskPill = paged(t) and not phone and value.IsSome(edged) and not bare and value.IsNumber(dict.Get("Height", edged))
+  mine = value.IsSome(edged) and dict.Get("Fill", edged) == "Soft"
+  ic = if railed 20 else if not phone 16 else if bare or linky 22 else if style == "field" 20 else if style == "primary" 18 else 16 end
   hover = u.Hover == id and not off
   down = u.Pressed == id and not off
-  pad = if pill 11 else if phone and (style == "primary" or style == "field") 14 + (2 if style == "primary" else 0) else 10 if t.Field >= 28 else 8 end
+  pad = if pill 11 else if deskPill 9 else if deskField 11 else if phone and (style == "primary" or style == "field") 14 + (2 if style == "primary" else 0) else 10 if t.Field >= 28 else 8 end
   page = paged(t)
-  r = if phone and style == "primary" and not bare math.Div(h, 2) else if phone 12 else shape("RControl", t, 4) end
-  face = if pill or phone and (style == "primary" or linky) "title" else if page and style == "primary" or linky "strong" else "body" end
-  size = if pill t.Size - 0.5 else if phone and (style == "primary" or linky and value.IsSome(icon)) t.Size + 1 else if phone and style == "field" 16 else t.Size end
+  r = if railed 10 else if phone and style == "primary" and not bare math.Div(h, 2) else if phone 12 else shape("RControl", t, 4) end
+  face = if pill or phone and (style == "primary" or linky) "title" else if deskPill ("strong" if mine else "body") else if page and style == "primary" or linky "strong" else "body" end
+  size = if pill t.Size - 0.5 else if deskPill 12.5 else if deskField or paged(t) and not phone and style == "primary" and not bare t.Size - 0.5 else if phone and (style == "primary" or linky and value.IsSome(icon)) t.Size + 1 else if phone and style == "field" 16 else t.Size end
   capped = value.IsSome(n.Key) and not bare and style != "ghost" and not linky and not (page and u.Width < phoneWidth)
   kc = if capped keycap(0, 0, n.Key, t, u, on = if style == "primary" missing else if style == "field" k.Dropdown else k.Header end) else missing end
-  ig = if label == "" or bare or phone and linky 0 else if phone and style != "secondary" (10 if style == "field" else 8) else 6 end
+  (* a primary button of a desk's page theme, as the board's « Envoyer »: its label 0.5 smaller, its icon 8 from it,
+     12 from its right *)
+  main = paged(t) and not phone and style == "primary" and not bare
+  ig = if label == "" or bare or phone and linky 0 else if phone and style != "secondary" (10 if style == "field" else 8) else if main or deskField 8 else 6 end
   iw = if value.IsMissing(icon) 0 else ic + ig end
   lw = if bare 0 else widthOf(label, size, face, u) end
   kw = if value.IsSome(kc) kc.W + 8 else 0 end
   (* a link's way back on a phone: its chevron 2 from its left, its count 6 from its right, a target 44 wide at least;
      a link of words alone (« Voir ») 6 from each side *)
   padL = if phone and linky (2 if value.IsSome(icon) else 6) else pad end
-  w = if bare h else if style == "field" maxW else if phone and linky list.Max(44, padL + iw + lw + 6) else pad + iw + lw + kw + pad end
+  padR = if main and value.IsSome(icon) 12 else pad end
+  w = if bare h else if style == "field" maxW else if phone and linky list.Max(44, padL + iw + lw + 6) else pad + iw + lw + kw + padR end
   back = if style == "primary" (k.PrimaryPress if down else k.PrimaryHover if hover else k.Primary)
     else if quiet (k.GhostPress if down else k.GhostHover if hover else missing)
     else if style == "field" (role("Well", t) if phone else k.Input)
@@ -824,13 +845,19 @@ defn layKey(id, maxW, on, ui, off = false)
     else if page (k.GhostPress if down else k.GhostHover if hover else missing)
     else (k.Header if down else k.Hover if hover else k.Dropdown) end
   ink = if style == "primary" (role("OnAccent", t) if phone else k.SelectInk) else if style == "field" k.FgMuted else if style == "danger" k.Err
-    else if linky role("Link", t) else if pill (role("SoftInk", t) if dict.Get("Fill", edged) == "Soft" else t.Ink) else if quiet (k.FgStrong if hover else k.Icon)
+    else if linky role("Link", t) else if pill (role("SoftInk", t) if mine else t.Ink) else if deskPill (role("Link", t) if mine else t.Ink) else if quiet (k.FgStrong if hover else k.Icon)
     else k.FgStrong end
-  chromed = page and (style == "ghost" or style == "secondary") and onChrome(id, u)
+  chromed = bar == "Chrome"
   if chromed
     raised = hover or down or (style == "secondary" and not bare)
     back = t.ChromeRaised if raised else missing
     ink = 0xffffff if raised else t.ChromeInk
+  end
+  if bar == "ChromeRaised"
+    (* the module shown, on its raised box: white, its box its fill *)
+    chromed = true
+    back = missing
+    ink = 0xffffff
   end
   (* a toggle pressed on a desk's page theme: deeper under the mouse and held down (SoftHover); elsewhere shaded *)
   deep = on and page and not phone
@@ -994,39 +1021,47 @@ defn layInput(id, maxW, ui)
   u = got.Ui
   t = u.Theme
   w = list.Min(maxW, 300 if value.IsMissing(n.Width) else n.Width)
-  h = t.Field
+  (* the head of a palette (a SearchBox inline) in a page theme on a desk, as its board: 52 high and a hairline under
+     it, no frame, its icon 18 at 16 from its left, its text 16, 10 after the icon, the key Esc 14 from its right *)
+  headed = dict.GetOr("Head", false, n) and paged(t) and not dict.GetOr("Phone", false, t)
+  h = if headed 53 else t.Field end
+  size = if headed 16 else t.Size end
   s = got.Value.Text
-  lh = lineOf(t.Size, u)
-  ty = math.Div(h - lh, 2)
+  lh = lineOf(size, u)
+  ty = math.Div(h - (1 if headed else 0) - lh, 2)
   font = fieldFont(t)
   icon = dict.Get("Icon", n)
   hint = dict.Get("Hint", n)
   (* on a desk's page theme, its text 2 pixels further in, as a browser's <input> holds it *)
   inset = if paged(t) and not dict.GetOr("Phone", false, t) 2 else 0 end
-  left = (if value.IsSome(icon) 28 else 6 end) + inset
-  kc = if value.IsSome(hint) and value.IsSome(dict.Get("Tokens", t)) and u.Focus != id keycap(0, 0, hint, t, u, on = t.Tokens.Dropdown) else missing end
+  left = (if headed 44 else if value.IsSome(icon) 28 else 6 end) + inset
+  key = if headed said(dict.Get("Say", u), "Esc") else hint end
+  kc = if value.IsSome(key) and value.IsSome(dict.Get("Tokens", t)) and (headed or u.Focus != id) keycap(0, 0, key, t, u, on = t.Tokens.Dropdown, plain = headed) else missing end
   unit = dict.Get("Unit", n)
   uw = if value.IsText(unit) widthOf(unit, t.Size, "body", u) else 0 end
-  right = if value.IsSome(kc) kc.W + 10 else if uw > 0 uw + 14 else 6 end
+  right = if headed kc.W + 24 else if value.IsSome(kc) kc.W + 10 else if uw > 0 uw + 14 else 6 end
   inside = []
   shift = 0
   if u.Focus == id
-    cx = widthOf(head(s, u.Caret), t.Size, font, u)
+    cx = widthOf(head(s, u.Caret), size, font, u)
     shift = list.Max(0, cx - (w - left - right - 4))
     inside = [rect(cx - shift, ty, 1, lh, role("Strong", t) if value.IsSome(dict.Get("Tokens", t)) else t.Ink)]
   end
   ink = role("Strong", t) if value.IsSome(dict.Get("Tokens", t)) and u.Focus == id else t.Ink
-  shownText = if s == "" and n.Placeholder == "" [] else if s == "" [words(0, ty, n.Placeholder, t.Size, t.Muted, font)] else [words(-shift, ty, s, t.Size, ink, font)] end
-  out = list.Append(group(left, 0, w - left - right, h, true, list.Concat(shownText, inside)), fieldEdge(id, got.Value.Bad, w, h, u))
+  shownText = if s == "" and n.Placeholder == "" [] else if s == "" [words(0, ty, n.Placeholder, size, t.Muted, font)] else [words(-shift, ty, s, size, ink, font)] end
+  edge = if headed [rect(0, h - 1, w, 1, role("Edge", t))] else fieldEdge(id, got.Value.Bad, w, h, u) end
+  out = list.Append(group(left, 0, w - left - right, h, true, list.Concat(shownText, inside)), edge)
   if value.IsSome(icon)
-    out = list.Append(iconItem(8, math.Div(h - 16, 2), icon, 16, t.Muted), out)
+    out = list.Append(if headed iconItem(16, math.Div(h - 1 - 18, 2), icon, 18, t.Muted) else iconItem(8, math.Div(h - 16, 2), icon, 16, t.Muted) end, out)
   end
-  if value.IsSome(kc)
+  if headed
+    out = list.Concat(out, [moved1(one, w - kc.W - 14, math.Div(h - 1 - 18, 2)) for one in kc.Items])
+  else if value.IsSome(kc)
     out = list.Concat(out, [moved1(one, w - kc.W - 6, math.Div(h - (18 if t.Field >= 26 else 16), 2)) for one in kc.Items])
   else if uw > 0
     out = list.Append(words(w - uw - 8, ty, unit, t.Size, t.Muted, "body"), out)
   end
-  cached(id, w, h, out, {Text: s, Shift: shift, Left: left}, u)
+  cached(id, w, h, out, {Text: s, Shift: shift, Left: left, Size: size}, u)
 end
 
 defn optionsOf(n)

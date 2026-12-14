@@ -135,7 +135,7 @@ end
 
 (* ---- Dialogs *)
 
-defn Dialog(open, title, body, actions = [], close = true, width = 480, alert = false, top = false)
+defn Dialog(open, title, body, actions = [], close = true, width = 480, alert = false, top = false, bare = false)
   (** A dialog over the page, while the signal open is true: its title, body (a widget), and actions (buttons, at its
       foot, at the right); the page under it is dimmed and takes neither the mouse nor the keys. The focus goes to the
       first widget of body, else of actions, and comes back where it was when it closes. With close, a button at the
@@ -147,14 +147,24 @@ defn Dialog(open, title, body, actions = [], close = true, width = 480, alert = 
       It stands a little above the middle of the window, and moves up as its body grows. top = true stands it near the
       top instead, its top at 12 % of the window's height (48 pixels at least), where it stays as its body grows, as a
       palette whose hits come under its field: the field doesn't move under the eyes. It moves up only when it
-      wouldn't fit under that; on a phone (under 760 pixels) it stands as without top.
+      wouldn't fit under that; on a phone (under 760 pixels) it stands as without top. In a page theme its top is at
+      96 pixels instead, the board's.
+
+      bare = true, on a window wider than a phone's, draws its body alone, from edge to edge inside its frame: no
+      title (title still names it for a screen reader), no button to close (Escape and a press outside close it), no
+      room around it, its corners rounded at 14 in a page theme; a palette, whose field is its head. On a phone it
+      keeps its title and its button to close, where no Escape key is at hand.
 
         Dialog(Signal(false), "Rename", Text("...")).Is --> "dialog"
-        Dialog(Signal(false), "Go to", Text("..."), top = true).Top --> true *)
+        Dialog(Signal(false), "Go to", Text("..."), top = true).Top --> true
+        Dialog(Signal(false), "Go to", Text("..."), bare = true).Bare --> true *)
   out = {Kind: "view", Is: "dialog", Open: open, Title: title, Body: body, Actions: actions, Close: close and not alert, Width: width, Alert: alert,
     Pack: "plus", Kit: plus, Fns: dialogFns}
   if top
     out.Top = true
+  end
+  if bare
+    out.Bare = true
   end
   out
 end
@@ -183,7 +193,7 @@ defn layDialog(id, maxW, ui)
   u = got.Ui
   off = list.Max(0, list.Min(got.Value, ph - h))
   u = place(panel, 0, -off, u)
-  r = shape("RMenu", t, dict.GetOr("Radius", 4, t) + 2)
+  r = if paged(t) and dict.GetOr("Bare", false, n) 14 else shape("RMenu", t, dict.GetOr("Radius", 4, t) + 2) end
   out = [{Kind: "rect", X: 2, Y: 6, W: w, H: h, Color: 0x000000, Radius: r, Alpha: liftShade(70, t)}, rect(0, 0, w, h, role(if paged(t) "Raised" else "Panel" end, t), r),
     group(0, 0, w, h, true, kidGroups(u.Boxes[id], u)), frame(0, 0, w, h, liftEdge(t), r)]
   over = 1
@@ -215,22 +225,25 @@ end
 
 defn openDialog(a, ui)
   (** The layer of the dialog whose place is a: its title and its button to close, its body, its actions; the focus
-      in it. *)
+      in it. A bare one (Dialog's bare, wider than a phone) its body alone, inside its frame of one pixel, then its
+      actions. *)
   n = ui.Boxes[a].Node
   say = dict.Get("Say", ui)
   shut = () -> Set(n.Open, false)
+  bare = dict.GetOr("Bare", false, n) and ui.Width >= phoneWidth
   head = if n.Close Row([Grow(Title(n.Title, level = 2)), IconButton("x", said(say, "Close"), shut)]) else Title(n.Title, level = 2) end
-  parts = [head, n.Body]
+  parts = if bare [n.Body] else [head, n.Body] end
   if not value.IsEmpty(n.Actions)
     parts = list.Append(Row(list.Prepend(Grow(Text("")), n.Actions)), parts)
   end
-  panel = Stack(parts, gap = 16, pad = 20)
+  panel = if bare Stack(parts, gap = 0, pad = 1) else Stack(parts, gap = 16, pad = 20) end
   u = layer("d$a", "dialog", a, {Kind: "layer", Is: "dialog", Title: n.Title, Alert: n.Alert, Close: n.Close, Open: n.Open, Width: n.Width, Off: Signal(0),
-    Top: dict.GetOr("Top", false, n), Kids: [panel], Pack: "plus", Kit: plus, Fns: dialogFns}, true, ui)
+    Top: dict.GetOr("Top", false, n), Bare: bare, Kids: [panel], Pack: "plus", Kit: plus, Fns: dialogFns}, true, ui)
   l = layerOf("d$a", u)
   p = u.Boxes[l.Root].Kids[1]
   parts = u.Boxes[p].Kids
-  order = list.Concat(list.Concat(focusables(parts[2], u), if value.Len(parts) > 2 focusables(parts[3], u) else [] end), focusables(parts[1], u))
+  order = if bare list.Flatten([focusables(x, u) for x in parts])
+    else list.Concat(list.Concat(focusables(parts[2], u), if value.Len(parts) > 2 focusables(parts[3], u) else [] end), focusables(parts[1], u)) end
   focus(if value.IsEmpty(order) l.Root else order[1] end, u, ring = u.Ring)
 end
 
@@ -274,12 +287,14 @@ end
 
 defn placeDialog(l, ui)
   (** A dialog in the middle of the window, a little above it; with top (web.Dialog's), on a window wider than a
-      phone's, its top at 12 % of the window's height, 48 at least, unless it wouldn't fit under that. *)
+      phone's, its top at 12 % of the window's height, 48 at least, 96 in a page theme (the board's), unless it
+      wouldn't fit under that. *)
   b = ui.Boxes[l.Root]
   x = math.Div(ui.Width - b.W, 2)
   y = list.Max(16, math.Div((seenHeight(ui) - b.H) * 2, 5))
   if dict.GetOr("Top", false, b.Node) and ui.Width >= phoneWidth
-    y = list.Max(16, list.Min(list.Max(48, math.Div(ui.Height * 12, 100)), seenHeight(ui) - b.H - 16))
+    near = if paged(ui.Theme) 96 else list.Max(48, math.Div(ui.Height * 12, 100)) end
+    y = list.Max(16, list.Min(near, seenHeight(ui) - b.H - 16))
   end
   place(l.Root, x, y + ui.ScrollY, ui)
 end
