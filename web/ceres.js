@@ -1107,7 +1107,17 @@ function scrollers(container, base, send, wheel, bar) {
   const stale = () => { for (const s of all.values()) { s.pf = null; s.pt = null; for (const t of s.tiles.values()) t.sig = -1 } }
   // The box of the scroller whose node is sid ('s' and its id) that holds what the page mirrors of it, or null.
   const holder = sid => { const s = all.get(Number(String(sid).slice(1))); return s ? s.inner : null }
-  return { frame, scroller, place13, done, at, sync, onBar, stale, holder }
+  // Is the point x, y of the window where each scroller that holds the element el shows it: inside the scroller's own
+  // box, its window on what it holds, not inside what it holds, which is as high as all of it and moves as it scrolls?
+  function shows(el, x, y) {
+    for (const s of all.values()) {
+      if (!s.el.contains(el)) continue
+      const r = s.el.getBoundingClientRect()
+      if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return false
+    }
+    return true
+  }
+  return { frame, scroller, place13, done, at, sync, onBar, stale, holder, shows }
 }
 
 // The glue of the page: one canvas, its painter, its hidden DOM, and the channel of the page's events.
@@ -1226,16 +1236,27 @@ export function Start(events, form, net) {
   box.addEventListener('mousedown', ev => { const s = scrolls.at(ev.target); if (!s || !scrolls.onBar(s, ev)) ev.preventDefault() })
   // A link (or a row of an outliner that is one) pressed with Ctrl, Cmd or the middle button opens in a new tab, as a
   // link of a web page does; the page doesn't see that press. The links are those of the layer and of the scrollers
-  // (the page's, whose nodes live in it), where the scroller shows them. The link of a row that goes to a route
-  // (web.Row's to) stands over the whole row: of the links and the controls under the press, the smallest is the one
-  // pressed, so that a button inside the row is pressed as itself.
-  const CONTROLS = 'a[href], button, input, [role=combobox], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=slider], [role=option], [role=treeitem]'
+  // (the page's, whose nodes live in it), where the scroller shows them: a link scrolled out of its scroller's box,
+  // under a header or the band of keys, isn't pressed there. What is over the page holds the press: in a dialog, a
+  // menu or a list that the press is in, the topmost (the last of the hidden DOM), only what is inside it is pressed,
+  // and a modal dialog leaves nothing of the page under it to press. The link of a row that goes to a route (web.Row's
+  // to) stands over the whole row: of the links and the controls under the press, the smallest is the one pressed, so
+  // that a button inside the row is pressed as itself.
+  const CONTROLS = 'a[href], button, input, textarea, [role=button], [role=combobox], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=slider], [role=option], ' +
+    '[role=treeitem], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio]'
+  const OVER = '[role=dialog], [role=alertdialog], [role=menu], [role=listbox]'
   const inside = (ev, r) => ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom
+  const showsAt = (ev, el) => inside(ev, el.getBoundingClientRect()) && scrolls.shows(el, ev.clientX, ev.clientY)
   const linkAt = ev => {
+    let over = null
+    for (const el of box.querySelectorAll(OVER)) if (showsAt(ev, el)) over = el
+    const modal = [...box.querySelectorAll('[aria-modal=true]')].pop()
+    // a modal dialog: a press outside it and outside what came over it (a menu of its own) presses nothing
+    if (modal && !(over && (modal.contains(over) || modal.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING))) return null
     let best = null, least = Infinity
-    for (const el of box.querySelectorAll(CONTROLS)) {
-      const r = el.getBoundingClientRect(), s = el.closest('[id^="ceres-scroller-"]')
-      if (inside(ev, r) && r.width * r.height < least && (!s || inside(ev, s.parentNode.getBoundingClientRect()))) {
+    for (const el of (over || box).querySelectorAll(CONTROLS)) {
+      const r = el.getBoundingClientRect()
+      if (inside(ev, r) && r.width * r.height < least && scrolls.shows(el, ev.clientX, ev.clientY)) {
         best = el
         least = r.width * r.height
       }
