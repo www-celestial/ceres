@@ -6,6 +6,7 @@ use src/web
 use src/headless
 use std/dict
 use std/fiber
+use std/io
 use std/list
 use std/math
 use std/sys
@@ -322,6 +323,33 @@ defn isButtonsOnChromeInk()
     text.Contains(" #1c2024 r8", lineWith("rect 12,12 32x32 ", over)), text.Contains("\"star\" 16 #ffffff", over),
     value.Len([l for l in linesOf("rect 12,12 ", bar) if text.EndsWith(" #1c2024 r8", l)]) == 1, text.Contains(" #ffffff", lineWith("\"Join\"", bar)), value.IsEmpty(linesOf("frame ", bar)),
     text.Contains(" #aab2b9", lineWith("\"Later\"", bar))])
+end
+
+defn isQuietButtonFilledInsideItsFrame()
+  (* a ghost button alone in a framed pill, a reaction: under the mouse its fill lies inside the pill's frame, a pixel
+     in, in its shape, after it, so that the frame stays seen; an icon button the same, in a frame of radius 8; a ghost
+     button in a box without a frame, or with a padding, as before *)
+  pill = web.Row([web.Stack([web.Button("+2", () -> missing, style = "ghost")], border = "Line", radius = 999),
+    web.Stack([web.IconButton("smile-plus", "React", () -> missing)], border = "Line", radius = 8)], gap = 10)
+  p = alone(pill, web.PageDark)
+  rest = headless.Draw(p)
+  edge = lineWith("frame 12,12 ", rest)
+  size = text.Split(" ", edge)[3]
+  w = math.Div(text.Number(text.Split("x", size)[1]), 1)
+  h = math.Div(text.Number(text.Split("x", size)[2]), 1)
+  over = headless.Draw(headless.Move(20, 20, p))
+  icon = headless.Draw(headless.Move(w + 22 + 10, 20, p))
+  ghost = () -> web.Button("+2", () -> missing, style = "ghost")
+  plain = headless.Draw(headless.Move(20, 20, alone(web.Row([web.Stack([ghost()])]), web.PageDark)))
+  padded = headless.Draw(headless.Move(24, 24, alone(web.Row([web.Stack([ghost()], border = "Line", radius = 999, pad = 4)]), web.PageDark)))
+  ok = list.All([text.EndsWith(" #30363c r999", edge), value.IsEmpty(linesOf(" #1c2024 ", rest)),
+    lineWith(" #1c2024 ", over) == "rect 13,13 $(w - 2)x$(h - 2) #1c2024 r998", at("frame 12,12 ", over) < at(" #1c2024 ", over),
+    lineWith(" #1c2024 ", icon) == "rect $(w + 23),13 30x30 #1c2024 r7", text.EndsWith(" #30363c r8", lineWith("frame $(w + 22),12 32x32 ", icon)),
+    lineWith(" #1c2024 ", plain) == "rect 12,12 $(w)x$h #1c2024 r8", lineWith(" #1c2024 ", padded) == "rect 16,16 $(w)x$h #1c2024 r8"])
+  if not ok
+    io.Print(text.Join("\n", [over, icon, plain, padded]))
+  end
+  ok
 end
 
 framed(v) = web.Stack([web.TextArea(v, label = "Message", rows = 1)], border = "Line", radius = 12)   (* A text area in a box that frames it. *)

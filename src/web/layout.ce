@@ -574,6 +574,24 @@ defn keycap(x, y, k, t, u, on = missing)
   {Items: list.Append(words(x + 5, y + math.Div(h - lineOf(size, u), 2), s, size, ink), back), W: w}
 end
 
+defn framedAlone(id, u)
+  (** The node of the box with a border that holds the box id alone, with no padding (through a live part), or
+      missing: a ghost or icon button there (the pill of a reaction) fills only the inside of its frame, in its shape,
+      so that the frame stays seen under the mouse. *)
+  kid = id
+  p = u.Boxes[id].Parent
+  while p != 0 and p in u.Boxes and u.Boxes[p].Node.Kind == "live"
+    kid = p
+    p = u.Boxes[p].Parent
+  end
+  if p == 0 or not (p in u.Boxes)
+    return missing
+  end
+  b = u.Boxes[p]
+  n = b.Node
+  if value.IsSome(dict.Get("Border", n)) and value.Equal(b.Kids, [kid]) and dict.GetOr("Pad", 0, n) == 0 n else missing end
+end
+
 tok(name, t, fallback) = if value.IsDict(dict.Get("Tokens", t)) and value.IsSome(dict.Get(name, t.Tokens)) t.Tokens[name] else role(fallback, t) end   (* A token of the theme's look, or a role in a theme without. *)
 
 defn ringItems(w, h, t, r = 4)
@@ -591,7 +609,9 @@ defn layKey(id, maxW, on, ui)
       of its icon. Its icon, its label and its key, as a key of the keyboard. In a page theme, on the bar of modules
       (onChrome), a ghost or icon button is in the bar's ink, raised and white under the mouse, and a secondary one
       raised and white. on, a toggle pressed, is filled with Soft, unedged, its icon and label in Link, whatever its
-      style: the chosen chip of a page theme, the band of a selection in web.Dark and web.Light. *)
+      style: the chosen chip of a page theme, the band of a selection in web.Dark and web.Light. A ghost or icon button
+      alone in a box with a border and no padding (the pill of a reaction) fills the inside of that frame only, in its
+      shape. *)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
@@ -630,7 +650,10 @@ defn layKey(id, maxW, on, ui)
     back = t.Soft
     ink = role("Link", t)
   end
-  out = if value.IsMissing(back) [] else [rect(0, 0, w, h, back, r)] end
+  edged = if style == "ghost" or bare framedAlone(id, u) else missing end
+  out = if value.IsMissing(back) []
+    else if value.IsSome(edged) [rect(1, 1, w - 2, h - 2, back, list.Max(0, edged.Radius - 1))]
+    else [rect(0, 0, w, h, back, r)] end
   if style == "field" and not on
     out = list.Append(frame(0, 0, w, h, k.InputLineHover if hover else k.InputLine, r), out)
   else if page and style == "secondary" and not bare and not chromed and not on
