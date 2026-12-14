@@ -160,11 +160,14 @@
 - A target smaller than 32 by 32 on a desk of a page theme (a chip, a reaction's pill) takes a click within 32 by 32
   around its middle, as 44 by 44 on a phone, its drawing as it was; on a phone the emoji button and the other controls
   drawn as a button (a menu's button, a switch, a check box) take one within 44 too.
+- A `web.Tile` on a page desk is as the boards' tiles of details: 52 high, its icon 16 and its label 11.5 (56, 20 and
+  11 on a phone and in the other themes).
 - A key cap of the page look is as the board's `.kbd`: its name 5 from a frame of 1 at each side (12 wider than its
   name, were 10), the frame's foot 2 thick.
 - A move of colors whose box is laid out again at another size or shape is dropped (its pairs were the old items').
   The first hit of a palette's list on a desk is active as it is read, never written while the list is laid out, so
-  Down goes to the second.
+  Down goes to the second; the hit the mouse comes over is made active by the mouse's event (a box's hover may give
+  `Then`, run once as the mouse comes over that part), so that laying a search box's list out writes nothing.
 - `web.Title(size, lineHeight)`: a heading of its own size (16 for a conversation's head) and line height, in its
   level's face.
 - `web.TextArea(lineHeight)`: each line that many times its size high, its letters and its caret in its middle (22 for
