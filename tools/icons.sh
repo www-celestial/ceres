@@ -44,7 +44,11 @@ pyftsubset "$tmp/lucide.ttf" --unicodes-file="$tmp/unicodes" --output-file="$tmp
 # The sets of the other strokes: each icon's SVG at that stroke-width, its strokes made outlines (picosvg) and joined
 # into one outline (skia-pathops), then drawn from the SVG's grid of 24 (y down) into the square of Lucide.ttf (y up),
 # its curves made quadratic as TrueType's are, in place of the icon's glyph; its advance kept, its left side bearing
-# where its outline starts, as in Lucide.ttf.
+# where its outline starts, as in Lucide.ttf. In the desk's set (1.5), the icons that the page look's desk boards draw
+# at another size than Lucide's are sized to theirs: each axis of the box of the icon's lines (the middle of its
+# strokes, on the grid of 24) made the board's, before its strokes are made outlines, so they stay 1.5 thick; their
+# shapes stay Lucide's. smile-plus, which the boards draw at 14 in the 16 of a message's tool, takes the box whose ink
+# in 16 is that of the board's 14 (12 by 12).
 sed -n '/^iconCodes = \[/,/^\]/p' src/web/theme.ce > "$tmp/table"
 for short in 15 175; do
   stroke=$(echo "$short" | sed 's/^1/1./')
@@ -55,9 +59,27 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.pens.cu2quPen import Cu2QuPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.svgLib.path import parse_path
+from fontTools.pens.boundsPen import BoundsPen
 from picosvg.svg import SVG
+from picosvg.svg_transform import Affine2D
 import pathops
 base, icons, table, width, out = sys.argv[1:6]
+# the box x0 y0 x1 y1 of each icon's lines as the desk's boards draw it, where it isn't Lucide's own
+BOARD = {"bold": (7, 5, 17.5, 19), "code": (4, 8, 20, 16), "italic": (6, 5, 18, 19), "list": (4.5, 6, 20, 18),
+         "message-square": (3, 3, 21, 21), "moon": (4.64, 4, 20, 19.36), "search": (4, 4, 20, 20), "send": (4, 4, 20, 20),
+         "smile": (3, 3, 21, 21), "smile-plus": (3.75, 3.7, 20.25, 20.2), "strikethrough": (4, 5, 20, 19), "text-quote": (4, 6, 20, 18)
+         } if width == "1.5" else {}
+def sized(svg, box):
+    """The SVG svg with its lines moved and scaled, each axis apart, so that their box is box."""
+    paths = [s.as_path().absolute(inplace=False).arcs_to_cubics(inplace=False) for s in SVG.fromstring(svg).shapes()]
+    pen = BoundsPen(None)
+    for p in paths:
+        parse_path(p.d, pen)
+    x0, y0, x1, y1 = pen.bounds
+    sx, sy = (box[2] - box[0]) / (x1 - x0), (box[3] - box[1]) / (y1 - y0)
+    move = Affine2D(sx, 0, 0, sy, box[0] - x0 * sx, box[1] - y0 * sy)
+    head = re.search(r"<svg[^>]*>", svg).group(0)
+    return head + "".join(f'<path d="{p.apply_transform(move).d}"/>' for p in paths) + "</svg>"
 names = {}
 for line in open(table):
     for m in re.finditer(r'([a-z0-9-]+):([0-9a-f]{4})', line):
@@ -68,6 +90,8 @@ upem = font["head"].unitsPerEm
 step = upem / 24
 for code, name in sorted(names.items()):
     svg = re.sub(r'stroke-width="[0-9.]+"', f'stroke-width="{width}"', open(f"{icons}/{name}.svg").read())
+    if name in BOARD:
+        svg = sized(svg, BOARD[name])
     path = pathops.Path()
     for shape in SVG.fromstring(svg).topicosvg().shapes():
         p = pathops.Path()

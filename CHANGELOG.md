@@ -139,7 +139,11 @@
   SVGs at those strokes, their strokes made outlines, as `src/sdl/fonts/Lucide-15.ttf` and `Lucide-175.ttf` for SDL and
   `web/icons-15.js` (19.6 kB) and `web/icons-175.js` (18.7 kB) for the browser, beside `web/icons.js`; a back-end
   loads only the set its page's theme draws, the first time it draws one of its icons. In the bytes of a frame an icon
-  of those sets is the font 8 or 9 (`web.Encoded`, and `web.Encode(items, theme)` given a theme).
+  of those sets is the font 8 or 9 (`web.Encoded`, and `web.Encode(items, theme)` given a theme). In the desk's set
+  (1.5), the icons that the desk's boards draw at another size than Lucide's are sized to theirs, each axis of the box
+  of their lines made the board's, their strokes still 1.5 and their shapes Lucide's: `search` and `send` 12 by 12 in 16
+  (were 13 and 14), `bold` 8 by 10 (was 10 by 12), `italic`, `strikethrough`, `code`, `list`, `text-quote`, `smile`,
+  `smile-plus` (12 by 12, the board's 14 in a tool's 16), `message-square` and `moon` (`web/icons-15.js` 19.8 kB).
 - The tokens of the page look that its new boards changed, each by its name (`web.Tokens.Web`), from the page look's
   values before them:
   - light `Title` `#0e3a3a` (was `#15181c`), the bar of modules' petrol;
