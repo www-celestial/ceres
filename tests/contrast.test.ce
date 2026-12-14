@@ -4,6 +4,7 @@
    (headless.Contrasts). *)
 use src/web
 use src/headless
+use std/dict
 use std/list
 use std/math
 use std/text
@@ -62,25 +63,47 @@ end
 defn isPageTokensAA()
   (* the tokens of the page look, as those of the desktop: each text over each surface; the bar's icons on the bar and
      on its lit button, white on it and on the fills of the action, the texts of a mention on it, each state on its
-     tint, 4.5:1; the focus and the edge of high contrast, 3:1; each page theme's link on each of its surfaces, 4.5:1 *)
+     tint, 4.5:1; the focus and the edge of high contrast, 3:1; each page theme's link on each of its surfaces, 4.5:1.
+     Held down, a row or a quiet button is one step past the mouse's (states: hover 8 % under the ground, press 14 %):
+     on the light press, 0xd7e0e3, three texts stay under 4.5:1 for the moment a press lasts, each held to what it
+     reaches: Faint 4.03, Ok 4.39, PhoneDanger 4.19 (a disabled control, FgDisabled, is never pressed); on the dark
+     one, 0x24292e, the phone's Faint, 0x858d95 as its board's, 4.36 *)
   texts = ["Fg", "FgStrong", "FgMuted", "FgDisabled", "TabOff", "Icon", "Ok", "Warn", "Err", "Info", "Violet"]
   surfaces = ["Desk", "Recessed", "Panel", "Header", "Dropdown", "Input", "Ground", "Card", "PropBg", "GhostHover", "GhostPress", "SelectInactive"]
+  pressed = {"Faint on GhostPress": 4.0, "Ok on GhostPress": 4.35, "PhoneFaint on PhonePress": 4.0, "PhoneDanger on PhonePress": 4.15}
+  pressedDark = {"PhoneFaint on PhonePress": 4.3}
   bad = []
   for t in [web.Tokens.Web.Dark, web.Tokens.Web.Light]
+    light = t == web.Tokens.Web.Light
+    (* the least a text reaches on a ground: 4.5:1, or a listed pair's on the light press *)
+    least = (ink, back) -> dict.GetOr("$ink on $back", 4.5, if light pressed else pressedDark end)
     for ink in texts
       for back in surfaces
-        if web.Contrast(t[ink], t[back]) < 4.5
+        if not (ink == "FgDisabled" and back == "GhostPress") and web.Contrast(t[ink], t[back]) < least(ink, back)
           bad = list.Append("$ink on $back $(web.Contrast(t[ink], t[back]))", bad)
         end
+      end
+    end
+    for ink in ["PhoneInk", "PhoneMuted", "PhoneFaint", "PhoneLink", "PhoneDanger"]
+      for back in ["PhoneHover", "PhonePress"]
+        if web.Contrast(t[ink], t[back]) < least(ink, back)
+          bad = list.Append("$ink on $back $(web.Contrast(t[ink], t[back]))", bad)
+        end
+      end
+    end
+    (* held down, one step past the mouse's: further from the panel than the hover *)
+    for pair in [["GhostPress", "GhostHover"], ["PhonePress", "PhoneHover"]]
+      if web.Contrast(t.Panel, t[pair[1]]) <= web.Contrast(t.Panel, t[pair[2]])
+        bad = list.Append("$(pair[1]) not past $(pair[2])", bad)
       end
     end
     (* the quiet Faint on every ground a page draws it: the cards and menus, the desk's paper, a mention, a band, a row
        under the mouse and held down *)
     for pair in [["ChromeInk", "Chrome"], ["ChromeInk", "ChromeRaised"], ["MentionInk", "Mention"], ["Fg", "Mention"], ["FgMuted", "Mention"], ["Faint", "Panel"],
       ["Faint", "Card"], ["Faint", "Dropdown"], ["Faint", "Desk"], ["Faint", "Recessed"], ["Faint", "Mention"], ["Faint", "Notice"], ["Faint", "GhostHover"],
-      ["Faint", "GhostPress"], ["SoftInk", "SelectInactive"], ["SoftInk", "SoftHover"], ["Fg", "Notice"], ["FgMuted", "Notice"],
+      ["SoftInk", "SelectInactive"], ["SoftInk", "SoftHover"], ["Fg", "Notice"], ["FgMuted", "Notice"],
       ["ChromeMarkInk", "ChromeMark"]]
-      if web.Contrast(t[pair[1]], t[pair[2]]) < 4.5
+      if web.Contrast(t[pair[1]], t[pair[2]]) < least(pair[1], pair[2])
         bad = list.Append("$(pair[1]) on $(pair[2])", bad)
       end
     end

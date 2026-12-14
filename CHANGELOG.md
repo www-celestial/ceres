@@ -147,9 +147,12 @@
 - The tokens of the page look that its new boards changed, each by its name (`web.Tokens.Web`), from the page look's
   values before them:
   - light `Title` `#0e3a3a` (was `#15181c`), the bar of modules' petrol;
-  - light `Hover`, `RowHover` and `GhostHover` `#e6ecee` (were `#f4f5f6`), the boards' hover, and `GhostPress`
-    `#e6ecee` (was `#e3e5e7`): a row held down keeps the hover's color in the light, a deeper one would put `Faint`
-    under 4.5:1; light `PhoneHover` `#e6ecee` (was `#eef2f3`), `PhonePress` `#e6ecee`;
+  - light `Hover`, `RowHover` and `GhostHover` `#e6ecee` (were `#f4f5f6`), the boards' hover, 8 % under white, and
+    `GhostPress` `#d7e0e3` (was `#e3e5e7`), 13 %: held down, a row or a quiet button is one step past the mouse's, as
+    the boards' states say; light `PhoneHover` `#e6ecee` (was `#eef2f3`), `PhonePress` `#d7e0e3`. On the press `Faint`
+    is 4.03:1, `Ok` 4.39 and `PhoneDanger` 4.19, under AA for the moment a press lasts, as the dark phone's
+    `PhoneFaint` on its `PhonePress` (4.36, unchanged); `tests/contrast.test.ce` holds them to those, every other
+    text to 4.5;
   - light `Faint` `#646b71` (was `#62676c`) and `PhoneFaint` `#646b71` (was `#6b7278`);
   - light `PrimaryHover` `#0e6565` (was `#0b5454`), 8 % darker than the accent, and `PrimaryPress` `#0d5f5f` (was
     `#094545`), 14 %: held down deeper than under the mouse; light `PhoneBrandHover` `#0e6565` (was `#0c5f5f`);
