@@ -1,9 +1,10 @@
-(* What a list on a phone and a palette need: a width that holds on a desk only, and a dialog that stands near the top
-   of the window. On the headless back-end a character is half its size wide, a line one size and a half high, and a
+(* What a list on a phone and a palette need: a bar of tabs at the foot of the window, a width that holds on a desk
+   only, and a dialog that stands near the top of the window. On the headless back-end a character is half its size wide, a line one size and a half high, and a
    page has a margin of 12 (none in a web.Fill). *)
 use src/headless
 use src/web
 use std/dict
+use std/json
 use std/list
 use std/math
 use std/text
@@ -17,10 +18,89 @@ defn nodes(role, n)
   list.Concat(own, list.FlatMap(c -> nodes(role, c), n.Kids))
 end
 
+defn lineWith(words, s)
+  (** The first line of the text s that holds words, or "". *)
+  got = [l for l in text.Split("\n", s) if text.Contains(words, l)]
+  if value.IsEmpty(got) "" else got[1] end
+end
+
+defn placeWith(words, s)
+  (** The place of the first line of s that holds words among its lines, or 0. *)
+  ls = text.Split("\n", s)
+  got = [i for i in 1..value.Len(ls) if text.Contains(words, ls[i])]
+  if value.IsEmpty(got) 0 else got[1] end
+end
+
 defn one(role, p)
   (** The first node of this role in the page p, or missing. *)
   got = nodes(role, web.Semantics(p))
   if value.IsEmpty(got) missing else got[1] end
+end
+
+(* ---- The hidden DOM's mirror: the tree kept from the patches (web.Patch) is web.Semantics's, as in patch.test.ce *)
+
+defn dropped(id, m)
+  (** The kept tree without the node id and those under it. *)
+  out = m
+  for c in dict.GetOr(id, [], out.Kids)
+    out = dropped(c, out)
+  end
+  out.Nodes = dict.Drop(id, out.Nodes)
+  out.Kids = dict.Drop(id, out.Kids)
+  out
+end
+
+defn applied(patch, m)
+  (** The kept tree m, {Nodes: id -> node, Kids: id -> ids}, changed as a patch says. *)
+  if patch == ""
+    return m
+  end
+  p = json.Parse(patch).Value
+  out = m
+  for e in p[1]
+    out.Nodes[e[1]] = e
+  end
+  for k in p[2]
+    old = dict.GetOr(k[1], [], out.Kids)
+    out.Kids[k[1]] = k[2]
+    for c in old
+      if value.IsMissing(list.IndexOf(c, k[2]))
+        out = dropped(c, out)
+      end
+    end
+  end
+  out
+end
+
+defn treeOf(id, ax, ay, m)
+  (** The tree of the kept node id, as web.Semantics gives it, its places in the window again. *)
+  e = m.Nodes[id]
+  w = e[7] > 0
+  x = e[5] + ax if w else e[5]
+  y = e[6] + ay if w else e[6]
+  n = {Id: e[1], Role: e[2], Name: e[3], Value: e[4], X: x, Y: y, W: e[7], H: e[8], Focused: e[9],
+    Kids: [treeOf(c, x if w else ax, y if w else ay, m) for c in dict.GetOr(id, [], m.Kids)]}
+  if value.IsSome(e[10])
+    for k in dict.Keys(e[10])
+      n[k] = e[10][k]
+    end
+  end
+  n
+end
+
+defn mirrored(steps, p)
+  (** Does the tree kept from the patches of the page p equal web.Semantics after it opened and after each of steps,
+      functions of the page that give it changed? *)
+  m = {Nodes: dict.Dict(), Kids: dict.Dict()}
+  ok = true
+  u = p
+  for step in list.Prepend(q -> q, steps)
+    got = web.Patch(step(u))
+    m = applied(got.Text, m)
+    ok = ok and value.Equal(treeOf(0, 0, 0, m), web.Semantics(got.Ui))
+    u = web.Painted(got.Ui)
+  end
+  ok
 end
 
 (* ---- web.Dialog(top = true) *)
@@ -103,4 +183,97 @@ defn isPhoneFillFollowsTheWindow()
   phone = widthOf300(p)
   p = web.Update(web.Handle({Kind: "resize", Width: 1280, Height: 600}, p))
   list.All([desk == 300, phone == 640, widthOf300(p) == 300])
+end
+
+(* ---- web.TabBar: the ways between the pages of an app on a phone *)
+
+tabItems = [web.Item("Discussions", icon = "message-square", to = "/"), web.Item("Starred", icon = "star", to = "/starred"),
+  web.Item("Activity", icon = "bell", to = "/activity", count = 3)]
+
+defn tabPage(path, theme = web.PageDark, width = 390)
+  (** A page of an app at path whose routes each show their path over the tab bar of tabItems, in a window width pixels
+      wide and 760 high. *)
+  page = p -> web.Fill(web.Stack([web.Grow(web.Text(p.Path)), web.TabBar(tabItems, label = "Main")], gap = 0))
+  routes = [web.Route(r, page) for r in ["/", "/starred", "/starred/:id", "/activity"]]
+  headless.Open(web.App(routes, theme = theme), width = width, height = 760, path = path)
+end
+
+linkNamed(name, p) = list.FindFirst(n -> n.Name == name, nodes("link", web.Semantics(p)))   (* The link of this name in the page p. *)
+
+defn isTabBarANavigationOfLinks()
+  (* the bar is one navigation named by its label, of a link for each item, the one of the route shown current *)
+  p = tabPage("/starred")
+  navs = nodes("navigation", web.Semantics(p))
+  links = if value.Len(navs) == 1 [n for n in navs[1].Kids if n.Role == "link"] else [] end
+  list.All([value.Len(navs) == 1, navs[1].Name == "Main", value.Equal([n.Name for n in links], ["Discussions", "Starred", "Activity"]),
+    value.Equal([n.Href for n in links], ["/", "/starred", "/activity"]), dict.Get("Current", links[2]) == "page", value.IsMissing(dict.Get("Current", links[1])),
+    value.IsMissing(dict.Get("Current", links[3])), links[3].Value == "3"])
+end
+
+defn isTabBarCurrentTheLongestStart()
+  (* the item current is the one whose route is the longest start of the route shown, as web.Nav chooses: "/starred"
+     for "/starred/42", none of "/" but "/" itself *)
+  p = tabPage("/starred/42")
+  list.All([dict.Get("Current", linkNamed("Starred", p)) == "page", value.IsMissing(dict.Get("Current", linkNamed("Discussions", p))),
+    dict.Get("Current", linkNamed("Discussions", tabPage("/"))) == "page"])
+end
+
+defn isTabBarFootSharedAndTall()
+  (* at 390 the bar is at the foot, 56 high at least; its items share its width, each as high as it *)
+  p = tabPage("/")
+  nav = nodes("navigation", web.Semantics(p))[1]
+  links = nodes("link", nav)
+  list.All([nav.H >= 56, nav.Y + nav.H == 760, nav.W == 390, value.Equal([n.W for n in links], [130, 130, 130]), list.All([n.H == nav.H for n in links]),
+    value.Equal([n.X for n in links], [0, 130, 260])])
+end
+
+defn isTabBarDrawnQuiet()
+  (* on Panel under a line of Line; no frame and no fill per item; the current item's icon and label in Link, its label
+     strong, the others' in Muted; the count a badge of the accent, white and strong, at the icon's top right *)
+  s = headless.Draw(tabPage("/starred"))
+  starred = lineWith("\"Starred\"", s)
+  icon = lineWith("icon ", lineWith("\"star\" 22", s))
+  other = lineWith("\"Discussions\"", s)
+  badge = lineWith("\"3\"", s)
+  list.All([text.Contains(" 390x56 #16191d", lineWith("rect 0,704 ", s)), text.Contains(" 390x1 #30363c", lineWith("rect 0,704 390x1", s)),
+    value.IsEmpty([l for l in text.Split("\n", s) if text.StartsWith("frame ", text.Trim(l))]), text.Contains(" 11 strong #5dd0c6", starred),
+    text.EndsWith(" #5dd0c6", icon), text.Contains(" 11 #9aa2a9", other), text.Contains(" strong #ffffff", badge), placeWith(" #14807b r9", s) > 0,
+    value.IsEmpty([l for l in text.Split("\n", s) if text.Contains(" #1c2024", l)])])
+end
+
+defn isTabBarLitUnderTheMouse()
+  (* the item under the mouse is filled with Hover at the radius of a control, inside it *)
+  p = tabPage("/")
+  s = headless.Draw(headless.Move(195, 730, p))
+  text.Contains(" 122x48 #1c2024 r8", lineWith("rect 134,708 ", s))
+end
+
+defn isTabBarGoes()
+  (* a click on an item's label or its icon goes to its route, which it makes current; Enter on the item in focus goes
+     too, Tab reaching each item, ringed *)
+  p = tabPage("/")
+  p = headless.Click(195, 745, p)
+  byLabel = web.Path(p)
+  p = headless.Click(325, 718, p)
+  byIcon = web.Path(p)
+  current = dict.Get("Current", linkNamed("Activity", p))
+  q = tabPage("/")
+  q = headless.Press("tab", q)
+  first = linkNamed("Discussions", q).Focused
+  ringed = text.Contains(" #14807b r8", lineWith("frame 4,708 ", headless.Draw(q)))
+  q = headless.Press("tab", q)
+  q = headless.Press("enter", q)
+  list.All([byLabel == "/starred", byIcon == "/activity", current == "page", first, ringed, web.Path(q) == "/starred"])
+end
+
+defn isTabBarMirrored()
+  (* the hidden DOM keeps the bar from the patches: the navigation, its links, the current one as it moves, the focus *)
+  mirrored([q -> headless.Click(325, 730, q), q -> headless.Press("tab", q), q -> headless.Press("tab", headless.Move(65, 730, q))], tabPage("/"))
+end
+
+defn isTabBarFlatOnADesk()
+  (* in a desktop theme the bar is flat, in that theme's roles: its Panel, its Link and Muted, no frame *)
+  s = headless.Draw(tabPage("/starred", theme = web.Dark, width = 800))
+  list.All([text.Contains(" 11 strong #61adff", lineWith("\"Starred\"", s)), text.Contains(" #242424", lineWith("rect 0,704 800x56", s)),
+    value.IsEmpty([l for l in text.Split("\n", s) if text.StartsWith("frame ", text.Trim(l))])])
 end

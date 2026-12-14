@@ -180,10 +180,11 @@ defn StatusBar(items)
 end
 
 defn Item(label, icon = missing, kids = [], on = missing, count = missing, key = missing, to = missing, tone = missing)
-  (** A row of a web.Tree or a web.Nav: its label, an icon of web.Icons, the rows under it, on(), what choosing it
-      does, a count shown at its right, in the color tone (a role of the theme, as "Danger" for "1 failed"), and key,
-      what tells it apart, its label by default. to, a route of the app, makes the row a link to it: choosing it goes
-      there, as web.Go does, and in a browser Ctrl or the middle button opens it in a new tab.
+  (** A row of a web.Tree or a web.Nav, or an item of a web.TabBar: its label, an icon of web.Icons, the rows under it,
+      on(), what choosing it does, a count shown at its right (in a bar of tabs, in a badge), in the color tone (a role
+      of the theme, as "Danger" for "1 failed"), and key, what tells it apart, its label by default. to, a route of the
+      app, makes the row a link to it: choosing it goes there, as web.Go does, and in a browser Ctrl or the middle
+      button opens it in a new tab.
 
         Item("Users", icon = "person", count = 7).Count --> 7
         Item("Users", to = "/users").To --> "/users" *)
@@ -298,6 +299,8 @@ defn layDesk(id, maxW, ui)
   else if k == "vtabs" layViewTabs(id, maxW, ui)
   else if k == "fill" layFill(id, maxW, ui)
   else if k == "tools" layTools(id, maxW, ui)
+  else if k == "tabbar" layTabBar(id, maxW, ui)
+  else if k == "link" layTab(id, maxW, ui)
   else bug.Panic("No layout for the widget kind $k.") end
 end
 
@@ -1474,7 +1477,7 @@ end
 defn semDesk(b, x, y, ui, inner)
   (** The semantic nodes of a tree, tabs, a section or a toolbar, at x, y, inner those of its children. *)
   k = b.Node.Kind
-  if k in ["nav", "chips", "pill", "metric", "asked", "picks", "pop", "shell", "vtabs"]
+  if k in ["nav", "chips", "pill", "metric", "asked", "picks", "pop", "shell", "vtabs", "tabbar"]
     shellSem(b, x, y, ui, inner)
   else if k == "date"
     dateSem(b, x, y, ui)
@@ -1525,8 +1528,8 @@ defn tabsSem(b, x, y, ui, inner)
 end
 
 defn patchDesk(id, at, since, ui)
-  (** The patch of a tree, tabs, a section or a toolbar, as semWalk makes the others': at is [rx, ry, x, y], its place
-      from the nearest node above it that has a width and in the window. *)
+  (** The patch of a tree, tabs, a section, a toolbar or a bar of tabs, as semWalk makes the others': at is
+      [rx, ry, x, y], its place from the nearest node above it that has a width and in the window. *)
   b = ui.Boxes[id]
   x = at[3]
   y = at[4]
@@ -1553,7 +1556,8 @@ defn patchDesk(id, at, since, ui)
     sent(e, was)
     return kept(id, at, loose, [id], e, ui)
   end
-  e = json.Text([id, "toolbar", "", missing, ex, ey, b.W, b.H, f, missing])
+  (* a toolbar, or a bar of tabs, a navigation named by its label: its node, then its children's *)
+  e = json.Text(if k == "tabbar" [id, "navigation", b.Node.Label, missing, ex, ey, b.W, b.H, f, missing] else [id, "toolbar", "", missing, ex, ey, b.W, b.H, f, missing] end)
   sent(e, was)
   nax = x if b.W > 0 else ax
   nay = y if b.W > 0 else ay

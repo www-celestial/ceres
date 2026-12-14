@@ -107,6 +107,32 @@ defn Nav(groups, label = "")
   {Kind: "nav", Groups: groups, Label: label, Cursor: Signal(0), Kit: kit}
 end
 
+defn TabBar(items, label = "")
+  (** The ways between the pages of an app on a phone, at the foot of its window: items (web.Item, each with to, its
+      route, an icon of web.Icons and a count), a list or a function that gives one, read again as it changes (its
+      counts), side by side, sharing the bar's width. Each item is a link: a click or Enter goes to its route, as
+      web.Go does, and in a browser Ctrl or the middle button opens it in a new tab; Tab reaches each. Its icon (22
+      pixels) stands over its label (11 pixels, on one line, cut with « … » as web.Text(x, lines = 1) cuts a text),
+      and its count, when it is one and not 0, in a small badge of the accent at the icon's top right. The item of the
+      route shown, chosen as web.Nav chooses its row (the one whose route is the longest start of it), is current: a
+      screen reader hears it (aria-current="page" in a browser), and it is drawn in Link, its label strong, the others
+      in Muted. Quiet: no frame and no fill but Hover under the mouse and the ring of the focus; the bar is 56 pixels
+      high, on Panel under a line of Line, in every theme in its own roles. The bar is a navigation for a screen
+      reader, named by label.
+
+        TabBar([Item("Discussions", icon = "message-square", to = "/")], label = "Main").Kind --> "tabbar" *)
+  {Kind: "tabbar", Label: label, Kids: [if value.IsFunction(items) {Kind: "live", Fn: () -> tabRow(items())} else tabRow(items) end], Kit: kit}
+end
+
+defn tabRow(items)
+  (** The items of a bar of tabs side by side, each a link that knows the routes of all, to tell which is current. *)
+  routes = [dict.Get("To", one) for one in items]
+  tab = one -> {Kind: "link", Label: one.Label, To: dict.Get("To", one), Icon: dict.Get("Icon", one), Count: dict.Get("Count", one), Tab: true, Routes: routes, Grow: 1}
+  Row([tab(one) for one in items], gap = 0, align = "start")
+end
+
+tabHeight = 56   (* The height of a bar of tabs (web.TabBar), a target for a finger. *)
+
 (** A group of rows of a web.Nav under its title, in small capitals; "" for rows with no title, as the first.
 
       Group("Data", []).Title --> "Data" *)
@@ -569,6 +595,21 @@ defn pickFind(st)
   missing
 end
 
+(* Is the route to a start of path, as a row of a nav or an item of a bar of tabs is chosen for it: path itself, a
+   route under it ("/data/invoice" of "/data/invoice/65691"), or it with a query? "/" starts "/" only. *)
+startsRoute(to, path) = value.IsText(to) and value.IsText(path) and (to == path or to != "/" and text.StartsWith("$to/", path) or to != "/" and text.StartsWith("$to?", path))
+
+defn chosenRoute(routes, path)
+  (** The route of routes that is the longest start of path, or missing. *)
+  best = missing
+  for to in routes
+    if startsRoute(to, path) and (value.IsMissing(best) or value.Len(to) > value.Len(best))
+      best = to
+    end
+  end
+  best
+end
+
 defn navRows(groups, path)
   (** The rows of a nav: {Head} for a group's title, {Item} for a row, and the key of the row chosen, the one whose
       route is the longest start of path: {Rows, Chosen}. *)
@@ -582,7 +623,7 @@ defn navRows(groups, path)
     for one in g.Items
       rows = list.Append({Head: missing, Item: one}, rows)
       to = dict.Get("To", one)
-      if value.IsText(to) and value.IsText(path) and (to == path or to != "/" and text.StartsWith("$to/", path) or to != "/" and text.StartsWith("$to?", path)) and value.Len(to) > bestLen
+      if startsRoute(to, path) and value.Len(to) > bestLen
         best = one.Key
         bestLen = value.Len(to)
       end
@@ -649,6 +690,71 @@ defn layNav(id, maxW, ui)
     end
   end
   cached(id, maxW, list.Max(rh, y), items, {Spots: spots, Text: n.Label, Chosen: got.Value.Chosen}, u)
+end
+
+defn layTabBar(id, maxW, ui)
+  (** A bar of tabs (web.TabBar): its items side by side across it, on Panel under a line of Line, 56 pixels high. *)
+  b = ui.Boxes[id]
+  c = b.Kids[1]
+  u = layout(c, maxW, false, ui)
+  u = place(c, 0, 0, u)
+  t = u.Theme
+  h = list.Max(tabHeight, u.Boxes[c].H)
+  sized(id, maxW, h, list.Concat([rect(0, 0, maxW, h, role("Panel", t)), rect(0, 0, maxW, 1, role("Line", t))], kidGroups(u.Boxes[id], u)), u)
+end
+
+defn layTab(id, maxW, ui)
+  (** An item of a bar of tabs, as wide as it is given and as high as the bar: its icon over its label, centred, the
+      label cut with « … » to the item's width less 4 pixels at each side; current, the item of the route shown, in
+      Link with its label strong, else in Muted; under the mouse filled with Hover, held down with Pressed, and with the
+      focus ringed, 4 pixels inside it at the radius of a control; its count a badge at the icon's top right. Cache
+      keeps its label, its count and whether it is current, which its node says. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> {Path: if value.IsSome(ui.Nav) Get(ui.Nav) else missing end, Label: shown(n.Label), Count: shown(n.Count)}, ui)
+  u = got.Ui
+  v = got.Value
+  t = u.Theme
+  on = value.IsSome(v.Path) and value.IsSome(n.To) and chosenRoute(n.Routes, v.Path) == n.To
+  w = maxW
+  h = tabHeight
+  ic = 22
+  size = 11
+  r = shape("RControl", t, dict.GetOr("Radius", 0, t))
+  ink = if on role("Link", t) else t.Muted end
+  face = if on "strong" else "body" end
+  back = if u.Pressed == id role("Pressed", t) else if u.Hover == id role("Hover", t) else missing end
+  out = if value.IsMissing(back) [] else [rect(4, 4, w - 8, h - 8, back, r)] end
+  lh = lineOf(size, u)
+  icon = dict.Get("Icon", n)
+  top = math.Div(h - (if value.IsSome(icon) ic + 3 else 0 end) - lh, 2)
+  cx = math.Div(w, 2)
+  if value.IsSome(icon)
+    out = list.Append(iconItem(cx - math.Div(ic, 2), top, icon, ic, ink), out)
+  end
+  cut = cutText(v.Label, w - 8, size, face, u)
+  if cut != ""
+    out = list.Append(words(math.Div(w - widthOf(cut, size, face, u), 2), top + (if value.IsSome(icon) ic + 3 else 0 end), cut, size, ink, face), out)
+  end
+  count = if v.Count == "0" "" else v.Count end
+  if count != ""
+    out = list.Concat(out, tabBadge(cx + 4, list.Max(0, top - 4), count, t, u))
+  end
+  if u.Focus == id and u.Ring
+    out = list.Concat(out, [moved1(one, 4, 4) for one in ringItems(w - 8, h - 8, t, r)])
+  end
+  cached(id, w, h, out, {Text: v.Label, Count: count, Current: on}, u)
+end
+
+defn tabBadge(x, y, s, t, u)
+  (** The count of an item of a bar of tabs at x, y: a badge of the accent 18 pixels high, at least as wide, its
+      figures at 10.5 pixels, strong and white. *)
+  size = 10.5
+  sw = widthOf(s, size, "strong", u)
+  w = list.Max(18, sw + 10)
+  k = dict.Get("Tokens", t)
+  fill = if value.IsDict(k) k.Primary else t.Accent end
+  ink = if value.IsDict(k) 0xffffff else t.Paper end
+  [rect(x, y, w, 18, fill, 9), words(x + math.Div(w - sw, 2), y + math.Div(18 - lineOf(size, u), 2), s, size, ink, "strong")]
 end
 
 defn layViewTabs(id, maxW, ui)
@@ -1270,7 +1376,9 @@ defn shellSem(b, x, y, ui, inner)
       parts (and its toast, a status). *)
   k = b.Node.Kind
   c = b.Cache
-  if k == "nav"
+  if k == "tabbar"
+    return [node("navigation", b.Node.Label, b, x, y, ui, kids = inner)]
+  else if k == "nav"
     links = [{Id: "$(b.Id)n$j", Role: "link", Name: shown(c.Spots[j].Item.Label), Value: if value.IsMissing(c.Spots[j].Item.Count) missing else shown(c.Spots[j].Item.Count) end,
       X: x, Y: y + c.Spots[j].Y, W: b.W, H: c.Spots[j].H, Focused: false, Kids: [], Href: dict.Get("To", c.Spots[j].Item), Selected: c.Spots[j].On} for j in 1..value.Len(c.Spots)]
     return [node("navigation", b.Node.Label, b, x, y, ui, kids = links)]

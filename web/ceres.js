@@ -626,13 +626,13 @@ export function painter(canvas, alpha = true) {
 // browser's typing, IME, paste and autofill happen. It takes the tree whole (update(json)) or only what changed in it
 // (update.patch(json), web.Patch's), and writes only the elements, the attributes and the places that changed: a frame
 // that moves rows moves their elements, and the rest of the DOM stays as it is. A node of the patch is [Id, Role, Name,
-// Value, X, Y, W, H, Focused, Extra], Extra its other fields ({Href}, {Invalid, Secret}, {Expanded}, {Count}, {Index})
-// or null, X and Y those of the tree less those of the nearest node above it that has a width (an element sits in the
-// element of that node), as they are when W is 0; a list of kids is [Id, [Ids of its kids, in order]], and a kid that
-// leaves it leaves the tree, with its own kids.
+// Value, X, Y, W, H, Focused, Extra], Extra its other fields ({Href}, {Invalid, Secret}, {Expanded}, {Count}, {Index},
+// {Current}) or null, X and Y those of the tree less those of the nearest node above it that has a width (an element
+// sits in the element of that node), as they are when W is 0; a list of kids is [Id, [Ids of its kids, in order]], and
+// a kid that leaves it leaves the tree, with its own kids.
 export const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li' }
 const NAMED = { text: true, heading: true, cell: true, columnheader: true } // roles whose element holds its name as text
-export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed']
+export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current']
 const FOCUSED = { tree: true, tablist: true, table: true } // roles of widgets that take the focus, on a <div>
 // Where a node stands, by its role: a row among its table's rows (aria-rowindex) and a table's number of rows
 // (aria-rowcount); an item of a set (a radio, an option, a tab...) its place in it and the set's size (aria-posinset,
@@ -694,11 +694,13 @@ export function mirror(layer, host) {
     }
     if (e[9] || o[9]) {
       const href = field(e, 'Href'), expanded = field(e, 'Expanded'), invalid = field(e, 'Invalid'), index = field(e, 'Index'), count = field(e, 'Count')
-      const level = field(e, 'Level'), selected = field(e, 'Selected'), pressed = field(e, 'Pressed')
+      const level = field(e, 'Level'), selected = field(e, 'Selected'), pressed = field(e, 'Pressed'), current = field(e, 'Current')
       if (level !== field(o, 'Level') && role !== 'heading') { if (level !== undefined) el.setAttribute('aria-level', level); else el.removeAttribute('aria-level') }
       if (selected !== field(o, 'Selected')) { if (selected !== undefined) el.setAttribute('aria-selected', selected); else el.removeAttribute('aria-selected') }
       // a toggle (web.Button's pressed) says whether it is pressed, in a page without the controls' glue too
       if (pressed !== field(o, 'Pressed')) { if (pressed !== undefined) el.setAttribute('aria-pressed', pressed); else el.removeAttribute('aria-pressed') }
+      // the item of a bar of tabs of the route shown (web.TabBar's) is the current page
+      if (current !== field(o, 'Current')) { if (current !== undefined) el.setAttribute('aria-current', current); else el.removeAttribute('aria-current') }
       if (tag === 'a' && href !== field(o, 'Href')) el.href = hrefOf(href)
       if (expanded !== field(o, 'Expanded')) { if (expanded !== undefined) el.setAttribute('aria-expanded', expanded); else el.removeAttribute('aria-expanded') }
       if (!invalid !== !field(o, 'Invalid')) { if (invalid) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid') }
