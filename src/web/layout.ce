@@ -456,19 +456,31 @@ defn layText(id, maxW, ui)
 end
 
 defn layButton(id, maxW, ui)
-  (** A plain button: its label in an edge of one pixel, and its key beside, as "Enter"; pressed, ink and paper swap.
-      In a theme of a desktop tool (one that has Raised), a button is raised from its panel, an icon may stand before
-      its label, and it is lighter under the mouse; in a toolbar, it is flat until then. In a theme of tokens
-      (web.Dark, web.Light), a button is drawn as the look's design says (layKey). *)
+  (** A button: a tile of web.Tile (layTile), one drawn as the look's design says in a theme of tokens (layKey), one
+      of a desktop tool (layTool) or a plain one (layPlain). A toggle, a button given pressed, reads it here, followed
+      as it changes, and keeps it for its node (Cache.Pressed). *)
+  n = ui.Boxes[id].Node
+  toggle = value.IsSome(dict.Get("Pressed", n))
+  got = if toggle watched(id, () -> valueOf(n.Pressed) == true, ui) else {Value: false, Ui: ui} end
+  u = got.Ui
+  t = u.Theme
+  on = got.Value
+  u = if dict.GetOr("Tile", false, n) layTile(id, maxW, on, u)
+    else if value.IsSome(dict.Get("Tokens", t)) layKey(id, maxW, on, u)
+    else if tooled(n, t) layTool(id, on, u)
+    else layPlain(id, on, u) end
+  if toggle
+    u.Boxes[id].Cache.Pressed = on
+  end
+  u
+end
+
+defn layPlain(id, on, ui)
+  (** A plain button: its label in an edge of one pixel, and its key beside, as "Enter"; held down, ink and paper
+      swap; on, a toggle pressed, filled with Soft and its label in Link. *)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
-  if value.IsSome(dict.Get("Tokens", t))
-    return layKey(id, maxW, u)
-  end
-  if tooled(n, t)
-    return layTool(id, u)
-  end
   label = shown(n.Label)
   lw = widthOf(label, t.Size, "body", u)
   kw = if value.IsMissing(n.Key) 0 else widthOf(n.Key, t.Size, "code", u) + 8 end
@@ -476,9 +488,9 @@ defn layButton(id, maxW, ui)
   h = t.Field
   ty = math.Div(h - lineOf(t.Size, u), 2)
   down = u.Pressed == id
-  ink = t.Paper if down else t.Ink
+  ink = t.Paper if down else role("Link", t) if on else t.Ink
   edge = t.Accent if u.Focus == id else t.Line
-  out = [rect(0, 0, w, h, t.Ink if down else t.Paper), frame(0, 0, w, h, edge), words(8, ty, label, t.Size, ink)]
+  out = [rect(0, 0, w, h, t.Ink if down else role("Soft", t) if on else t.Paper), frame(0, 0, w, h, edge), words(8, ty, label, t.Size, ink)]
   if value.IsSome(n.Key)
     out = list.Append(words(8 + lw + 8, ty, n.Key, t.Size, t.Paper if down else t.Muted, "code"), out)
   end
@@ -491,9 +503,9 @@ end
 (* Is a button drawn as a desktop tool draws one: in such a theme (one that has Raised), with an icon, or in a toolbar? *)
 tooled(n, t) = value.IsSome(dict.Get("Raised", t)) or value.IsSome(dict.Get("Icon", n)) or dict.GetOr("Flat", false, n)
 
-defn layTool(id, ui)
+defn layTool(id, on, ui)
   (** A button of a desktop tool: raised, or flat in a toolbar, lighter under the mouse, darker held down; its icon,
-      its label, its key in the muted color. *)
+      its label, its key in the muted color; on, a toggle pressed, filled with Soft, its icon and label in Link. *)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
@@ -508,15 +520,16 @@ defn layTool(id, ui)
   h = t.Field
   ty = math.Div(h - lineOf(t.Size, u), 2)
   r = dict.GetOr("Radius", 0, t)
-  back = if u.Pressed == id role("Pressed", t) else if u.Hover == id role("Hover", t) else if flat missing else role("Raised", t) end
+  back = if on role("Soft", t) else if u.Pressed == id role("Pressed", t) else if u.Hover == id role("Hover", t) else if flat missing else role("Raised", t) end
+  ink = role("Link", t) if on else t.Ink
   out = if value.IsMissing(back) [] else [rect(0, 0, w, h, back, r)] end
   if not flat
     out = list.Append(frame(0, 0, w, h, t.Accent if u.Focus == id else role("Edge", t), r), out)
   end
   if value.IsSome(icon)
-    out = list.Append(iconItem(8, math.Div(h - ic, 2), icon, ic, t.Ink), out)
+    out = list.Append(iconItem(8, math.Div(h - ic, 2), icon, ic, ink), out)
   end
-  out = list.Append(words(8 + iw, ty, label, t.Size, t.Ink), out)
+  out = list.Append(words(8 + iw, ty, label, t.Size, ink), out)
   if value.IsSome(n.Key)
     out = list.Append(words(8 + iw + lw + 8, ty, n.Key, t.Size, t.Muted, "code"), out)
   end
@@ -571,13 +584,14 @@ defn ringItems(w, h, t, r = 4)
   [frame(0, 0, w, h, tok("Focus", t, "Accent"), r), {Kind: "frame", X: -1, Y: -1, W: w + 2, H: h + 2, Color: hc, Radius: r + 1, Alpha: ha}]
 end
 
-defn layKey(id, maxW, ui)
+defn layKey(id, maxW, on, ui)
   (** A button in a theme of tokens: its style (web.Button's style) gives its fill, under the mouse and held down:
       "primary" the accent, "ghost" none until the mouse is over it, "field" a field that opens something (a search),
       as wide as it is given, "danger" the color of errors on a secondary fill; a button of web.IconButton is a square
       of its icon. Its icon, its label and its key, as a key of the keyboard. In a page theme, on the bar of modules
       (onChrome), a ghost or icon button is in the bar's ink, raised and white under the mouse, and a secondary one
-      raised and white. *)
+      raised and white. on, a toggle pressed, is filled with Soft, unedged, its icon and label in Link, whatever its
+      style: the chosen chip of a page theme, the band of a selection in web.Dark and web.Light. *)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
@@ -612,15 +626,19 @@ defn layKey(id, maxW, ui)
     back = t.ChromeRaised if raised else missing
     ink = 0xffffff if raised else t.ChromeInk
   end
+  if on
+    back = t.Soft
+    ink = role("Link", t)
+  end
   out = if value.IsMissing(back) [] else [rect(0, 0, w, h, back, r)] end
-  if style == "field"
+  if style == "field" and not on
     out = list.Append(frame(0, 0, w, h, k.InputLineHover if hover else k.InputLine, r), out)
-  else if page and style == "secondary" and not bare and not chromed
+  else if page and style == "secondary" and not bare and not chromed and not on
     out = list.Append(frame(0, 0, w, h, k.InputLine, r), out)
   end
   x = if bare math.Div(h - ic, 2) else pad end
   if value.IsSome(icon)
-    out = list.Append(iconItem(x, math.Div(h - ic, 2), icon, ic, ink if style == "primary" or style == "danger" or chromed or hover and style != "field" else k.Icon), out)
+    out = list.Append(iconItem(x, math.Div(h - ic, 2), icon, ic, ink if on or style == "primary" or style == "danger" or chromed or hover and style != "field" else k.Icon), out)
   end
   if not bare
     out = list.Append(words(x + iw, math.Div(h - lineOf(t.Size, u), 2), label, t.Size, ink, face), out)
@@ -631,6 +649,43 @@ defn layKey(id, maxW, ui)
   end
   if u.Focus == id and u.Ring
     out = list.Concat(out, ringItems(w, h, t, r))
+  end
+  cached(id, w, h, out, {Text: label}, u)
+end
+
+defn layTile(id, maxW, on, ui)
+  (** A tile of web.Tile, as wide as it is given and 56 pixels high: its icon (20 pixels) over its label (11 pixels),
+      both centred, the label cut with « … » as web.Text's lines cuts a text to its room, the tile's width less 2
+      pixels at each side, so that a word of ten letters fits in each of four tiles across 276 pixels (a screen reader
+      reads it whole). In a page theme it is framed in Line with the radius of a tile (RFile), and has no fill but Hover under
+      the mouse; in another theme it is flat, as a ghost button. on, pressed, it is filled with Soft, unedged, its
+      icon and label in Link. *)
+  u = ui
+  n = u.Boxes[id].Node
+  t = u.Theme
+  k = dict.Get("Tokens", t)
+  page = paged(t)
+  label = shown(n.Label)
+  w = maxW
+  h = 56
+  ic = 20
+  size = 11
+  r = shape("RFile", t, dict.GetOr("Radius", 0, t))
+  hover = u.Hover == id
+  back = if on role("Soft", t) else if u.Pressed == id role("Pressed", t) else if hover role("Hover", t) else missing end
+  ink = if on role("Link", t) else if page or not value.IsDict(k) t.Ink else if hover k.FgStrong else k.Icon end
+  cut = cutText(label, w - 4, size, "body", u)
+  top = math.Div(h - ic - 4 - lineOf(size, u), 2)
+  out = if value.IsMissing(back) [] else [rect(0, 0, w, h, back, r)] end
+  if page and not on
+    out = list.Append(frame(0, 0, w, h, t.Line, r), out)
+  end
+  out = list.Append(iconItem(math.Div(w - ic, 2), top, n.Icon, ic, ink), out)
+  if cut != ""
+    out = list.Append(words(math.Div(w - widthOf(cut, size, "body", u), 2), top + ic + 4, cut, size, ink), out)
+  end
+  if u.Focus == id and u.Ring
+    out = list.Concat(out, if value.IsDict(k) ringItems(w, h, t, r) else [frame(-2, -2, w + 4, h + 4, t.Accent, r)] end)
   end
   cached(id, w, h, out, {Text: label}, u)
 end
