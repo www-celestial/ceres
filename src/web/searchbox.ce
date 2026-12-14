@@ -422,25 +422,14 @@ end
 defn laySearchRows(id, maxW, ui)
   (** The list of a search box in the page, under its field (SearchBox's inline): as wide as maxW, without a card, all
       of its first most hits, as tall as what it shows; nothing while it is closed. The hit that the mouse comes over is
-      made active, as in the list over the page; in a page theme on a desk, the first once hits came, as the palette
-      board's (activeOf). *)
+      made active, as in the list over the page, by the mouse's event (hitOver); in a page theme on a desk, the first
+      once hits came, as the palette board's (activeOf). It writes nothing: laid out again, the page is the same. *)
   a = ui.Boxes[id].Parent
   st = stateOf(a, ui)
   if not wants(st)
     return cached(id, maxW, 0, [], closedList, unfollow(id, ui))
   end
-  u = ui
-  over = if u.Hover == id dict.Get("HoverPart", u) else missing end
-  if not same(over, dict.Get("Over", st))
-    st.Over = over
-    if value.IsSome(over)
-      st.Active = over
-    end
-    all = u.Plus.Search
-    all[a] = st
-    u.Plus.Search = all
-  end
-  listed(id, a, maxW, missing, false, u)
+  listed(id, a, maxW, missing, false, ui)
 end
 
 defn listed(id, a, w, room, floats, ui)
@@ -647,7 +636,20 @@ defn searchRowsHover(h, ui)
   (** What the mouse is over in a search box's list in the page: a hit, which a click opens, and which the list makes
       active as the mouse comes over it. *)
   i = rowAtSpot(ui.Boxes[h.Id].Cache.Spots, h.Y)
-  {Id: h.Id, Part: i, Cursor: if value.IsSome(i) "pointer" else "default" end}
+  {Id: h.Id, Part: i, Cursor: if value.IsSome(i) "pointer" else "default" end, Then: if value.IsSome(i) (u -> hitOver(h.Id, i, u)) else missing end}
+end
+
+defn hitOver(id, i, ui)
+  (** The page with the hit i of the list id in the page made active, as the mouse comes over it: run by the event
+      of the mouse (the Then of searchRowsHover), never while the list is laid out. *)
+  a = ui.Boxes[id].Parent
+  st = stateOf(a, ui)
+  st.Active = i
+  u = ui
+  all = u.Plus.Search
+  all[a] = st
+  u.Plus.Search = all
+  u
 end
 
 ownerOf(id, ui) = dict.GetOr("Owner", ui.Boxes[id].Parent, ui.Boxes[id].Node)   (* The search box of a list: the Owner of one over the page, the parent of one in it. *)
