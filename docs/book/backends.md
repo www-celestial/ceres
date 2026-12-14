@@ -125,7 +125,11 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   the holes that a later item overlaps) goes over the canvas, else under it, so that what the page draws over it (a
   menu, a dialog) stays over it: over the canvas, the browser finds the scroller under the wheel on its compositor by
   itself; under it, Chrome asked the page's thread what was under each turn of the wheel, the canvas being a layer it
-  doesn't see through, even without the mouse. A scroller holds *tiles*, canvases
+  doesn't see through, even without the mouse. Over the canvas, the scroller is transparent and its tiles are canvases
+  with alpha (painted opaque): the canvas's hole holds the scroller's background, painted at the end of the frame.
+  Nothing over the canvas says it is opaque, under which Chrome's software compositor (no GPU, or one it doesn't use)
+  drops the canvas outside it too: the band of keys under the page's scroller went white. Under the canvas, the
+  scroller is opaque and shows through the hole. A scroller holds *tiles*, canvases
   as high as it is, that a second painter paints from its items, on an `OffscreenCanvas` whose frames go to the tiles
   as bitmaps, without a copy (made as `web/ceres.js` loads, with the canvas's own, while the page's WebAssembly
   compiles, not in the first frame), each placed by a transform, which the browser doesn't lay out again: the tiles in sight

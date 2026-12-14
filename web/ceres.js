@@ -111,11 +111,13 @@ const EMOJI = new RegExp(`\\p{Regional_Indicator}{1,2}|[#*0-9]\\uFE0F?\\u20E3|${
 const LETTER = /^\P{Emoji_Presentation}$/u
 
 // The painter of a canvas: the page's, whose holes show the scrollers under it (alpha), or an OffscreenCanvas whose
-// frames become the tiles of a scroller (transfer).
-export function painter(canvas, alpha = true) {
+// frames become the tiles of a scroller (transfer). A tile is painted opaque, on its scroller's background, in a
+// canvas that has alpha all the same: the browser doesn't take it for an opaque layer over the page's canvas, under
+// which Chrome's software compositor drops the page's canvas outside it too (the scroller is transparent: filled).
+export function painter(canvas) {
   // a test page (ceres-check in its address) keeps what the canvas drew, so that it can read its pixels
   // no depth nor stencil buffer: the painter draws in order, without testing either (each a buffer as large as the canvas)
-  const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false, alpha, preserveDrawingBuffer: /[?&]ceres-check\b/.test(location.search) })
+  const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false, alpha: true, preserveDrawingBuffer: /[?&]ceres-check\b/.test(location.search) })
   if (!gl) throw new Error('Ceres needs WebGL2.')
   const prog = gl.createProgram()
   for (const [kind, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
@@ -527,6 +529,7 @@ export function painter(canvas, alpha = true) {
     items(0, f.length, 0)
     on = on13 = null
     flush()
+    filled()
     if (!dry) last = kept && !iconsMissed ? { f: f.slice(), t: tb.slice(), heads } : null
     dry = fresh = false
     if (iconsMissed) iconsWanted()
@@ -575,19 +578,29 @@ export function painter(canvas, alpha = true) {
       for (const h of holes) if (!h[4] && x0 < h[0] + h[2] && x1 > h[0] && y0 < h[1] + h[3] && y1 > h[1]) h[4] = true
     }
   }
-  // The rectangle x, y, w, h (css pixels) made transparent, over what was painted before: where a scroller shows. Its
-  // number among the holes of the frame.
-  function hole(x, y, w, h) {
+  // The rectangle x, y, w, h (css pixels) made transparent, over what was painted before: where a scroller shows, on
+  // its background c. Its number among the holes of the frame.
+  function hole(x, y, w, h, c) {
     flush()
-    if (!dry) {
-      gl.enable(gl.SCISSOR_TEST)
-      gl.scissor(Math.round(x * dpr), Math.round((height - y - h) * dpr), Math.round(w * dpr), Math.round(h * dpr))
-      gl.clearColor(0, 0, 0, 0)
-      gl.clear(gl.COLOR_BUFFER_BIT)
-      gl.disable(gl.SCISSOR_TEST)
-    }
-    holes.push([x, y, w, h, false])
+    if (!dry) cleared(x, y, w, h, [0, 0, 0, 0])
+    holes.push([x, y, w, h, false, c])
     return holes.length - 1
+  }
+  function cleared(x, y, w, h, c) {
+    gl.enable(gl.SCISSOR_TEST)
+    gl.scissor(Math.round(x * dpr), Math.round((height - y - h) * dpr), Math.round(w * dpr), Math.round(h * dpr))
+    gl.clearColor(c[0], c[1], c[2], c[3])
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.disable(gl.SCISSOR_TEST)
+  }
+  // The holes that nothing covers painted with their scroller's background, at the end of the frame: the scroller
+  // goes over the canvas there, transparent, its tiles over that background. No opaque layer is over the canvas then,
+  // under which Chrome's software compositor (no GPU, or one it doesn't use) drops the canvas outside it too: the
+  // band of keys under the page's scroller went white. A hole that something covers stays transparent: its scroller
+  // is under the canvas, opaque, and shows through it.
+  function filled() {
+    if (dry) return
+    for (const h of holes) if (!h[4] && h[5]) cleared(h[0], h[1], h[2], h[3], h[5])
   }
 
   // The canvas at w by h css pixels, dw by dh of the device when the browser tells them (else w and h times ratio).
@@ -939,7 +952,7 @@ function scrollers(container, base, send, wheel, bar) {
       t.c.style.transform = `translateY(${k * T}px)`
       s.tiles.set(k, t)
     }
-    if (!tp) tp = painter(new OffscreenCanvas(1, 1), false)
+    if (!tp) tp = painter(new OffscreenCanvas(1, 1))
     tp.resize(w, T, ratio())
     if (loaded !== s.bytes) { tp.load(s.bytes); loaded = s.bytes }
     tp.part(0, s.pf.length, 0, 0, -k * T, s.bg)
@@ -1002,7 +1015,7 @@ function scrollers(container, base, send, wheel, bar) {
   function scroller() {
     return (f, k, next, dx, dy) => {
       const id = f[k + 1], x = f[k + 2] + dx, y = f[k + 3] + dy, w = f[k + 4], h = f[k + 5], H = f[k + 6], nf = f[k + 9], nt = f[k + 10]
-      const hole = base.hole(x, y, w, h)
+      const hole = base.hole(x, y, w, h, rgb(f[k + 11]))
       const s = all.get(id) || make(id)
       s.hole = hole
       seen.add(id)
@@ -1016,7 +1029,7 @@ function scrollers(container, base, send, wheel, bar) {
       }
       if (s.H !== H) { s.inner.style.height = H + 'px'; s.H = H; s.sigs = null }
       const bg = f[k + 11], thumb = f[k + 12]
-      if (s.bgc !== bg) { s.bg = rgb(bg); s.bgc = bg; st.background = hex(bg); st.scrollbarColor = hex(thumb) + ' ' + hex(bg) }
+      if (s.bgc !== bg) { s.bg = rgb(bg); s.bgc = bg; st.background = s.up ? 'transparent' : hex(bg); st.scrollbarColor = hex(thumb) + ' ' + hex(bg) }
       const k0 = k + 13, k1 = k0 + nf, pf = fv.subarray(k0, k1), pt = tv.subarray(next, next + nt)
       if (!same(s.pf, pf) || !same(s.pt, pt)) {
         // its items changed: kept as a draw list of their own (its numbers, its texts), its tiles painted again
@@ -1062,13 +1075,14 @@ function scrollers(container, base, send, wheel, bar) {
     const cov = base.covered()
     for (const [id, s] of all) {
       if (!seen.has(id)) { s.io.disconnect(); s.el.remove(); all.delete(id); continue }
-      // over the canvas where nothing is painted over it, under it where something is (z-index 2 or 0, the canvas 1)
+      // over the canvas where nothing is painted over it, transparent on the canvas's hole, which holds its background
+      // (filled); under it where something is (z-index 2 or 0, the canvas 1), opaque, shown through the hole
       const up = cov[s.hole] === false
       // the end of a scroll told to the page only while something is drawn over the scroller (a popup, a menu, which
       // follow their field): a listener of scrollend makes the browser's thread wait for the page's at each scroll's
       // end; else the page hears where the scroller stands by the zone, and before each press, key and move
       if (s.up !== up) {
-        s.up = up; s.el.style.zIndex = up ? 2 : 0
+        s.up = up; s.el.style.zIndex = up ? 2 : 0; s.el.style.background = up ? 'transparent' : hex(s.bgc)
         if (up) s.el.removeEventListener('scrollend', s.end); else s.el.addEventListener('scrollend', s.end, { passive: true })
       }
       takers(s, nested.get(id) || [])
@@ -1102,7 +1116,7 @@ const early = (() => {
   if (!canvas) return null
   let p = null, tp = null
   try { p = painter(canvas) } catch (e) { return null }
-  try { if (typeof OffscreenCanvas === 'function') tp = painter(new OffscreenCanvas(1, 1), false) } catch (e) { }
+  try { if (typeof OffscreenCanvas === 'function') tp = painter(new OffscreenCanvas(1, 1)) } catch (e) { }
   return { canvas, p, tp }
 })()
 const dec = new TextDecoder()
