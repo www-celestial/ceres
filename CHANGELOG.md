@@ -201,7 +201,7 @@
   `top = true` stands it 96 pixels down in a page theme, the board's.
 - `web.SearchBox(inline = true)` in a page theme on a desk is the palette board's: the field is the head, 52 high and a
   hairline, its icon 18, its text 16, the key Esc at its right; the hits 6 in, on lines of 1.5 times the text, their
-  kind 12 bold in `Link`, the first active once hits came, on `Soft` with the key Enter. A hit may have an `Icon`, a
+  kind 12 bold in `Muted` (as both palette boards, #545b61 light and #9aa2a9 dark), the first active once hits came, on `Soft` with the key Enter. A hit may have an `Icon`, a
   `Note` (12, muted, at its right) and a `Key` (a command's keys, a key cap), in every theme (`tests/searchbox.test.ce`).
   The heading of a kind is 30 high, 8 over a line of 18 (1.5 times 12, was 17) and 4 under it, so the hits under it
   are where the board's are.
