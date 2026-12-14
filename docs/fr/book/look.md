@@ -1,0 +1,406 @@
+# Le page look
+
+Le *page look* est la façon dont l'application de messagerie de Celestial est dessinée : Figtree et IBM Plex Mono pour
+les lettres, un seul vert pétrole pour toute action, une barre de modules presque noire à gauche, la liste des
+conversations sur le papier et la conversation sur une carte aux coins arrondis. C'est un look de Ceres, à côté de
+l'allure simple et de `web.Dark` et `web.Light` (le look d'un outil de bureau, voir
+[Une mise en page d'outil de bureau](desk.md)) : une application le choisit en deux mots, et rien ne change pour une
+application qui ne le choisit pas.
+
+![Une page de messagerie dans le page look, sombre : à gauche la barre de modules avec le bouton Discussions allumé, la liste de quatre conversations sous un champ de recherche et les puces All et Unread, la première choisie avec un badge 2, et à sa droite la conversation sur une carte, un message qui nomme le lecteur sur une bande chaude, et la boîte d'écriture avec un bouton Send en pétrole.](../../book/images/look-dark.png)
+
+![La même page dans le thème clair : un papier gris, la barre de modules toujours presque noire, une carte blanche, la ligne choisie en pétrole pâle, le même pétrole pour le badge et pour Send.](../../book/images/look-light.png)
+
+La page de ces images est construite dans [Une page de messagerie](#une-page-de-messagerie) plus bas, et refaite par
+`tools/docshots.sh` (`tools/docshots/look/look.ce`).
+
+## L'activer
+
+Un **theme** (thème) est l'ensemble des couleurs, des tailles et des fonts avec lequel une page est dessinée. Le page
+look en a deux, `web.PageDark` et `web.PageLight` ; `look = "page"` dit à l'application qu'elle est une page de ce look,
+si bien que les choix qu'une personne fait sur sa machine (sombre, clair, ou celui du système) donnent ces deux thèmes
+et non ceux de l'outil de bureau.
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+use std/list
+use std/text
+
+routes = [web.Route("/", p -> web.Stack([web.Button("Send", () -> missing, style = "primary"),
+  web.Button("Light", () -> web.SetLook(p, theme = "light"))], pad = 12))]
+app = web.App(routes, theme = web.PageDark, look = "page")
+page = headless.Open(app, width = 1280, height = 760)
+page.Theme.Name --> "dark"
+page.Theme.Fonts.Body --> "Figtree"
+page.Theme.Field --> 32
+```
+
+`look` vaut `"desktop"` par défaut. Avec `look = "page"` et sans `theme`, l'application démarre en `web.PageDark`.
+`web.System(dark = web.PageDark, light = web.PageLight)` suit le choix du système, sombre ou clair. Le choix d'une
+personne, fait par `web.SetLook(p, theme = "light")` ou par le bouton de thème d'une page et gardé sur sa machine, se lit
+comme l'un de ces deux : `"dark"` est `web.PageDark`, `"light"` est `web.PageLight`, `"system"` est
+`web.System(dark = web.PageDark, light = web.PageLight)`.
+
+```cesia
+page = headless.ClickOn("Light", page)
+page.Theme.Name --> "light"
+page.Theme.Back --> 0xf2f3f4
+```
+
+Une personne qui avait choisi « light » dans le look de bureau, avant que l'application passe au page look, a `"light"`
+gardé sur sa machine : au prochain démarrage elle a `web.PageLight`, non `web.Light`.
+
+```cesia
+kept = headless.Store()
+kept.Put("look theme", "light")
+headless.Open(app, store = kept).Theme.Chrome --> 0x15181c
+```
+
+## Tokens et rôles
+
+Un **token** est une valeur du design sous son nom : une couleur `0xRRGGBB` (une couleur dessinée par-dessus d'autres
+est `[couleur, alpha]`, alpha de 0 à 255) ou une taille en pixels. `web.Tokens.Web = {Dark, Light, Shape, Type}` tient
+ceux du page look : `Dark` et `Light` les couleurs de chaque thème, `Shape` les rayons, `Type` les fonts et leurs
+tailles. Un **rôle** est un champ d'un thème, le nom par lequel une couleur est donnée dans un widget
+(`color = "Muted"`, `fill = "Panel"`) : une page écrite avec des rôles est juste dans les deux thèmes sans couleur à
+elle. Un thème prend chacun de ses rôles à un token, et ses rôles sont ceux de `web.Dark`, avec ceux qui lui sont
+propres : `Chrome`, `ChromeRaised`, `ChromeInk`, `Faint`, `Mention`, `MentionInk` et `Fonts`.
+
+```cesia
+web.Tokens.Web.Dark.Primary --> 0x14807b
+web.Tokens.Web.Shape.RCard --> 12
+web.PageLight.Chrome --> 0x15181c
+web.PageDark.Link --> 0x5dd0c6
+```
+
+`Tokens.Web.Dark` et `Tokens.Web.Light` donnent aussi une valeur à chaque nom de token de `web.Tokens.Desktop` (un widget
+lit ses couleurs par ces noms), réglée sur les valeurs de la page ; le violet d'un état et les couleurs des séries d'un
+graphique (`S1` à `S5`) sont ceux du bureau.
+
+| Rôle | Token | Ce qu'il peint | Sombre | Clair |
+|---|---|---|---|---|
+| `Back` | `Desk` | le fond de la page, et la liste dessus | `#101316` | `#f2f3f4` |
+| `Panel` | `Panel` | une carte : la conversation, le remplissage d'un champ | `#16191d` | `#ffffff` |
+| `Paper` | `Recessed` | un creux : une bande enfoncée sous le fond | `#0e1114` | `#f7f8f8` |
+| `Raised` | `Dropdown` | un menu, un dialogue, une bulle | `#1e2226` | `#ffffff` |
+| `Hover` | `GhostHover` | un bouton ou une ligne sous la souris | `#1c2024` | `#f4f5f6` |
+| `Pressed` | `GhostPress` | la même, enfoncée | `#24292e` | `#e3e5e7` |
+| `Soft` | `SelectInactive` | ce qui est choisi : une ligne, une puce, une bascule enfoncée | `#13302e` | `#e3f0ef` |
+| `Edge` | `Divider` | un trait discret entre des parties | `#24292e` | `#e3e5e7` |
+| `Line` | `InputLine` | la bordure d'un contrôle et de la boîte d'écriture | `#30363c` | `#d5d8db` |
+| `Ink` | `Fg` | le texte | `#e8ebed` | `#15181c` |
+| `Strong` | `FgStrong` | le texte d'un titre | `#e8ebed` | `#15181c` |
+| `Muted` | `FgMuted` | le texte de second rang | `#9aa2a9` | `#5c6166` |
+| `Faint` | `Faint` | le texte le plus discret : une heure, « modifié » | `#8b939a` | `#62676c` |
+| `Accent` | `Primary` | le bouton principal, un badge de compte | `#14807b` | `#0f6e6e` |
+| `Link` | (le sien) | le soulignement d'un lien, l'élément courant, un mot trouvé | `#5dd0c6` | `#0f6e6e` |
+| `Danger` | `Err` | une erreur, une suppression | `#f2706a` | `#bb2626` |
+| `Ok` | `Ok` | une réussite | `#3fb26b` | `#267241` |
+| `Warn` | `Warn` | un avertissement | `#f2c35b` | `#8a5300` |
+| `Mention` | `Mention` | la bande d'un message qui nomme le lecteur | `#2a2413` | `#fff3dc` |
+| `MentionInk` | `MentionInk` | le texte dessus | `#f2c35b` | `#8a5300` |
+| `Chrome` | `Chrome` | la barre de modules | `#0a0c0e` | `#15181c` |
+| `ChromeRaised` | `ChromeRaised` | le bouton allumé dessus, un bouton sous la souris | `#1c2024` | `#262b30` |
+| `ChromeInk` | `ChromeInk` | les icônes dessus | `#aab2b9` | `#b7bdc2` |
+
+Chaque texte, sur chaque surface où il est dessiné, atteint le contraste que WCAG 2.2 AA demande d'un texte, 4,5 pour 1,
+et l'anneau du focus 3 pour 1 ; `tests/contrast.test.ce` mesure chaque paire. Les couleurs du design sont gardées, sauf
+trois, déplacées vers la nuance la plus proche de leur teinte qui l'atteint : le `Faint` sombre de `#858d95` (4,19 sur
+`Soft`) à `#8b939a`, le `Ok` clair de `#2e8a4f` à `#267241`, le `Danger` clair de `#c62828` à `#bb2626`. Le bord discret
+d'un champ, `Line`, n'est pas un texte et n'atteint pas 3 pour 1 ; un champ se distingue de la page par son
+remplissage, et `InputLineHigh` est le bord du réglage de fort contraste.
+
+### Rayons, tailles et fonts
+
+| `Tokens.Web.Shape` | Pixels | Utilisé par |
+|---|---|---|
+| `RControl` | 8 | les boutons, les champs, les lignes, les lignes d'un menu, une bulle |
+| `RFile` | 10 | la carte d'un fichier, un bouton de la barre de modules, un `web.Tile` |
+| `RCard` | 12 | la carte de la conversation |
+| `RMenu` | 12 | un menu, un dialogue, la boîte d'écriture |
+| `RPill` | 999 | une pilule, une puce : la moitié de sa hauteur |
+| `RKey` | 4 | une touche de clavier |
+
+`Tokens.Web.Type` tient `Font` (`"Figtree"`), `Code` (`"IBM Plex Mono"`) et les tailles `Body` 14, `Small` 12,5,
+`Title` 17, `Figure` 20, `Line` 21, en pixels, et `Weights` `[400, 600, 700]`.
+
+Un thème de page est d'un pixel plus grand que celui de l'outil de bureau et ses champs sont de quatre pixels plus hauts,
+à chaque densité :
+
+| Densité | Texte (`Size`) | Champ | Ligne |
+|---|---|---|---|
+| `"dense"` | 13,5 | 28 | 24 |
+| `"compact"` (par défaut) | 14 | 32 | 30 |
+| `"comfortable"` | 15 | 38 | 44 |
+
+Sur une fenêtre plus étroite que 760 pixels, celle d'un téléphone, un champ et une ligne font 44 pixels de haut, une
+cible pour un doigt, à toute densité. La page suit la fenêtre au passage de 760 dans les deux sens, sans taille restée
+d'avant.
+
+```cesia
+headless.Open(app, width = 390, height = 760).Theme.Field --> 44
+comfortable = web.App(routes, theme = web.PageDark, look = "page", density = "comfortable")
+headless.Open(comfortable, width = 1280, height = 760).Theme.Size --> 15
+headless.Open(comfortable, width = 1280, height = 760).Theme.Field --> 38
+```
+
+## Ce que fait chaque widget dans ce look
+
+Seul un thème de page, un thème qui a le rôle `Chrome`, dessine comme le dit cette section. Dans tout autre thème, chaque
+widget est dessiné exactement comme avant.
+
+- **Boutons.** Rayon 8. `"primary"` est rempli de `Accent` et son libellé est gras ; un bouton secondaire n'a pas de
+  remplissage et un cadre en `Line` ; un bouton fantôme (*ghost*) ou d'icône n'a pas de cadre. Une touche (la `key`
+  d'un bouton) est du texte de code à 11 pixels dans un cadre de rayon 4, sans remplissage, et n'est pas dessinée sur
+  une largeur de téléphone, qui n'a pas de clavier : la touche appuie toujours sur le bouton là où il y en a un.
+- **Champs** (`web.Input`, `web.Select`, `web.DateInput`, `web.TextArea`, un bouton de style `"field"`). Remplis de
+  `Panel`, cadrés en `Line` (en token `InputLineHover` sous la souris), et avec le focus cadrés du token `Focus` (le
+  pétrole) après un halo de 3 pixels autour ; un champ invalide est cadré en `Danger`.
+- **Liens.** Un `web.Link` est de l'encre grasse, soulignée en `Link` seulement sous la souris. Les liens dans le texte d'un
+  message sont des segments (*runs*) et gardent la couleur `Link`. Tout lien est un arrêt de Tab ; dans le focus qu'y a
+  mis le clavier, il est entouré d'un anneau à sa boîte, au rayon d'un contrôle.
+- **Pilules et puces.** Une `web.Pill` de ton `"Accent"` est un badge plein, blanc et gras sur `Accent`, comme le compte
+  de messages non lus d'une ligne ; une de ton `"Warn"` est dessinée en `Mention` et `MentionInk`. Les `web.Chips` sont
+  des pilules séparées, hautes de 26 pixels (32 sur un téléphone), cadrées en `Line` avec un libellé discret ; la puce
+  choisie est remplie de `Soft` et son libellé est gras, en `Link`.
+- **Lignes qui vont vers une route.** `web.Row(…, to = "/c/purchasing")` et `web.Stack(…, to = …)` vont vers une route
+  à un clic n'importe où dedans que ne prend aucun enfant. Sous la souris, la ligne est remplie de `Hover` à son rayon,
+  enfoncée de `Pressed` ; une ligne qui a un remplissage (la ligne choisie, en `Soft`) le garde, assombri par-dessus. Son
+  titre est un `web.Link` vers la même route : ce lien est l'unique arrêt de Tab de la ligne, et pour un lecteur d'écran
+  et dans un navigateur il s'étend sur toute la ligne.
+- **Menus, dialogues et bulles.** `web.Menu`, `web.ContextMenu`, `web.Dialog` et le panneau de `web.EmojiButton` sont des
+  cartes de rayon 12 remplies de `Raised` et cadrées en `Line`, sur une ombre ; les lignes d'un menu gardent le rayon 8
+  d'un contrôle, l'active en `Soft` avec son texte en encre. Un `web.Tooltip` est arrondi à 8 et n'a pas d'ombre : le
+  page look garde ses ombres pour les menus, les dialogues et la barre d'outils d'un `web.Chat`.
+  `web.Menu(label, items, icon = "ellipsis", bare = true)` ne montre que son icône, dans le carré d'un bouton d'icône,
+  sans chevron ; `label` est ce que dit un lecteur d'écran.
+- **Le champ de recherche et la palette.** La liste d'un `web.SearchBox` est une carte du même genre. Les résultats qui
+  ont le même `Label` se suivent sous un seul titre (12 pixels, gras, `Muted`) au lieu de le répéter à leur droite ; le
+  résultat actif est en `Soft`, et les mots trouvés sont gras, en `Link`. `web.SearchBox(…, inline = true)` met les
+  résultats dans la page sous le champ, comme une palette dans son dialogue, et `web.Dialog(…, top = true)` se tient près
+  du haut de la fenêtre, son haut à 12 % de sa hauteur (48 pixels au moins) et l'y gardant à mesure que les résultats
+  viennent, si bien que le champ ne bouge pas.
+- **Bascules et tuiles.** Un `web.Button` ou un `web.IconButton` avec `pressed` (sourdine, épingle) est une bascule : tant
+  qu'il est enfoncé il est dessiné sur `Soft`, son libellé et son icône en `Link`, dans tous les thèmes.
+  `web.Tile(icon, label, onClick)` est un bouton de 56 pixels de haut avec une icône de 20 pixels au-dessus d'un
+  libellé de 11 pixels ; dans un thème de page il est cadré en `Line` avec un rayon de 10.
+- **La boîte d'écriture.** Un `web.TextArea` dans une pile qui a une `border` ne dessine ni remplissage ni cadre à lui ;
+  la pile est cadrée du token `Focus` avec un halo de 3 pixels, autour d'elle et jamais sur son intérieur, tant que la
+  zone a le focus.
+- **La barre de modules.** Sur une boîte remplie de `"Chrome"`, un bouton fantôme ou d'icône est dessiné en `ChromeInk`,
+  relevé en `ChromeRaised` et blanc sous la souris. Le module où l'on est est un bouton d'icône dans une pile remplie
+  de `"ChromeRaised"`, de rayon 10.
+- **Les chemins d'un téléphone.** `web.TabBar(items)` est la barre des chemins au pied de la fenêtre d'un téléphone, haute de
+  56 pixels, chaque `web.Item` un lien avec son icône au-dessus de son libellé et son compte dans un petit badge d'`Accent` ;
+  celui de la route montrée est dessiné en `Link`.
+
+## Une page de messagerie
+
+Cette page est celle des images. D'abord les conversations, et une ligne de la liste : son nom et le début de son dernier
+message, son heure, et un badge de ceux qui ne sont pas lus, sur `Soft` quand c'est celle qui est ouverte.
+
+```cesia
+conversations = [
+  {Id: "purchasing", Name: "Purchasing", Last: "Bo: The quote is ready", Time: "10:42", Unread: 2},
+  {Id: "sales", Name: "Sales team", Last: "Ana Martin: Thank you all", Time: "9:15", Unread: 0},
+  {Id: "bo", Name: "Bo Durand", Last: "See you on Monday", Time: "Tue", Unread: 0},
+  {Id: "workshop", Name: "Workshop", Last: "Léa: The saw is back", Time: "Mon", Unread: 0}]
+
+defn row(c, current)
+  web.Row([
+    web.Grow(web.Stack([web.Link(c.Name, "/c/$(c.Id)", lines = 1), web.Text(c.Last, color = "Muted", lines = 1)], gap = 2)),
+    web.Stack([web.Text(c.Time, size = "small", color = "Muted"), if c.Unread > 0 web.Pill("$(c.Unread)", tone = "Accent", dot = false) else missing end],
+      gap = 4, align = "end")],
+    gap = 8, pad = 8, radius = 8, fill = if c.Id == current "Soft" else missing end, to = "/c/$(c.Id)")
+end
+```
+
+La liste, avec son champ de recherche, ses puces et un bouton de nouvelle discussion. `phoneFill = true` lui garde ses 300
+pixels sur un poste de bureau et la fait aussi large que la fenêtre sur un téléphone.
+
+```cesia
+search = web.Signal("")
+show = web.Signal("all")
+
+defn conversationList(current)
+  web.Stack([
+    web.Row([web.Grow(web.Title("Discussions", level = 2)), web.IconButton("square-pen", "New discussion", () -> missing)]),
+    web.Input(search, label = "Search", placeholder = "Search", icon = "search"),
+    web.Chips(show, [web.Chip("all", "All"), web.Chip("unread", "Unread", count = 1)], label = "Show"),
+    web.Stack([row(c, current) for c in conversations], gap = 2)],
+    gap = 8, pad = 12, width = 300, phoneFill = true)
+end
+```
+
+La conversation : un message qui nomme le lecteur est sur `Mention` avec son texte en `MentionInk`, et la boîte d'écriture
+est une pile avec une `border`, ce qui rend la zone de texte qu'elle contient sans cadre et met le focus sur la pile.
+
+```cesia
+draft = web.Signal("")
+settings = web.Signal(false)
+muted = web.Signal(false)
+pinned = web.Signal(true)
+
+defn message(who, time, body, mention = false)
+  web.Stack([
+    web.Row([web.Text(who, font = "strong"), web.Text(time, size = "small", color = "Faint")], gap = 8),
+    web.Text(body, color = if mention "MentionInk" else missing end)],
+    gap = 2, pad = if mention 8 else 0 end, radius = 8, fill = if mention "Mention" else missing end)
+end
+
+defn card(c)
+  web.Stack([
+    web.Row([web.Grow(web.Title(c.Name, level = 2, lines = 1)),
+      web.Menu("Actions", [web.MenuItem("Mute", () -> web.Set(muted, not web.Get(muted)), icon = "bell-off", checked = muted),
+        web.MenuItem("Pin", () -> web.Set(pinned, not web.Get(pinned)), icon = "pin", checked = pinned),
+        web.Divider(), web.MenuItem("Notifications…", () -> web.Set(settings, true), icon = "settings")], icon = "ellipsis", bare = true)]),
+    web.Stack([message("Bo Durand", "10:40", "The quote for the new saw is ready."),
+      message("Bo Durand", "10:42", "@Ana Martin can you approve it before noon?", mention = true),
+      message("Ana Martin", "10:44", "Sending it to the bank now.")], gap = 12),
+    web.Spacer(),
+    web.Stack([web.TextArea(draft, label = "Message", placeholder = "Write a message", rows = 2, grows = 6),
+      web.Row([web.IconButton("at-sign", "Mention", () -> missing), web.IconButton("smile", "Emoji", () -> missing), web.Spacer(),
+        web.Button("Send", () -> web.Set(draft, ""), style = "primary", icon = "send")])],
+      border = "Line", radius = 12, pad = 8, gap = 4)],
+    gap = 12, pad = 16)
+end
+```
+
+La barre de modules et la page. Sur un téléphone, `web.Wide` laisse de côté la barre et la carte : la liste est la
+fenêtre.
+
+```cesia
+defn rail()
+  web.Stack([
+    web.Stack([web.IconButton("message-square", "Discussions", () -> missing)], fill = "ChromeRaised", radius = 10),
+    web.IconButton("star", "Starred messages", () -> missing),
+    web.Spacer(),
+    web.IconButton("settings", "Settings", () -> web.Set(settings, true))],
+    fill = "Chrome", width = 56, pad = 8, gap = 8, align = "center")
+end
+
+defn screen(id)
+  c = [x for x in conversations if x.Id == id][1]
+  web.Fill(web.Row([web.Wide(rail(), phone = web.Stack([])), conversationList(id),
+    web.Wide(web.Grow(web.Stack([card(c)], fill = "Panel", radius = 12)), phone = web.Stack([]))], gap = 0, align = "start"))
+end
+
+defn notifications()
+  web.Dialog(settings, "Notifications",
+    web.Stack([web.Switch(muted, "Mute this discussion", note = "No sound, no badge"), web.Switch(pinned, "Pin it to the top of the list")], gap = 12),
+    actions = [web.Button("Cancel", () -> web.Set(settings, false)), web.Button("Save", () -> web.Set(settings, false), style = "primary")])
+end
+
+pageRoutes = list.Concat([web.Route("/", _ -> web.Stack([screen("purchasing"), notifications()]))],
+  [web.Route("/c/$(c.Id)", _ -> web.Stack([screen(c.Id), notifications()])) for c in conversations])
+messaging = web.App(pageRoutes, theme = web.System(dark = web.PageDark, light = web.PageLight), look = "page")
+```
+
+Ouverte à la largeur d'un poste de bureau, elle montre la liste et la conversation ; un clic sur une ligne va vers sa
+route, que dit le titre (*heading*) de la carte ; chaque texte qu'elle dessine atteint 4,5 pour 1, dans le thème sombre
+comme dans le clair.
+
+```cesia
+desk = headless.Open(messaging, width = 1280, height = 760)
+text.Contains("heading \"Purchasing\"", headless.Tree(desk)) --> true
+desk = headless.ClickOn("Sales team", desk)
+text.Contains("heading \"Sales team\"", headless.Tree(desk)) --> true
+list.All([r.Ratio >= 4.5 for r in headless.Contrasts(desk)]) --> true
+night = headless.Scheme(true, desk)
+list.All([r.Ratio >= 4.5 for r in headless.Contrasts(night)]) --> true
+```
+
+Sur une largeur de téléphone, la barre et la carte sont de côté, la liste est aussi large que la fenêtre, et le champ et
+le bouton font 44 pixels de haut.
+
+```cesia
+phone = headless.Open(messaging, width = 390, height = 760)
+text.Contains("textbox \"Search\" = \"\" at 24,76 300x44", headless.Tree(phone)) --> true
+text.Contains("button \"Discussions\"", headless.Tree(phone)) --> false
+```
+
+![La liste sur un téléphone, dans le thème clair : le titre Discussions avec le bouton d'une nouvelle, le champ de recherche, les puces, quatre lignes de 60 pixels, la deuxième choisie en pétrole pâle, et la bande de touches au pied.](../../book/images/look-phone-light.png)
+
+Le menu du bouton à trois points de la carte s'ouvre sous lui, une carte de rayon 12 sur une ombre : Mute avec la cloche
+barrée, Pin avec sa coche, un trait, puis Notifications….
+
+![Le menu de la conversation ouvert dans le thème sombre : Mute avec une cloche barrée et Pin avec une coche, un trait, puis Notifications… avec un rouage, dans une carte cernée d'un trait fin en haut à droite de la conversation.](../../book/images/look-menu-dark.png)
+
+Notifications… ouvre un dialogue sur la page, assombrie.
+
+![Le dialogue Notifications dans le thème clair, sur la page assombrie : deux interrupteurs, Mute this discussion avec sa note No sound, no badge, éteint, et Pin it to the top of the list, allumé en pétrole, puis Cancel et Save en pétrole.](../../book/images/look-dialog-light.png)
+
+### Une palette et les chemins d'un téléphone
+
+La touche Ctrl K ouvre une palette : un dialogue près du haut de la fenêtre avec un champ de recherche *inline* (dont les
+résultats sont dans la page, sous lui) ; sur un téléphone la touche n'est pas dessinée sur son bouton, qui y fait 44 pixels
+de haut, et les chemins entre les pages sont une barre au pied.
+
+```cesia
+names = ["Purchasing", "Sales team", "Bo Durand", "Workshop"]
+open = web.Signal(false)
+found(q) = {Rows: [{Title: n, Snippet: "", Label: "Discussion"} for n in names if text.Contains(text.Lower(q), text.Lower(n))], Total: 1}
+palette = web.Dialog(open, "Go to…", web.SearchBox(found, label = "Go to", placeholder = "A discussion", inline = true, width = 360), top = true)
+home = web.Fill(web.Stack([web.Grow(web.Stack([web.Button("Go to…", () -> web.Set(open, true), key = "C-k", icon = "search"), palette], pad = 12)),
+  web.TabBar([web.Item("Discussions", icon = "message-square", to = "/"), web.Item("Starred", icon = "star", to = "/starred", count = 2)], label = "Main")], gap = 0))
+shell = web.App([web.Route("/", _ -> home)], theme = web.PageDark, look = "page")
+desk = headless.Open(shell, width = 1280, height = 760)
+phone = headless.Open(shell, width = 390, height = 760)
+text.Contains("button \"Go to…\" at 12,12 132x32", headless.Tree(desk)) --> true
+text.Contains("button \"Go to…\" at 12,12 84x44", headless.Tree(phone)) --> true
+desk = headless.Press("k", desk, ctrl = true)
+text.Contains("dialog \"Go to…\" at 400,91 480x120", headless.Tree(desk)) --> true
+text.Contains("link \"Starred\" = \"2\" href /starred", headless.Tree(phone)) --> true
+```
+
+Le bouton fait 132 pixels de large sur le poste de bureau avec sa touche et 84 sur le téléphone sans elle ; le dialogue de la
+palette se tient à 91 pixels du haut, 12 % de 760, et la barre des chemins est une navigation avec ses deux liens.
+
+## Les fonts
+
+Le page look est dessiné en **Figtree** (le corps, sa face grasse SemiBold, un titre en Bold, et un italique) et en **IBM Plex
+Mono** (le code, et les chiffres d'un montant). Une **face** est ici une font dans une graisse et un style ; un thème de
+page en a cinq : `"body"` (Figtree 400), `"strong"` (Figtree 600), `"title"` (Figtree 700, que seul `web.Title` emploie),
+`"italic"` (Figtree italique 400) et `"code"` (IBM Plex Mono 400). Un thème de page nomme les deux familles dans son
+champ `Fonts`, `{Body: "Figtree", Code: "IBM Plex Mono"}`.
+
+**Dans un navigateur**, les fonts sont un seul fichier, `web/fonts.js`, que `cesia build --target wasm` copie à côté de la
+page comme il copie les icônes : les fonts en WOFF2 (un format compressé de fonts du web), écrites en base64 (des lettres
+et des chiffres pour des octets) afin qu'une page n'ait aucun fichier de fonts à aller chercher. Ses six faces sont :
+
+| Face | Source | Découpe |
+|---|---|---|
+| Figtree 400, 600, 700 et italique 400 | Figtree v2.0.3 | découpée en latin et latin-ext (un **subset** : seulement les lettres de ces écritures), 50 864 octets de WOFF2 |
+| IBM Plex Mono 400, deux fois | IBM Plex Mono 2.5.0 | les fichiers découpés d'IBM, Latin1 et Latin2, tels qu'IBM les a faits, 30 804 octets de WOFF2 ; ils couvrent latin et latin-ext |
+
+Le budget est de **`web/fonts.js` à 112 000 octets au plus** : il en fait 111 662, soit 81 668 octets de WOFF2 écrits en
+108 892 de base64, et un test (`tests/look.test.ce`) échoue quand le fichier dépasse le budget. Sur une connexion mobile
+lente (50 Ko/s, 400 ms pour un aller-retour), les fonts arrivent environ 2,6 secondes après le script de la page ; rien ne
+les attend.
+
+Une page du page look dessine sa **première image dans les fonts du système**, jamais plus tard à cause des fonts, et la
+page est remise en page une fois quand elles sont chargées : ce **relayout** (nouvelle mise en page) est l'événement
+`{Kind: "fonts"}` de `web.Handle`. Le texte tapé, le curseur et la sélection restent où ils étaient, et la lettre suivante
+va au curseur. Une page hors ligne, ou sans `web/fonts.js`, reste dans les fonts du système, se dessine, et ne les
+redemande pas et n'échoue pas. Un texte est mesuré à la taille où il est dessiné, multipliée par le **device pixel ratio**
+(le nombre de pixels de l'écran qui font un pixel de la page : 2 sur un Mac ou un téléphone), si bien que les morceaux
+d'une ligne se rejoignent quel que soit l'écran.
+
+**Sur SDL**, une fenêtre du page look emploie les fichiers TTF entiers et non modifiés de `src/sdl/fonts` (Figtree Regular,
+SemiBold, Bold et Italic, IBM Plex Mono Regular, environ 406 Ko), sauf si l'on donne ses propres fonts à `sdl.Run`.
+
+**Les récupérer et les redécouper** se fait avec `tools/fonts.sh` :
+
+```bash
+tools/fonts.sh
+```
+
+Il demande `curl`, `unzip` et `python3` avec fontTools et brotli (`pip install fonttools brotli` ; `PYTHON=` nomme un autre
+interpréteur, comme celui d'un environnement virtuel). Il vérifie chaque téléchargement par son sha256, écrit les TTF et
+les licences dans `src/sdl/fonts`, et écrit `web/fonts.js`.
+
+**Licences.** Les deux fonts sont sous la SIL Open Font License 1.1 ; son texte est à côté de chaque TTF (`Figtree-OFL.txt`,
+`IBMPlexMono-OFL.txt`) et est nommé en tête de `web/fonts.js`. Figtree ne déclare aucun Reserved Font Name (nom de font
+réservé) : il peut être découpé. IBM Plex Mono a le Reserved Font Name « Plex » : il n'est **jamais modifié**, et seuls les
+fichiers d'IBM sont employés.

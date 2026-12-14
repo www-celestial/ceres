@@ -1,0 +1,84 @@
+(** The page of the pictures of the page look (docs/book/look.md): a messaging page, the same code as the chapter's,
+    in web.PageDark and web.PageLight. tools/docshots/look.ce runs it in a browser, compiled to WebAssembly, and
+    tools/docshots/shoot.ce takes it dark and light, with a menu open and with a dialog. *)
+use src/web
+use std/list
+
+conversations = [
+  {Id: "purchasing", Name: "Purchasing", Last: "Bo: The quote is ready", Time: "10:42", Unread: 2},
+  {Id: "sales", Name: "Sales team", Last: "Ana Martin: Thank you all", Time: "9:15", Unread: 0},
+  {Id: "bo", Name: "Bo Durand", Last: "See you on Monday", Time: "Tue", Unread: 0},
+  {Id: "workshop", Name: "Workshop", Last: "Léa: The saw is back", Time: "Mon", Unread: 0}]
+
+search = web.Signal("")
+show = web.Signal("all")
+draft = web.Signal("")
+settings = web.Signal(false)
+muted = web.Signal(false)
+pinned = web.Signal(true)
+
+defn row(c, current)
+  web.Row([
+    web.Grow(web.Stack([web.Link(c.Name, "/c/$(c.Id)", lines = 1), web.Text(c.Last, color = "Muted", lines = 1)], gap = 2)),
+    web.Stack([web.Text(c.Time, size = "small", color = "Muted"), if c.Unread > 0 web.Pill("$(c.Unread)", tone = "Accent", dot = false) else missing end],
+      gap = 4, align = "end")],
+    gap = 8, pad = 8, radius = 8, fill = if c.Id == current "Soft" else missing end, to = "/c/$(c.Id)")
+end
+
+defn conversationList(current)
+  web.Stack([
+    web.Row([web.Grow(web.Title("Discussions", level = 2)), web.IconButton("square-pen", "New discussion", () -> missing)]),
+    web.Input(search, label = "Search", placeholder = "Search", icon = "search"),
+    web.Chips(show, [web.Chip("all", "All"), web.Chip("unread", "Unread", count = 1)], label = "Show"),
+    web.Stack([row(c, current) for c in conversations], gap = 2)],
+    gap = 8, pad = 12, width = 300, phoneFill = true)
+end
+
+defn message(who, time, body, mention = false)
+  web.Stack([
+    web.Row([web.Text(who, font = "strong"), web.Text(time, size = "small", color = "Faint")], gap = 8),
+    web.Text(body, color = if mention "MentionInk" else missing end)],
+    gap = 2, pad = if mention 8 else 0 end, radius = 8, fill = if mention "Mention" else missing end)
+end
+
+defn card(c)
+  web.Stack([
+    web.Row([web.Grow(web.Title(c.Name, level = 2, lines = 1)),
+      web.Menu("Actions", [web.MenuItem("Mute", () -> web.Set(muted, not web.Get(muted)), icon = "bell-off", checked = muted),
+        web.MenuItem("Pin", () -> web.Set(pinned, not web.Get(pinned)), icon = "pin", checked = pinned),
+        web.Divider(), web.MenuItem("Notifications…", () -> web.Set(settings, true), icon = "settings")], icon = "ellipsis", bare = true)]),
+    web.Stack([message("Bo Durand", "10:40", "The quote for the new saw is ready."),
+      message("Bo Durand", "10:42", "@Ana Martin can you approve it before noon?", mention = true),
+      message("Ana Martin", "10:44", "Sending it to the bank now.")], gap = 12),
+    web.Spacer(),
+    web.Stack([web.TextArea(draft, label = "Message", placeholder = "Write a message", rows = 2, grows = 6),
+      web.Row([web.IconButton("at-sign", "Mention", () -> missing), web.IconButton("smile", "Emoji", () -> missing), web.Spacer(),
+        web.Button("Send", () -> web.Set(draft, ""), style = "primary", icon = "send")])],
+      border = "Line", radius = 12, pad = 8, gap = 4)],
+    gap = 12, pad = 16)
+end
+
+defn rail()
+  web.Stack([
+    web.Stack([web.IconButton("message-square", "Discussions", () -> missing)], fill = "ChromeRaised", radius = 10),
+    web.IconButton("star", "Starred messages", () -> missing),
+    web.Spacer(),
+    web.IconButton("settings", "Settings", () -> web.Set(settings, true))],
+    fill = "Chrome", width = 56, pad = 8, gap = 8, align = "center")
+end
+
+defn screen(id)
+  c = [x for x in conversations if x.Id == id][1]
+  web.Fill(web.Row([web.Wide(rail(), phone = web.Stack([])), conversationList(id), web.Wide(web.Grow(web.Stack([card(c)], fill = "Panel", radius = 12)), phone = web.Stack([]))], gap = 0, align = "start"))
+end
+
+defn dialog()
+  web.Dialog(settings, "Notifications",
+    web.Stack([web.Switch(muted, "Mute this discussion", note = "No sound, no badge"), web.Switch(pinned, "Pin it to the top of the list")], gap = 12),
+    actions = [web.Button("Cancel", () -> web.Set(settings, false)), web.Button("Save", () -> web.Set(settings, false), style = "primary")])
+end
+
+Routes = list.Concat([web.Route("/", _ -> web.Stack([screen("purchasing"), dialog()]))],
+  [web.Route("/c/$(c.Id)", _ -> web.Stack([screen(c.Id), dialog()])) for c in conversations])
+
+App = web.App(Routes, title = "Ceres — the page look", theme = web.System(dark = web.PageDark, light = web.PageLight), look = "page")

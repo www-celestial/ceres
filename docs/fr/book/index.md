@@ -38,5 +38,8 @@ application web sur le web, comme des panneaux ancrés dans une fenêtre.
    réticule, trois densités, un téléphone.
 10. [Sous le capot : les back-ends](backends.md) : comment une page est dessinée, la liste de dessin et l'arbre de
     sémantique ; headless pour les tests, SDL3 dans une fenêtre, et le navigateur.
+11. [Le page look](look.md) : le look de Celestial pour une page web, `web.PageDark` et `web.PageLight` avec
+    `look = "page"` : ses tokens et ses rôles, ce que fait chaque widget dedans, une page de messagerie, et ses fonts
+    avec leur budget.
 
 La référence des paquets, chaque nom public avec ses paramètres, est sous [Référence](ref/index.html).

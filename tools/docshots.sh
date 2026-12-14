@@ -3,7 +3,8 @@
 # - in a browser, the widgets of docs/book/widgets.md and forms.md, the page of examples/hello and the hidden DOM of a
 #   form: the pages of tools/docshots/gallery compiled to WebAssembly (tools/docshots/page.ce), played by Chrome
 #   without a window and cut to the widget (tools/docshots/shoot.ce); the elements of docs/book/elements.md, dark and
-#   light, the pages of tools/docshots/kit (tools/docshots/kit.ce);
+#   light, the pages of tools/docshots/kit (tools/docshots/kit.ce); the page look of docs/book/look.md, a messaging page in
+#   web.PageDark and web.PageLight, with a menu open and a dialog, and on a phone (tools/docshots/look.ce);
 # - in a window of SDL3 under SDL's dummy driver, the page of the tutorial live from a server of its own
 #   (tools/docshots/window.ce), the line of the connection as the network drops and comes back, and a conflict
 #   (tools/docshots/connection.ce), and the page of examples/desk laid out as a desktop tool, dark and light, and a
@@ -22,6 +23,7 @@ out=docs/book/images
 mkdir -p "$profile"
 cesia build --target wasm tools/docshots/page.ce
 cesia build --target wasm tools/docshots/kit.ce
+cesia build --target wasm tools/docshots/look.ce
 cesia build --target wasm examples/hello/hello.ce
 cesia build --target wasm examples/pages/pages.ce
 CHROME="$chrome" PROFILE="$profile" OUT="$out" cesia run --allow "net=127.0.0.1,read=tools/docshots,read=examples/hello,read=examples/pages,exec,env=CHROME,env=OUT,env=PROFILE,env=ONLY,read=$profile,write=$profile,write=$out" tools/docshots/shoot.ce
@@ -56,5 +58,9 @@ if command -v magick > /dev/null; then
   for f in "$out"/widgets-*.png "$out"/forms-*.png "$out"/guide-*.png "$out"/web-*.png "$out"/backends-*.png "$out"/live-*.png "$out"/pages-*.png; do
     magick "$f" -strip -colors 64 "PNG8:$f"
   done
+  # the page look's dark grounds are near-flat: no dither, which would speckle them
+  for f in "$out"/look-*.png; do
+    magick "$f" -strip +dither -colors 64 "PNG8:$f"
+  done
 fi
-du -cb "$out"/widgets-* "$out"/forms-* "$out"/guide-* "$out"/web-* "$out"/backends-* "$out"/live-* "$out"/pages-* | tail -1
+du -cb "$out"/widgets-* "$out"/forms-* "$out"/guide-* "$out"/web-* "$out"/backends-* "$out"/live-* "$out"/pages-* "$out"/look-* | tail -1
