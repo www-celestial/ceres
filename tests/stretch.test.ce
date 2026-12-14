@@ -220,33 +220,35 @@ defn isTabBarCurrentTheLongestStart()
 end
 
 defn isTabBarFootSharedAndTall()
-  (* at 390 the bar is at the foot, 56 high at least; its items share its width, each as high as it *)
+  (* at 390 the bar is at the foot, 56 high at least (69 in a page theme, a hairline over its items); its items share
+     its width, each as high as it under the hairline *)
   p = tabPage("/")
   nav = nodes("navigation", web.Semantics(p))[1]
   links = nodes("link", nav)
-  list.All([nav.H >= 56, nav.Y + nav.H == 760, nav.W == 390, value.Equal([n.W for n in links], [130, 130, 130]), list.All([n.H == nav.H for n in links]),
+  list.All([nav.H >= 56, nav.Y + nav.H == 760, nav.W == 390, value.Equal([n.W for n in links], [130, 130, 130]), list.All([n.H == nav.H - 1 for n in links]),
     value.Equal([n.X for n in links], [0, 130, 260])])
 end
 
 defn isTabBarDrawnQuiet()
-  (* on Panel under a line of Line; no frame and no fill per item; the current item's icon and label in Link, its label
-     strong, the others' in Muted; the count a badge of the accent, white and strong, at the icon's top right *)
+  (* on a phone in a page theme, on the ground under a hairline of Edge; no frame per item; the current item's icon in
+     Link in a pill of Soft, its label bold in SoftInk, the others' medium in Muted; the count a badge of the accent
+     ringed with the ground, white and bold, at the pill's top right *)
   s = headless.Draw(tabPage("/starred"))
   starred = lineWith("\"Starred\"", s)
   icon = lineWith("icon ", lineWith("\"star\" 22", s))
   other = lineWith("\"Discussions\"", s)
   badge = lineWith("\"3\"", s)
-  list.All([text.Contains(" 390x56 #16191d", lineWith("rect 0,704 ", s)), text.Contains(" 390x1 #30363c", lineWith("rect 0,704 390x1", s)),
-    value.IsEmpty([l for l in text.Split("\n", s) if text.StartsWith("frame ", text.Trim(l))]), text.Contains(" 11 strong #5dd0c6", starred),
-    text.EndsWith(" #5dd0c6", icon), text.Contains(" 11 #9aa2a9", other), text.Contains(" strong #ffffff", badge), placeWith(" #14807b r9", s) > 0,
-    value.IsEmpty([l for l in text.Split("\n", s) if text.Contains(" #1c2024", l)])])
+  list.All([text.Contains(" 390x69 #101316", lineWith("rect 0,691 ", s)), text.Contains(" 390x1 #24292e", lineWith("rect 0,691 390x1", s)),
+    value.IsEmpty([l for l in text.Split("\n", s) if text.StartsWith("frame ", text.Trim(l))]), text.Contains(" 12 title #5dd0c6", starred),
+    text.EndsWith(" #5dd0c6", icon), text.Contains(" 12 medium #9aa2a9", other), text.Contains(" title #ffffff", badge), placeWith(" #14807b r7", s) > 0,
+    text.Contains("rect 167,700 56x30 #13302e r15", s), value.IsEmpty([l for l in text.Split("\n", s) if text.Contains(" #1c2024", l)])])
 end
 
 defn isTabBarLitUnderTheMouse()
-  (* the item under the mouse is filled with Hover at the radius of a control, inside it *)
+  (* the item under the mouse has its pill filled with Hover (on a phone in a page theme) *)
   p = tabPage("/")
   s = headless.Draw(headless.Move(195, 730, p))
-  text.Contains(" 122x48 #1c2024 r8", lineWith("rect 134,708 ", s))
+  text.Contains(" 56x30 #1c2024 r15", lineWith("rect 167,700 ", s))
 end
 
 defn isTabBarGoes()
@@ -261,7 +263,7 @@ defn isTabBarGoes()
   q = tabPage("/")
   q = headless.Press("tab", q)
   first = linkNamed("Discussions", q).Focused
-  ringed = text.Contains(" #14807b r8", lineWith("frame 4,708 ", headless.Draw(q)))
+  ringed = text.Contains(" 62x36 #5dd0c6 r18", lineWith("frame 34,697 ", headless.Draw(q)))
   q = headless.Press("tab", q)
   q = headless.Press("enter", q)
   list.All([byLabel == "/starred", byIcon == "/activity", current == "page", first, ringed, web.Path(q) == "/starred"])
@@ -280,10 +282,10 @@ defn isTabBarCountsFollowed()
   page = q -> web.Fill(web.Stack([web.Grow(web.Text(q.Path)), web.TabBar(items, label = "Main")], gap = 0))
   p = headless.Open(web.App([web.Route("/", page)], theme = web.PageDark), width = 390, height = 760, path = "/")
   before = linkNamed("Activity", p).Value
-  quiet = not text.Contains(" 10.5 strong #ffffff", headless.Draw(p))
+  quiet = not text.Contains(" 11 title #ffffff", headless.Draw(p))
   web.Set(n, 4)
   p = web.Update(p)
-  list.All([value.IsMissing(before), quiet, linkNamed("Activity", p).Value == "4", text.Contains("\"4\" 10.5 strong #ffffff", headless.Draw(p))])
+  list.All([value.IsMissing(before), quiet, linkNamed("Activity", p).Value == "4", text.Contains("\"4\" 11 title #ffffff", headless.Draw(p))])
 end
 
 defn isTabBarFlatOnADesk()
@@ -377,7 +379,7 @@ end
 
 defn isRowToOneTabStop()
   (* Tab reaches the link of each row, and the button of the second, not the rows: the row of the link in focus is
-     ringed at its radius, and Enter goes to its route *)
+     ringed at its radius, inside it on a phone, so that no scroll area cuts it, and Enter goes to its route *)
   p = rowsPage()
   steps = []
   for k in 1..4
@@ -387,7 +389,7 @@ defn isRowToOneTabStop()
   end
   q = headless.Press("tab", rowsPage())
   r = boxTo("/c/1", q)
-  ringed = text.Contains("frame $(r.X),$(r.Y) $(r.W)x$(r.H) #14807b r8", headless.Draw(q))
+  ringed = text.Contains("frame $(r.X + 1),$(r.Y + 1) $(r.W - 2)x$(r.H - 2) #5dd0c6 r7", headless.Draw(q))
   q = headless.Press("enter", q)
   list.All([value.Equal(steps, ["Ana Martin", "Bo Durand", "Pin", "Cy Lee"]), ringed, web.Path(q) == "/c/1"])
 end

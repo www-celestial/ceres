@@ -64,6 +64,10 @@ defn resized(e, ui)
     u.Theme = phoneSized(atDensity(themeFor(u.Choice, u.Dark), dict.Get("Density", u.Theme)), e.Width)
     u = restyled(u)
   end
+  if crossed and value.IsDict(dict.Get("Router", u)) and value.IsSome(dict.Get("Phone", u.Router))
+    (* the parts that read web.LookOf's Phone are made again, once, for the new width *)
+    Set(u.Router.Phone, e.Width < phoneWidth)
+  end
   u = touch(u.Root, u)
   if pageFills(u)
     u = touch(pageTop(u), u)
@@ -199,7 +203,9 @@ defn hovered(e, ui)
   if value.IsSome(h)
     n = ui.Boxes[h.Id].Node
     k = n.Kind
-    over = if k == "button" and (tooled(n, ui.Theme) or tokens) or k == "section" {Id: h.Id, Part: missing, Cursor: "pointer" if tokens else "default"}
+    off = k == "button" and dict.GetOr("Off", false, dict.GetOr("Cache", {}, ui.Boxes[h.Id]))
+    over = if off {Id: h.Id, Part: missing, Cursor: "default"}
+    else if k == "button" and (tooled(n, ui.Theme) or tokens) or k == "section" {Id: h.Id, Part: missing, Cursor: "pointer" if tokens else "default"}
     else if k == "input" or k == "select" or k == "date" {Id: h.Id if tokens else 0, Part: missing, Cursor: "text" if k == "input" else "pointer"}
     else if k == "link" {Id: h.Id if paged(ui.Theme) or dict.GetOr("Tab", false, n) else 0, Part: missing, Cursor: "pointer"}
     else if goesTo(h.Id, ui) {Id: 0, Part: missing, Cursor: "pointer"}
@@ -466,7 +472,10 @@ defn clicked(id, ui)
   (** Runs what a click on a button, a link or a box that goes to a route (web.Row's to) does. *)
   n = ui.Boxes[id].Node
   if n.Kind == "button"
-    n.On()
+    (* a button turned off (web.Button's disabled) does nothing *)
+    if not dict.GetOr("Off", false, dict.GetOr("Cache", {}, ui.Boxes[id]))
+      n.On()
+    end
   else if n.Kind == "link" or goesTo(id, ui)
     if value.IsSome(ui.Router) going(ui.Router, n.To, missing) else Set(ui.Nav, n.To) end
   else if n.Kind == "section"

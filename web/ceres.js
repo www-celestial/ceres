@@ -14,8 +14,8 @@
 //                            ceres-check, dark whether the system's colors are dark (prefers-color-scheme), whose
 //                            changes come as 'scheme', bar the width of the browser's scroll bars; net, a channel, gets
 //                            the browser's 'online' and 'offline', and 'now' when the tab is shown
-//   Measure(text, size, font)  the width of a text in pixels, font 'body', 'strong', 'title', 'italic', 'code' or
-//                            'icon'; Line(size) a line's height, the letters of every font in its middle; Base(size,
+//   Measure(text, size, font)  the width of a text in pixels, font 'body', 'strong', 'title', 'italic', 'code',
+//                            'medium', 'heavy' or 'icon'; Line(size) a line's height, the letters of every font in its middle; Base(size,
 //                            font) where the baseline of a line is, from its top
 //   Cursor(name)             the mouse's cursor over the canvas, as CSS names it: 'default', 'text', 'col-resize'...
 //   Keep(name, text), Kept(name)  a text kept in the browser's local storage for the page, as a web.Dock keeps its
@@ -33,10 +33,11 @@
 //                            again in them
 // Nothing is drawn while nothing changes: a frame is asked only by Wake.
 
-// The CSS fonts of the faces, by their number in the draw list: body, strong, code, icon, italic, title. The system's,
+// The CSS fonts of the faces, by their number in the draw list: body, strong, code, icon, italic, title, medium, heavy. The system's,
 // until a page theme's own are loaded (Fonts); fontsEpoch counts their changes, so that a painter makes again what it
 // measured and drew in the faces before.
-let FONTS = ['system-ui, sans-serif', '600 system-ui, sans-serif', 'ui-monospace, Menlo, Consolas, monospace', 'ceres-icons', 'italic system-ui, sans-serif', '700 system-ui, sans-serif']
+let FONTS = ['system-ui, sans-serif', '600 system-ui, sans-serif', 'ui-monospace, Menlo, Consolas, monospace', 'ceres-icons', 'italic system-ui, sans-serif', '700 system-ui, sans-serif',
+  '500 system-ui, sans-serif', '800 system-ui, sans-serif']
 let fontsEpoch = 0
 const perFont = () => FONTS.map(() => new Map()) // a cache for each face
 // The faces of a page theme, the families body and code, in web/fonts.js, which the build puts beside this file:
@@ -49,7 +50,7 @@ export function Fonts(body, code) {
   const b = text(body), c = text(code)
   import('./fonts.js').then(m => m.Load()).then(() => {
     FONTS = [`${b}, system-ui, sans-serif`, `600 ${b}, system-ui, sans-serif`, `'${c}', ui-monospace, Menlo, Consolas, monospace`, 'ceres-icons',
-      `italic ${b}, system-ui, sans-serif`, `700 ${b}, system-ui, sans-serif`]
+      `italic ${b}, system-ui, sans-serif`, `700 ${b}, system-ui, sans-serif`, `500 ${b}, system-ui, sans-serif`, `800 ${b}, system-ui, sans-serif`]
     fontsEpoch++
     globalThis.ceresFonts = 'ready'
     dispatchEvent(new Event('ceres-fonts'))
@@ -260,13 +261,17 @@ export function painter(canvas) {
   }
   const lineOf = size => Math.ceil(size * 1.4)
   // The number of a face in FONTS, from its name.
-  const faceOf = name => name === 'strong' ? 1 : name === 'code' ? 2 : name === 'icon' ? 3 : name === 'italic' ? 4 : name === 'title' ? 5 : 0
+  const faceOf = name => name === 'strong' ? 1 : name === 'code' ? 2 : name === 'icon' ? 3 : name === 'italic' ? 4 : name === 'title' ? 5 :
+    name === 'medium' ? 6 : name === 'heavy' ? 7 : 0
   // The fonts that the caches were made in, fontsEpoch's: when they changed (Fonts), every width, CSS font, box of a
   // font and run is made again in the new, and the next frame is painted whole, even one that is the same as the last.
   let epoch = fontsEpoch
   function current() {
     if (epoch === fontsEpoch) return
     epoch = fontsEpoch
+    // a page theme's own fonts are measured and drawn as designed, at their exact widths: without it, Chrome rounds
+    // each letter of a small bold up to a whole pixel, and « Épinglées » at 13 is 8 pixels wider than in the mockup
+    if (globalThis.ceresFonts === 'ready') { meter.textRendering = 'geometricPrecision'; strip.textRendering = 'geometricPrecision'; meterFont = ''; stripFont = '' }
     widths = perFont(); measured = 0; css = perFont(); boxes = perFont()
     restart()
     if (cruns !== null) colors()
@@ -296,7 +301,7 @@ export function painter(canvas) {
     const w = Math.min(ATLAS, Math.ceil(strip.measureText(text).width) + 2), h = line + 2 * above + 2
     if (shelfX + w > ATLAS) { upload(); strip.clearRect(0, 0, ATLAS, strip.canvas.height); shelfX = 0; shelfY += shelfH; shelfH = 0 }
     if (shelfY + h > ATLAS) { flush(); restart(); return run(text, size, f) } // full: what is drawn so far is painted, then it starts again, as Cemacs does
-    if (h > strip.canvas.height) { upload(); strip.canvas.height = h; stripFont = ''; return run(text, size, f) }
+    if (h > strip.canvas.height) { upload(); strip.canvas.height = h; stripFont = ''; strip.textRendering = meter.textRendering; return run(text, size, f) }
     strip.textBaseline = 'alphabetic'
     strip.fillStyle = '#fff'
     strip.fillText(text, shelfX + 1, 1 + above + Math.round(lead + asc))
@@ -651,7 +656,7 @@ export function painter(canvas) {
 // a kid that leaves it leaves the tree, with its own kids.
 export const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li' }
 const NAMED = { text: true, heading: true, cell: true, columnheader: true } // roles whose element holds its name as text
-export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current']
+export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current', 'Disabled']
 const FOCUSED = { tree: true, tablist: true, table: true } // roles of widgets that take the focus, on a <div>
 // Where a node stands, by its role: a row among its table's rows (aria-rowindex) and a table's number of rows
 // (aria-rowcount); an item of a set (a radio, an option, a tab...) its place in it and the set's size (aria-posinset,
@@ -720,6 +725,9 @@ export function mirror(layer, host) {
       if (pressed !== field(o, 'Pressed')) { if (pressed !== undefined) el.setAttribute('aria-pressed', pressed); else el.removeAttribute('aria-pressed') }
       // the item of a bar of tabs of the route shown (web.TabBar's) is the current page
       if (current !== field(o, 'Current')) { if (current !== undefined) el.setAttribute('aria-current', current); else el.removeAttribute('aria-current') }
+      // a button turned off (web.Button's disabled) says so, in a page without the controls' glue too
+      const disabled = field(e, 'Disabled')
+      if (disabled !== field(o, 'Disabled')) { if (disabled !== undefined) el.setAttribute('aria-disabled', disabled); else el.removeAttribute('aria-disabled') }
       if (tag === 'a' && href !== field(o, 'Href')) el.href = hrefOf(href)
       if (expanded !== field(o, 'Expanded')) { if (expanded !== undefined) el.setAttribute('aria-expanded', expanded); else el.removeAttribute('aria-expanded') }
       if (!invalid !== !field(o, 'Invalid')) { if (invalid) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid') }

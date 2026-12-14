@@ -260,16 +260,20 @@ defn SetLook(p, theme = missing, density = missing)
 end
 
 defn LookOf(p)
-  (** The look of the page p: {Theme, Density}, Theme "dark", "light", "system" or "own" (a theme of the app's own),
-      Density "dense", "compact" or "comfortable". A live part that reads it runs again when it changes.
+  (** The look of the page p: {Theme, Density, Phone}, Theme "dark", "light", "system" or "own" (a theme of the app's
+      own), Density "dense", "compact" or "comfortable", Phone whether the window is a phone's (under 760 pixels, where
+      a page theme takes a phone's sizes and colors), so that a part made only for one of the two is made once. A live
+      part that reads it runs again when it changes: Phone as the window crosses 760.
 
-        LookOf({Path: "/"}).Density --> "compact" *)
+        LookOf({Path: "/"}).Density --> "compact"
+        LookOf({Path: "/"}).Phone --> false *)
   r = dict.Get("Router", p)
   if value.IsMissing(r)
-    return {Theme: "own", Density: "compact"}
+    return {Theme: "own", Density: "compact", Phone: false}
   end
   l = Get(r.Look)
-  {Theme: nameOf(l.Theme), Density: l.Density}
+  phone = dict.Get("Phone", r)
+  {Theme: nameOf(l.Theme), Density: l.Density, Phone: value.IsSome(phone) and Get(phone) == true}
 end
 
 defn relooked(ui)
@@ -419,7 +423,7 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   (* where web.Screen opens the screens of parts of the page, beside the page's own, and the screens it holds *)
   dial = if value.IsSome(screen) {Base: "$(text.Replace("http", "ws", origin))$(app.Live)", Headers: headers, Wake: wake, Telemetry: telemetry} else missing end
   router = {Looks: looks, Nav: nav, Guard: cell(missing), Held: Signal(missing), Hist: cell({Shown: path, Back: [], Forward: [], Going: false}),
-    Views: cell(dict.Dict()), Scrolls: cell(dict.Dict()), Look: Signal({Theme: choice, Density: density}), Toast: Signal(missing), Wake: wake, Clip: clip,
+    Views: cell(dict.Dict()), Scrolls: cell(dict.Dict()), Look: Signal({Theme: choice, Density: density}), Phone: Signal(width < phoneWidth), Toast: Signal(missing), Wake: wake, Clip: clip,
     Dial: dial, Parts: parts, Leaving: leaving}
   ui.LookSeen = version(router.Look)
   ui.Nav = nav
@@ -762,7 +766,7 @@ defn Semantics(ui)
   (** The semantics tree of the page: what a screen reader reads and what the web back-end mirrors in a hidden DOM.
       Each node is {Id, Role, Name, Value, X, Y, W, H, Focused, Kids}, in pixels of the window, Id the same for the
       same widget from one frame to the next, so that a mirror keeps its elements: Role "page", "heading",
-      "text", "button" (with Pressed, true or false, for a toggle), "link" (with Href), "textbox" (with Invalid),
+      "text", "button" (with Pressed, true or false, for a toggle, and Disabled, true, while it is off), "link" (with Href), "textbox" (with Invalid),
       "combobox" (with Expanded), "table" (with Count, the number of rows in all, and Kids, its header and the rows in
       sight, "row" with Index, of "cell"), "img" for a graph, "list" of "listitem". The boxes that only place others,
       stacks and rows, give their children. *)
@@ -818,6 +822,9 @@ defn semOf(id, x0, y0, ui)
     one = node("button", b.Cache.Text, b, x, y, ui)
     if "Pressed" in b.Cache
       one.Pressed = b.Cache.Pressed
+    end
+    if dict.GetOr("Off", false, b.Cache)
+      one.Disabled = true
     end
     [one]
   else if k == "link"

@@ -31,10 +31,11 @@ defn Text(x, size = missing, color = missing, font = missing, lines = missing)
   (** A text: a value shown as print shows it, a signal shown as it changes, or a function, a live text. A long text
       breaks between words at the width it is given. size is in pixels, the theme's by default; color 0xRRGGBB; font
       is "body", "strong", the bold face, "italic", or "code", the face of code, whose figures line up: a number is in
-      it by default, and so are amounts.
+      it by default, and so are amounts; a page theme has three faces more, "medium" (Figtree Medium, 500), "title"
+      (Bold, 700, a web.Title's) and "heavy" (ExtraBold, 800), each the body's or the strong one's in another theme.
 
       A list is a text of runs, as the body of a message: each run a text, or {Text, Font, Strike, Color}, Font one of
-      the four faces, Strike = true a line through it, Color its own; what a run doesn't say is the text's own font
+      the faces above, Strike = true a line through it, Color its own; what a run doesn't say is the text's own font
       and color. The text breaks between words across its runs, never inside a word that spans two ("gro" strong then
       "s" is one word), each part drawn in its run's face; a signal or a function may give the list. A screen reader
       reads it as one text, its runs' texts joined.
@@ -146,7 +147,7 @@ Spacer(size = 0) = {Kind: "spacer", Size: size, Grow: 1}
 (** A thin line across, between parts. *)
 Divider() = {Kind: "divider"}
 
-defn Button(label, onClick, key = missing, icon = missing, style = missing, keepFocus = false, pressed = missing)
+defn Button(label, onClick, key = missing, icon = missing, style = missing, keepFocus = false, pressed = missing, disabled = missing)
   (** A plain button: onClick() runs when it is clicked, pressed with Enter or Space while it has the focus, or, with
       key, when that key is typed anywhere in the page: "C-s" for Ctrl and s, "M-n" for Alt and n, "f2". In a browser (not in a desktop window) these keys stay the
       browser's and never reach a button: F5, F11, F12, Ctrl or Cmd with R, L, + - = 0 (zoom), Ctrl or Cmd and Shift
@@ -156,7 +157,9 @@ defn Button(label, onClick, key = missing, icon = missing, style = missing, keep
       web.Icons, stands before its label; in a web.Toolbar the button is flat. style, in web.Dark and
       web.Light, is how it stands out: missing for a secondary button, "primary" for the main action of a page (one
       at most, in the accent's color), "ghost" for a quiet one (no fill until the mouse is over it), "danger" for one
-      that deletes, "field" for one drawn as a field that opens something, as wide as its place (a search).
+      that deletes, "field" for one drawn as a field that opens something, as wide as its place (a search), "link"
+      for a quiet one whose icon and label are in the link's color, bold, as the way back of a phone's head with the
+      count of the conversations unread (in a page theme on a phone, its icon 22 and its label 15).
       keepFocus = true makes a press leave the focus where it was, as the buttons of a formatting bar over a text: a text
       area keeps its caret and its selection, and the phone's keyboard stays open. Tab still reaches the button, and
       Enter or Space presses it.
@@ -167,13 +170,22 @@ defn Button(label, onClick, key = missing, icon = missing, style = missing, keep
       chosen chip of a page theme, a shade of Link over the Soft under the mouse and held down. onClick changes what
       pressed reads: the button doesn't flip it itself. Without pressed, a button is no toggle and is drawn as before.
 
+      disabled, a boolean, a signal of one or a function that gives one, followed as it changes, turns the button off
+      while it is true, as « Send » while there is nothing to send: a click, Enter and its key do nothing, a screen
+      reader hears it is disabled, and in a theme of tokens it is drawn faint (on the phone's field fill for a
+      "primary" one) with no answer to the mouse.
+
         Button("Save", () -> missing, key = "C-s").Key --> "C-s"
         Button("Save", () -> missing, icon = "save").Icon --> "save"
         Button("New", () -> missing, style = "primary").Style --> "primary"
-        Button("Mute", () -> missing, pressed = true).Pressed --> true *)
+        Button("Mute", () -> missing, pressed = true).Pressed --> true
+        Button("Send", () -> missing, disabled = true).Disabled --> true *)
   out = {Kind: "button", Label: label, On: onClick, Key: key, Icon: icon}
   if value.IsSome(style)
     out.Style = style
+  end
+  if value.IsSome(disabled)
+    out.Disabled = disabled
   end
   if keepFocus
     out.KeepFocus = true
@@ -184,16 +196,27 @@ defn Button(label, onClick, key = missing, icon = missing, style = missing, keep
   out
 end
 
-defn IconButton(icon, label, onClick, key = missing, keepFocus = false, pressed = missing)
+defn IconButton(icon, label, onClick, key = missing, keepFocus = false, pressed = missing, style = missing, count = missing)
   (** A button that shows only its icon, a name of web.Icons, in a square as high as a field: label is what a screen
       reader says of it and what the band of keys lists with its key. Quiet until the mouse is over it, as the tools of
       a top bar. keepFocus = true makes a press leave the focus where it was, as the buttons of a formatting bar over a
       text area, and pressed makes it a toggle, drawn on Soft with its icon in Link while it is pressed, as for
-      web.Button.
+      web.Button. style = "primary" fills its square with the accent, its icon on it, as the main action of a head (a
+      new conversation); "link" draws its icon in the link's color, as a way back; missing keeps it quiet. count, a
+      number, is drawn bold after the icon, in its color, as the unread waiting beside a way back; a screen reader still
+      hears label. In a page theme on a phone's width its icon is 22 pixels and its square has a radius of 12.
 
         IconButton("search", "Search", () -> missing, key = "C-k").Bare --> true
-        IconButton("pin", "Pin", () -> missing, pressed = false).Pressed --> false *)
+        IconButton("pin", "Pin", () -> missing, pressed = false).Pressed --> false
+        IconButton("square-pen", "New", () -> missing, style = "primary").Style --> "primary"
+        IconButton("chevron-left", "Back", () -> missing, style = "link", count = 3).Count --> 3 *)
   out = {Kind: "button", Label: label, On: onClick, Key: key, Icon: icon, Bare: true}
+  if value.IsSome(count)
+    out.Count = count
+  end
+  if value.IsSome(style)
+    out.Style = style
+  end
   if keepFocus
     out.KeepFocus = true
   end

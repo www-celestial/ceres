@@ -693,14 +693,53 @@ defn layNav(id, maxW, ui)
 end
 
 defn layTabBar(id, maxW, ui)
-  (** A bar of tabs (web.TabBar): its items side by side across it, on Panel under a line of Line, 56 pixels high. *)
+  (** A bar of tabs (web.TabBar): its items side by side across it, on Panel under a line of Line, 56 pixels high; in
+      a page theme on a phone's width (its Phone) on the ground under a hairline of Edge, its items 68 high under it. *)
   b = ui.Boxes[id]
   c = b.Kids[1]
   u = layout(c, maxW, false, ui)
-  u = place(c, 0, 0, u)
+  phone = dict.GetOr("Phone", false, u.Theme)
+  top = 1 if phone else 0
+  u = place(c, 0, top, u)
   t = u.Theme
-  h = list.Max(tabHeight, u.Boxes[c].H)
-  sized(id, maxW, h, list.Concat([rect(0, 0, maxW, h, role("Panel", t)), rect(0, 0, maxW, 1, role("Line", t))], kidGroups(u.Boxes[id], u)), u)
+  h = list.Max(tabTall(t) + top, u.Boxes[c].H + top)
+  ground = if phone [rect(0, 0, maxW, h, t.Back), rect(0, 0, maxW, 1, role("Edge", t))] else [rect(0, 0, maxW, h, role("Panel", t)), rect(0, 0, maxW, 1, role("Line", t))] end
+  sized(id, maxW, h, list.Concat(ground, kidGroups(u.Boxes[id], u)), u)
+end
+
+tabTall(t) = 68 if dict.GetOr("Phone", false, t) else tabHeight   (* The height of an item of a bar of tabs: 68 on a phone in a page theme. *)
+
+defn phoneTab(w, h, on, icon, label, count, id, u)
+  (** An item of a bar of tabs on a phone, in a page theme: its icon, 22 pixels, in a pill 56 by 30 eight pixels from
+      its top, filled with Soft and the icon in Link when it is the current one (else in Muted, the pill filled only
+      under the finger or the mouse), its label 12 pixels under it, 4 lower, in SoftInk and bold when current, else in
+      Muted and medium; its count a badge of the accent ringed with the ground at the pill's top right, white and
+      bold. *)
+  t = u.Theme
+  k = dict.Get("Tokens", t)
+  cx = math.Div(w, 2)
+  px = cx - 28
+  back = if on t.Soft else if u.Pressed == id tok("GhostPress", t, "Pressed") else if u.Hover == id tok("GhostHover", t, "Hover") else missing end
+  out = if value.IsMissing(back) [] else [rect(px, 8, 56, 30, back, 15)] end
+  if value.IsSome(icon)
+    out = list.Append(iconItem(cx - 11, 12, icon, 22, role("Link", t) if on else t.Muted), out)
+  end
+  size = 12
+  face = if on "title" else "medium" end
+  cut = cutText(label, w - 8, size, face, u)
+  if cut != ""
+    out = list.Append(words(math.Div(w - widthOf(cut, size, face, u), 2), 42, cut, size, role("SoftInk", t) if on else t.Muted, face), out)
+  end
+  if count != ""
+    sw = widthOf(count, 11, "title", u)
+    bw = list.Max(18, sw + 14)
+    out = list.Concat(out, [rect(cx + 6, 4, bw, 18, t.Back, 9), rect(cx + 8, 6, bw - 4, 14, t.Accent, 7),
+      words(cx + 6 + math.Div(bw - sw, 2), 4 + math.Div(18 - lineOf(11, u), 2), count, 11, role("OnAccent", t), "title")])
+  end
+  if u.Focus == id and u.Ring
+    out = list.Concat(out, [moved1(one, px, 8) for one in ringItems(56, 30, t, 15)])
+  end
+  out
 end
 
 defn layTab(id, maxW, ui)
@@ -716,7 +755,11 @@ defn layTab(id, maxW, ui)
   t = u.Theme
   on = value.IsSome(v.Path) and value.IsSome(n.To) and chosenRoute(n.Routes, v.Path) == n.To
   w = maxW
-  h = tabHeight
+  h = tabTall(t)
+  if dict.GetOr("Phone", false, t)
+    count = if v.Count == "0" "" else v.Count end
+    return cached(id, w, h, phoneTab(w, h, on, dict.Get("Icon", n), v.Label, count, id, u), {Text: v.Label, Count: count, Current: on}, u)
+  end
   ic = 22
   size = 11
   r = shape("RControl", t, dict.GetOr("Radius", 0, t))
@@ -839,7 +882,7 @@ defn layChips(id, maxW, ui)
   u = got.Ui
   t = u.Theme
   if paged(t)
-    return pageChips(id, got.Value.Options, got.Value.Now, u)
+    return pageChips(id, got.Value.Options, got.Value.Now, u, maxW = maxW)
   end
   k = dict.Get("Tokens", t)
   h = t.Field
@@ -878,12 +921,15 @@ defn layChips(id, maxW, ui)
   cached(id, w, h, items, {Spans: spans, Text: n.Label, Now: got.Value.Now}, u)
 end
 
-defn pageChips(id, options, now, ui)
+defn pageChips(id, options, now, ui, maxW = missing)
   (** The chips of a page theme, each a pill of its own, 26 pixels high (32 on a phone), 6 apart: edged in Line, its
       label muted, its count after it; the one chosen filled with Soft, unedged, its label strong and its count in the
-      link's color. *)
+      link's color. On a phone's width (the theme's Phone), phoneChips. *)
   u = ui
   t = u.Theme
+  if dict.GetOr("Phone", false, t) and value.IsSome(maxW)
+    return phoneChips(id, options, now, maxW, u)
+  end
   h = 32 if t.Field >= 44 else 26
   r = math.Div(h, 2)
   small = t.Size - 1.5
@@ -913,6 +959,61 @@ defn pageChips(id, options, now, ui)
     x += w + 6
   end
   cached(id, list.Max(0, x - 6), h, items, {Spans: spans, Text: u.Boxes[id].Node.Label, Now: now}, u)
+end
+
+defn phoneChips(id, options, now, maxW, ui)
+  (** The chips of a page theme on a phone, on one line, each a pill 36 pixels high, 8 apart: on the ground edged in
+      Line, its label in Ink and medium, its count after it, 6 pixels on, bold in Link; the one chosen filled with Soft
+      and edged in Link, its label bold in SoftInk. Those past the width are cut at its edge, which fades into the
+      ground over 40 pixels, and the line slides left as far as the one chosen needs to be seen whole before the fade;
+      under the finger or the mouse a chip is filled with Hover. *)
+  u = ui
+  t = u.Theme
+  h = 36
+  r = 18
+  size = t.Size
+  link = role("Link", t)
+  spans = []
+  x = 0
+  for i in 1..value.Len(options)
+    o = options[i]
+    label = shown(o.Label)
+    cs = if value.IsMissing(o.Count) "" else shown(o.Count) end
+    on = o.Key == now
+    face = if on "title" else "medium" end
+    lw = widthOf(label, size, face, u)
+    cw = if cs == "" 0 else widthOf(cs, size, "title", u) + 6 end
+    w = 15 + lw + cw + 15
+    spans = list.Append([x, w, o.Key, label, on, cs, lw, face], spans)
+    x += w + 8
+  end
+  full = list.Max(0, x - 8)
+  chosen = list.FindFirst(s -> s[5], spans)
+  shift = if value.IsMissing(chosen) or full <= maxW 0 else list.Max(0, list.Min(full - maxW, chosen[1] + chosen[2] - (maxW - 40))) end
+  items = []
+  for i in 1..value.Len(spans)
+    s = spans[i]
+    sx = s[1] - shift + 4
+    hot = u.Hover == id and u.HoverPart == i
+    on = s[5]
+    back = if on and hot role("SoftHover", t) else if on t.Soft else if hot role("Hover", t) else t.Back end
+    items = list.Concat(items, [rect(sx, 4, s[2], h, back, r), frame(sx, 4, s[2], h, link if on else t.Line, r)])
+    items = list.Append(words(sx + 15, 4 + math.Div(h - lineOf(size, u), 2), s[4], size, role("SoftInk", t) if on else t.Ink, s[8]), items)
+    if s[6] != ""
+      items = list.Append(words(sx + 15 + s[7] + 6, 4 + math.Div(h - lineOf(size, u), 2), s[6], size, link, "title"), items)
+    end
+    if on and u.Focus == id and u.Ring
+      items = list.Concat(items, [moved1(one, sx, 4) for one in ringItems(s[2], h, t, r = r)])
+    end
+  end
+  w = list.Min(full, maxW)
+  if full - shift > maxW
+    (* the fade at the right edge: the ground over the last 40 pixels, from clear to whole *)
+    items = list.Concat(items, [{Kind: "rect", X: 4 + maxW - 40 + j, Y: 0, W: 1, H: h + 8, Color: t.Back, Radius: 0, Alpha: math.Div(255 * (2 * j + 1), 80)} for j in 0..39])
+  end
+  shown1 = [[s[1] - shift, s[2], s[3], s[4]] for s in spans]
+  (* cut at the edge of the width when the line goes past it, else with room for the ring of the focus *)
+  cached(id, w, h, [group(-4, -4, w + (4 if full - shift > maxW else 8), h + 8, true, items)], {Spans: shown1, Text: u.Boxes[id].Node.Label, Now: now}, u)
 end
 
 defn layPill(id, ui)

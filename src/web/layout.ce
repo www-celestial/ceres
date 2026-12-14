@@ -223,13 +223,20 @@ end
 defn decor(id, w, h, u)
   (** The background and the edge of the container id, each a color or a role of the theme. In a page theme, a box
       that frames the text area in focus is edged in the focus's color, its halo 3 pixels outside it: under its fill,
-      or a ring of three frames when it has none, so that its inside is never tinted. A box that goes to a route
+      or a ring of three frames when it has none, so that its inside is never tinted; on a phone, the ring of the focus
+      around it, only when the keyboard brought the focus to the area. A box that goes to a route
       (web.Row's to) is filled with Hover while the mouse is in it, and with Pressed while it is held down; one that
       has a fill keeps it, shaded with its ink over it (pressedShade), as a pressed toggle on its Soft. *)
   n = u.Boxes[id].Node
   t = u.Theme
   out = []
-  lit = value.IsSome(n.Border) and paged(t) and framesFocus(id, u)
+  framing = value.IsSome(n.Border) and paged(t) and framesFocus(id, u)
+  (* on a phone, the box of the area in focus keeps its edge, ringed only when the keyboard brought the focus there *)
+  phone = dict.GetOr("Phone", false, t)
+  lit = framing and not phone
+  if framing and phone and u.Ring
+    out = ringItems(w, h, t, n.Radius)
+  end
   if lit
     halo = t.Tokens.FocusHalo
     out = if value.IsSome(n.Fill) [{Kind: "rect", X: -3, Y: -3, W: w + 6, H: h + 6, Color: halo[1], Radius: n.Radius + 3, Alpha: halo[2]}]
@@ -260,7 +267,7 @@ defn laidBox(id, w, h, ui)
   u = ui
   b = u.Boxes[id]
   n = b.Node
-  ring = if value.IsSome(dict.Get("To", n)) and u.Ring and u.Focus != 0 and u.Focus in u.Boxes and standsFor(u.Focus, u) == id ringItems(w, h, u.Theme, n.Radius)
+  ring = if value.IsSome(dict.Get("To", n)) and u.Ring and u.Focus != 0 and u.Focus in u.Boxes and standsFor(u.Focus, u) == id ringItems(w, h, u.Theme, n.Radius, inset = true)
     else [] end
   b.W = w
   b.H = h
@@ -494,6 +501,11 @@ defn layText(id, maxW, ui)
   font = if value.IsSome(n.Font) n.Font else fontOf(got.Value) end
   if font == "strong" and dict.Get("Role", n) == "heading" and paged(u.Theme)
     font = "title"   (* a title of the page look, web.Title's: the bold of its family, its own face *)
+    if dict.GetOr("Phone", false, u.Theme) and dict.Get("Level", n) == 1 and n.Size == "title"
+      (* the page's own title on a phone: 22 pixels, in the heavy face *)
+      font = "heavy"
+      size = 22
+    end
   end
   lh = lineOf(size, u)
   s = textOf(got.Value)
@@ -511,20 +523,24 @@ end
 defn layButton(id, maxW, ui)
   (** A button: a tile of web.Tile (layTile), one drawn as the look's design says in a theme of tokens (layKey), one
       of a desktop tool (layTool) or a plain one (layPlain). A toggle, a button given pressed, reads it here, followed
-      as it changes, and keeps it for its node (Cache.Pressed). *)
+      as it changes, and keeps it for its node (Cache.Pressed); a button given disabled reads it the same way, and
+      keeps it (Cache.Off), so that a click and its key do nothing while it is. *)
   n = ui.Boxes[id].Node
   toggle = value.IsSome(dict.Get("Pressed", n))
-  got = if toggle watched(id, () -> valueOf(n.Pressed) == true, ui) else {Value: false, Ui: ui} end
+  can = value.IsSome(dict.Get("Disabled", n))
+  got = if toggle or can watched(id, () -> {On: toggle and valueOf(n.Pressed) == true, Off: can and valueOf(n.Disabled) == true}, ui)
+    else {Value: {On: false, Off: false}, Ui: ui} end
   u = got.Ui
   t = u.Theme
-  on = got.Value
+  on = got.Value.On
   u = if dict.GetOr("Tile", false, n) layTile(id, maxW, on, u)
-    else if value.IsSome(dict.Get("Tokens", t)) layKey(id, maxW, on, u)
+    else if value.IsSome(dict.Get("Tokens", t)) layKey(id, maxW, on, u, off = got.Value.Off)
     else if tooled(n, t) layTool(id, on, u)
     else layPlain(id, on, u) end
   if toggle
     u.Boxes[id].Cache.Pressed = on
   end
+  u.Boxes[id].Cache.Off = got.Value.Off
   u
 end
 
@@ -651,18 +667,30 @@ end
 
 tok(name, t, fallback) = if value.IsDict(dict.Get("Tokens", t)) and value.IsSome(dict.Get(name, t.Tokens)) t.Tokens[name] else role(fallback, t) end   (* A token of the theme's look, or a role in a theme without. *)
 
-defn ringItems(w, h, t, r = 4)
-  (** The ring of the focus around a box w by h: one pixel of Focus, and one of its halo outside. *)
+defn ringItems(w, h, t, r = 4, inset = false)
+  (** The ring of the focus around a box w by h: one pixel of Focus, and one of its halo outside; in a page theme on a
+      phone's width (its Phone), two pixels of Focus (its Link there) two pixels outside the box, at its radius, or
+      with inset = true, for a box as wide as the scroll area it is in (a row of a list), one pixel inside it, so that
+      the area never cuts it. *)
+  if dict.GetOr("Phone", false, t)
+    c = tok("Focus", t, "Accent")
+    if inset
+      return [frame(1, 1, w - 2, h - 2, c, list.Max(0, r - 1)), frame(2, 2, w - 4, h - 4, c, list.Max(0, r - 2))]
+    end
+    return [frame(-3, -3, w + 6, h + 6, c, r + 3), frame(-4, -4, w + 8, h + 8, c, r + 4)]
+  end
   halo = tok("FocusHalo", t, "Accent")
   hc = if value.IsArray(halo) halo[1] else halo end
   ha = if value.IsArray(halo) halo[2] else 102 end
   [frame(0, 0, w, h, tok("Focus", t, "Accent"), r), {Kind: "frame", X: -1, Y: -1, W: w + 2, H: h + 2, Color: hc, Radius: r + 1, Alpha: ha}]
 end
 
-defn layKey(id, maxW, on, ui)
+defn layKey(id, maxW, on, ui, off = false)
   (** A button in a theme of tokens: its style (web.Button's style) gives its fill, under the mouse and held down:
       "primary" the accent, "ghost" none until the mouse is over it, "field" a field that opens something (a search),
-      as wide as it is given, "danger" the color of errors on a secondary fill; a button of web.IconButton is a square
+      as wide as it is given, "danger" the color of errors on a secondary fill, "link" quiet with its icon and its
+      label in Link, bold (on a phone, 44 wide at least: with an icon, the way back of a head, its icon 22 and its
+      label 15, 2 and 6 from its sides; without, its label 6 from each); a button of web.IconButton is a square
       of its icon. Its icon, its label and its key, as a key of the keyboard. In a page theme, on the bar of modules
       (onChrome), a ghost or icon button is in the bar's ink, raised and white under the mouse, and a secondary one
       raised and white. on, a toggle pressed, is filled with Soft, unedged, its icon and label in Link, whatever its
@@ -677,28 +705,48 @@ defn layKey(id, maxW, on, ui)
   style = dict.GetOr("Style", if dict.GetOr("Flat", false, n) "ghost" else "secondary" end, n)
   bare = dict.GetOr("Bare", false, n)
   label = shown(n.Label)
+  name = label
+  if bare and value.IsSome(dict.Get("Count", n))
+    (* an icon button with a count: the count drawn as its label, its name still said *)
+    bare = false
+    label = shown(n.Count)
+  end
   icon = dict.Get("Icon", n)
-  h = t.Field
-  ic = 16
-  hover = u.Hover == id
-  down = u.Pressed == id
-  pad = 10 if t.Field >= 28 else 8
+  phone = dict.GetOr("Phone", false, t)
+  linky = style == "link"
+  quiet = style == "ghost" or linky or bare and style != "primary"
+  edged = if quiet framedAlone(id, u) else missing end
+  (* in a page theme, a quiet button alone in a framed box of a height of its own (the pill of a reaction, 30 high on a
+     phone) takes it *)
+  h = if paged(t) and value.IsSome(edged) and value.IsNumber(dict.Get("Height", edged)) edged.Height else t.Field end
+  pill = phone and value.IsSome(edged) and not bare
+  ic = if not phone 16 else if bare or linky 22 else if style == "field" 20 else if style == "primary" 18 else 16 end
+  hover = u.Hover == id and not off
+  down = u.Pressed == id and not off
+  pad = if pill 11 else if phone and (style == "primary" or style == "field") 14 + (2 if style == "primary" else 0) else 10 if t.Field >= 28 else 8 end
   page = paged(t)
-  r = shape("RControl", t, 4)
-  face = if page and style == "primary" "strong" else "body" end
-  capped = value.IsSome(n.Key) and not bare and style != "ghost" and not (page and u.Width < phoneWidth)
+  r = if phone and style == "primary" and not bare math.Div(h, 2) else if phone 12 else shape("RControl", t, 4) end
+  face = if pill or phone and (style == "primary" or linky) "title" else if page and style == "primary" or linky "strong" else "body" end
+  size = if pill t.Size - 0.5 else if phone and (style == "primary" or linky and value.IsSome(icon)) t.Size + 1 else if phone and style == "field" 16 else t.Size end
+  capped = value.IsSome(n.Key) and not bare and style != "ghost" and not linky and not (page and u.Width < phoneWidth)
   kc = if capped keycap(0, 0, n.Key, t, u, on = if style == "primary" missing else if style == "field" k.Dropdown else k.Header end) else missing end
-  iw = if value.IsMissing(icon) 0 else ic + (6 if label != "" and not bare else 0) end
-  lw = if bare 0 else widthOf(label, t.Size, face, u) end
+  ig = if label == "" or bare or phone and linky 0 else if phone and style != "secondary" (10 if style == "field" else 8) else 6 end
+  iw = if value.IsMissing(icon) 0 else ic + ig end
+  lw = if bare 0 else widthOf(label, size, face, u) end
   kw = if value.IsSome(kc) kc.W + 8 else 0 end
-  w = if bare h else if style == "field" maxW else pad + iw + lw + kw + pad end
+  (* a link's way back on a phone: its chevron 2 from its left, its count 6 from its right, a target 44 wide at least;
+     a link of words alone (« Voir ») 6 from each side *)
+  padL = if phone and linky (2 if value.IsSome(icon) else 6) else pad end
+  w = if bare h else if style == "field" maxW else if phone and linky list.Max(44, padL + iw + lw + 6) else pad + iw + lw + kw + pad end
   back = if style == "primary" (k.PrimaryPress if down else k.PrimaryHover if hover else k.Primary)
-    else if style == "ghost" or bare (k.GhostPress if down else k.GhostHover if hover else missing)
-    else if style == "field" k.Input
+    else if quiet (k.GhostPress if down else k.GhostHover if hover else missing)
+    else if style == "field" (role("Well", t) if phone else k.Input)
     else if style == "danger" (k.Dropdown if down else k.GhostHover if hover else missing)
     else if page (k.GhostPress if down else k.GhostHover if hover else missing)
     else (k.Header if down else k.Hover if hover else k.Dropdown) end
-  ink = if style == "primary" k.SelectInk else if style == "field" k.FgMuted else if style == "danger" k.Err else if style == "ghost" or bare (k.FgStrong if hover else k.Icon) else k.FgStrong end
+  ink = if style == "primary" (role("OnAccent", t) if phone else k.SelectInk) else if style == "field" k.FgMuted else if style == "danger" k.Err
+    else if linky role("Link", t) else if pill (role("SoftInk", t) if dict.Get("Fill", edged) == "Soft" else t.Ink) else if quiet (k.FgStrong if hover else k.Icon)
+    else k.FgStrong end
   chromed = page and (style == "ghost" or style == "secondary") and onChrome(id, u)
   if chromed
     raised = hover or down or (style == "secondary" and not bare)
@@ -709,7 +757,12 @@ defn layKey(id, maxW, on, ui)
     back = t.Soft
     ink = role("Link", t)
   end
-  edged = if style == "ghost" or bare framedAlone(id, u) else missing end
+  filled = style == "primary" or style == "field"
+  if off and filled
+    (* disabled, as « Send » with nothing to send: on the field's fill, faint, no answer to the mouse *)
+    back = role("Well", t)
+    ink = role("Faint", t)
+  end
   (* the fill's place and radius: inside the frame of a box that holds the button alone, else the button's *)
   fx = if value.IsSome(edged) 1 else 0 end
   fr = if value.IsSome(edged) list.Max(0, edged.Radius - 1) else r end
@@ -717,17 +770,21 @@ defn layKey(id, maxW, on, ui)
   if on
     out = list.Concat(out, pressedShade(fx, fx, w - 2 * fx, h - 2 * fx, fr, ink, hover, down))
   end
-  if style == "field" and not on
+  if style == "field" and not on and not phone
     out = list.Append(frame(0, 0, w, h, k.InputLineHover if hover else k.InputLine, r), out)
   else if page and style == "secondary" and not bare and not chromed and not on
     out = list.Append(frame(0, 0, w, h, k.InputLine, r), out)
   end
-  x = if bare math.Div(h - ic, 2) else pad end
+  x = if bare math.Div(h - ic, 2) else padL end
   if value.IsSome(icon)
-    out = list.Append(iconItem(x, math.Div(h - ic, 2), icon, ic, ink if on or style == "primary" or style == "danger" or chromed or hover and style != "field" else k.Icon), out)
+    out = list.Append(iconItem(x, math.Div(h - ic, 2), icon, ic, ink if off or on or linky or style == "primary" or style == "danger" or chromed or hover and style != "field" else k.Icon), out)
   end
   if not bare
-    out = list.Append(words(x + iw, math.Div(h - lineOf(t.Size, u), 2), label, t.Size, ink, face), out)
+    out = list.Append(words(x + iw, math.Div(h - lineOf(size, u), 2), label, size, ink, face), out)
+  end
+  if off and not filled
+    (* any other button disabled: at 40 % *)
+    out = [dict.Put("Alpha", 102, one) for one in out]
   end
   if value.IsSome(kc)
     kx = if style == "field" w - pad - kc.W + 4 else x + iw + lw + 8 end
@@ -736,7 +793,7 @@ defn layKey(id, maxW, on, ui)
   if u.Focus == id and u.Ring
     out = list.Concat(out, ringItems(w, h, t, r))
   end
-  cached(id, w, h, out, {Text: label}, u)
+  cached(id, w, h, out, {Text: name}, u)
 end
 
 defn layTile(id, maxW, on, ui)
@@ -783,7 +840,8 @@ moved1(one, dx, dy) = dict.Put("Y", one.Y + dy, dict.Put("X", one.X + dx, one)) 
 
 defn layLink(id, maxW, ui)
   (** A link: its label underlined in the link's color, on one line; with lines (web.Link's), cut to maxW with « … »,
-      a screen reader reading the whole label (the node's own, semOf). In the focus that the keyboard brought, it is
+      a screen reader reading the whole label (the node's own, semOf); on a phone in a page theme, the title of a row
+      that goes to its route is 16 pixels. In the focus that the keyboard brought, it is
       ringed at its box, two pixels each side of its label, at the radius of a control (a page theme's 8); the link of
       a box that goes to its route (web.Row's to) leaves its ring to that box. *)
   u = ui
@@ -793,13 +851,15 @@ defn layLink(id, maxW, ui)
     return u.Kit.Lay(id, maxW, u)
   end
   t = u.Theme
-  h = lineOf(t.Size, u)
+  (* on a phone in a page theme, the link that is the title of a row going to its route is 16 pixels, a row's title *)
+  size = if dict.GetOr("Phone", false, t) and standsFor(id, u) != 0 16 else t.Size end
+  h = lineOf(size, u)
   c = role("Link", t)
   page = paged(t)
   face = "strong" if page else "body"
   cut = value.IsSome(dict.Get("Lines", n))
-  label = if cut cutText(n.Label, maxW, t.Size, face, u) else n.Label end
-  lw = widthOf(label, t.Size, face, u)
+  label = if cut cutText(n.Label, maxW, size, face, u) else n.Label end
+  lw = widthOf(label, size, face, u)
   w = textWidth(n, lw, maxW) if cut else lw
   if cut and label == ""
     return sized(id, w, h, [], u)
@@ -807,9 +867,9 @@ defn layLink(id, maxW, ui)
   ring = if u.Focus == id and u.Ring and standsFor(id, u) == 0 [moved1(one, -2, 0) for one in linkRing(w + 4, h, t)] else [] end
   if page
     (* the page look: a link is read as ink, strong; the underline in the link's color comes only under the mouse *)
-    return sized(id, w, h, list.Concat(list.Concat([words(0, 0, label, t.Size, t.Ink, "strong")], [rect(0, h - 2, lw, 1, c)] if u.Hover == id else []), ring), u)
+    return sized(id, w, h, list.Concat(list.Concat([words(0, 0, label, size, t.Ink, "strong")], [rect(0, h - 2, lw, 1, c)] if u.Hover == id else []), ring), u)
   end
-  sized(id, w, h, list.Concat([words(0, 0, label, t.Size, c), rect(0, h - 2, lw, 1, c)], ring), u)
+  sized(id, w, h, list.Concat([words(0, 0, label, size, c), rect(0, h - 2, lw, 1, c)], ring), u)
 end
 
 (* The ring of the focus of a link w by h: a theme of tokens's, at the radius of a control; else a frame of its accent. *)

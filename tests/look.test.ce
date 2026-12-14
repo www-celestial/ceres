@@ -143,11 +143,12 @@ end
 
 defn isFontsModuleWithinBudget()
   s = sys.Read("web/fonts.js").Value
-  list.All([text.ByteLength(s) <= 112000, value.Len(text.Split("['Figtree', ", s)) == 5, value.Len(text.Split("['IBM Plex Mono', ", s)) == 3])
+  list.All([text.ByteLength(s) <= 150000, value.Len(text.Split("['Figtree', ", s)) == 7, value.Len(text.Split("['IBM Plex Mono', ", s)) == 3])
 end
 
 defn isPageFontsOnDisk()
-  names = ["Figtree-Regular.ttf", "Figtree-SemiBold.ttf", "Figtree-Bold.ttf", "Figtree-Italic.ttf", "IBMPlexMono-Regular.ttf", "Figtree-OFL.txt", "IBMPlexMono-OFL.txt"]
+  names = ["Figtree-Regular.ttf", "Figtree-Medium.ttf", "Figtree-SemiBold.ttf", "Figtree-Bold.ttf", "Figtree-ExtraBold.ttf", "Figtree-Italic.ttf", "IBMPlexMono-Regular.ttf",
+    "Figtree-OFL.txt", "IBMPlexMono-OFL.txt"]
   list.All([sys.Exists("src/sdl/fonts/$n") for n in names])
 end
 
@@ -329,7 +330,8 @@ end
 
 defn isPageChipsSeparatePills()
   (* each chip a pill of its own, 26 high, round: the chosen one filled, its label strong in the link's color, the
-     others edged; no well around them; 32 high on a phone *)
+     others edged; no well around them; on a phone 36 high, each on the ground and edged, the chosen one on Soft edged
+     in Link *)
   v = web.Signal("all")
   chips = web.Chips(v, [web.Chip("all", "All"), web.Chip("unread", "Unread", count = 3), web.Chip("groups", "Groups")], "Show")
   s = drawn(chips, web.PageDark)
@@ -337,7 +339,8 @@ defn isPageChipsSeparatePills()
   phone = headless.Draw(headless.Open(web.App([web.Route("/", _ -> web.Stack([chips]))], theme = web.PageDark), width = 390, height = 760))
   list.All([value.Len(shapes) == 3, list.All([text.Contains("x26 ", l) for l in shapes]), text.StartsWith("rect ", shapes[1]) and text.Contains(" #13302e r13", shapes[1]),
     text.Contains(" strong #5dd0c6", lineWith("\"All\"", s)), list.All([text.StartsWith("frame ", l) and text.Contains(" #30363c r13", l) for l in list.Skip(1, shapes)]),
-    value.IsEmpty(linesOf(" r4", s)), value.Len([l for l in text.Split("\n", phone) if text.Contains("x32 ", l) and text.EndsWith(" r16", l)]) == 3])
+    value.IsEmpty(linesOf(" r4", s)), value.Len([l for l in text.Split("\n", phone) if text.Contains("x36 ", l) and text.EndsWith(" r18", l)]) == 6,
+    text.Contains(" #13302e r18", lineWith("rect 12,12 ", phone)), text.Contains(" #5dd0c6 r18", lineWith("frame 12,12 ", phone))])
 end
 
 defn isButtonsOnChromeInk()
@@ -553,4 +556,115 @@ defn isIconMenuQuietInPageTheme()
     io.Print(text.Join("\n", bad))
   end
   value.IsEmpty(bad)
+end
+
+(* ---- The phone's look of a page theme (under 760 pixels): its tokens, its flag, its shapes and its states. *)
+
+defn isPhoneTokensWithFallback()
+  (** On a phone's width each role takes its Phone token, an app's own value of one wins, and a theme without one keeps
+      the role it had: Soft from PhoneTint, the button of the accent from PhoneBrand, the ring from PhoneLink. *)
+  at = (theme, w) -> headless.Open(app("page", theme), width = w, height = 760).Theme
+  light = at(web.PageLight, 390)
+  dark = at(web.PageDark, 390)
+  own = at(dict.Put("PhoneTint", 0x123456, web.PageLight), 390)
+  kept = at(dict.Drop("PhoneTint", dict.Drop("PhoneBack", web.PageLight)), 390)
+  desk = at(web.PageLight, 1280)
+  list.All([light.Soft == 0xdcefed, light.SoftInk == 0x0b5c5c, light.Well == 0xf2f5f6, light.Tokens.Primary == 0x0f6e6e, light.Tokens.Focus == 0x0f6e6e,
+    dark.Soft == 0x13302e, dark.SoftInk == 0x5dd0c6, dark.Link == 0x5dd0c6, dark.Accent == 0x14807b, dark.Tokens.Focus == 0x5dd0c6, light.Phone and dark.Phone,
+    own.Soft == 0x123456, kept.Soft == web.PageLight.Soft, kept.Back == web.PageLight.Back, kept.Well == 0xf2f5f6, desk.Soft == web.PageLight.Soft,
+    value.IsMissing(dict.Get("Phone", desk))])
+end
+
+defn isPhoneFlagFollowsTheWindow()
+  (** web.LookOf's Phone is true under 760 pixels, false from 760 on, and a part that reads it is made again as the
+      window crosses that width. *)
+  part = p -> web.Stack([() -> "phone" if web.LookOf(p).Phone else "desk"])
+  p = headless.Open(web.App([web.Route("/", part)], theme = web.PageLight), width = 390, height = 760)
+  phone = text.Contains("\"phone\"", headless.Draw(p))
+  p = web.Handle({Kind: "resize", Width: 1280, Height: 760}, p)
+  desk = text.Contains("\"desk\"", headless.Draw(p))
+  p = web.Handle({Kind: "resize", Width: 1300, Height: 760}, p)
+  still = text.Contains("\"desk\"", headless.Draw(p))
+  list.All([phone, desk, still, web.LookOf({Router: p.Router}).Phone == false, web.LookOf({Path: "/"}).Phone == false])
+end
+
+defn isSendDisabledWhileEmpty()
+  (** A button given disabled does nothing while it is: no click, no Enter, a screen reader hears it is disabled; on a
+      phone a primary one is drawn on the field's fill, its icon and its label faint, and turns to the accent once there
+      is text. *)
+  v = web.Signal("")
+  sent = web.Signal(0)
+  send = web.Button("Send", () -> web.Set(sent, web.Get(sent) + 1), icon = "send", style = "primary", disabled = () -> web.Get(v) == "")
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([send]))], theme = web.PageLight), width = 390, height = 760)
+  off = headless.Draw(p)
+  node = nodeNamed("Send", web.Semantics(p))
+  p = headless.ClickOn("Send", p)
+  p = headless.Press("enter", headless.Press("tab", p))
+  none = web.Get(sent) == 0
+  web.Set(v, "hello")
+  p = headless.Settle(p)
+  on = headless.Draw(p)
+  p = headless.ClickOn("Send", p)
+  list.All([dict.GetOr("Disabled", false, node), none, web.Get(sent) == 1, text.Contains(" #f2f5f6 r22", lineWith("rect 12,12 ", off)),
+    text.Contains(" title #6b7278", lineWith("\"Send\"", off)), text.Contains(" #0f6e6e r22", lineWith("rect 12,12 ", on)),
+    text.Contains(" title #ffffff", lineWith("\"Send\"", on)), value.IsMissing(dict.Get("Disabled", nodeNamed("Send", web.Semantics(p))))])
+end
+
+defn isPhoneRingOnlyFromKeys()
+  (** On a phone the ring of the focus is two pixels of Link two pixels outside a button, at its radius, and only when
+      the keyboard brought the focus: a press gives none. *)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.IconButton("moon", "Theme", () -> missing)]))], theme = web.PageDark), width = 390, height = 760)
+  pressed = headless.Draw(headless.ClickOn("Theme", p))
+  keyed = headless.Draw(headless.Press("tab", p))
+  list.All([value.IsEmpty(linesOf(" #5dd0c6 r15", pressed)), text.Contains("frame 9,9 50x50 #5dd0c6 r15", keyed), text.Contains("frame 8,8 52x52 #5dd0c6 r16", keyed)])
+end
+
+defn isPhoneTargetsFortyFour()
+  (** On a phone an icon button is a target of 44 by 44, its icon 22 and its radius 12; a primary one is filled with
+      the accent, its icon in OnAccent. *)
+  quiet = web.IconButton("moon", "Theme", () -> missing)
+  main = web.IconButton("square-pen", "New", () -> missing, style = "primary")
+  p = headless.Open(web.App([web.Route("/", _ -> web.Row([quiet, main]))], theme = web.PageLight), width = 390, height = 760)
+  s = headless.Draw(p)
+  a = nodeNamed("Theme", web.Semantics(p))
+  b = nodeNamed("New", web.Semantics(p))
+  list.All([a.W == 44 and a.H == 44, b.W == 44 and b.H == 44, text.Contains(" 22 icon", lineWith("\"moon\"", s)) or text.Contains("22", lineWith("\"moon\"", s)),
+    text.Contains("44x44 #0f6e6e r12", s), text.Contains("#ffffff", lineWith("\"square-pen\"", s))])
+end
+
+defn isPhoneTabBarPill()
+  (** On a phone a bar of tabs is 69 high on the ground under a hairline, the current item's icon in a pill of Soft 56
+      by 30, its label bold in SoftInk, the others medium in Muted. *)
+  bar = web.TabBar([web.Item("Discussions", icon = "message-square", to = "/"), web.Item("Starred", icon = "star", to = "/s")], label = "Modules")
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([bar]))], theme = web.PageLight), width = 390, height = 760)
+  s = headless.Draw(p)
+  list.All([text.Contains("56x30 #dcefed r15", s), text.Contains(" 12 title #0b5c5c", lineWith("\"Discussions\"", s)), text.Contains(" 12 medium #545b61", lineWith("\"Starred\"", s)),
+    text.Contains("x1 #e7eaec", s)])
+end
+
+defn isReactionPillThirty()
+  (** A quiet button alone in a framed box of a height of its own takes that height: the pill of a reaction, 30 high on
+      a phone, its label bold. *)
+  pill = web.Stack([web.Button("👍 2", () -> missing, style = "ghost")], border = "Line", radius = 15, height = 30)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Row([pill]))], theme = web.PageLight), width = 390, height = 760)
+  n = nodeNamed("👍 2", web.Semantics(p))
+  list.All([n.H == 30, text.Contains(" title ", lineWith("\"👍 2\"", headless.Draw(p)))])
+end
+
+defn isMediumAndHeavyFaces()
+  (** A page theme has the faces "medium" and "heavy" beside "title": a text in each is drawn in it. *)
+  p = alone(web.Stack([web.Text("a", font = "medium"), web.Text("b", font = "heavy")]), web.PageLight)
+  s = headless.Draw(p)
+  list.All([text.Contains(" medium ", lineWith("\"a\"", s)), text.Contains(" heavy ", lineWith("\"b\"", s))])
+end
+
+defn isWayBackCounted()
+  (** On a phone an icon button of the "link" style with a count draws its chevron 2 pixels in and the count beside it,
+      bold, 15, in Link, a target 44 wide; a screen reader hears its label, not the count. *)
+  back = web.IconButton("chevron-left", "Back, 3 unread", () -> missing, style = "link", count = 3)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Row([back]))], theme = web.PageLight), width = 390, height = 760)
+  n = nodeNamed("Back, 3 unread", web.Semantics(p))
+  s = headless.Draw(p)
+  list.All([value.IsSome(n), n.W == 44, n.H == 44, text.Contains("\"chevron-left\" 22 #0f6e6e", lineWith("chevron-left", s)),
+    text.EndsWith("\"3\" 15 title #0f6e6e", lineWith("\"3\"", s))])
 end

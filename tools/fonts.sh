@@ -3,7 +3,8 @@
 # Figtree Project Authors, SIL Open Font License 1.1, no Reserved Font Name, so it may be cut) and IBM Plex Mono 2.5.0
 # (https://github.com/IBM/plex, (c) IBM Corp., SIL OFL 1.1 with the Reserved Font Name "Plex": it is never modified,
 # only IBM's own files are used). It writes
-#   src/sdl/fonts/{Figtree-Regular,Figtree-SemiBold,Figtree-Bold,Figtree-Italic,IBMPlexMono-Regular}.ttf, whole and
+#   src/sdl/fonts/{Figtree-Regular,Figtree-Medium,Figtree-SemiBold,Figtree-Bold,Figtree-ExtraBold,Figtree-Italic,
+#   IBMPlexMono-Regular}.ttf, whole and
 #   unmodified, for SDL, with Figtree-OFL.txt and IBMPlexMono-OFL.txt beside them;
 #   web/fonts.js for the browser: Figtree cut to latin + latin-ext as WOFF2, and IBM's own split files of Plex Mono
 #   (Latin1 and Latin2) as they are, in base64.
@@ -23,8 +24,10 @@ fetch() { # url sha256 file
 }
 raw=https://raw.githubusercontent.com/erikdkennedy/figtree/$FIGTREE
 fetch "$raw/fonts/ttf/Figtree-Regular.ttf" e6f1cae136bc7ea35fec04ffce4617d5e9137ac8844d6a5df619bcd5368ea4ee Figtree-Regular.ttf
+fetch "$raw/fonts/ttf/Figtree-Medium.ttf" e605259d449b9f0e34dd935abb3d75d4f86759e5b947af6d11d9a7db28c8b3fd Figtree-Medium.ttf
 fetch "$raw/fonts/ttf/Figtree-SemiBold.ttf" a63306f13cbf3864b092672073864b71df0bfd0cfc2e873c9e3e3a6b075eb574 Figtree-SemiBold.ttf
 fetch "$raw/fonts/ttf/Figtree-Bold.ttf" 2a33fa55aa9411948d2ae776ffa9eaf97d72b8847b34857e7d59d6c8e26c563e Figtree-Bold.ttf
+fetch "$raw/fonts/ttf/Figtree-ExtraBold.ttf" 31990321d2ea87d80497fc046eca0b783d1f90c1e577c8511d66a97a80f4234b Figtree-ExtraBold.ttf
 fetch "$raw/fonts/ttf/Figtree-Italic.ttf" 5983a0320ffe6776f3a7b848a3b8eac72706e23121977787490b80ef06599439 Figtree-Italic.ttf
 fetch "$raw/OFL.txt" 140d37233e7f3ce7313798befa9600893bcceaf41a55fa0fa5ad52f7f657a268 Figtree-OFL.txt
 fetch "https://github.com/IBM/plex/releases/download/%40ibm%2Fplex-mono%40$PLEX/ibm-plex-mono.zip" 6d23f01257663d8cc49a0d64c22ced630b79e0e2a0ac08a0da86e9a38bbc481c plex.zip
@@ -40,14 +43,14 @@ echo "7c6fbddca4b700be918f5f6183d9bd4464fa427fe435f0b480d77fe2bb8c5a43  $tmp/ple
   { echo "fonts.sh: IBMPlexMono-Regular.ttf is not the file expected (sha256)" >&2; exit 1; }
 
 # SDL: the TTFs whole, with their licences
-for f in Figtree-Regular Figtree-SemiBold Figtree-Bold Figtree-Italic; do cp "$tmp/$f.ttf" "src/sdl/fonts/$f.ttf"; done
+for f in Figtree-Regular Figtree-Medium Figtree-SemiBold Figtree-Bold Figtree-ExtraBold Figtree-Italic; do cp "$tmp/$f.ttf" "src/sdl/fonts/$f.ttf"; done
 cp "$tmp/plex/IBMPlexMono-Regular.ttf" src/sdl/fonts/IBMPlexMono-Regular.ttf
 cp "$tmp/Figtree-OFL.txt" src/sdl/fonts/Figtree-OFL.txt
 cp "$tmp/plex/LICENSE.txt" src/sdl/fonts/IBMPlexMono-OFL.txt
 
 # Browser: Figtree cut to latin + latin-ext (the ranges of Google Fonts' two subsets), Plex Mono as IBM split it
 unicodes='U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+2215,U+FEFF,U+FFFD,U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF'
-for f in Figtree-Regular Figtree-SemiBold Figtree-Bold Figtree-Italic; do
+for f in Figtree-Regular Figtree-Medium Figtree-SemiBold Figtree-Bold Figtree-ExtraBold Figtree-Italic; do
   "$PYTHON" -I -m fontTools.subset "$tmp/$f.ttf" --unicodes="$unicodes" --layout-features=kern,liga,calt,ccmp,locl,mark,mkmk,tnum \
     --flavor=woff2 --no-hinting --desubroutinize --name-IDs='*' --output-file="$tmp/$f.woff2" 2> /dev/null
 done
@@ -62,8 +65,8 @@ def cmap(*files):
     for f in files:
         got |= set(TTFont(f).getBestCmap())
     return got
-faces = [["Figtree", 400, "normal", "Figtree-Regular"], ["Figtree", 600, "normal", "Figtree-SemiBold"],
-         ["Figtree", 700, "normal", "Figtree-Bold"], ["Figtree", 400, "italic", "Figtree-Italic"]]
+faces = [["Figtree", 400, "normal", "Figtree-Regular"], ["Figtree", 500, "normal", "Figtree-Medium"], ["Figtree", 600, "normal", "Figtree-SemiBold"],
+         ["Figtree", 700, "normal", "Figtree-Bold"], ["Figtree", 800, "normal", "Figtree-ExtraBold"], ["Figtree", 400, "italic", "Figtree-Italic"]]
 ranges = {}
 css = open(tmp + "/plex/IBMPlexMono-Regular.css").read()
 for name in ("Latin1", "Latin2"):
@@ -96,11 +99,11 @@ if lost:
     print("fonts.sh: Plex Mono Latin1 + Latin2 lack " + "".join(lost), file=sys.stderr)
 if missing:
     sys.exit(1)
-head = """// fonts.js: the fonts of the page look for the browser, as WOFF2 in base64: Figtree v2.0.3 (400, 600, 700 and italic
-// 400, cut to latin + latin-ext; SIL OFL 1.1, src/sdl/fonts/Figtree-OFL.txt) and IBM Plex Mono 2.5.0 (400, IBM's own
-// split files Latin1 and Latin2, unmodified; SIL OFL 1.1 with the Reserved Font Name "Plex",
+head = """// fonts.js: the fonts of the page look for the browser, as WOFF2 in base64: Figtree v2.0.3 (400, 500, 600, 700, 800 and
+// italic 400, cut to latin + latin-ext; SIL OFL 1.1, src/sdl/fonts/Figtree-OFL.txt) and IBM Plex Mono 2.5.0 (400, IBM's
+// own split files Latin1 and Latin2, unmodified; SIL OFL 1.1 with the Reserved Font Name "Plex",
 // src/sdl/fonts/IBMPlexMono-OFL.txt). tools/fonts.sh writes this file. ceres.js imports it once a page theme asks for
-// its fonts and calls Load: the promise it gives is kept once the six faces are added to the document's fonts and loaded.
+// its fonts and calls Load: the promise it gives is kept once the eight faces are added to the document's fonts and loaded.
 const FACES = [
 """
 tail = """]
