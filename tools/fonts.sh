@@ -52,11 +52,15 @@ cp "$tmp/Figtree-OFL.txt" src/sdl/fonts/Figtree-OFL.txt
 cp "$tmp/plex/LICENSE.txt" src/sdl/fonts/IBMPlexMono-OFL.txt
 
 # Browser: Figtree's variable font and its italic cut to latin + latin-ext (the ranges of Google Fonts' two subsets),
-# Plex Mono as IBM split it
+# Plex Mono as IBM split it. The variable font keeps its hinting, a prep of 6 instructions alone (no glyph has any),
+# which tells FreeType the font hints itself: a browser on Linux then rounds each letter's advance to the pixel as it
+# does for the face that Google Fonts serves, the boards' (without it, FreeType's auto-hinter moves them: « nouvelle
+# ligne » at 12 is 73 pixels, the board's 77), for 116 bytes; the italic is cut without its hinting, which already
+# lays it as Google's (its whole hinting would weigh 6 kB more and move it by a pixel)
 unicodes='U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+2215,U+FEFF,U+FFFD,U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF'
-for f in Figtree-Variable Figtree-Italic; do
-  "$PYTHON" -I -m fontTools.subset "$tmp/$f.ttf" --unicodes="$unicodes" --layout-features=kern,liga,calt,ccmp,locl,mark,mkmk,tnum \
-    --flavor=woff2 --no-hinting --desubroutinize --name-IDs='*' --output-file="$tmp/$f.woff2" 2> /dev/null
+for f in Figtree-Variable:--hinting Figtree-Italic:--no-hinting; do
+  "$PYTHON" -I -m fontTools.subset "$tmp/${f%%:*}.ttf" --unicodes="$unicodes" --layout-features=kern,liga,calt,ccmp,locl,mark,mkmk,tnum \
+    --flavor=woff2 "${f#*:}" --desubroutinize --name-IDs='*' --output-file="$tmp/${f%%:*}.woff2" 2> /dev/null
 done
 
 "$PYTHON" -I - "$tmp" web/fonts.js "$unicodes" <<'PY'

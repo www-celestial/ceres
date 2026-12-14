@@ -177,6 +177,11 @@ export function painter(canvas) {
   let stripFont = '', due0 = ATLAS, due1 = 0, dueH = 0
   const meter = document.createElement('canvas').getContext('2d')
   let meterFont = ''
+  // the box of a font in its line (its ascent and descent: boxOf, base), measured apart from its letters: a page
+  // theme's own fonts at their exact box (geometricPrecision), where its text was placed in its lines, while their
+  // letters are measured and drawn as the browser lays out text (current)
+  const boxer = document.createElement('canvas').getContext('2d')
+  let boxerFont = ''
   let runs = perFont(), shelfX = 0, shelfY = 0, shelfH = 0 // per font, size -> text -> run
   let widths = perFont(), measured = 0, wratio = 1 // per font, size -> text -> width, measured at the ratio wratio
   let verts = new Float32Array(65536), n = 0, dpr = 1, width = 0, height = 0
@@ -260,7 +265,9 @@ export function painter(canvas) {
   function boxOf(f, px) {
     let b = boxes[f].get(px)
     if (b === undefined) {
-      const m = strip.measureText('Hg')
+      const c = font(f, px)
+      if (boxerFont !== c) { boxer.font = c; boxerFont = c }
+      const m = boxer.measureText('Hg')
       b = [m.fontBoundingBoxAscent, m.fontBoundingBoxDescent]
       if (!(b[0] > 0)) b = [px * 0.8, px * 0.2] // a browser without the font's box: the em's usual parts
       boxes[f].set(px, b)
@@ -277,9 +284,10 @@ export function painter(canvas) {
   function current() {
     if (epoch === fontsEpoch) return
     epoch = fontsEpoch
-    // a page theme's own fonts are measured and drawn as designed, at their exact widths: without it, Chrome rounds
-    // each letter of a small bold up to a whole pixel, and « Épinglées » at 13 is 8 pixels wider than in the mockup
-    if (globalThis.ceresFonts === 'ready') { meter.textRendering = 'geometricPrecision'; strip.textRendering = 'geometricPrecision'; meterFont = ''; stripFont = '' }
+    // a page theme's own fonts are measured and drawn as the browser lays out its text, as its boards were drawn: on
+    // Linux each letter's advance at a whole pixel, as Figtree's own hinting (its prep, which tools/fonts.sh keeps)
+    // rounds it, the same as the face of Google Fonts the boards use (« Maj Entrée » at 11 is 70 pixels, not 66)
+    if (globalThis.ceresFonts === 'ready') { boxer.textRendering = 'geometricPrecision'; meterFont = ''; stripFont = ''; boxerFont = '' }
     widths = perFont(); measured = 0; css = perFont(); boxes = perFont()
     restart()
     if (cruns !== null) colors()
@@ -289,8 +297,8 @@ export function painter(canvas) {
   function base(size, name) {
     current()
     const f = faceOf(name), c = font(f, size)
-    if (meterFont !== c) { meter.font = c; meterFont = c }
-    const m = meter.measureText('Hg'), a = m.fontBoundingBoxAscent > 0 ? m.fontBoundingBoxAscent : size * 0.8, d = m.fontBoundingBoxAscent > 0 ? m.fontBoundingBoxDescent : size * 0.2
+    if (boxerFont !== c) { boxer.font = c; boxerFont = c }
+    const m = boxer.measureText('Hg'), a = m.fontBoundingBoxAscent > 0 ? m.fontBoundingBoxAscent : size * 0.8, d = m.fontBoundingBoxAscent > 0 ? m.fontBoundingBoxDescent : size * 0.2
     return Math.round((lineOf(size) - a - d) / 2 + a)
   }
 
@@ -316,7 +324,7 @@ export function painter(canvas) {
     const w = Math.min(ATLAS, Math.ceil(strip.measureText(text).width) + 2), h = line + 2 * above + 2
     if (shelfX + w > ATLAS) { upload(); strip.clearRect(0, 0, ATLAS, strip.canvas.height); shelfX = 0; shelfY += shelfH; shelfH = 0 }
     if (shelfY + h > ATLAS) { flush(); restart(); return run(text, size, f, track) } // full: what is drawn so far is painted, then it starts again, as Cemacs does
-    if (h > strip.canvas.height) { upload(); strip.canvas.height = h; stripFont = ''; strip.textRendering = meter.textRendering; return run(text, size, f, track) }
+    if (h > strip.canvas.height) { upload(); strip.canvas.height = h; stripFont = ''; return run(text, size, f, track) }
     strip.textBaseline = 'alphabetic'
     strip.fillStyle = '#fff'
     strip.fillText(text, shelfX + 1, 1 + above + Math.round(lead + asc))
