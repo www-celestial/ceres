@@ -1,5 +1,6 @@
 (* Events: a back-end gives each one to Handle as {Kind: "mouse", Action: "down", "up", "move" or "wheel", X, Y,
-   Amount}, {Kind: "key", Key, Ctrl, Shift, Alt}, {Kind: "text", Text} or {Kind: "resize", Width, Height}, the same on
+   Amount} (a wheel of a finger dragged on a touch screen with Touch: true, and Across: true when it goes sideways,
+   Amount its move across), {Kind: "key", Key, Ctrl, Shift, Alt}, {Kind: "text", Text} or {Kind: "resize", Width, Height}, the same on
    every platform; in a browser also {Kind: "told", Message}, what the glue of a widget tells it (a file dropped, an
    upload's progress, a picture loaded), {Kind: "focus", Id}, the browser's focus given to the element of a widget
    from outside the page (a screen reader, a script, a program that drives the browser), and {Kind: "fonts"}, the
@@ -156,11 +157,47 @@ defn pageHit(x, y, ui)
   while k != 0 and not takesMouse(k, ui)
     k = ui.Boxes[k].Parent
   end
+  if dict.GetOr("Phone", false, ui.Theme) and (k == 0 or not (ui.Boxes[k].Node.Kind in targets or goesTo(k, ui)))
+    (* on a phone, a target smaller than a finger's (a chip, a reaction's pill) takes it within reach around its middle *)
+    near = nearIn(ui.Root, x - root.X, y + ui.ScrollY - root.Y, ui)
+    k = if value.IsSome(near) near.Id else k end
+  end
   if k == 0
     return missing
   end
   p = at(k, ui)
   {Id: k, X: x - p.X, Y: y - p.Y}
+end
+
+targets = ["button", "link", "chips", "input", "select", "control", "area", "date"]   (* The kinds of widgets that a finger aims at, on a phone. *)
+reach = 44   (* The least a target takes on a phone, across and down: its box grows to it around its middle, its drawing stays (states). *)
+
+defn nearIn(id, x, y, ui)
+  (** On a phone, the button, link or chips whose box, grown to reach by reach around its middle, holds x, y (in the
+      box id's coordinates), the nearest to its middle of those: {Id, D}, or missing. A box is searched within the most
+      a target grows of it, a scroll within its own edges only (what it cuts takes nothing); a box of no size (a part
+      that a window's width hides) is none. *)
+  b = ui.Boxes[id]
+  g = if b.Node.Kind == "scroll" 0 else math.Div(reach, 2) end
+  if b.W == 0 or b.H == 0 or x < 0 - g or y < 0 - g or x >= b.W + g or y >= b.H + g
+    return missing
+  end
+  best = missing
+  if b.Node.Kind in ["button", "link", "chips"]
+    gw = math.Div(list.Max(0, reach - b.W) + 1, 2)
+    gh = math.Div(list.Max(0, reach - b.H) + 1, 2)
+    if x >= 0 - gw and x < b.W + gw and y >= 0 - gh and y < b.H + gh
+      best = {Id: id, D: math.Abs(2 * x - b.W) + math.Abs(2 * y - b.H)}
+    end
+  end
+  for c in b.Kids
+    cb = ui.Boxes[c]
+    got = nearIn(c, x - cb.X, y - cb.Y, ui)
+    if value.IsSome(got) and (value.IsMissing(best) or got.D < best.D)
+      best = got
+    end
+  end
+  best
 end
 
 defn focus(id, ui, ring = false)
@@ -499,9 +536,19 @@ defn clicked(id, ui)
 end
 
 defn wheel(e, ui)
-  (** The wheel scrolls the table under the mouse, or else the page. *)
+  (** The wheel scrolls the table under the mouse, or else the page; over a line of chips of a page theme that its
+      width cuts, it slides that line sideways, as a finger dragged across it does (Across, from a touch screen); a
+      finger dragged up or down there (Touch) leaves it. *)
   by = math.Round(-e.Amount * 48)
   h = hit(e.X, e.Y, ui)
+  across = dict.GetOr("Across", false, e)
+  slides = value.IsSome(h) and ui.Boxes[h.Id].Node.Kind == "chips" and value.IsDict(ui.Boxes[h.Id].Cache) and dict.GetOr("Most", 0, ui.Boxes[h.Id].Cache) > 0
+  if slides and (across or not dict.GetOr("Touch", false, e))
+    return chipsSlid(h.Id, by, ui)
+  end
+  if across
+    return ui
+  end
   if value.IsSome(h) and ui.Boxes[h.Id].Node.Kind == "table" and value.IsDict(ui.Boxes[h.Id].Cache) and dict.GetOr("Most", 0, ui.Boxes[h.Id].Cache) > 0
     return scrollTable(h.Id, by, ui)
   end

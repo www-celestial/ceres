@@ -69,6 +69,23 @@ defn watched(id, f, u)
   {Value: got.Value, Ui: if value.IsEmpty(got.Reads) unfollow(id, u) else follow(id, "box", got.Reads, u) end}
 end
 
+defn looked(id, ui)
+  (** The stack or the row id whose fill, border or radius web.Stack took as a function, each read again for this
+      layout, the signals they read followed: one that changes lays the box out again, its children kept, as the look
+      of a phone's width does (web.LookOf's Phone). *)
+  l = ui.Boxes[id].Node.Looks
+  got = watched(id, () -> {Fill: given(l.Fill), Border: given(l.Border), Radius: given(l.Radius)}, ui)
+  u = got.Ui
+  n = u.Boxes[id].Node
+  n.Fill = got.Value.Fill
+  n.Border = got.Value.Border
+  n.Radius = if value.IsNumber(got.Value.Radius) got.Value.Radius else 0 end
+  u.Boxes[id].Node = n
+  u
+end
+
+given(x) = if value.IsFunction(x) x() else x end   (* What a function of web.Stack's fill, border or radius gives, or the value given. *)
+
 defn wrapped(s, maxW, size, font, u, most = missing)
   (** The lines of a text broken between words so that each fits in maxW, a word longer than that on a line of its own;
       with most, no more than most + 1 lines, enough to cut the text at its most-th (clipped). *)
@@ -163,6 +180,9 @@ defn layout(id, maxW, fit, ui, h = missing)
   (* what it showed, which a move of its colors starts from (src/web/motion.ce) *)
   was = {Items: b.Items, W: b.W, H: b.H, Over: b.Over, Kids: b.Kids}
   k = b.Node.Kind
+  if value.IsSome(dict.Get("Looks", b.Node))
+    u = looked(id, u)
+  end
   u = if k == "stack" or k == "each" layStack(id, maxW, fit, u)
   else if k == "row" layRow(id, maxW, fit, u)
   else if k == "live" layLive(id, maxW, fit, u)
@@ -810,7 +830,9 @@ defn layKey(id, maxW, on, ui, off = false)
   (* a field that opens something on a desk's page theme, as the board's « Aller à… »: 2 higher than a field, its
      icon 11 from its left and 8 from its label, 13.5 *)
   deskField = paged(t) and not phone and style == "field"
-  h = if railed 40 else if deskField t.Field + 2 else if paged(t) and value.IsSome(edged) and value.IsNumber(dict.Get("Height", edged)) edged.Height else t.Field end
+  (* an icon button of a size of its own (web.IconButton's size): that square, round, its target on a phone still 44 *)
+  drawn = bare and value.IsNumber(dict.Get("Size", n))
+  h = if railed 40 else if drawn n.Size else if deskField t.Field + 2 else if paged(t) and value.IsSome(edged) and value.IsNumber(dict.Get("Height", edged)) edged.Height else t.Field end
   pill = phone and value.IsSome(edged) and not bare
   (* the same on a desk (a reaction, 24 high, as the board's .rx): 12.5, 9 from the frame's edge, one's own (on
      Soft) semibold in Link, the others in Ink *)
@@ -821,7 +843,7 @@ defn layKey(id, maxW, on, ui, off = false)
   down = u.Pressed == id and not off
   pad = if pill 11 else if deskPill 9 else if deskField 11 else if phone and (style == "primary" or style == "field") 14 + (2 if style == "primary" else 0) else 10 if t.Field >= 28 else 8 end
   page = paged(t)
-  r = if railed 10 else if phone and style == "primary" and not bare math.Div(h, 2) else if phone 12 else shape("RControl", t, 4) end
+  r = if railed 10 else if drawn or phone and style == "primary" and not bare math.Div(h, 2) else if phone 12 else shape("RControl", t, 4) end
   face = if pill or phone and (style == "primary" or linky) "title" else if deskPill ("strong" if mine else "body") else if page and style == "primary" or linky "strong" else "body" end
   size = if pill t.Size - 0.5 else if deskPill 12.5 else if deskField or paged(t) and not phone and style == "primary" and not bare t.Size - 0.5 else if phone and (style == "primary" or linky and value.IsSome(icon)) t.Size + 1 else if phone and style == "field" 16 else t.Size end
   capped = value.IsSome(n.Key) and not bare and style != "ghost" and not linky and not (page and u.Width < phoneWidth)
@@ -829,7 +851,8 @@ defn layKey(id, maxW, on, ui, off = false)
   (* a primary button of a desk's page theme, as the board's « Envoyer »: its label 0.5 smaller, its icon 8 from it,
      12 from its right *)
   main = paged(t) and not phone and style == "primary" and not bare
-  ig = if label == "" or bare or phone and linky 0 else if phone and style != "secondary" (10 if style == "field" else 8) else if main or deskField 8 else 6 end
+  (* on a phone a field's words 12 from its icon, as the board's search (its gap of 10 and its input's 2) *)
+  ig = if label == "" or bare or phone and linky 0 else if phone and style != "secondary" (12 if style == "field" else 8) else if main or deskField 8 else 6 end
   iw = if value.IsMissing(icon) 0 else ic + ig end
   lw = if bare 0 else widthOf(label, size, face, u) end
   kw = if value.IsSome(kc) kc.W + 8 else 0 end

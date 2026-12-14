@@ -847,20 +847,22 @@ function keyName(ev, typing) {
 }
 
 // A finger on the canvas: a tap is a press and its release where it was; a drag of more than 8 pixels scrolls what is
-// under it, as the wheel does, and goes on after the finger leaves, slower each frame (the fling of a phone's list).
+// under it, as the wheel does (Touch), and goes on after the finger leaves, slower each frame (the fling of a phone's
+// list); a drag more across than down moves sideways (Across: a line of chips that the window cuts).
 function touch(canvas, at, send, scrolls) {
-  let start = null, last = null, panning = false, v = 0, fling = 0, native = false
-  const wheel = (x, y, dy) => send({ Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: dy / 48 })
+  let start = null, last = null, panning = false, across = false, v = 0, fling = 0, native = false
+  const wheel = (x, y, d) => send(across ? { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true, Across: true }
+    : { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true })
   canvas.addEventListener('pointerdown', ev => {
     if (ev.pointerType !== 'touch') return
-    cancelAnimationFrame(fling); start = last = [...at(ev), performance.now()]; panning = false; v = 0
+    cancelAnimationFrame(fling); start = last = [...at(ev), performance.now()]; panning = false; across = false; v = 0
     native = !!scrolls.at(ev.target) // a scroller pans by itself, and a pan there ends the tap (pointercancel)
   })
   canvas.addEventListener('pointermove', ev => {
     if (ev.pointerType !== 'touch' || !start) return
     const p = at(ev), now = performance.now()
-    if (!panning && Math.abs(p[1] - start[1]) + Math.abs(p[0] - start[0]) > 8) panning = true
-    if (panning && !native) { const dy = p[1] - last[1]; if (dy) wheel(start[0], start[1], dy); v = dy / Math.max(1, now - last[2]); last = [...p, now] }
+    if (!panning && Math.abs(p[1] - start[1]) + Math.abs(p[0] - start[0]) > 8) { panning = true; across = Math.abs(p[0] - start[0]) > Math.abs(p[1] - start[1]) }
+    if (panning && !native) { const d = across ? p[0] - last[0] : p[1] - last[1]; if (d) wheel(start[0], start[1], d); v = d / Math.max(1, now - last[2]); last = [...p, now] }
   })
   canvas.addEventListener('pointerup', ev => {
     if (ev.pointerType !== 'touch' || !start) return

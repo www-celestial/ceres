@@ -715,9 +715,9 @@ tabTall(t) = 68 if dict.GetOr("Phone", false, t) else tabHeight   (* The height 
 defn phoneTab(w, h, on, icon, label, count, id, u)
   (** An item of a bar of tabs on a phone, in a page theme: its icon, 22 pixels, in a pill 56 by 30 eight pixels from
       its top, filled with Soft and the icon in Link when it is the current one (else in Muted, the pill filled only
-      under the finger or the mouse), its label 12 pixels under it, 4 lower, in SoftInk and bold when current, else in
-      Muted and medium; its count a badge of the accent ringed with the ground at the pill's top right, white and
-      bold. *)
+      under the finger or the mouse), its label 12 pixels under it, 3 lower, in SoftInk and bold when current, else in
+      Muted and medium; its count a badge of Danger ringed with the ground at the pill's top right, white and bold,
+      as the board's (what waits there asks to be seen). *)
   t = u.Theme
   k = dict.Get("Tokens", t)
   cx = math.Div(w, 2)
@@ -731,12 +731,12 @@ defn phoneTab(w, h, on, icon, label, count, id, u)
   face = if on "title" else "medium" end
   cut = cutText(label, w - 8, size, face, u)
   if cut != ""
-    out = list.Append(words(math.Div(w - widthOf(cut, size, face, u), 2), 42, cut, size, role("SoftInk", t) if on else t.Muted, face), out)
+    out = list.Append(words(math.Div(w - widthOf(cut, size, face, u), 2), 41, cut, size, role("SoftInk", t) if on else t.Muted, face), out)
   end
   if count != ""
     sw = widthOf(count, 11, "title", u)
     bw = list.Max(18, sw + 14)
-    out = list.Concat(out, [rect(cx + 6, 4, bw, 18, t.Back, 9), rect(cx + 8, 6, bw - 4, 14, t.Accent, 7),
+    out = list.Concat(out, [rect(cx + 6, 4, bw, 18, t.Back, 9), rect(cx + 8, 6, bw - 4, 14, role("Danger", t), 7),
       words(cx + 6 + math.Div(bw - sw, 2), 4 + math.Div(18 - lineOf(11, u), 2), count, 11, role("OnAccent", t), "title")])
   end
   if u.Focus == id and u.Ring
@@ -928,11 +928,11 @@ defn pageChips(id, options, now, ui, maxW = missing)
   (** The chips of a page theme, on one line (lineChips): on a desk each a pill 28 pixels high, 6 apart, its label 13
       in Ink (the board's .chip, whose font: inherit sets it regular), 11 from its sides, its count 11.5 bold in Ink 6 after it; the one chosen filled with Soft and
       edged in the accent, its label bold in SoftInk; the line fades over its last 32 pixels. On a phone's width (the
-      theme's Phone) each is 36 high, 8 apart, its label at the text's size, 15 from its sides, its count bold in
+      theme's Phone) each is 36 high, 8 apart, its label at the text's size, 14 inside its edge, its count bold in
       Link, the one chosen edged in Link; the line fades over its last 40. *)
   t = ui.Theme
   if dict.GetOr("Phone", false, t)
-    return lineChips(id, options, now, maxW, ui, {H: 36, Pad: 15, Gap: 8, Fade: 40, Size: t.Size, Count: t.Size, CountInk: role("Link", t), CountOn: role("Link", t), Edge: role("Link", t),
+    return lineChips(id, options, now, maxW, ui, {H: 36, Pad: 14, Gap: 8, Fade: 40, Size: t.Size, Count: t.Size, CountInk: role("Link", t), CountOn: role("Link", t), Edge: role("Link", t),
       Face: "medium"})
   end
   lineChips(id, options, now, maxW, ui, {H: 28, Pad: 11, Gap: 6, Fade: 32, Size: 13, Count: 11.5, CountInk: t.Ink, CountOn: role("SoftInk", t), Edge: t.Accent, Face: "body"})
@@ -943,9 +943,11 @@ defn lineChips(id, options, now, maxW, ui, c)
       Edge}: their height, the room beside a label, the gap between two, the fade, the sizes of a label and of a count,
       the ink of a count, on the one chosen too, and the edge of the one chosen): each a pill on the ground edged in Line, its label in Ink and medium, its
       count after it, 6 pixels on, bold; the one chosen filled with Soft and edged in Edge, its label bold in SoftInk.
-      Those past the width are cut at its edge, which fades into the ground over Fade pixels, and the line slides left
-      as far as the one chosen needs to be seen whole before the fade; under the mouse a chip is filled with Hover, the
-      one chosen with SoftHover. *)
+      Each is as wide as the board's .chip: its label, its count and Pad at each side inside its edge of 1 pixel at
+      each side. Those past the width are cut at its edge, which fades into the ground over Fade pixels; the line
+      slides sideways under a finger and the wheel (chipsSlid), and, as the one chosen changes (and at first), as far
+      as that one needs to be seen whole before the fade; under the mouse a chip is filled with Hover, the one chosen
+      with SoftHover. *)
   u = ui
   t = u.Theme
   h = c.H
@@ -962,13 +964,22 @@ defn lineChips(id, options, now, maxW, ui, c)
     face = if on "title" else c.Face end
     lw = widthOf(label, size, face, u)
     cw = if cs == "" 0 else widthOf(cs, c.Count, "title", u) + 6 end
-    w = c.Pad + lw + cw + c.Pad
+    w = 1 + c.Pad + lw + cw + c.Pad + 1
     spans = list.Append([x, w, o.Key, label, on, cs, lw, face], spans)
     x += w + c.Gap
   end
   full = list.Max(0, x - c.Gap)
+  most = list.Max(0, full - w0)
+  (* where the line stands: where a finger or the wheel left it (Slid), or, as the one chosen changes, where that one
+     is seen whole before the fade, moved as little as that needs *)
+  old = u.Boxes[id].Cache
+  slid = if value.IsDict(old) dict.Get("Slid", old) else missing end
+  base = if value.IsNumber(slid) slid else 0 end
   chosen = list.FindFirst(s -> s[5], spans)
-  shift = if value.IsMissing(chosen) or full <= w0 0 else list.Max(0, list.Min(full - w0, chosen[1] + chosen[2] - (w0 - c.Fade))) end
+  if value.IsSome(chosen) and not (value.IsDict(old) and dict.Get("Now", old) == now and value.IsNumber(slid))
+    base = if chosen[1] + chosen[2] > base + w0 - c.Fade chosen[1] + chosen[2] - (w0 - c.Fade) else if chosen[1] < base chosen[1] else base end
+  end
+  shift = list.Max(0, list.Min(most, base))
   items = []
   for i in 1..value.Len(spans)
     s = spans[i]
@@ -977,9 +988,9 @@ defn lineChips(id, options, now, maxW, ui, c)
     on = s[5]
     back = if on and hot role("SoftHover", t) else if on t.Soft else if hot role("Hover", t) else t.Back end
     items = list.Concat(items, [rect(sx, 4, s[2], h, back, r), frame(sx, 4, s[2], h, c.Edge if on else t.Line, r)])
-    items = list.Append(words(sx + c.Pad, 4 + math.Div(h - lineOf(size, u), 2), s[4], size, role("SoftInk", t) if on else t.Ink, s[8]), items)
+    items = list.Append(words(sx + 1 + c.Pad, 4 + math.Div(h - lineOf(size, u), 2), s[4], size, role("SoftInk", t) if on else t.Ink, s[8]), items)
     if s[6] != ""
-      items = list.Append(words(sx + c.Pad + s[7] + 6, 4 + math.Div(h - lineOf(c.Count, u), 2), s[6], c.Count, c.CountOn if on else c.CountInk, "title"), items)
+      items = list.Append(words(sx + 1 + c.Pad + s[7] + 6, 4 + math.Div(h - lineOf(c.Count, u), 2), s[6], c.Count, c.CountOn if on else c.CountInk, "title"), items)
     end
     if on and u.Focus == id and u.Ring
       items = list.Concat(items, [moved1(one, sx, 4) for one in ringItems(s[2], h, t, r = r)])
@@ -993,7 +1004,18 @@ defn lineChips(id, options, now, maxW, ui, c)
   end
   shown1 = [[s[1] - shift, s[2], s[3], s[4]] for s in spans]
   (* cut at the edge of the width when the line goes past it, else with room for the ring of the focus *)
-  cached(id, w, h, [group(-4, -4, w + (4 if full - shift > w0 else 8), h + 8, true, items)], {Spans: shown1, Text: u.Boxes[id].Node.Label, Now: now}, u)
+  cached(id, w, h, [group(-4, -4, w + (4 if full - shift > w0 else 8), h + 8, true, items)], {Spans: shown1, Text: u.Boxes[id].Node.Label, Now: now, Slid: shift,
+    Most: most}, u)
+end
+
+defn chipsSlid(id, by, ui)
+  (** The line of chips id of a page theme slid sideways by pixels (a finger dragged across it, the wheel over it),
+      as far as its ends: it stays there until the one chosen changes. *)
+  u = ui
+  c = u.Boxes[id].Cache
+  c.Slid = list.Max(0, list.Min(c.Most, c.Slid + by))
+  u.Boxes[id].Cache = c
+  touch(id, u)
 end
 
 defn layPill(id, ui)

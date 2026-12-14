@@ -108,6 +108,10 @@ defn Stack(items, gap = missing, pad = 0, fill = missing, border = missing, radi
       of radius. align places each child across: "start", "center" or "end". Inside a web.Row, a stack is as wide as
       its widest child.
 
+      fill, border and radius may each be a function instead, read as the stack is laid out and again as a signal it
+      reads changes: a box that looks one way on a phone and another on a desk (web.LookOf(p).Phone) keeps its
+      children as the window crosses 760 pixels, as a composer keeps its text area, its focus and a phone's keyboard.
+
       phoneFill = true keeps width on a window of 760 pixels and more, a desk's, and makes the stack fill the place
       it is given on a phone, as a list of conversations: 300 pixels beside the conversation on a desk, the whole
       window on a phone, one widget laid out once. The window crossing 760 lays it out again.
@@ -122,8 +126,9 @@ defn Stack(items, gap = missing, pad = 0, fill = missing, border = missing, radi
 
         value.Len(Stack(["a", "b"]).Kids) --> 2
         Stack(["a"], width = 300, phoneFill = true).PhoneFill --> true
-        Stack([Link("Ana Martin", "/c/1"), "See you tomorrow"], to = "/c/1").To --> "/c/1" *)
-  out = {Kind: "stack", Kids: kids(items), Gap: gap, Pad: pad, Fill: fill, Border: border, Radius: radius, Width: width, Height: height, Align: align, Grow: 0}
+        Stack([Link("Ana Martin", "/c/1"), "See you tomorrow"], to = "/c/1").To --> "/c/1"
+        value.IsSome(Stack(["a"], radius = () -> 12).Looks) --> true *)
+  out = looks({Kind: "stack", Kids: kids(items), Gap: gap, Pad: pad, Fill: fill, Border: border, Radius: radius, Width: width, Height: height, Align: align, Grow: 0})
   if phoneFill
     out.PhoneFill = true
   end
@@ -138,14 +143,14 @@ defn Row(items, gap = missing, pad = 0, fill = missing, border = missing, radius
   (** Widgets side by side, gap pixels apart. Each child is as wide as it needs, and those that web.Grow marks share
       what is left; align places them up and down: "start", "center" or "end". wrap = true puts the children that
       don't fit on the next line, as the fields of a filter on a phone. The other options are those of web.Stack:
-      phoneFill = true keeps width on a desk and fills the place given on a phone, and to makes the whole row go to
-      a route, a row of a list whose title is a web.Link to it.
+      phoneFill = true keeps width on a desk and fills the place given on a phone, to makes the whole row go to a
+      route, a row of a list whose title is a web.Link to it, and fill, border and radius may be functions.
 
         Row(["a", Spacer(), "b"]).Kind --> "row"
         Row(["a"], wrap = true).Wrap --> true
         Row(["a"], width = 300, phoneFill = true).PhoneFill --> true
         Row(["AM", Link("Ana Martin", "/c/1")], to = "/c/1").To --> "/c/1" *)
-  out = {Kind: "row", Kids: kids(items), Gap: gap, Pad: pad, Fill: fill, Border: border, Radius: radius, Width: width, Height: height, Align: align, Grow: 0}
+  out = looks({Kind: "row", Kids: kids(items), Gap: gap, Pad: pad, Fill: fill, Border: border, Radius: radius, Width: width, Height: height, Align: align, Grow: 0})
   if wrap
     out.Wrap = true
   end
@@ -155,6 +160,20 @@ defn Row(items, gap = missing, pad = 0, fill = missing, border = missing, radius
   if value.IsSome(to)
     out.To = to
   end
+  out
+end
+
+defn looks(n)
+  (** A stack or a row n whose fill, border or radius is a function: those three kept as given in its Looks, which
+      layout reads (looked); until then it has no fill, no border and no radius. *)
+  if not (value.IsFunction(n.Fill) or value.IsFunction(n.Border) or value.IsFunction(n.Radius))
+    return n
+  end
+  out = n
+  out.Looks = {Fill: n.Fill, Border: n.Border, Radius: n.Radius}
+  out.Fill = missing
+  out.Border = missing
+  out.Radius = 0
   out
 end
 
@@ -222,7 +241,7 @@ defn Button(label, onClick, key = missing, icon = missing, style = missing, keep
   out
 end
 
-defn IconButton(icon, label, onClick, key = missing, keepFocus = false, pressed = missing, style = missing, count = missing, ink = missing)
+defn IconButton(icon, label, onClick, key = missing, keepFocus = false, pressed = missing, style = missing, count = missing, ink = missing, size = missing)
   (** A button that shows only its icon, a name of web.Icons, in a square as high as a field: label is what a screen
       reader says of it and what the band of keys lists with its key. Quiet until the mouse is over it, as the tools of
       a top bar. keepFocus = true makes a press leave the focus where it was, as the buttons of a formatting bar over a
@@ -232,14 +251,20 @@ defn IconButton(icon, label, onClick, key = missing, keepFocus = false, pressed 
       number, is drawn bold after the icon, in its color, as the unread waiting beside a way back; a screen reader still
       hears label. ink, a color or a role of the theme, is the color of its icon at rest, as the Ink of the tools of a
       conversation's head where the others are Muted; under the mouse and pressed it is drawn as any other. In a page
-      theme on a phone's width its icon is 22 pixels and its square has a radius of 12.
+      theme on a phone's width its icon is 22 pixels and its square has a radius of 12. size, in pixels, draws it a
+      round square of that side, as the buttons inside a phone's composer field (40): on a phone its target stays 44
+      by 44, its box growing to it around its middle, the drawing not.
 
         IconButton("search", "Search", () -> missing, key = "C-k").Bare --> true
         IconButton("pin", "Pin", () -> missing, pressed = false).Pressed --> false
         IconButton("square-pen", "New", () -> missing, style = "primary").Style --> "primary"
         IconButton("chevron-left", "Back", () -> missing, style = "link", count = 3).Count --> 3
-        IconButton("search", "Search", () -> missing, ink = "Ink").Ink --> "Ink" *)
+        IconButton("search", "Search", () -> missing, ink = "Ink").Ink --> "Ink"
+        IconButton("smile", "Emoji", () -> missing, size = 40).Size --> 40 *)
   out = {Kind: "button", Label: label, On: onClick, Key: key, Icon: icon, Bare: true}
+  if value.IsNumber(size)
+    out.Size = size
+  end
   if value.IsSome(count)
     out.Count = count
   end
