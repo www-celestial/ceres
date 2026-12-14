@@ -174,7 +174,9 @@
   black (`#0a0c0e` at 45 %). A text set with letter spacing is measured in whole pixels, rounded up.
 - A target smaller than 32 by 32 on a desk of a page theme (a chip, a reaction's pill) takes a click within 32 by 32
   around its middle, as 44 by 44 on a phone, its drawing as it was; on a phone the emoji button and the other controls
-  drawn as a button (a menu's button, a switch, a check box) take one within 44 too.
+  drawn as a button (a menu's button, a switch, a check box) take one within 44 too. On a desk it is every small
+  target that grows, a link of a line of text and those controls too: a click up to 8 pixels from a small link follows
+  it, where nothing else is.
 - The parts of a `web.Row` that grow (`web.Grow`, tiles) share what the others leave to the pixel, as a browser's flex
   does: each edge is at the nearest pixel of the shares before it (a half rounded up), so that they end at the row's
   end (four tiles in 282 pixels: 71, 70, 71 and 70, were 70 each and 2 pixels lost).
