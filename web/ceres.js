@@ -1162,8 +1162,17 @@ const routeOf = () => {
 const addressOf = route => base === null ? '#' + route : route === '/' && base !== '' ? base : base + encodeURI(route)
 // A link of the hidden DOM: the address of its route, as the browser shows it on hover and opens it in a new tab.
 const hrefOf = href => typeof href === 'string' && href.startsWith('/') ? addressOf(href) : href
-// Alt+Left and Alt+Right stay the browser's: Back and Forward, which the page follows by the address.
-const browsers = ev => ev.altKey && !ev.ctrlKey && !ev.shiftKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')
+// The browser's own keys always reach it, as in Flutter web, which lets a key through unless the app handled it; the
+// page's answer comes after the key is gone, so a short list stands in: Alt+Left and Alt+Right (Back and Forward, which
+// the page follows by the address), F5 and F11 and F12, Ctrl or Cmd with R (reload), L (the address bar), + - = 0
+// (zoom), and Shift with I, J, C (the developer tools). Every other key is the page's.
+const browsers = ev => {
+  const k = ev.key.toLowerCase(), cmd = ev.ctrlKey || ev.metaKey
+  if (ev.altKey && !cmd && !ev.shiftKey) return k === 'arrowleft' || k === 'arrowright'
+  if (/^f(5|11|12)$/.test(k)) return true
+  if (!cmd || ev.altKey) return false
+  return ev.shiftKey ? 'ijcr'.includes(k) && k.length === 1 : 'rl+-=0'.includes(k) && k.length === 1
+}
 export function Start(events, form, net) {
   const canvas = document.querySelector('canvas')
   canvas.style.display = 'block'
