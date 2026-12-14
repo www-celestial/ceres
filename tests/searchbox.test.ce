@@ -351,3 +351,42 @@ defn isASearchBoxKeepsItsHitsWhileTheNextWait()
   end
   value.IsEmpty(bad)
 end
+
+defn isASearchBoxClosedKeepsNoHitsForTheNext()
+  (** Hits are kept only while their list shows: closed by one Escape, by a hit chosen or by the focus leaving the
+      field, the next text typed shows « Searching… » until its reply comes, not the hits of the text before, which
+      Enter or a click could choose. *)
+  bad = []
+  for inline in [false, true]
+    for how in ["escape", "chosen", "left"]
+      first = web.Signal(missing)
+      find = q -> if q == "a" first else web.Signal(missing) end
+      chosen = web.Signal("")
+      p = if inline inlined(find, chosen) else opened(find, chosen) end
+      p = headless.Pass(0.3, headless.Type("a", p))
+      web.Set(first, [invoices[1], invoices[3]])
+      p = web.Update(p)
+      shown = told(headless.Tree(p), ["status \"2 results\""])
+      field = named("Search", p)
+      if how == "escape"
+        p = headless.Press("escape", p)
+      else if how == "chosen"
+        p = headless.Press("enter", headless.Press("down", p))
+      else
+        p = headless.Click(field.X + 20, field.Y + field.H + 300, p)
+        p = headless.Press("end", headless.Click(field.X + 20, field.Y + 10, p))
+      end
+      closed = not text.Contains("listbox", headless.Tree(p)) and lined(headless.Tree(p), "combobox \"Search\" = \"a\" focused")
+      p = headless.Pass(0.3, headless.Type("x", p))
+      tree = headless.Tree(p)
+      fresh = told(tree, ["combobox \"Search\" = \"ax\"", "text \"Searching…\""]) and not text.Contains("option", tree) and not text.Contains("2 results", tree)
+      if not list.All([shown, closed, fresh])
+        bad = list.Append("inline $inline, $how: shown $shown, closed $closed, fresh $fresh", bad)
+      end
+    end
+  end
+  if not value.IsEmpty(bad)
+    io.Print(text.Join("\n", bad))
+  end
+  value.IsEmpty(bad)
+end
