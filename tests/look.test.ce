@@ -508,3 +508,36 @@ defn isNewIconsKnown()
   list.All([web.Icons["bell-off"] == 0xe05a, web.Icons["square-pen"] == 0xe172, web.Icons["at-sign"] == 0xe04e, value.Len(dict.Keys(web.Icons)) == 169,
     text.Contains("icon 12,12 \"bell-off\" ", drawn(web.Icon("bell-off"), web.PageDark))])
 end
+
+defn isIconMenuQuietInPageTheme()
+  (* a menu of web.Menu(bare = true) shows only its icon, in an icon button's square: in a page theme with no chevron,
+     as wide as web.IconButton, and still a button that opens a menu for a screen reader; with a label, a menu keeps its
+     chevron; in web.Dark the bare one keeps it too, as before *)
+  items = [web.MenuItem("Edit", () -> missing)]
+  bad = []
+  for theme in [web.PageDark, web.PageLight]
+    quiet = alone(web.Menu("More", items, icon = "ellipsis", bare = true), theme)
+    square = alone(web.IconButton("ellipsis", "More", () -> missing), theme)
+    s = headless.Draw(quiet)
+    menu = nodeNamed("More", web.Semantics(quiet))
+    button = nodeNamed("More", web.Semantics(square))
+    said = text.Contains("button \"More\"", headless.Tree(quiet))
+    if text.Contains("\"chevron-down\"", s) or not text.Contains("\"ellipsis\"", s) or menu.W != button.W or menu.H != button.H or menu.Popup != "menu" or not said
+      bad = list.Append("$(theme.Name) bare: $(menu.W)x$(menu.H), the icon button $(button.W)x$(button.H), popup $(menu.Popup)\n$s", bad)
+    end
+    labelled = headless.Draw(alone(web.Menu("More", items), theme))
+    if not text.Contains("\"chevron-down\"", labelled)
+      bad = list.Append("$(theme.Name) labelled: no chevron\n$labelled", bad)
+    end
+  end
+  dark = alone(web.Menu("More", items, icon = "ellipsis", bare = true), web.Dark)
+  wide = nodeNamed("More", web.Semantics(dark)).W
+  square = nodeNamed("More", web.Semantics(alone(web.IconButton("ellipsis", "More", () -> missing), web.Dark))).W
+  if not text.Contains("\"chevron-down\"", headless.Draw(dark)) or wide != square + 18
+    bad = list.Append("dark bare: $wide wide, the icon button $square\n$(headless.Draw(dark))", bad)
+  end
+  if not value.IsEmpty(bad)
+    io.Print(text.Join("\n", bad))
+  end
+  value.IsEmpty(bad)
+end

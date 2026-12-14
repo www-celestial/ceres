@@ -294,12 +294,19 @@ end
 
 (* ---- Menus *)
 
-defn Menu(label, items, icon = missing, style = missing)
+defn Menu(label, items, icon = missing, style = missing, bare = false)
   (** A button that opens a menu of items under it: web.MenuItem, web.Submenu and web.Divider. A press, Enter, Space or
-      Down opens it, the focus on its first item; label and icon are the button's, as web.Button's, and style too.
+      Down opens it, the focus on its first item; label and icon are the button's, as web.Button's, and style too. With
+      bare = true and an icon, the button shows only its icon, in an icon button's square (as web.IconButton), label
+      being what a screen reader says of it: in a page theme it draws no chevron, in another one its chevron follows.
 
-        Menu("File", [MenuItem("Open", () -> missing, key = "C-o")]).Is --> "menubutton" *)
-  {Kind: "control", Is: "menubutton", Label: label, Items: items, Icon: icon, Style: style, Key: missing, Pack: "plus", Kit: plus, Fns: menuFns}
+        Menu("File", [MenuItem("Open", () -> missing, key = "C-o")]).Is --> "menubutton"
+        Menu("More", [MenuItem("Edit", () -> missing)], icon = "ellipsis", bare = true).Bare --> true *)
+  out = {Kind: "control", Is: "menubutton", Label: label, Items: items, Icon: icon, Style: style, Key: missing, Pack: "plus", Kit: plus, Fns: menuFns}
+  if bare and value.IsSome(icon)
+    out.Bare = true
+  end
+  out
 end
 
 defn MenuItem(label, onPick, key = missing, icon = missing, disabled = missing, checked = missing)
@@ -411,14 +418,19 @@ defn layMenu(id, maxW, ui)
 end
 
 defn layMenuButton(id, maxW, ui)
-  (** A menu's button: a web.Button's look with room for a chevron after its label. *)
-  u = layButton(id, maxW - 18, ui)
+  (** A menu's button: a web.Button's look with room for a chevron after its label; one of its icon only (bare) in a
+      page theme, an icon button's square without a chevron. *)
+  n = ui.Boxes[id].Node
+  quiet = paged(ui.Theme) and dict.GetOr("Bare", false, n) and value.IsSome(dict.Get("Icon", n))
+  u = layButton(id, maxW - (0 if quiet else 18), ui)
   b = u.Boxes[id]
   w0 = b.W
   t = u.Theme
-  grown = [if (one.Kind == "rect" or one.Kind == "frame") and one.X <= 0 and one.X + one.W >= w0 dict.Put("W", one.W + 18, one) else one end for one in b.Items]
-  b.Items = list.Append(iconItem(w0 - 2, math.Div(b.H - 12, 2), "chevron-down", 12, t.Muted), grown)
-  b.W = w0 + 18
+  if not quiet
+    grown = [if (one.Kind == "rect" or one.Kind == "frame") and one.X <= 0 and one.X + one.W >= w0 dict.Put("W", one.W + 18, one) else one end for one in b.Items]
+    b.Items = list.Append(iconItem(w0 - 2, math.Div(b.H - 12, 2), "chevron-down", 12, t.Muted), grown)
+    b.W = w0 + 18
+  end
   open = value.IsSome(layerOf("m$id", u))
   b.Cache = {Text: b.Cache.Text, Open: open}
   u.Boxes[id] = b
