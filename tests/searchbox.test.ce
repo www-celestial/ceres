@@ -313,3 +313,41 @@ defn isASearchBoxInlineHitChosenByTheMouse()
   end
   ok
 end
+
+defn isASearchBoxKeepsItsHitsWhileTheNextWait()
+  (** A search that answers later, as web.Act does: while the reply of a text typed further waits, the hits of the text
+      before stay drawn as they were, with their count, over the page and in it (what follows a list in the page doesn't
+      move); its reply replaces them. « Searching… » shows only while there are no hits yet: at the first text, and
+      after the field was cleared. *)
+  bad = []
+  for inline in [false, true]
+    first = web.Signal(missing)
+    next = web.Signal(missing)
+    find = q -> if q == "a" first else if q == "ab" next else web.Signal(missing) end
+    p = if inline inlined(find, web.Signal("")) else opened(find, web.Signal("")) end
+    p = headless.Pass(0.3, headless.Type("a", p))
+    waits = told(headless.Tree(p), ["text \"Searching…\""])
+    web.Set(first, [invoices[1], invoices[3]])
+    p = web.Update(p)
+    hitsOf = s -> [l for l in text.Split("\n", s) if text.Contains("Invoice 1017", l) or text.Contains("telier", l) or text.Contains("\"A\"", l)]
+    shown = hitsOf(headless.Draw(p))
+    below = if inline named("Below", p).Y else 0 end
+    p = headless.Pass(0.3, headless.Type("b", p))
+    kept = list.All([value.Equal(hitsOf(headless.Draw(p)), shown), value.Len(shown) > 2, not text.Contains("Searching", headless.Tree(p)),
+      told(headless.Tree(p), ["combobox \"Search\" = \"ab\"", "status \"2 results\"", "option \"Invoice 1017, Invoice\" of 2 rows #1"]),
+      not inline or named("Below", p).Y == below])
+    web.Set(next, [invoices[2]])
+    p = web.Update(p)
+    replaced = told(headless.Tree(p), ["status \"1 result\"", "option \"Invoice 1018, Invoice\" of 1 rows #1"]) and not text.Contains("Invoice 1017", headless.Tree(p))
+    p = headless.Press("escape", headless.Press("escape", p))
+    p = headless.Pass(0.3, headless.Type("c", p))
+    fresh = told(headless.Tree(p), ["text \"Searching…\""]) and not text.Contains("option", headless.Tree(p))
+    if not list.All([waits, kept, replaced, fresh])
+      bad = list.Append("inline $inline: waits $waits, kept $kept, replaced $replaced, fresh $fresh", bad)
+    end
+  end
+  if not value.IsEmpty(bad)
+    io.Print(text.Join("\n", bad))
+  end
+  value.IsEmpty(bad)
+end
