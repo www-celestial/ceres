@@ -4,6 +4,9 @@
 
 ### Layout
 
+- In a stack as wide as its widest part (a stack in a `web.Row`), a part that is a `web.Stack` of nothing with a
+  `fill` and no `width` (a rule, as a key cap's foot) is as wide as the stack, as a box of CSS in a column; it had no
+  width and showed nothing (`tests/stretch.test.ce`).
 - `web.Fill(item)`: a page that fills the window edge to edge and never scrolls as a whole, its item given the
   window's height, laid out again for a new one in the same frame; as in a `web.Shell`, the band of keys doesn't show.
   A `web.Row` given a height gives it to its children that fill (a stack with a `web.Grow` part, a scroll, a chat), so
