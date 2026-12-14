@@ -178,3 +178,138 @@ defn isASearchBoxsHitChosenByTheMouse()
   end
   ok
 end
+
+(* ---- A search box whose hits lie in the page, under its field (inline = true), as a palette's. *)
+
+defn inlined(find, chosen)
+  (** A page of the page look with a search box that lays its hits under its field, in a stack 600 pixels wide padded
+      10, a text under it; the focus in its field. *)
+  box = web.SearchBox(find, label = "Search", choose = hit -> web.Set(chosen, hit.Title), inline = true)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([box, web.Text("Below")], pad = 10, gap = 8, width = 600))], theme = web.PageDark), width = 700, height = 500)
+  headless.Press("tab", p)
+end
+
+defn named(name, p)
+  (** The first node of the page's semantics named name, or missing. *)
+  hits = [n for n in flat(web.Semantics(p)) if n.Name == name]
+  if value.IsEmpty(hits) missing else hits[1] end
+end
+
+flat(n) = list.Prepend(n, list.FlatMap(flat, n.Kids))   (* A node of the semantics tree and all those under it. *)
+
+defn isASearchBoxInlineLaidInTheFlow()
+  (** The hits are drawn under the field, in the page: the list as wide as the stack inside its padding, each hit's row
+      too, no card and no shadow of its own; what follows the search box in the stack goes down by the list's height. *)
+  p = inlined(found, web.Signal(""))
+  field = nodeOf(web.Semantics(p), "combobox")
+  before = named("Below", p).Y
+  p = headless.Pass(0.3, headless.Type("brun", p))
+  lb = nodeOf(web.Semantics(p), "listbox")
+  if value.IsMissing(lb)
+    io.Print(headless.Tree(p))
+    return false
+  end
+  rows = lb.Kids
+  after = named("Below", p).Y
+  drawn = headless.Draw(p)
+  under = lb.Y >= field.Y + field.H and lb.X == field.X
+  wide = lb.W == 580 and value.Len(rows) == 2 and list.All([o.W == 580 for o in rows])
+  flat1 = not text.Contains(" #000000 ", drawn) and not text.Contains(" r12", drawn)
+  pushed = after == lb.Y + lb.H + 8 and after - before == lb.H + 4
+  ok = under and wide and flat1 and pushed
+  if not ok
+    io.Print(headless.Tree(p))
+    io.Print(drawn)
+    io.Print("under $under, wide $wide, flat $flat1, pushed $pushed, before $before, after $after")
+  end
+  ok
+end
+
+defn isASearchBoxInlineChosenByKeys()
+  (** Down and Up go from hit to hit as in the list over the page, the heading of each kind skipped, around their
+      ends; Enter chooses the hit active and the list goes; Down opens it again, Escape closes it, and a second Escape
+      clears the field. *)
+  chosen = web.Signal("")
+  p = headless.Pass(0.3, headless.Type("brun", inlined(found, chosen)))
+  headed = text.Contains("\"Client\" 12 strong", headless.Draw(p))
+  p = headless.Press("down", p)
+  first = lined(headless.Tree(p), "option \"Invoice 1017, Invoice\"", ["selected"])
+  p = headless.Press("down", p)
+  second = lined(headless.Tree(p), "option \"Atelier Brun, Client\"", ["selected"])
+  p = headless.Press("down", p)
+  around = lined(headless.Tree(p), "option \"Invoice 1017, Invoice\"", ["selected"])
+  p = headless.Press("up", p)
+  back = lined(headless.Tree(p), "option \"Atelier Brun, Client\"", ["selected"])
+  p = headless.Press("enter", p)
+  field = nodeOf(web.Semantics(p), "combobox")
+  picked = web.Get(chosen) == "Atelier Brun" and not text.Contains("listbox", headless.Tree(p)) and named("Below", p).Y == field.Y + field.H + 8
+  p = headless.Press("down", p)
+  again = lined(headless.Tree(p), "option \"Invoice 1017, Invoice\"", ["selected"])
+  p = headless.Press("escape", p)
+  closed = not text.Contains("listbox", headless.Tree(p)) and lined(headless.Tree(p), "combobox \"Search\" = \"brun\" focused")
+  p = headless.Press("escape", p)
+  cleared = lined(headless.Tree(p), "combobox \"Search\" = \"\" focused")
+  ok = list.All([headed, first, second, around, back, picked, again, closed, cleared])
+  if not ok
+    io.Print("headed $headed, first $first, second $second, around $around, back $back, picked $picked, again $again, closed $closed, cleared $cleared")
+  end
+  ok
+end
+
+defn isASearchBoxInlineToldAsItsList()
+  (** A screen reader is told what the list over the page tells it: the field a combobox expanded that controls the
+      listbox of the hits, its active descendant the option that Down makes active; a status of how many hits. *)
+  p = headless.Pass(0.3, headless.Type("brun", inlined(found, web.Signal(""))))
+  combo = nodeOf(web.Semantics(p), "combobox")
+  lb = nodeOf(web.Semantics(p), "listbox")
+  wired = value.IsSome(lb) and combo.Controls == "ceres-$(lb.Id)" and combo.Auto == "list" and combo.Expanded and combo.Focused and value.IsMissing(dict.Get("Active", combo))
+  told1 = told(headless.Tree(p), ["combobox \"Search\" = \"brun\" focused expanded", "status \"2 results\"", "option \"Invoice 1017, Invoice\" of 2 rows #1",
+    "option \"Atelier Brun, Client\" of 2 rows #2"])
+  p = headless.Press("down", headless.Press("down", p))
+  combo = nodeOf(web.Semantics(p), "combobox")
+  follows = value.IsSome(lb) and combo.Active == "ceres-$(lb.Id)o2"
+  ok = wired and told1 and follows
+  if not ok
+    io.Print("wired $wired, told $told1, follows $follows")
+  end
+  ok
+end
+
+defn isASearchBoxInlineEmptyTakesNoHeight()
+  (** Nothing asked, the search box is as tall as its field; a search that finds nothing has no list of hits, its line
+      that says so in its place; once closed, nothing again. *)
+  p = inlined(q -> [], web.Signal(""))
+  field = nodeOf(web.Semantics(p), "combobox")
+  idle = named("Below", p).Y == field.Y + field.H + 8 and not text.Contains("listbox", headless.Tree(p))
+  p = headless.Pass(0.3, headless.Type("zz", p))
+  says = named("No results for “zz”", p)
+  listed = text.Contains("listbox", headless.Tree(p)) or text.Contains("option", headless.Tree(p))
+  none = not listed and value.IsSome(says) and says.Y >= field.Y + field.H and named("Below", p).Y > says.Y
+  p = headless.Press("escape", p)
+  gone = named("Below", p).Y == field.Y + field.H + 8 and value.IsMissing(named("No results for “zz”", p))
+  ok = idle and none and gone
+  if not ok
+    io.Print(headless.Tree(p))
+    io.Print("idle $idle, none $none, gone $gone")
+  end
+  ok
+end
+
+defn isASearchBoxInlineHitChosenByTheMouse()
+  (** As in the list over the page, the mouse over a hit makes it active and a click on it chooses it, the focus left
+      in the field. *)
+  chosen = web.Signal("")
+  p = headless.Pass(0.3, headless.Type("brun", inlined(found, chosen)))
+  second = nodeOf(web.Semantics(p), "listbox").Kids[2]
+  p = headless.Move(second.X + 20, second.Y + 10, p)
+  hovered = lined(headless.Tree(p), "option \"Atelier Brun, Client\"", ["selected"])
+  p = headless.Press("up", p)
+  keys = lined(headless.Tree(p), "option \"Invoice 1017, Invoice\"", ["selected"])
+  p = headless.Click(second.X + 20, second.Y + 10, p)
+  picked = web.Get(chosen) == "Atelier Brun" and not text.Contains("listbox", headless.Tree(p)) and lined(headless.Tree(p), "combobox \"Search\" = \"brun\" focused")
+  ok = hovered and keys and picked
+  if not ok
+    io.Print("hovered $hovered, keys $keys, picked $picked")
+  end
+  ok
+end

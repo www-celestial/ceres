@@ -22,7 +22,8 @@ use std/result
 use std/text
 use std/value
 
-defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wait = 0.25, width = missing, hint = missing, most = 8, query = missing)
+defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wait = 0.25, width = missing, hint = missing, most = 8, query = missing,
+  inline = false)
   (** A field that searches as one types. search(q) gives the hits of the text q: a list, a page {Rows, Total}, a
       result of one (web.Act's Ok or Err), or a signal of one that comes later, as web.Act gives; or search is what
       web.Searching gives, the search of a Centauri app. A hit is a dictionary {Title, Snippet, Label}: its title, a
@@ -32,15 +33,21 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
       hit's Path. The text is asked once typing rests wait seconds; the list shows the first most hits, and how many
       there are. label names the field for a screen reader, placeholder shows while it is empty, width is its width
       in pixels; hint "/" makes the key / take the page to it, as web.Input's; query, a signal of a text, holds the
-      text typed (a new one by default).
+      text typed (a new one by default). The list floats over the page under the field; with inline = true it lies
+      in the page instead, under the field, as wide as the search box's place and as tall as what it shows (nothing
+      while it is closed), with no card and no shadow of its own: the hits of a palette, in the dialog that holds it.
+      Its hits, keys and roles are the same.
 
         SearchBox(q -> []).Is --> "searchbox"
-        SearchBox(q -> [], hint = "/").Kids[1].Hint --> "/" *)
+        SearchBox(q -> [], hint = "/").Kids[1].Hint --> "/"
+        SearchBox(q -> [], inline = true).Kids[2].Is --> "searchrows" *)
   v = if value.IsMissing(query) Signal("") else query end
   find = if value.IsDict(search) search.Find else search end
   pick = if value.IsSome(choose) choose else if value.IsDict(search) dict.Get("Choose", search) else missing end
   field = Input(v, label = label, placeholder = placeholder, width = width, icon = "search", hint = hint)
-  {Kind: "area", Is: "searchbox", Kids: [field], Value: v, Find: find, Choose: pick, Wait: wait, Label: label, Most: most, Pack: "plus", Kit: plus, Fns: searchFns}
+  kids = if inline [field, {Kind: "area", Is: "searchrows", Kids: [], Pack: "plus", Kit: plus, Fns: searchRowsFns}] else [field] end
+  {Kind: "area", Is: "searchbox", Kids: kids, Value: v, Find: find, Choose: pick, Wait: wait, Label: label, Most: most, Inline: inline, Pack: "plus", Kit: plus,
+    Fns: searchFns}
 end
 
 defn Searching(p, action = "GET /search", kinds = missing)
@@ -59,10 +66,13 @@ end
 searchFns() = {Lay: laySearch, Sem: semSearch, Field: searchKey, Open: openSearchList}   (* The functions of a search box, the area of its field. *)
 
 searchListFns() = {Lay: laySearchList, Sem: semSearchList, Place: (l, ui) -> anchorBelow(l.Root, l.Anchor, 4, ui), Down: searchListDown, Up: searchListUp, Move: searchListMove,
-  Hover: searchListHover, Act: searchListAct}   (* The functions of its list. *)
+  Hover: searchListHover, Act: searchListAct}   (* The functions of its list over the page. *)
+
+searchRowsFns() = {Lay: laySearchRows, Sem: semSearchList, Down: searchListDown, Up: searchListUp, Hover: searchRowsHover, Act: searchListAct}   (* Those of its list in the page. *)
 
 (* ---- What a search box keeps: ui.Plus.Search[id] = {Typed, Asked, Reply, Open, Active}, the text typed, the text
-   asked, what search gave for it (a value or a signal), whether its list shows, and the hit active (0 for none). *)
+   asked, what search gave for it (a value or a signal), whether its list shows, and the hit active (0 for none); and,
+   for a list in the page, Over, the hit the mouse was last seen over. *)
 
 defn stateOf(id, ui)
   (** What the search box id keeps. *)
@@ -76,12 +86,25 @@ defn kept1(id, st, ui)
   all = dict.GetOr("Search", dict.Dict(), u.Plus)
   all[id] = st
   u.Plus.Search = all
-  l = layerOf("d$id", u)
-  if value.IsSome(l) and l.Root in u.Boxes
-    u = touch(l.Root, u)
+  r = listOf(id, u)
+  if r != 0
+    u = touch(r, u)
   end
   touch(id, u)
 end
+
+defn listOf(id, ui)
+  (** The box of the list of the search box id while it shows: its own under its field when it lies in the page, else
+      the root of its layer over the page; 0 while it is closed. *)
+  b = ui.Boxes[id]
+  if b.Node.Inline
+    return if wants(stateOf(id, ui)) b.Kids[2] else 0 end
+  end
+  l = layerOf("d$id", ui)
+  if value.IsSome(l) and l.Root in ui.Boxes l.Root else 0 end
+end
+
+wants(st) = st.Open and st.Asked != ""   (* Does a search box's list show, as what it keeps says? *)
 
 defn foundOf(st)
   (** What a search box has to show, its reply read (followed when it is a signal): {Kind, Rows, Total, Error}, Kind
@@ -121,7 +144,8 @@ end
 
 defn laySearch(id, maxW, ui)
   (** A search box: its field, and what follows a text typed: the search asked once typing rests, the list wanted
-      while the field has the focus and a text was asked. *)
+      while the field has the focus and a text was asked. A list in the page is laid out under the field, 4 pixels
+      under it while it shows something, the box as wide as maxW. *)
   b = ui.Boxes[id]
   n = b.Node
   f = b.Kids[1]
@@ -151,9 +175,22 @@ defn laySearch(id, maxW, ui)
   u.Plus.Search = all
   got = watched(id, () -> {Text: Get(n.Value), Found: foundOf(st)}, u)
   u = got.Ui
-  u.Plus.Want[id] = st.Open and st.Asked != ""
   fb = u.Boxes[f]
-  boxed(id, fb.W, fb.H, kidGroups(u.Boxes[id], u), {Found: got.Value.Found, Says: saysOf(got.Value.Found, u)}, u)
+  w = fb.W
+  h = fb.H
+  if n.Inline
+    (* its list, laid out again with the box: what the box keeps may have changed *)
+    r = b.Kids[2]
+    u.Boxes[r].Dirty = true
+    u = layout(r, maxW, false, u)
+    rh = u.Boxes[r].H
+    u = place(r, 0, if rh > 0 fb.H + 4 else fb.H end, u)
+    w = maxW
+    h = if rh > 0 fb.H + 4 + rh else fb.H end
+  else
+    u.Plus.Want[id] = wants(st)
+  end
+  boxed(id, w, h, kidGroups(u.Boxes[id], u), {Found: got.Value.Found, Says: saysOf(got.Value.Found, u)}, u)
 end
 
 defn asked(id, ui)
@@ -177,9 +214,9 @@ defn semSearch(b, x, y, ui, inner)
   (** A search box: its field a combobox, whose list a listbox (aria-controls) while it shows hits, the hit active its
       aria-activedescendant; and a status that says how many hits came. *)
   st = stateOf(b.Id, ui)
-  l = layerOf("d$(b.Id)", ui)
+  r = listOf(b.Id, ui)
   f = b.Cache.Found
-  shows = value.IsSome(l) and l.Root in ui.Boxes and f.Kind == "hits" and not value.IsEmpty(f.Rows)
+  shows = r != 0 and f.Kind == "hits" and not value.IsEmpty(f.Rows)
   out = []
   for one in inner
     k = one
@@ -188,9 +225,9 @@ defn semSearch(b, x, y, ui, inner)
       k.Auto = "list"
       k.Expanded = shows
       if shows
-        k.Controls = "ceres-$(l.Root)"
+        k.Controls = "ceres-$r"
         if st.Active > 0
-          k.Active = "ceres-$(l.Root)o$(st.Active)"
+          k.Active = "ceres-$(r)o$(st.Active)"
         end
       end
     end
@@ -213,8 +250,8 @@ defn searchKey(a, e, ui)
     return missing
   end
   f = foundOf(st)
-  l = layerOf("d$a", ui)
-  m = if value.IsSome(l) and l.Root in ui.Boxes and value.IsDict(ui.Boxes[l.Root].Cache) value.Len(ui.Boxes[l.Root].Cache.Spots) else list.Min(value.Len(f.Rows), n.Most) end
+  r = listOf(a, ui)
+  m = if r != 0 and value.IsDict(ui.Boxes[r].Cache) value.Len(ui.Boxes[r].Cache.Spots) else list.Min(value.Len(f.Rows), n.Most) end
   if k == "escape"
     if st.Open and st.Asked != ""
       st.Open = false
@@ -333,19 +370,51 @@ defn markedWords(x, y, m, size, color, strong, ui)
   out
 end
 
+closedList = {Spots: [], Found: {Kind: "idle", Rows: [], Total: 0, Error: ""}, Names: [], Lines: [], Says: ""}   (* What a list that shows nothing keeps. *)
+
 defn laySearchList(id, maxW, ui)
-  (** The list of a search box: a row for each hit, its title with the words found in bold and what it is at its right,
-      a line of its text under it, the hit active lit, as many as fit in the window under the field; how many there are
-      when it shows the first only; or a line that says the search waits, failed or found nothing. In a page theme,
-      the list is a card of a menu, the hits of a kind that follow each other go under one heading, the kind muted and
-      strong at 12 pixels, and no hit shows its kind at its right; the hit active is lit in Soft, its text in ink, and
-      the words found are in the link's color. Cache keeps each hit's place (a heading has none: the keys go from hit
-      to hit). *)
-  b = ui.Boxes[id]
-  a = b.Node.Owner
+  (** The list of a search box over the page, under its field: as wide as the field, 320 pixels at least, as many hits
+      as fit in the window under the field; in a page theme, a card of a menu. *)
+  a = ui.Boxes[id].Node.Owner
   if not (a in ui.Boxes)
-    return cached(id, 0, 0, [], {Spots: [], Found: {Kind: "idle", Rows: [], Total: 0, Error: ""}, Names: [], Lines: [], Says: ""}, ui)
+    return cached(id, 0, 0, [], closedList, ui)
   end
+  (* the rows that fit in the window under the field, room left for the line of how many there are *)
+  room = seenHeight(ui) - at(a, ui).Y - ui.Boxes[a].H - 12 - (lineOf(ui.Theme.Size - 1.5, ui) + 8)
+  listed(id, a, list.Max(120, list.Min(maxW - 8, list.Max(ui.Boxes[a].W, 320))), room, true, ui)
+end
+
+defn laySearchRows(id, maxW, ui)
+  (** The list of a search box in the page, under its field (SearchBox's inline): as wide as maxW, without a card, all
+      of its first most hits, as tall as what it shows; nothing while it is closed. The hit that the mouse comes over is
+      made active, as in the list over the page. *)
+  a = ui.Boxes[id].Parent
+  st = stateOf(a, ui)
+  if not wants(st)
+    return cached(id, maxW, 0, [], closedList, unfollow(id, ui))
+  end
+  u = ui
+  over = if u.Hover == id dict.Get("HoverPart", u) else missing end
+  if not same(over, dict.Get("Over", st))
+    st.Over = over
+    if value.IsSome(over)
+      st.Active = over
+    end
+    all = u.Plus.Search
+    all[a] = st
+    u.Plus.Search = all
+  end
+  listed(id, a, maxW, missing, false, u)
+end
+
+defn listed(id, a, w, room, floats, ui)
+  (** The list id of the search box a, w pixels wide: a row for each hit, its title with the words found in bold and
+      what it is at its right, a line of its text under it, the hit active lit, as many as fit in room (all for
+      missing); how many there are when it shows the first only; or a line that says the search waits, failed or found
+      nothing. In a page theme, the hits of a kind that follow each other go under one heading, the kind muted and
+      strong at 12 pixels, and no hit shows its kind at its right; the hit active is lit in Soft, its text in ink, and
+      the words found are in the link's color. A list that floats over the page is a card over a shadow, a card of a
+      menu in a page theme. Cache keeps each hit's place (a heading has none: the keys go from hit to hit). *)
   n = ui.Boxes[a].Node
   st = stateOf(a, ui)
   got = watched(id, () -> foundOf(st), ui)
@@ -357,10 +426,8 @@ defn laySearchList(id, maxW, ui)
   small = t.Size - 1.5
   lh = lineOf(size, u)
   sh = lineOf(small, u)
-  w = list.Max(120, list.Min(maxW - 8, list.Max(u.Boxes[a].W, 320)))
   r = dict.GetOr("Radius", 4, t)
-  card = shape("RMenu", t, r)
-  out = [{Kind: "rect", X: 1, Y: 3, W: w, H: 0, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}, rect(0, 0, w, 0, role("Raised", t), card)]
+  out = []
   spots = []
   names = []
   lines = []
@@ -369,15 +436,14 @@ defn laySearchList(id, maxW, ui)
   hl = lineOf(12, u)
   last = ""   (* the kind of the heading over the hits drawn so far *)
   rows = list.Take(n.Most, f.Rows)
-  (* the rows that fit in the window under the field, at least one, room left for the line of how many there are *)
-  room = seenHeight(u) - at(a, u).Y - u.Boxes[a].H - 12 - (sh + 8)
   says = ""
   if f.Kind == "hits" and not value.IsEmpty(rows)
     i = 1
     kindOf = hit -> if value.IsDict(hit) shown(dict.GetOr("Label", "", hit)) else "" end
     (* the height of the heading over a hit of kind after the hits of before: 8 over its kind and 4 under, or none *)
     headOf = (kind, before) -> if page and kind != "" and kind != before 12 + hl else 0 end
-    while i <= value.Len(rows) and (i == 1 or y + headOf(kindOf(rows[i]), last) + 12 + lh + sh + 2 <= room)
+    (* the rows that fit in room, at least one *)
+    while i <= value.Len(rows) and (i == 1 or value.IsMissing(room) or y + headOf(kindOf(rows[i]), last) + 12 + lh + sh + 2 <= room)
       hit = rows[i]
       title = marked(if value.IsDict(hit) dict.GetOr("Title", "", hit) else hit end, st.Asked)
       line = marked(if value.IsDict(hit) dict.Get("Snippet", hit) else missing end, st.Asked)
@@ -420,18 +486,21 @@ defn laySearchList(id, maxW, ui)
     y += lh + 16
   end
   h = y + 4
-  out[1].H = h
-  out[2].H = h
-  out = list.Append(frame(0, 0, w, h, liftEdge(t), card), out)
+  if floats
+    card = shape("RMenu", t, r)
+    out = list.Concat([{Kind: "rect", X: 1, Y: 3, W: w, H: h, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}, rect(0, 0, w, h, role("Raised", t), card)], out)
+    out = list.Append(frame(0, 0, w, h, liftEdge(t), card), out)
+  end
   cached(id, w, h, out, {Spots: spots, Found: f, Names: names, Lines: lines, Says: says, Active: st.Active, Label: n.Label}, u)
 end
 
 defn semSearchList(b, x, y, ui, inner)
   (** The list of a search box: a listbox of its hits, each an option named by its title and what it is, its line of
-      text its description, the one active selected; or, while it shows no hit, the line it says. *)
+      text its description, the one active selected; or, while it shows no hit, the line it says; nothing while it is
+      closed. *)
   c = b.Cache
   if value.IsEmpty(c.Spots)
-    return [node("text", c.Says, b, x, y, ui)]
+    return if c.Says == "" [] else [node("text", c.Says, b, x, y, ui)] end
   end
   kids = []
   m = value.Len(c.Spots)
@@ -471,7 +540,7 @@ defn searchListUp(d, e, ui)
   if rowAtSpot(b.Cache.Spots, e.Y - p.Y) != d.Part
     return ui
   end
-  hitPicked(b.Node.Owner, d.Part, ui)
+  hitPicked(ownerOf(d.Box, ui), d.Part, ui)
 end
 
 defn searchListMove(l, e, ui)
@@ -493,7 +562,7 @@ end
 
 defn searchListAct(id, ui, part = missing)
   (** A screen reader's click on a hit: it is chosen. *)
-  if value.IsSome(part) hitPicked(ui.Boxes[id].Node.Owner, part, ui) else ui end
+  if value.IsSome(part) hitPicked(ownerOf(id, ui), part, ui) else ui end
 end
 
 defn searchListHover(h, ui)
@@ -501,3 +570,12 @@ defn searchListHover(h, ui)
   i = rowAtSpot(ui.Boxes[h.Id].Cache.Spots, h.Y)
   {Id: 0, Part: missing, Cursor: if value.IsSome(i) "pointer" else "default" end}
 end
+
+defn searchRowsHover(h, ui)
+  (** What the mouse is over in a search box's list in the page: a hit, which a click opens, and which the list makes
+      active as the mouse comes over it. *)
+  i = rowAtSpot(ui.Boxes[h.Id].Cache.Spots, h.Y)
+  {Id: h.Id, Part: i, Cursor: if value.IsSome(i) "pointer" else "default" end}
+end
+
+ownerOf(id, ui) = dict.GetOr("Owner", ui.Boxes[id].Parent, ui.Boxes[id].Node)   (* The search box of a list: the Owner of one over the page, the parent of one in it. *)
