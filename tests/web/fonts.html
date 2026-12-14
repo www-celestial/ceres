@@ -9,13 +9,16 @@
 // The test of the fonts of the page look in the browser, on the page of tests/web/faces.ce: a title, a text and a text
 // of code, first laid out in the system's fonts, then once more in Figtree and IBM Plex Mono when web/fonts.js brought
 // them. It reads their widths in the hidden DOM at the first frame and once the fonts came. With the fonts, it writes
-// in the title "done fonts": the title's width changed, each text as wide as its face of the page makes it (Figtree
-// 700 at 17 px, Figtree at 14, Plex at 14; a text may be as wide in the system's face, as a monospace of 0.6 em often
-// is), both families loaded, no error, and no frame painted once the page is still. Served without fonts.js, it
+// in the title "done fonts": the title's width changed, each text as wide as its face of the page makes it at the size
+// the canvas draws it, its size times the device's pixel ratio, in whole css pixels (Figtree 700 at 17 px, Figtree at
+// 14, Plex at 14; a text may be as wide in the system's face, as a monospace of 0.6 em often is), the text of runs as
+// wide as its three parts measured so, « cc » where the browser's own text engine puts it after « aa » and the strong
+// « bb » at that size (half a pixel apart at most), both families loaded, no error, and no frame painted once the page
+// is still. At a ratio of 2 it is played by a node script, as tools/webshot.sh plays it at 1. Served without fonts.js, it
 // writes "done fonts-missing": 3 s after the first frame the fonts are 'failed', the widths as they were, no error,
 // and the page still. Else "done fonts off: " or "done fonts-missing off: " and what is off. Its addresses are
 // relative, so that a server may serve its folder without fonts.js under another path.
-import { Stats, Tree } from './ceres.js'
+import { Measure, Stats, Tree } from './ceres.js'
 const errors = []
 addEventListener('error', e => errors.push(String(e.message)))
 addEventListener('unhandledrejection', e => errors.push(String(e.reason)))
@@ -25,7 +28,7 @@ const find = (n, f) => f(n) ? n : (n.Kids || []).map(k => find(k, f)).find(Boole
 // The widths of the title, the text and the code, as the hidden DOM has them.
 function widths() {
   const t = JSON.parse(Tree()), w = (role, name) => (find(t, n => n.Role === role && n.Name === name) || { W: -1 }).W
-  return [w('heading', 'Hamburgefonstiv'), w('text', 'Hamburgefonstiv'), w('text', 'Ctrl K')]
+  return [w('heading', 'Hamburgefonstiv'), w('text', 'Hamburgefonstiv'), w('text', 'Ctrl K'), w('text', 'aa bb cc')]
 }
 // The widths before the page is laid out in the fonts: taken when they come, before ceres.js hears of them, unless the
 // first frame was seen before.
@@ -45,12 +48,20 @@ await wait(1000)
 if (Stats().frames.length !== frames) bad.push(`${Stats().frames.length - frames} frames painted while the page was still`)
 const now = widths()
 if (state === 'ready') {
-  // the width of a text in a face, as ceres.js measures it
-  const c = document.createElement('canvas').getContext('2d'), wide = (font, t) => { c.font = font; return Math.ceil(c.measureText(t).width) }
-  const want = [wide('700 17px Figtree, system-ui, sans-serif', 'Hamburgefonstiv'), wide('14px Figtree, system-ui, sans-serif', 'Hamburgefonstiv'),
-    wide("14px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace", 'Ctrl K')]
+  // the width of a text in a face as the canvas draws it, at its size times the device's pixel ratio, in css pixels;
+  // and as ceres.js measures it, that width in whole css pixels
+  const c = document.createElement('canvas').getContext('2d'), r = devicePixelRatio || 1
+  const drawn = (weight, size, family, t) => { c.font = `${weight}${size * r}px ${family}`; return c.measureText(t).width / r }
+  const wide = (weight, size, family, t) => Math.ceil(drawn(weight, size, family, t) - 1e-6)
+  const body = 'Figtree, system-ui, sans-serif', code = "'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace"
+  const parts = [wide('', 14, body, 'aa '), wide('600 ', 14, body, 'bb'), wide('', 14, body, ' cc')]
+  const want = [wide('700 ', 17, body, 'Hamburgefonstiv'), wide('', 14, body, 'Hamburgefonstiv'), wide('', 14, code, 'Ctrl K'), parts[0] + parts[1] + parts[2]]
   if (now[0] === first[0]) bad.push(`the title stayed ${now[0]} wide`)
-  ;['title', 'text', 'code'].forEach((n, i) => { if (now[i] !== want[i]) bad.push(`the ${n} ${now[i]} wide, not ${want[i]} as in its face`) })
+  ;['title', 'text', 'code', 'runs'].forEach((n, i) => { if (now[i] !== want[i]) bad.push(`the ${n} ${now[i]} wide, not ${want[i]} as in its face`) })
+  // « cc » of the text of runs, where the layout puts it (the widths of « aa » and « bb » that ceres.js gives) and
+  // where the browser's own text engine does, at the size the canvas draws them
+  const laid = Measure('aa ', 14, 'body') + Measure('bb', 14, 'strong'), real = drawn('', 14, body, 'aa ') + drawn('600 ', 14, body, 'bb')
+  if (Math.abs(laid - real) > 0.5) bad.push(`« cc » laid at ${laid}, drawn at ${real}`)
   if (!document.fonts.check('700 17px Figtree')) bad.push('Figtree 700 not loaded')
   if (!document.fonts.check("14px 'IBM Plex Mono'")) bad.push('IBM Plex Mono not loaded')
 } else {

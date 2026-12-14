@@ -169,7 +169,7 @@ export function painter(canvas) {
   const meter = document.createElement('canvas').getContext('2d')
   let meterFont = ''
   let runs = perFont(), shelfX = 0, shelfY = 0, shelfH = 0 // per font, size -> text -> run
-  let widths = perFont(), measured = 0 // per font, size -> text -> width
+  let widths = perFont(), measured = 0, wratio = 1 // per font, size -> text -> width, measured at the ratio wratio
   let verts = new Float32Array(65536), n = 0, dpr = 1, width = 0, height = 0
   let css = perFont() // per font, size in px -> the CSS font
   function font(f, size) {
@@ -615,18 +615,24 @@ export function painter(canvas) {
   // What an OffscreenCanvas painted, taken out of it as a bitmap (a tile's).
   const transfer = () => canvas.transferToImageBitmap()
   // The width of a text, measured once for each font and size: whole pixels, as SDL3_ttf measures, which the layout
-  // divides.
+  // divides. It is measured as run draws it, at its size times the device's pixel ratio, then in css pixels: the
+  // browser's text engine rounds each letter's advance at the size it draws, so that a text measured at its css size
+  // was some pixels wider or narrower than drawn at 2, and the parts of a text of runs, each placed at the width of
+  // those before it, had holes between them. The ratio is the window's as it is now, which the canvas takes at its
+  // next paint; the widths measured at another are measured again.
   function measure(text, size, name) {
     current()
     const f = faceOf(name)
     if (f === 3) return size // an icon is a square
+    const r = (typeof devicePixelRatio === 'number' && devicePixelRatio > 0) ? devicePixelRatio : dpr
+    if (r !== wratio) { widths = perFont(); measured = 0; wratio = r }
     let bySize = widths[f].get(size)
     if (bySize === undefined) { bySize = new Map(); widths[f].set(size, bySize) }
     let w = bySize.get(text)
     if (w !== undefined) return w
-    const c = font(f, size)
+    const c = font(f, size * r)
     if (meterFont !== c) { meter.font = c; meterFont = c }
-    w = Math.ceil(meter.measureText(text).width)
+    w = Math.ceil(meter.measureText(text).width / r - 1e-6) // a whole pixel, not one more for a ratio's rounding (1.1)
     if (++measured > 65536) { widths = perFont(); measured = 0; bySize = new Map(); widths[f].set(size, bySize) }
     bySize.set(text, w)
     return w
@@ -1200,6 +1206,21 @@ export function Start(events, form, net) {
     Object.assign(layer.style, { width: r.width + 'px', height: r.height + 'px' })
     send({ Kind: 'resize', Width: r.width, Height: r.height })
   }).observe(canvas.parentNode)
+  // A new ratio of the device's pixels (the page zoomed, the window on another screen), whether its size in css pixels
+  // changed or not: the canvas takes it at its next paint, and every box is laid out again, as when the fonts come, the
+  // texts being measured as drawn at it.
+  const ratioWatched = () => {
+    if (typeof matchMedia !== 'function') return
+    matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`).addEventListener('change', () => {
+      const r = canvas.parentNode.getBoundingClientRect()
+      if (!glue.size) glue.size = [r.width, r.height, window.devicePixelRatio || 1, 0, 0]
+      else glue.size[2] = window.devicePixelRatio || 1
+      scrolls.stale()
+      send({ Kind: 'fonts' })
+      ratioWatched()
+    }, { once: true })
+  }
+  ratioWatched()
   const at = ev => { const r = canvas.getBoundingClientRect(); return [Math.floor(ev.clientX - r.left), Math.floor(ev.clientY - r.top)] }
   // the input in focus keeps it: the page moves focus; a scroller's bar is the browser's
   box.addEventListener('mousedown', ev => { const s = scrolls.at(ev.target); if (!s || !scrolls.onBar(s, ev)) ev.preventDefault() })
