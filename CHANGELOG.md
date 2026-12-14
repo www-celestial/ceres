@@ -11,6 +11,16 @@
   takes the whole height and a chat what its head and composer leave. `web.Wide(item, phone = x)` shows `x` instead of
   `item` on a phone. A `web.Dock` and a `web.Shell` follow a window that changes only its height. In the Basics
   chapter, in English and French.
+- `web.Late(item, seconds, late)`: `item` until `seconds` have passed since it first showed, then `late` in its place,
+  at the page's clock whatever the setting of motion: the skeleton of a list that gives way, after 10 seconds without
+  its answer, to a band that says so with a button to try again.
+- `web.Keep(page, name, words)` and `web.Kept(page, name)`: a text kept on this device under a name, as the look a
+  person chose is (a browser's `localStorage`, the store given to `headless.Open` in a test), found again after the
+  page loads again; `""` forgets it.
+- `web.Wider(page, w)`: whether the window is at least `w` pixels wide, read as `web.LookOf(page).Phone` is: a live
+  part that reads it is made again only as the window crosses `w` (a list that stays beside a conversation's details
+  on a desk wide enough for the four columns). `web.Stack` and `web.Row` take `pad` as a function too, as `fill`,
+  `border` and `radius`: a conversation on a card 8 pixels in on a desk fills a phone's window, mounted once.
 
 ### Conversations
 
@@ -163,7 +173,8 @@
 - Options of type: `web.Text(lineHeight)`, each line that many times its size high, as CSS's line-height;
   `web.Text(spacing)` and `web.Title(spacing)`, letter spacing in em, as CSS's letter-spacing, drawn by the browser with
   its kerning (on SDL the text is measured with it, drawn without); `web.Text(figures = "tabular")`, every figure in
-  one width; `web.Link(font)`, the face of a link (a name not read, bold); `web.IconButton(ink)`, the ink of a quiet
+  one width; `web.Link(font)`, the face of a link (a name not read, bold), and `web.Link(size, color)`, the size and the
+  color of its words (the initials of the space one is in, on its mark); `web.IconButton(ink)`, the ink of a quiet
   button's icon at rest.
 - The icons of Lucide keep the room inside their square of 24: `tools/icons.sh` sets each glyph's left side bearing to
   where its outline starts (Lucide's font gives 0 to all, so every icon was drawn at the left of its square, the

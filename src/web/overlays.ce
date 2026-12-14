@@ -28,6 +28,25 @@ defn Tooltip(item, tip)
   {Kind: "area", Is: "tip", Text: tip, Kids: [item], Pack: "plus", Kit: plus, Fns: areaFns}
 end
 
+defn Late(item, seconds, late)
+  (** item, until seconds have passed since it first showed; then late in its place: the skeleton of a list that gives
+      way, after 10 seconds without its answer, to a band that says the list is late with a button to try again. late
+      is a widget or a function that gives one. The time runs at the page's clock, whatever the setting of motion; an
+      item gone before never shows late, and a Late made again (a try more) starts again.
+
+        Late(Text("Loading"), 10, Text("Late")).Is --> "late" *)
+  came = Signal(false)
+  {Kind: "area", Is: "late", Seconds: seconds, Came: came, Kids: kids([() -> if Get(came) (if value.IsFunction(late) late() else late end) else item end]), Pack: "plus",
+    Kit: plus, Fns: areaFns}
+end
+
+defn lateCame(came, ui)
+  (** The page once the time of a web.Late passed: its signal set once the page is laid out, so that it shows late. *)
+  u = ui
+  u.Later = list.Append(() -> Set(came, true), u.Later)
+  u
+end
+
 defn ContextMenu(item, items)
   (** item, with a menu of items (web.MenuItem, web.Submenu, web.Divider) that opens where the right button is pressed
       in it, or under the widget in focus in it with the key Menu or Shift+F10.
@@ -39,9 +58,15 @@ end
 areaFns() = {Lay: layArea, Sem: semArea, Open: openContext}   (* The functions of a region that holds a widget. *)
 
 defn layArea(id, maxW, ui)
-  (** A region: its widgets one under the other, as wide as the widest. *)
+  (** A region: its widgets one under the other, as wide as the widest; a web.Late's time asked of the page's timers
+      the first time it is laid out. *)
   u = ui
   b = u.Boxes[id]
+  if b.Node.Is == "late" and not nowOf(b.Node.Came) and not ("late$id" in u.Plus.Timers)
+    came = b.Node.Came
+    u = later("late$id", b.Node.Seconds, x -> lateCame(came, x), u)
+    b = u.Boxes[id]
+  end
   y = 0
   w = 0
   for c in b.Kids

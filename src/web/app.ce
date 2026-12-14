@@ -277,6 +277,50 @@ defn LookOf(p)
   {Theme: nameOf(l.Theme), Density: l.Density, Phone: value.IsSome(phone) and Get(phone) == true}
 end
 
+defn Keep(p, name, words)
+  (** Keeps words, a text, under name on this device, as the look a person chose: found again by web.Kept after the
+      page loads again, in a browser its localStorage (under "ceres " and name), in a test the store given to
+      headless.Open; "" forgets it. Nothing where the back-end keeps nothing. A page keeps there what belongs to this
+      device only, as where the caret of a draft was.
+
+        Keep({Path: "/"}, "draft 7", "12 12") --> missing *)
+  r = dict.Get("Router", p)
+  if value.IsSome(r) and value.IsSome(dict.Get("Store", r))
+    r.Store.Put(name, words)
+  end
+  missing
+end
+
+defn Kept(p, name)
+  (** What web.Keep kept under name on this device, a text, or missing (nothing kept, or "").
+
+        Kept({Path: "/"}, "draft 7") --> missing *)
+  r = dict.Get("Router", p)
+  if value.IsMissing(r) or value.IsMissing(dict.Get("Store", r))
+    return missing
+  end
+  got = r.Store.Get(name)
+  if value.IsText(got) and got != "" got else missing end
+end
+
+defn Wider(p, w)
+  (** Is the window of the page p at least w pixels wide? Read as web.LookOf's Phone is: a live part that reads it is
+      made again only as the window crosses w, not at each pixel, as a list that stays beside the details of a
+      conversation on a desk wide enough for the four of them. False for a page without a window.
+
+        Wider({Path: "/"}, 1280) --> false *)
+  r = dict.Get("Router", p)
+  if value.IsMissing(r) or value.IsMissing(dict.Get("Widths", r))
+    return false
+  end
+  all = peek(r.Widths)
+  if not dict.Has(w, all)
+    all[w] = Signal(peek(r.Width) >= w)
+    put(all, r.Widths)
+  end
+  Get(all[w])
+end
+
 defn relooked(ui)
   (** The page in the look its router holds now: drawn again in it, and the look kept on the machine. *)
   u = ui
@@ -427,7 +471,7 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   (* where web.Screen opens the screens of parts of the page, beside the page's own, and the screens it holds *)
   dial = if value.IsSome(screen) {Base: "$(text.Replace("http", "ws", origin))$(app.Live)", Headers: headers, Wake: wake, Telemetry: telemetry} else missing end
   router = {Looks: looks, Nav: nav, Guard: cell(missing), Held: Signal(missing), Hist: cell({Shown: path, Back: [], Forward: [], Going: false}),
-    Views: cell(dict.Dict()), Scrolls: cell(dict.Dict()), Look: Signal({Theme: choice, Density: density}), Phone: Signal(width < phoneWidth), Toast: Signal(missing), Wake: wake, Clip: clip,
+    Views: cell(dict.Dict()), Scrolls: cell(dict.Dict()), Look: Signal({Theme: choice, Density: density}), Phone: Signal(width < phoneWidth), Width: cell(width), Widths: cell(dict.Dict()), Store: store, Toast: Signal(missing), Wake: wake, Clip: clip,
     Dial: dial, Parts: parts, Leaving: leaving}
   ui.LookSeen = version(router.Look)
   ui.Nav = nav

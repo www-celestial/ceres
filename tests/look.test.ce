@@ -800,6 +800,18 @@ defn isLookedBoxKeepsItsChildren()
     text.Contains(" #f7f8f8 r12", lineWith("rect 12,12 ", desk)), value.IsSome(web.Stack([], radius = () -> 12).Looks)])
 end
 
+defn isLookedPadKeepsItsChildren()
+  (** pad given as a function is read as the box is laid out: a card 8 in on a desk, none on a phone, its text area
+      the same box with its focus as the window crosses 760 pixels. *)
+  v = web.Signal("")
+  page = p -> web.Stack([web.Stack([web.TextArea(v, label = "Message", rows = 1)], pad = () -> if web.LookOf(p).Phone 0 else 8 end)])
+  p = headless.ClickOn("Message", headless.Open(web.App([web.Route("/", page)], theme = web.PageLight), width = 390, height = 760))
+  before = nodeNamed("Message", web.Semantics(p))
+  p = web.Handle({Kind: "resize", Width: 1280, Height: 760}, p)
+  after = nodeNamed("Message", web.Semantics(p))
+  list.All([before.Id == after.Id, dict.GetOr("Focused", false, after), after.X == before.X + 8, after.Y == before.Y + 8])
+end
+
 defn isPhoneTargetGrowsNotItsDrawing()
   (** On a phone a target smaller than a finger's takes a press within 44 by 44 around its middle, drawn as it was:
       the pill of a reaction, 30 high, takes one 5 pixels over it; an emoji button drawn 40 is 40; on a desk, the
@@ -907,4 +919,39 @@ defn isDeskTargetGrowsTo32()
   db = nodeNamed("👍 2", web.Semantics(d))
   _ = headless.Click(db.X + 10, db.Y - 3, d)
   list.All([b.H == 24, near == 1, far == 1, web.Get(n) == 1])
+end
+
+defn isWiderFollowsTheWindow()
+  (** web.Wider(p, w) is true from w pixels on: a part that reads it is made again as the window crosses w, and not
+      as it moves on one side of it (its box the same). *)
+  part = p -> web.Stack([() -> web.Text(if web.Wider(p, 1268) "four" else "three" end)])
+  p = headless.Open(web.App([web.Route("/", part)], theme = web.PageLight), width = 1000, height = 760)
+  before = nodeNamed("three", web.Semantics(p))
+  p = web.Handle({Kind: "resize", Width: 1100, Height: 760}, p)
+  after = nodeNamed("three", web.Semantics(p))
+  p = web.Handle({Kind: "resize", Width: 1440, Height: 760}, p)
+  four = text.Contains("\"four\"", headless.Draw(p))
+  list.All([value.IsSome(before), value.IsSome(after) and after.Id == before.Id, four, web.Wider({Path: "/"}, 1268) == false])
+end
+
+defn isLinkOfItsSizeAndColor()
+  (** web.Link(size, color): its words that size and in that color, a role of the theme, in a page theme as in another. *)
+  page = web.Stack([web.Link("AD", "/", font = "title", size = 13, color = "ChromeMarkInk")])
+  dark = headless.Draw(headless.Open(web.App([web.Route("/", _ -> page)], theme = web.PageDark), width = 1280, height = 760))
+  plain = headless.Draw(headless.Open(web.App([web.Route("/", _ -> page)], theme = web.Light), width = 1280, height = 760))
+  list.All([text.Contains("\"AD\" 13 title #0b1f1e", dark), text.Contains("\"AD\" 13 ", plain)])
+end
+
+defn isKeptOnTheDevice()
+  (** web.Keep puts a text in the store of the back-end, which web.Kept finds again in another page given the same
+      store; "" forgets it; a page without a store keeps nothing. *)
+  store = headless.Store()
+  first = p -> web.Stack([web.Button("Keep", () -> web.Keep(p, "draft 7", "3 5"))])
+  _ = headless.ClickOn("Keep", headless.Open(web.App([web.Route("/", first)]), store = store))
+  shown = k -> if value.IsSome(k) k else "none" end
+  second = p -> web.Stack([web.Text(shown(web.Kept(p, "draft 7")))])
+  again = headless.Draw(headless.Open(web.App([web.Route("/", second)]), store = store))
+  store.Put("draft 7", "")
+  gone = headless.Draw(headless.Open(web.App([web.Route("/", second)]), store = store))
+  list.All([text.Contains("\"3 5\"", again), text.Contains("\"none\"", gone), web.Kept({Path: "/"}, "draft 7") == missing])
 end

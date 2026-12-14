@@ -108,9 +108,10 @@ defn Stack(items, gap = missing, pad = 0, fill = missing, border = missing, radi
       of radius. align places each child across: "start", "center" or "end". Inside a web.Row, a stack is as wide as
       its widest child.
 
-      fill, border and radius may each be a function instead, read as the stack is laid out and again as a signal it
-      reads changes: a box that looks one way on a phone and another on a desk (web.LookOf(p).Phone) keeps its
-      children as the window crosses 760 pixels, as a composer keeps its text area, its focus and a phone's keyboard.
+      fill, border, radius and pad may each be a function instead, read as the stack is laid out and again as a signal
+      it reads changes: a box that looks one way on a phone and another on a desk (web.LookOf(p).Phone) keeps its
+      children as the window crosses 760 pixels, as a composer keeps its text area, its focus and a phone's keyboard,
+      and a conversation on a card 8 from the list on a desk fills a phone's window, mounted once.
 
       phoneFill = true keeps width on a window of 760 pixels and more, a desk's, and makes the stack fill the place
       it is given on a phone, as a list of conversations: 300 pixels beside the conversation on a desk, the whole
@@ -127,7 +128,8 @@ defn Stack(items, gap = missing, pad = 0, fill = missing, border = missing, radi
         value.Len(Stack(["a", "b"]).Kids) --> 2
         Stack(["a"], width = 300, phoneFill = true).PhoneFill --> true
         Stack([Link("Ana Martin", "/c/1"), "See you tomorrow"], to = "/c/1").To --> "/c/1"
-        value.IsSome(Stack(["a"], radius = () -> 12).Looks) --> true *)
+        value.IsSome(Stack(["a"], radius = () -> 12).Looks) --> true
+        value.IsSome(Stack(["a"], pad = () -> 8).Looks) --> true *)
   out = looks({Kind: "stack", Kids: kids(items), Gap: gap, Pad: pad, Fill: fill, Border: border, Radius: radius, Width: width, Height: height, Align: align, Grow: 0})
   if phoneFill
     out.PhoneFill = true
@@ -144,7 +146,7 @@ defn Row(items, gap = missing, pad = 0, fill = missing, border = missing, radius
       what is left; align places them up and down: "start", "center" or "end". wrap = true puts the children that
       don't fit on the next line, as the fields of a filter on a phone. The other options are those of web.Stack:
       phoneFill = true keeps width on a desk and fills the place given on a phone, to makes the whole row go to a
-      route, a row of a list whose title is a web.Link to it, and fill, border and radius may be functions.
+      route, a row of a list whose title is a web.Link to it, and fill, border, radius and pad may be functions.
 
         Row(["a", Spacer(), "b"]).Kind --> "row"
         Row(["a"], wrap = true).Wrap --> true
@@ -164,16 +166,17 @@ defn Row(items, gap = missing, pad = 0, fill = missing, border = missing, radius
 end
 
 defn looks(n)
-  (** A stack or a row n whose fill, border or radius is a function: those three kept as given in its Looks, which
-      layout reads (looked); until then it has no fill, no border and no radius. *)
-  if not (value.IsFunction(n.Fill) or value.IsFunction(n.Border) or value.IsFunction(n.Radius))
+  (** A stack or a row n whose fill, border, radius or pad is a function: those four kept as given in its Looks, which
+      layout reads (looked); until then it has no fill, no border, no radius and no pad. *)
+  if not (value.IsFunction(n.Fill) or value.IsFunction(n.Border) or value.IsFunction(n.Radius) or value.IsFunction(n.Pad))
     return n
   end
   out = n
-  out.Looks = {Fill: n.Fill, Border: n.Border, Radius: n.Radius}
+  out.Looks = {Fill: n.Fill, Border: n.Border, Radius: n.Radius, Pad: n.Pad}
   out.Fill = missing
   out.Border = missing
   out.Radius = 0
+  out.Pad = 0
   out
 end
 
@@ -353,18 +356,27 @@ defn Each(source, key, item, gap = missing)
   {Kind: "each", Source: source, Key: key, Item: item, Gap: gap, Pad: 0, Fill: missing, Border: missing, Radius: 0, Width: missing, Height: missing, Align: "start"}
 end
 
-defn Link(label, to, lines = missing, font = missing)
+defn Link(label, to, lines = missing, font = missing, size = missing, color = missing)
   (** A link to a route of the app: a click goes there, as web.Go does. Its label is on one line; lines = 1 cuts it to
       the room the link is given, with « … », as web.Text(x, lines = 1) cuts a text, and in a web.Grow the link takes
       its share of the row; a screen reader reads the whole label. Without lines, the label is whole, however long.
       In every theme it is a stop of Tab, ringed when the keyboard brings it there, and Enter follows it; in a browser
       Ctrl or Cmd and Enter opens it in a new tab. A click leaves the focus where it was. font is its face, one of
-      web.Text's ("title" for the name of a row with unread messages), the strong one of a page theme by default.
+      web.Text's ("title" for the name of a row with unread messages), the strong one of a page theme by default; size,
+      in pixels, and color, 0xRRGGBB or a role of the theme, those of its words, the theme's by default (the initials
+      of the space one is in, 13 in ChromeMarkInk on its mark, a link to its home).
 
         Link("Invoices", "/invoices").To --> "/invoices"
         Link("Équipe ventes du nord", "/c/1", lines = 1).Lines --> 1
-        Link("Achats", "/c/2", font = "title").Font --> "title" *)
+        Link("Achats", "/c/2", font = "title").Font --> "title"
+        Link("AD", "/", size = 13, color = "ChromeMarkInk").Color --> "ChromeMarkInk" *)
   out = {Kind: "link", Label: label, To: to}
+  if value.IsNumber(size)
+    out.Size = size
+  end
+  if value.IsSome(color)
+    out.Color = color
+  end
   if value.IsSome(lines)
     out.Lines = 1
   end

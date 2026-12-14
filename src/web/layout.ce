@@ -70,21 +70,22 @@ defn watched(id, f, u)
 end
 
 defn looked(id, ui)
-  (** The stack or the row id whose fill, border or radius web.Stack took as a function, each read again for this
+  (** The stack or the row id whose fill, border, radius or pad web.Stack took as a function, each read again for this
       layout, the signals they read followed: one that changes lays the box out again, its children kept, as the look
       of a phone's width does (web.LookOf's Phone). *)
   l = ui.Boxes[id].Node.Looks
-  got = watched(id, () -> {Fill: given(l.Fill), Border: given(l.Border), Radius: given(l.Radius)}, ui)
+  got = watched(id, () -> {Fill: given(l.Fill), Border: given(l.Border), Radius: given(l.Radius), Pad: given(dict.Get("Pad", l))}, ui)
   u = got.Ui
   n = u.Boxes[id].Node
   n.Fill = got.Value.Fill
   n.Border = got.Value.Border
   n.Radius = if value.IsNumber(got.Value.Radius) got.Value.Radius else 0 end
+  n.Pad = if value.IsNumber(got.Value.Pad) got.Value.Pad else 0 end
   u.Boxes[id].Node = n
   u
 end
 
-given(x) = if value.IsFunction(x) x() else x end   (* What a function of web.Stack's fill, border or radius gives, or the value given. *)
+given(x) = if value.IsFunction(x) x() else x end   (* What a function of web.Stack's fill, border, radius or pad gives, or the value given. *)
 
 defn wrapped(s, maxW, size, font, u, most = missing)
   (** The lines of a text broken between words so that each fits in maxW, a word longer than that on a line of its own;
@@ -737,13 +738,15 @@ defn keycap(x, y, k, t, u, on = missing, plain = false)
   s = if plain k else keyName(k) end
   if paged(t)
     (* the page look, as the board's .kbd: its name in the code face at 11, 5 from a frame of one pixel at each side
-       (its width the name's and 12), whose foot is 2 thick, no fill (white at a fifth on a primary button) *)
+       (its width the name's and 12), whose foot is 2 thick, the inner line of it from one pixel in to one pixel in (as
+       NewMain's « Ctrl K »: frame 293..344, its foot's inner row 294..343), no fill (white at a fifth on a primary
+       button) *)
     pw = widthOf(s, 11, "code", u) + 12
     pk = t.Tokens
     ec = if value.IsSome(on) pk.InputLine else t.ChosenInk end
     ea = if value.IsSome(on) 255 else 102 end
     edge = {Kind: "frame", X: x, Y: y, W: pw, H: 18, Color: ec, Radius: shape("RKey", t, 4), Alpha: ea}
-    foot = {Kind: "rect", X: x + 3, Y: y + 16, W: pw - 6, H: 1, Color: ec, Radius: 0, Alpha: ea}
+    foot = {Kind: "rect", X: x + 1, Y: y + 16, W: pw - 2, H: 1, Color: ec, Radius: 0, Alpha: ea}
     return {Items: [edge, foot, words(x + 6, y + 1 + math.Div(15 - lineOf(11, u) + 1, 2), s, 11, if value.IsSome(on) pk.FgMuted else t.ChosenInk end, "code")], W: pw}
   end
   size = t.Size - 2
@@ -991,9 +994,10 @@ defn layLink(id, maxW, ui)
   end
   t = u.Theme
   (* on a phone in a page theme, the link that is the title of a row going to its route is 16 pixels, a row's title *)
-  size = if dict.GetOr("Phone", false, t) and standsFor(id, u) != 0 16 else t.Size end
+  size = if value.IsNumber(dict.Get("Size", n)) n.Size else if dict.GetOr("Phone", false, t) and standsFor(id, u) != 0 16 else t.Size end
   h = lineOf(size, u)
   c = role("Link", t)
+  ink = if value.IsSome(dict.Get("Color", n)) tone(n.Color, t) else missing end
   page = paged(t)
   face = if value.IsText(dict.Get("Font", n)) n.Font else if page "strong" else "body" end
   cut = value.IsSome(dict.Get("Lines", n))
@@ -1006,9 +1010,11 @@ defn layLink(id, maxW, ui)
   ring = if u.Focus == id and u.Ring and standsFor(id, u) == 0 [moved1(one, -2, 0) for one in linkRing(w + 4, h, t)] else [] end
   if page
     (* the page look: a link is read as ink, strong; the underline in the link's color comes only under the mouse *)
-    return sized(id, w, h, list.Concat(list.Concat([words(0, 0, label, size, t.Ink, face)], [rect(0, h - 2, lw, 1, c)] if u.Hover == id else []), ring), u)
+    ink1 = if value.IsSome(ink) ink else t.Ink end
+    return sized(id, w, h, list.Concat(list.Concat([words(0, 0, label, size, ink1, face)], [rect(0, h - 2, lw, 1, if value.IsSome(ink) ink else c end)] if u.Hover == id else []), ring), u)
   end
-  sized(id, w, h, list.Concat([words(0, 0, label, size, c), rect(0, h - 2, lw, 1, c)], ring), u)
+  c1 = if value.IsSome(ink) ink else c end
+  sized(id, w, h, list.Concat([words(0, 0, label, size, c1), rect(0, h - 2, lw, 1, c1)], ring), u)
 end
 
 (* The ring of the focus of a link w by h: a theme of tokens's, at the radius of a control; else a frame of its accent. *)
