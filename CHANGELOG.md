@@ -195,6 +195,8 @@
   hairline, its icon 18, its text 16, the key Esc at its right; the hits 6 in, on lines of 1.5 times the text, their
   kind 12 bold in `Link`, the first active once hits came, on `Soft` with the key Enter. A hit may have an `Icon`, a
   `Note` (12, muted, at its right) and a `Key` (a command's keys, a key cap), in every theme (`tests/searchbox.test.ce`).
+  The heading of a kind is 30 high, 8 over a line of 18 (1.5 times 12, was 17) and 4 under it, so the hits under it
+  are where the board's are.
 - The ring of the focus of a page theme is 2 pixels of `Link` 2 pixels outside a widget, at its radius, on the desk as on
   a phone, and only when the keyboard brought the focus.
 - Options of type: `web.Text(lineHeight)`, each line that many times its size high, as CSS's line-height;
