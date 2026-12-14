@@ -3,22 +3,22 @@
 Le *page look* est la façon dont l'application de messagerie de Celestial est dessinée : Figtree et IBM Plex Mono pour
 les lettres, un seul vert pétrole pour toute action, une barre de modules presque noire à gauche, la liste des
 conversations sur le papier et la conversation sur une carte aux coins arrondis. C'est un look de Ceres, à côté de
-l'allure simple et de `web.Dark` et `web.Light` (le look d'un outil de bureau, voir
+le *plain look* (l'encre sur le papier, le look de base) et de `web.Dark` et `web.Light` (le look d'un outil de bureau, voir
 [Une mise en page d'outil de bureau](desk.md)) : une application le choisit en deux mots, et rien ne change pour une
 application qui ne le choisit pas.
 
 ![Une page de messagerie dans le page look, sombre : à gauche la barre de modules avec le bouton Discussions allumé, la liste de quatre conversations sous un champ de recherche et les puces All et Unread, la première choisie avec un badge 2, et à sa droite la conversation sur une carte, un message qui nomme le lecteur sur une bande chaude, et la boîte d'écriture avec un bouton Send en pétrole.](../../book/images/look-dark.png)
 
-![La même page dans le thème clair : un papier gris, la barre de modules toujours presque noire, une carte blanche, la ligne choisie en pétrole pâle, le même pétrole pour le badge et pour Send.](../../book/images/look-light.png)
+![La même page dans le theme clair : un papier gris, la barre de modules toujours presque noire, une carte blanche, la ligne choisie en pétrole pâle, le même pétrole pour le badge et pour Send.](../../book/images/look-light.png)
 
 La page de ces images est construite dans [Une page de messagerie](#une-page-de-messagerie) plus bas, et refaite par
 `tools/docshots.sh` (`tools/docshots/look/look.ce`).
 
 ## L'activer
 
-Un **theme** (thème) est l'ensemble des couleurs, des tailles et des fonts avec lequel une page est dessinée. Le page
+Un **theme** est l'ensemble des couleurs, des tailles et des **fonts** (les jeux de lettres, chacun d'un dessin et d'une graisse) avec lequel une page est dessinée. Le page
 look en a deux, `web.PageDark` et `web.PageLight` ; `look = "page"` dit à l'application qu'elle est une page de ce look,
-si bien que les choix qu'une personne fait sur sa machine (sombre, clair, ou celui du système) donnent ces deux thèmes
+si bien que les choix qu'une personne fait sur sa machine (sombre, clair, ou celui du système) donnent ces deux themes
 et non ceux de l'outil de bureau.
 
 ```cesia
@@ -38,7 +38,7 @@ page.Theme.Field --> 32
 
 `look` vaut `"desktop"` par défaut. Avec `look = "page"` et sans `theme`, l'application démarre en `web.PageDark`.
 `web.System(dark = web.PageDark, light = web.PageLight)` suit le choix du système, sombre ou clair. Le choix d'une
-personne, fait par `web.SetLook(p, theme = "light")` ou par le bouton de thème d'une page et gardé sur sa machine, se lit
+personne, fait par `web.SetLook(p, theme = "light")` ou par le bouton de theme de la barre du haut d'un `web.Shell` et gardé sur sa machine, se lit
 comme l'un de ces deux : `"dark"` est `web.PageDark`, `"light"` est `web.PageLight`, `"system"` est
 `web.System(dark = web.PageDark, light = web.PageLight)`.
 
@@ -61,10 +61,10 @@ headless.Open(app, store = kept).Theme.Chrome --> 0x15181c
 
 Un **token** est une valeur du design sous son nom : une couleur `0xRRGGBB` (une couleur dessinée par-dessus d'autres
 est `[couleur, alpha]`, alpha de 0 à 255) ou une taille en pixels. `web.Tokens.Web = {Dark, Light, Shape, Type}` tient
-ceux du page look : `Dark` et `Light` les couleurs de chaque thème, `Shape` les rayons, `Type` les fonts et leurs
-tailles. Un **rôle** est un champ d'un thème, le nom par lequel une couleur est donnée dans un widget
-(`color = "Muted"`, `fill = "Panel"`) : une page écrite avec des rôles est juste dans les deux thèmes sans couleur à
-elle. Un thème prend chacun de ses rôles à un token, et ses rôles sont ceux de `web.Dark`, avec ceux qui lui sont
+ceux du page look : `Dark` et `Light` les couleurs de chaque theme, `Shape` les rayons, `Type` les fonts et leurs
+tailles. Un **rôle** est un champ d'un theme, le nom par lequel une couleur est donnée dans un widget
+(`color = "Muted"`, `fill = "Panel"`) : une page écrite avec des rôles est juste dans les deux themes sans couleur à
+elle. Un theme prend chacun de ses rôles à un token, et ses rôles sont ceux de `web.Dark`, avec ceux qui lui sont
 propres : `Chrome`, `ChromeRaised`, `ChromeInk`, `Faint`, `Mention`, `MentionInk` et `Fonts`.
 
 ```cesia
@@ -81,7 +81,7 @@ graphique (`S1` à `S5`) sont ceux du bureau.
 | Rôle | Token | Ce qu'il peint | Sombre | Clair |
 |---|---|---|---|---|
 | `Back` | `Desk` | le fond de la page, et la liste dessus | `#101316` | `#f2f3f4` |
-| `Panel` | `Panel` | une carte : la conversation, le remplissage d'un champ | `#16191d` | `#ffffff` |
+| `Panel` | `Panel` | une carte : la conversation | `#16191d` | `#ffffff` |
 | `Paper` | `Recessed` | un creux : une bande enfoncée sous le fond | `#0e1114` | `#f7f8f8` |
 | `Raised` | `Dropdown` | un menu, un dialogue, une bulle | `#1e2226` | `#ffffff` |
 | `Hover` | `GhostHover` | un bouton ou une ligne sous la souris | `#1c2024` | `#f4f5f6` |
@@ -103,13 +103,24 @@ graphique (`S1` à `S5`) sont ceux du bureau.
 | `Chrome` | `Chrome` | la barre de modules | `#0a0c0e` | `#15181c` |
 | `ChromeRaised` | `ChromeRaised` | le bouton allumé dessus, un bouton sous la souris | `#1c2024` | `#262b30` |
 | `ChromeInk` | `ChromeInk` | les icônes dessus | `#aab2b9` | `#b7bdc2` |
+| `Header` | `Header` | l'en-tête d'un tableau ou d'une grille | `#0e1114` | `#f7f8f8` |
+| `Disabled` | `FgDisabled` | ce qui est désactivé | `#8b939a` | `#62676c` |
+| `Grid` et `Rule` | `Grid` | les lignes d'un tableau, les règles d'un graphique | `#24292e` | `#e3e5e7` |
+| `Chosen` | `Select` | ce qui est sélectionné : une ligne d'une grille, le texte sélectionné d'une zone de texte qui a le focus | `#14807b` | `#0f6e6e` |
+| `ChosenInk` | `SelectInk` | le texte dessus | `#ffffff` | `#ffffff` |
+| `Band` | `Panel` | la bande de touches, une barre d'outils, une barre d'état | `#16191d` | `#ffffff` |
+
+Deux tokens n'ont pas de rôle à eux et se lisent par leur nom : `Input`, le remplissage d'un champ (`#16191d` en sombre,
+`#ffffff` en clair), et `Focus`, la couleur du cadre d'un champ qui a le focus (`#14807b`, `#0f6e6e`), avec `FocusHalo`, le
+halo autour (`[0x5dd0c6, 56]`, `[0x0f6e6e, 41]`).
 
 Chaque texte, sur chaque surface où il est dessiné, atteint le contraste que WCAG 2.2 AA demande d'un texte, 4,5 pour 1,
 et l'anneau du focus 3 pour 1 ; `tests/contrast.test.ce` mesure chaque paire. Les couleurs du design sont gardées, sauf
 trois, déplacées vers la nuance la plus proche de leur teinte qui l'atteint : le `Faint` sombre de `#858d95` (4,19 sur
 `Soft`) à `#8b939a`, le `Ok` clair de `#2e8a4f` à `#267241`, le `Danger` clair de `#c62828` à `#bb2626`. Le bord discret
 d'un champ, `Line`, n'est pas un texte et n'atteint pas 3 pour 1 ; un champ se distingue de la page par son
-remplissage, et `InputLineHigh` est le bord du réglage de fort contraste.
+remplissage. `InputLineHigh`, `#8b939a` en sombre et `#62676c` en clair, est le bord d'une case à cocher ou d'un bouton radio
+et le rail d'un curseur, qui ne sont pas du texte non plus mais doivent se voir.
 
 ### Rayons, tailles et fonts
 
@@ -125,7 +136,7 @@ remplissage, et `InputLineHigh` est le bord du réglage de fort contraste.
 `Tokens.Web.Type` tient `Font` (`"Figtree"`), `Code` (`"IBM Plex Mono"`) et les tailles `Body` 14, `Small` 12,5,
 `Title` 17, `Figure` 20, `Line` 21, en pixels, et `Weights` `[400, 600, 700]`.
 
-Un thème de page est d'un pixel plus grand que celui de l'outil de bureau et ses champs sont de quatre pixels plus hauts,
+Un theme de page est d'un pixel plus grand que celui de l'outil de bureau et ses champs sont de quatre pixels plus hauts,
 à chaque densité :
 
 | Densité | Texte (`Size`) | Champ | Ligne |
@@ -147,18 +158,20 @@ headless.Open(comfortable, width = 1280, height = 760).Theme.Field --> 38
 
 ## Ce que fait chaque widget dans ce look
 
-Seul un thème de page, un thème qui a le rôle `Chrome`, dessine comme le dit cette section. Dans tout autre thème, chaque
+Seul un theme de page, un theme qui a le rôle `Chrome`, dessine comme le dit cette section. Dans tout autre theme, chaque
 widget est dessiné exactement comme avant.
 
 - **Boutons.** Rayon 8. `"primary"` est rempli de `Accent` et son libellé est gras ; un bouton secondaire n'a pas de
-  remplissage et un cadre en `Line` ; un bouton fantôme (*ghost*) ou d'icône n'a pas de cadre. Une touche (la `key`
+  remplissage et un cadre en `Line` ; un bouton *ghost* (sans fond ni cadre tant que la souris n'est pas dessus) ou d'icône n'a pas de cadre. Une touche (la `key`
   d'un bouton) est du texte de code à 11 pixels dans un cadre de rayon 4, sans remplissage, et n'est pas dessinée sur
   une largeur de téléphone, qui n'a pas de clavier : la touche appuie toujours sur le bouton là où il y en a un.
-- **Champs** (`web.Input`, `web.Select`, `web.DateInput`, `web.TextArea`, un bouton de style `"field"`). Remplis de
-  `Panel`, cadrés en `Line` (en token `InputLineHover` sous la souris), et avec le focus cadrés du token `Focus` (le
-  pétrole) après un halo de 3 pixels autour ; un champ invalide est cadré en `Danger`.
-- **Liens.** Un `web.Link` est de l'encre grasse, soulignée en `Link` seulement sous la souris. Les liens dans le texte d'un
-  message sont des segments (*runs*) et gardent la couleur `Link`. Tout lien est un arrêt de Tab ; dans le focus qu'y a
+- **Champs** (`web.Input`, `web.Select`, `web.DateInput`, `web.TextArea`, un bouton de style `"field"`). Remplis du
+  token `Input`, cadrés en `Line` (en token `InputLineHover` sous la souris) ; `web.Input`, `web.Select`, `web.DateInput` et
+  `web.TextArea`, avec le focus, sont cadrés du token `Focus` (le pétrole) après un halo de 3 pixels autour, et en `Danger`
+  quand ils sont invalides. Un bouton de style `"field"` a l'anneau de focus de tout bouton, un cadre de 1 pixel en `Focus`
+  et un halo de 1 pixel.
+- **Liens.** Un `web.Link` est de l'encre grasse, soulignée en `Link` seulement sous la souris. Un *run* d'un texte (un segment, `{Text, Font, Strike, Color}`) n'est pas un lien : un mot qui en a l'air est un run avec
+  `Color: "Link"`, qui garde cette couleur. Tout lien est un arrêt de Tab ; dans le focus qu'y a
   mis le clavier, il est entouré d'un anneau à sa boîte, au rayon d'un contrôle.
 - **Pilules et puces.** Une `web.Pill` de ton `"Accent"` est un badge plein, blanc et gras sur `Accent`, comme le compte
   de messages non lus d'une ligne ; une de ton `"Warn"` est dessinée en `Mention` et `MentionInk`. Les `web.Chips` sont
@@ -166,7 +179,7 @@ widget est dessiné exactement comme avant.
   choisie est remplie de `Soft` et son libellé est gras, en `Link`.
 - **Lignes qui vont vers une route.** `web.Row(…, to = "/c/purchasing")` et `web.Stack(…, to = …)` vont vers une route
   à un clic n'importe où dedans que ne prend aucun enfant. Sous la souris, la ligne est remplie de `Hover` à son rayon,
-  enfoncée de `Pressed` ; une ligne qui a un remplissage (la ligne choisie, en `Soft`) le garde, assombri par-dessus. Son
+  enfoncée de `Pressed` ; une ligne qui a un remplissage (la ligne choisie, en `Soft`) le garde, nuancé de son encre par-dessus (son `Ink` à l'alpha 20 sous la souris, 40 enfoncée). Son
   titre est un `web.Link` vers la même route : ce lien est l'unique arrêt de Tab de la ligne, et pour un lecteur d'écran
   et dans un navigateur il s'étend sur toute la ligne.
 - **Menus, dialogues et bulles.** `web.Menu`, `web.ContextMenu`, `web.Dialog` et le panneau de `web.EmojiButton` sont des
@@ -182,11 +195,11 @@ widget est dessiné exactement comme avant.
   du haut de la fenêtre, son haut à 12 % de sa hauteur (48 pixels au moins) et l'y gardant à mesure que les résultats
   viennent, si bien que le champ ne bouge pas.
 - **Bascules et tuiles.** Un `web.Button` ou un `web.IconButton` avec `pressed` (sourdine, épingle) est une bascule : tant
-  qu'il est enfoncé il est dessiné sur `Soft`, son libellé et son icône en `Link`, dans tous les thèmes.
+  qu'il est enfoncé il est dessiné sur `Soft`, son libellé et son icône en `Link`, dans tous les themes.
   `web.Tile(icon, label, onClick)` est un bouton de 56 pixels de haut avec une icône de 20 pixels au-dessus d'un
-  libellé de 11 pixels ; dans un thème de page il est cadré en `Line` avec un rayon de 10.
-- **La boîte d'écriture.** Un `web.TextArea` dans une pile qui a une `border` ne dessine ni remplissage ni cadre à lui ;
-  la pile est cadrée du token `Focus` avec un halo de 3 pixels, autour d'elle et jamais sur son intérieur, tant que la
+  libellé de 11 pixels ; dans un theme de page il est cadré en `Line` avec un rayon de 10.
+- **La boîte d'écriture.** Un `web.TextArea` dont la boîte la plus proche au-dessus qui a une `border` (une pile ou une ligne) ne dessine ni
+  remplissage ni cadre à lui ; cette boîte est cadrée du token `Focus` avec un halo de 3 pixels, autour d'elle et jamais sur son intérieur, tant que la
   zone a le focus.
 - **La barre de modules.** Sur une boîte remplie de `"Chrome"`, un bouton fantôme ou d'icône est dessiné en `ChromeInk`,
   relevé en `ChromeRaised` et blanc sous la souris. Le module où l'on est est un bouton d'icône dans une pile remplie
@@ -217,7 +230,8 @@ end
 ```
 
 La liste, avec son champ de recherche, ses puces et un bouton de nouvelle discussion. `phoneFill = true` lui garde ses 300
-pixels sur un poste de bureau et la fait aussi large que la fenêtre sur un téléphone.
+pixels sur un poste de bureau et la fait remplir la fenêtre sur un téléphone, dans les 12 pixels de marge de la page et les 12 de la liste ; son champ de
+recherche, donné `width = 100000`, remplit aussi la liste.
 
 ```cesia
 search = web.Signal("")
@@ -226,7 +240,7 @@ show = web.Signal("all")
 defn conversationList(current)
   web.Stack([
     web.Row([web.Grow(web.Title("Discussions", level = 2)), web.IconButton("square-pen", "New discussion", () -> missing)]),
-    web.Input(search, label = "Search", placeholder = "Search", icon = "search"),
+    web.Input(search, label = "Search", placeholder = "Search", icon = "search", width = 100000),
     web.Chips(show, [web.Chip("all", "All"), web.Chip("unread", "Unread", count = 1)], label = "Show"),
     web.Stack([row(c, current) for c in conversations], gap = 2)],
     gap = 8, pad = 12, width = 300, phoneFill = true)
@@ -298,7 +312,7 @@ messaging = web.App(pageRoutes, theme = web.System(dark = web.PageDark, light = 
 ```
 
 Ouverte à la largeur d'un poste de bureau, elle montre la liste et la conversation ; un clic sur une ligne va vers sa
-route, que dit le titre (*heading*) de la carte ; chaque texte qu'elle dessine atteint 4,5 pour 1, dans le thème sombre
+route, que dit le *heading* (le titre structurant) de la carte ; chaque texte qu'elle dessine atteint 4,5 pour 1, dans le theme sombre
 comme dans le clair.
 
 ```cesia
@@ -311,25 +325,25 @@ night = headless.Scheme(true, desk)
 list.All([r.Ratio >= 4.5 for r in headless.Contrasts(night)]) --> true
 ```
 
-Sur une largeur de téléphone, la barre et la carte sont de côté, la liste est aussi large que la fenêtre, et le champ et
+Sur une largeur de téléphone, la barre et la carte sont de côté, la liste remplit la fenêtre dans ces marges, et le champ et
 le bouton font 44 pixels de haut.
 
 ```cesia
 phone = headless.Open(messaging, width = 390, height = 760)
-text.Contains("textbox \"Search\" = \"\" at 24,76 300x44", headless.Tree(phone)) --> true
+text.Contains("textbox \"Search\" = \"\" at 24,76 342x44", headless.Tree(phone)) --> true
 text.Contains("button \"Discussions\"", headless.Tree(phone)) --> false
 ```
 
-![La liste sur un téléphone, dans le thème clair : le titre Discussions avec le bouton d'une nouvelle, le champ de recherche, les puces, quatre lignes de 60 pixels, la deuxième choisie en pétrole pâle, et la bande de touches au pied.](../../book/images/look-phone-light.png)
+![La liste sur un téléphone, dans le theme clair : le titre Discussions avec le bouton d'une nouvelle, le champ de recherche, les puces, quatre lignes de 60 pixels, la deuxième choisie en pétrole pâle, et la bande de touches au pied.](../../book/images/look-phone-light.png)
 
 Le menu du bouton à trois points de la carte s'ouvre sous lui, une carte de rayon 12 sur une ombre : Mute avec la cloche
 barrée, Pin avec sa coche, un trait, puis Notifications….
 
-![Le menu de la conversation ouvert dans le thème sombre : Mute avec une cloche barrée et Pin avec une coche, un trait, puis Notifications… avec un rouage, dans une carte cernée d'un trait fin en haut à droite de la conversation.](../../book/images/look-menu-dark.png)
+![Le menu de la conversation ouvert dans le theme sombre : Mute avec une cloche barrée et Pin avec une coche, un trait, puis Notifications… avec un rouage, dans une carte cernée d'un trait fin en haut à droite de la conversation.](../../book/images/look-menu-dark.png)
 
 Notifications… ouvre un dialogue sur la page, assombrie.
 
-![Le dialogue Notifications dans le thème clair, sur la page assombrie : deux interrupteurs, Mute this discussion avec sa note No sound, no badge, éteint, et Pin it to the top of the list, allumé en pétrole, puis Cancel et Save en pétrole.](../../book/images/look-dialog-light.png)
+![Le dialogue Notifications dans le theme clair, sur la page assombrie : deux interrupteurs, Mute this discussion avec sa note No sound, no badge, éteint, et Pin it to the top of the list, allumé en pétrole, puis Cancel et Save en pétrole.](../../book/images/look-dialog-light.png)
 
 ### Une palette et les chemins d'un téléphone
 
@@ -360,14 +374,16 @@ palette se tient à 91 pixels du haut, 12 % de 760, et la barre des chemins est 
 ## Les fonts
 
 Le page look est dessiné en **Figtree** (le corps, sa face grasse SemiBold, un titre en Bold, et un italique) et en **IBM Plex
-Mono** (le code, et les chiffres d'un montant). Une **face** est ici une font dans une graisse et un style ; un thème de
-page en a cinq : `"body"` (Figtree 400), `"strong"` (Figtree 600), `"title"` (Figtree 700, que seul `web.Title` emploie),
-`"italic"` (Figtree italique 400) et `"code"` (IBM Plex Mono 400). Un thème de page nomme les deux familles dans son
+Mono** (le code, et les chiffres d'un montant). Une **face** est ici une font dans une graisse et un style ; un theme de
+page en a cinq, chacune une font de la liste de dessin, la liste de ce qu'une page dessine que lisent les back-ends (une
+sixième face de cette liste est celle des icônes) : `"body"` (Figtree 400), `"strong"` (Figtree 600), `"title"` (Figtree 700, que seul `web.Title` emploie),
+`"italic"` (Figtree italique 400) et `"code"` (IBM Plex Mono 400). Un theme de page nomme les deux familles dans son
 champ `Fonts`, `{Body: "Figtree", Code: "IBM Plex Mono"}`.
 
 **Dans un navigateur**, les fonts sont un seul fichier, `web/fonts.js`, que `cesia build --target wasm` copie à côté de la
 page comme il copie les icônes : les fonts en WOFF2 (un format compressé de fonts du web), écrites en base64 (des lettres
-et des chiffres pour des octets) afin qu'une page n'ait aucun fichier de fonts à aller chercher. Ses six faces sont :
+et des chiffres pour des octets) afin qu'une page n'ait aucun fichier de fonts à aller chercher. Il tient six fichiers pour les cinq faces, car l'unique face
+d'IBM Plex Mono est coupée en deux fichiers par plages de caractères :
 
 | Face | Source | Découpe |
 |---|---|---|
@@ -375,7 +391,7 @@ et des chiffres pour des octets) afin qu'une page n'ait aucun fichier de fonts �
 | IBM Plex Mono 400, deux fois | IBM Plex Mono 2.5.0 | les fichiers découpés d'IBM, Latin1 et Latin2, tels qu'IBM les a faits, 30 804 octets de WOFF2 ; ils couvrent latin et latin-ext |
 
 Le budget est de **`web/fonts.js` à 112 000 octets au plus** : il en fait 111 662, soit 81 668 octets de WOFF2 écrits en
-108 892 de base64, et un test (`tests/look.test.ce`) échoue quand le fichier dépasse le budget. Sur une connexion mobile
+108 896 caractères de base64 (six chaînes, chacune complétée à part : 16 748 + 16 924 + 16 792 + 17 360 + 23 392 + 17 680), et un test (`tests/look.test.ce`) échoue quand le fichier dépasse le budget. Sur une connexion mobile
 lente (50 Ko/s, 400 ms pour un aller-retour), les fonts arrivent environ 2,6 secondes après le script de la page ; rien ne
 les attend.
 
@@ -384,10 +400,10 @@ page est remise en page une fois quand elles sont chargées : ce **relayout** (n
 `{Kind: "fonts"}` de `web.Handle`. Le texte tapé, le curseur et la sélection restent où ils étaient, et la lettre suivante
 va au curseur. Une page hors ligne, ou sans `web/fonts.js`, reste dans les fonts du système, se dessine, et ne les
 redemande pas et n'échoue pas. Un texte est mesuré à la taille où il est dessiné, multipliée par le **device pixel ratio**
-(le nombre de pixels de l'écran qui font un pixel de la page : 2 sur un Mac ou un téléphone), si bien que les morceaux
+(le nombre de pixels de l'écran qui font un pixel de la page : 2 sur un Mac, la plupart des portables et beaucoup de téléphones, 3 sur certains), si bien que les morceaux
 d'une ligne se rejoignent quel que soit l'écran.
 
-**Sur SDL**, une fenêtre du page look emploie les fichiers TTF entiers et non modifiés de `src/sdl/fonts` (Figtree Regular,
+**Sur SDL**, une fenêtre du page look emploie les fichiers TTF (des fichiers TrueType, le format que lit SDL) entiers et non modifiés de `src/sdl/fonts` (Figtree Regular,
 SemiBold, Bold et Italic, IBM Plex Mono Regular, environ 406 Ko), sauf si l'on donne ses propres fonts à `sdl.Run`.
 
 **Les récupérer et les redécouper** se fait avec `tools/fonts.sh` :
@@ -397,10 +413,10 @@ tools/fonts.sh
 ```
 
 Il demande `curl`, `unzip` et `python3` avec fontTools et brotli (`pip install fonttools brotli` ; `PYTHON=` nomme un autre
-interpréteur, comme celui d'un environnement virtuel). Il vérifie chaque téléchargement par son sha256, écrit les TTF et
+interpréteur, comme celui d'un environnement virtuel). Il vérifie chaque téléchargement par son sha256 (une empreinte du fichier, qu'un fichier changé ne peut garder), écrit les TTF et
 les licences dans `src/sdl/fonts`, et écrit `web/fonts.js`.
 
 **Licences.** Les deux fonts sont sous la SIL Open Font License 1.1 ; son texte est à côté de chaque TTF (`Figtree-OFL.txt`,
 `IBMPlexMono-OFL.txt`) et est nommé en tête de `web/fonts.js`. Figtree ne déclare aucun Reserved Font Name (nom de font
-réservé) : il peut être découpé. IBM Plex Mono a le Reserved Font Name « Plex » : il n'est **jamais modifié**, et seuls les
+réservé) : il peut être découpé. Un Reserved Font Name est un nom que la licence garde pour l'original : une font modifiée ne peut pas le garder, si bien que découper IBM Plex Mono (qui a le Reserved Font Name « Plex ») obligerait à lui donner un autre nom. Il n'est **jamais modifié**, et seuls les
 fichiers d'IBM sont employés.

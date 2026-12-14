@@ -36,7 +36,7 @@ page.Theme.Field --> 32
 
 `look` is `"desktop"` by default. With `look = "page"` and no `theme`, the app starts in `web.PageDark`.
 `web.System(dark = web.PageDark, light = web.PageLight)` follows the system's choice of dark or light. A person's choice,
-made by `web.SetLook(p, theme = "light")` or the theme button of a page and kept on their machine, is read as one of
+made by `web.SetLook(p, theme = "light")` or by the theme button of the top bar of a `web.Shell` and kept on their machine, is read as one of
 these two: `"dark"` is `web.PageDark`, `"light"` is `web.PageLight`, `"system"` is `web.System(dark = web.PageDark,
 light = web.PageLight)`.
 
@@ -79,7 +79,7 @@ its colors by those names), set to the page's values; the violet of a state and 
 | Role | Token | What it paints | Dark | Light |
 |---|---|---|---|---|
 | `Back` | `Desk` | the page's ground, and the list on it | `#101316` | `#f2f3f4` |
-| `Panel` | `Panel` | a card: the conversation, a field's fill | `#16191d` | `#ffffff` |
+| `Panel` | `Panel` | a card: the conversation | `#16191d` | `#ffffff` |
 | `Paper` | `Recessed` | a well: a band sunk under the ground | `#0e1114` | `#f7f8f8` |
 | `Raised` | `Dropdown` | a menu, a dialog, a tip | `#1e2226` | `#ffffff` |
 | `Hover` | `GhostHover` | a button or a row under the mouse | `#1c2024` | `#f4f5f6` |
@@ -101,13 +101,23 @@ its colors by those names), set to the page's values; the violet of a state and 
 | `Chrome` | `Chrome` | the bar of modules | `#0a0c0e` | `#15181c` |
 | `ChromeRaised` | `ChromeRaised` | the lit button on it, a button under the mouse | `#1c2024` | `#262b30` |
 | `ChromeInk` | `ChromeInk` | the icons on it | `#aab2b9` | `#b7bdc2` |
+| `Header` | `Header` | the header of a table or a grid | `#0e1114` | `#f7f8f8` |
+| `Disabled` | `FgDisabled` | what is disabled | `#8b939a` | `#62676c` |
+| `Grid` and `Rule` | `Grid` | the lines of a table, the rules of a graph | `#24292e` | `#e3e5e7` |
+| `Chosen` | `Select` | what is selected: a row of a grid, the text selected in a text area with the focus | `#14807b` | `#0f6e6e` |
+| `ChosenInk` | `SelectInk` | the text on it | `#ffffff` | `#ffffff` |
+| `Band` | `Panel` | the band of keys, a toolbar, a status bar | `#16191d` | `#ffffff` |
+
+Two tokens have no role of their own and are read by name: `Input`, the fill of a field (`#16191d` dark, `#ffffff` light),
+and `Focus`, the color of the frame of a field that has the focus (`#14807b`, `#0f6e6e`), with `FocusHalo`, the halo
+around it (`[0x5dd0c6, 56]`, `[0x0f6e6e, 41]`).
 
 Each text, over each surface it is drawn on, reaches the contrast that WCAG 2.2 AA asks of text, 4.5 to 1, and the ring of
 the focus 3 to 1; `tests/contrast.test.ce` measures every pair. The design's colors are kept but for three, moved to
 the nearest shade of their hue that reaches it: the dark `Faint` from `#858d95` (4.19 on `Soft`) to `#8b939a`, the light
 `Ok` from `#2e8a4f` to `#267241`, the light `Danger` from `#c62828` to `#bb2626`. The quiet edge of a field, `Line`, is not
-text and doesn't reach 3 to 1; a field is told apart from the page by its fill, and `InputLineHigh` is the edge of the
-setting of high contrast.
+text and doesn't reach 3 to 1; a field is told apart from the page by its fill. `InputLineHigh`, `#8b939a` dark and `#62676c` light, is the edge of a box
+to check or a radio and the rail of a slider, which are no text either but must be seen.
 
 ### Radii, sizes and fonts
 
@@ -151,10 +161,12 @@ exactly as before.
   a frame of radius 4, with no fill, and is not drawn on a phone's width, which has no keyboard: the key still presses
   the button where there is one.
 - **Fields** (`web.Input`, `web.Select`, `web.DateInput`, `web.TextArea`, a button of style `"field"`). Filled with
-  `Panel`, framed in `Line` (in the token `InputLineHover` under the mouse), and with the focus framed in the token `Focus`
-  (the petrol) after a halo of 3 pixels around it; an invalid field is framed in `Danger`.
-- **Links.** A `web.Link` is strong ink, underlined in `Link` only under the mouse. The links inside the text of a message
-  are runs and keep the `Link` color. Every link is a stop of Tab; in the focus the keyboard brought it, it is ringed at
+  the token `Input`, framed in `Line` (in the token `InputLineHover` under the mouse); `web.Input`, `web.Select`,
+  `web.DateInput` and `web.TextArea`, with the focus, are framed in the token `Focus` (the petrol) after a halo of 3 pixels
+  around it, and an invalid one in `Danger`. A button of style `"field"` has the ring of the focus of every button, a frame
+  of 1 pixel in `Focus` and a halo of 1 pixel.
+- **Links.** A `web.Link` is strong ink, underlined in `Link` only under the mouse. A run of a text (`{Text, Font, Strike, Color}`) is no link: a word that looks
+  like one is a run with `Color: "Link"`, which keeps that color. Every link is a stop of Tab; in the focus the keyboard brought it, it is ringed at
   its box, at the radius of a control.
 - **Pills and chips.** A `web.Pill` of tone `"Accent"` is a solid badge, white and strong on `Accent`, as the count of
   unread messages of a row; one of tone `"Warn"` is drawn in `Mention` and `MentionInk`. `web.Chips` are separate pills,
@@ -162,7 +174,7 @@ exactly as before.
   is strong, in `Link`.
 - **Rows that go to a route.** `web.Row(…, to = "/c/purchasing")` and `web.Stack(…, to = …)` go to a route on a click
   anywhere in them that no child takes. Under the mouse the row is filled with `Hover` at its radius, held down with
-  `Pressed`; a row with a fill (the chosen one, on `Soft`) keeps it, shaded over it. Its title is a `web.Link` to the same
+  `Pressed`; a row with a fill (the chosen one, on `Soft`) keeps it, shaded with its ink over it (its `Ink` at alpha 20 under the mouse, 40 held down). Its title is a `web.Link` to the same
   route: that link is the row's one stop of Tab, and for a screen reader and in a browser it stands over the whole row.
 - **Menus, dialogs and tips.** `web.Menu`, `web.ContextMenu`, `web.Dialog` and the panel of `web.EmojiButton` are cards of
   radius 12 filled with `Raised` and framed in `Line`, over a shadow; the rows of a menu keep the radius 8 of a control, the
@@ -178,8 +190,8 @@ exactly as before.
 - **Toggles and tiles.** A `web.Button` or `web.IconButton` with `pressed` (mute, pin) is a toggle: while pressed it is
   drawn on `Soft`, its label and icon in `Link`, in every theme. `web.Tile(icon, label, onClick)` is a button of 56
   pixels high with a 20 pixel icon over an 11 pixel label; in a page theme it is framed in `Line` with a radius of 10.
-- **The box to write.** A `web.TextArea` inside a stack that has a `border` draws no fill and no frame of its own; the
-  stack is framed in the token `Focus` with a halo of 3 pixels, around it and never over its inside, while the area has the focus.
+- **The box to write.** A `web.TextArea` whose nearest box above that has a `border` (a stack or a row) draws no fill and no frame of its own; that
+  box is framed in the token `Focus` with a halo of 3 pixels, around it and never over its inside, while the area has the focus.
 - **The bar of modules.** On a box filled with `"Chrome"`, a ghost or icon button is drawn in `ChromeInk`, raised in
   `ChromeRaised` and white under the mouse. The module one is in is an icon button inside a stack filled with
   `"ChromeRaised"`, radius 10.
@@ -209,7 +221,8 @@ end
 ```
 
 The list, with its search field, its chips and a button for a new discussion. `phoneFill = true` keeps its 300 pixels on
-a desk and makes it as wide as the window on a phone.
+a desk and makes it fill the window on a phone, inside the 12 pixels of margin of the page and the 12 of the list; its
+search field, given `width = 100000`, fills the list as well.
 
 ```cesia
 search = web.Signal("")
@@ -218,7 +231,7 @@ show = web.Signal("all")
 defn conversationList(current)
   web.Stack([
     web.Row([web.Grow(web.Title("Discussions", level = 2)), web.IconButton("square-pen", "New discussion", () -> missing)]),
-    web.Input(search, label = "Search", placeholder = "Search", icon = "search"),
+    web.Input(search, label = "Search", placeholder = "Search", icon = "search", width = 100000),
     web.Chips(show, [web.Chip("all", "All"), web.Chip("unread", "Unread", count = 1)], label = "Show"),
     web.Stack([row(c, current) for c in conversations], gap = 2)],
     gap = 8, pad = 12, width = 300, phoneFill = true)
@@ -301,19 +314,19 @@ night = headless.Scheme(true, desk)
 list.All([r.Ratio >= 4.5 for r in headless.Contrasts(night)]) --> true
 ```
 
-On a phone's width the bar and the card are out, the list is as wide as the window, and the field and the button are 44
+On a phone's width the bar and the card are out, the list fills the window inside those margins, and the field and the button are 44
 pixels high.
 
 ```cesia
 phone = headless.Open(messaging, width = 390, height = 760)
-text.Contains("textbox \"Search\" = \"\" at 24,76 300x44", headless.Tree(phone)) --> true
+text.Contains("textbox \"Search\" = \"\" at 24,76 342x44", headless.Tree(phone)) --> true
 text.Contains("button \"Discussions\"", headless.Tree(phone)) --> false
 ```
 
 ![The list on a phone, in the light theme: the title Discussions with the button for a new one, the search field, the chips, four rows of 60 pixels, the second chosen in pale petrol, and the band of keys at the foot.](images/look-phone-light.png)
 
 The menu of the card's button of three dots opens under it, a card of radius 12 over a shadow: Mute with the crossed
-bell, Pin with its mark, a line, Notifications….
+bell, Pin with its check mark, a line, Notifications….
 
 ![The menu of the conversation open in the dark theme: Mute with a crossed bell and Pin with a check mark, a line, then Notifications… with a cog, in a card framed in a fine line at the top right of the conversation.](images/look-menu-dark.png)
 
@@ -349,14 +362,16 @@ The button is 132 pixels wide on the desk with its key cap and 84 on the phone w
 ## The fonts
 
 The page look is drawn in **Figtree** (the body, its strong face SemiBold, a title in Bold, and an italic) and **IBM Plex
-Mono** (code, and the figures of an amount). A **face** here is one font in one weight and style; a page theme has five:
+Mono** (code, and the figures of an amount). A **face** here is one font in one weight and style; a page theme has five, each a font of the draw list, the list of what a page draws that the back-ends read (a sixth face of that
+list is the icons):
 `"body"` (Figtree 400), `"strong"` (Figtree 600), `"title"` (Figtree 700, used only by `web.Title`), `"italic"` (Figtree
 italic 400) and `"code"` (IBM Plex Mono 400). A page theme names the two families in its field `Fonts`, `{Body: "Figtree",
 Code: "IBM Plex Mono"}`.
 
 **In a browser** the fonts are one file, `web/fonts.js`, which `cesia build --target wasm` copies beside the page as it
 copies the icons: the fonts as WOFF2 (a compressed format of web fonts), written in base64 (letters and figures for
-bytes) so that a page needs no file of fonts to fetch. Its six faces are:
+bytes) so that a page needs no file of fonts to fetch. It holds six files for the five faces, as IBM Plex Mono's one face is
+split in two files by range of characters:
 
 | Face | Source | Cut |
 |---|---|---|
@@ -364,7 +379,7 @@ bytes) so that a page needs no file of fonts to fetch. Its six faces are:
 | IBM Plex Mono 400, twice | IBM Plex Mono 2.5.0 | IBM's own split files, Latin1 and Latin2, as IBM made them, 30,804 bytes of WOFF2; they cover latin and latin-ext |
 
 The budget is **`web/fonts.js` at 112,000 bytes at most**: it is 111,662, which is 81,668 bytes of WOFF2 written in
-108,892 of base64, and a test (`tests/look.test.ce`) fails when the file passes the budget. On a slow mobile connection
+108,896 characters of base64 (six strings, each padded on its own: 16,748 + 16,924 + 16,792 + 17,360 + 23,392 + 17,680), and a test (`tests/look.test.ce`) fails when the file passes the budget. On a slow mobile connection
 (50 KB/s, 400 ms for a round trip) the fonts arrive in about 2.6 seconds after the page's script; nothing waits for them.
 
 A page of the page look draws its **first frame in the system's fonts**, never later because of the fonts, and the page is
@@ -372,9 +387,9 @@ laid out once more when they have loaded: that **relayout** is the event `{Kind:
 typed, the caret and the selection stay where they were, and the next letter goes at the caret. A page offline, or one
 without `web/fonts.js`, stays in the system's fonts, draws, and neither asks again nor fails. A text is measured at the
 size it is drawn at, times the **device pixel ratio** (how many pixels of the screen make one pixel of the page: 2 on a
-Mac or a phone), so that the parts of a line meet whatever the screen.
+Mac, most laptops and many phones, 3 on some), so that the parts of a line meet whatever the screen.
 
-**On SDL**, a window of the page look uses the whole, unmodified TTF files in `src/sdl/fonts` (Figtree Regular, SemiBold,
+**On SDL**, a window of the page look uses the whole, unmodified TTF files in `src/sdl/fonts` (TrueType files, the format SDL reads; Figtree Regular, SemiBold,
 Bold and Italic, IBM Plex Mono Regular, about 406 KB), unless `sdl.Run` is given fonts of its own.
 
 **Fetching and cutting them again** is `tools/fonts.sh`:
@@ -384,9 +399,10 @@ tools/fonts.sh
 ```
 
 It needs `curl`, `unzip` and `python3` with fontTools and brotli (`pip install fonttools brotli`; `PYTHON=` names another
-interpreter, as the one of a virtual environment). It checks each download against its sha256, writes the TTFs and the
+interpreter, as the one of a virtual environment). It checks each download against its sha256 (a fingerprint of the file, which a changed file cannot keep), writes the TTFs and the
 licenses into `src/sdl/fonts`, and writes `web/fonts.js`.
 
 **Licenses.** Both fonts are under the SIL Open Font License 1.1; its text lies beside each TTF (`Figtree-OFL.txt`,
 `IBMPlexMono-OFL.txt`) and is named at the head of `web/fonts.js`. Figtree declares no Reserved Font Name, so it may be
-cut. IBM Plex Mono has the Reserved Font Name « Plex »: it is **never modified**, and only IBM's own files are used.
+cut. A Reserved Font Name is a name the licence keeps for the original: a font changed may not keep it, so cutting IBM Plex
+Mono (which has the Reserved Font Name « Plex ») would force a new name. It is **never modified**, and only IBM's own files are used.
