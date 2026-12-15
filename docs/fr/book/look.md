@@ -3,7 +3,7 @@
 Le *page look* est la façon dont l'application de messagerie de Celestial est dessinée : Figtree et IBM Plex Mono pour
 les lettres, un seul vert pétrole pour toute action, une barre de modules à gauche (presque noire dans le theme sombre,
 d'un pétrole profond dans le clair), la liste des conversations sur le papier et la conversation sur une carte aux coins
-arrondis. C'est un look de Ceres, à côté de le *plain look* (l'encre sur le papier, le look de base) et de `web.Dark` et
+arrondis. C'est un look de Ceres, à côté du *plain look* (l'encre sur le papier, le look de base) et de `web.Dark` et
 `web.Light` (le look d'un outil de bureau, voir [Une mise en page d'outil de bureau](desk.md)) : une application le
 choisit en deux mots, et rien ne change pour une application qui ne le choisit pas.
 
