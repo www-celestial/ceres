@@ -677,9 +677,9 @@ export function painter(canvas) {
 // (update.patch(json), web.Patch's), and writes only the elements, the attributes and the places that changed: a frame
 // that moves rows moves their elements, and the rest of the DOM stays as it is. A node of the patch is [Id, Role, Name,
 // Value, X, Y, W, H, Focused, Extra], Extra its other fields ({Href}, {Invalid, Secret}, {Expanded}, {Count}, {Index},
-// {Current}) or null, X and Y those of the tree less those of the nearest node above it that has a width (an element
-// sits in the element of that node), as they are when W is 0; a list of kids is [Id, [Ids of its kids, in order]], and
-// a kid that leaves it leaves the tree, with its own kids.
+// {Level}, {Selected}, {Pressed}, {Current}, {Disabled}) or null, X and Y those of the tree less those of the nearest
+// node above it that has a width (an element sits in the element of that node), as they are when W is 0; a list of kids
+// is [Id, [Ids of its kids, in order]], and a kid that leaves it leaves the tree, with its own kids.
 export const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li' }
 const NAMED = { text: true, heading: true, cell: true, columnheader: true } // roles whose element holds its name as text
 export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current', 'Disabled']
@@ -865,21 +865,27 @@ function keyName(ev, typing) {
 
 // A finger on the canvas: a tap is a press and its release where it was; a drag of more than 8 pixels scrolls what is
 // under it, as the wheel does (Touch), and goes on after the finger leaves, slower each frame (the fling of a phone's
-// list); a drag more across than down moves sideways (Across: a line of chips that the window cuts).
+// list). A drag more across than down also sends its part across, with Across, which only a line of chips that the
+// window cuts takes (a page ignores it elsewhere); its part down is sent first, as before Across.
 function touch(canvas, at, send, scrolls) {
-  let start = null, last = null, panning = false, across = false, v = 0, fling = 0, native = false
-  const wheel = (x, y, d) => send(across ? { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true, Across: true }
+  let start = null, last = null, panning = false, across = false, vx = 0, vy = 0, fling = 0, native = false
+  const wheel = (x, y, d, side) => send(side ? { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true, Across: true }
     : { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true })
   canvas.addEventListener('pointerdown', ev => {
     if (ev.pointerType !== 'touch') return
-    cancelAnimationFrame(fling); start = last = [...at(ev), performance.now()]; panning = false; across = false; v = 0
+    cancelAnimationFrame(fling); start = last = [...at(ev), performance.now()]; panning = false; across = false; vx = vy = 0
     native = !!scrolls.at(ev.target) // a scroller pans by itself, and a pan there ends the tap (pointercancel)
   })
   canvas.addEventListener('pointermove', ev => {
     if (ev.pointerType !== 'touch' || !start) return
     const p = at(ev), now = performance.now()
     if (!panning && Math.abs(p[1] - start[1]) + Math.abs(p[0] - start[0]) > 8) { panning = true; across = Math.abs(p[0] - start[0]) > Math.abs(p[1] - start[1]) }
-    if (panning && !native) { const d = across ? p[0] - last[0] : p[1] - last[1]; if (d) wheel(start[0], start[1], d); v = d / Math.max(1, now - last[2]); last = [...p, now] }
+    if (panning && !native) {
+      const dx = across ? p[0] - last[0] : 0, dy = p[1] - last[1], dt = Math.max(1, now - last[2])
+      if (dy) wheel(start[0], start[1], dy, false)
+      if (dx) wheel(start[0], start[1], dx, true)
+      vx = dx / dt; vy = dy / dt; last = [...p, now]
+    }
   })
   canvas.addEventListener('pointerup', ev => {
     if (ev.pointerType !== 'touch' || !start) return
@@ -888,7 +894,14 @@ function touch(canvas, at, send, scrolls) {
     if (!panning) { scrolls.sync(); send({ Kind: 'mouse', Action: 'down', X: x, Y: y, Button: 1, Amount: 0 }); send({ Kind: 'mouse', Action: 'up', X: x, Y: y, Button: 1, Amount: 0 }); return }
     if (native) return
     let t = performance.now()
-    const step = now => { const dt = now - t; t = now; v *= Math.pow(0.995, dt); if (Math.abs(v) < 0.02) return; wheel(x, y, v * dt); fling = requestAnimationFrame(step) }
+    const step = now => {
+      const dt = now - t, k = Math.pow(0.995, dt); t = now; vx *= k; vy *= k
+      const down = Math.abs(vy) >= 0.02, side = Math.abs(vx) >= 0.02
+      if (!down && !side) return
+      if (down) wheel(x, y, vy * dt, false)
+      if (side) wheel(x, y, vx * dt, true)
+      fling = requestAnimationFrame(step)
+    }
     fling = requestAnimationFrame(step)
   })
   canvas.addEventListener('pointercancel', () => { start = null })
@@ -1176,7 +1189,7 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 
 // Sets up the canvas of the page (the first <canvas> of the document): it fills its parent, the events go to the page
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
-const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
+const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount, e.Touch === true, e.Across === true] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
   : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
   : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'motion' ? ['motion', e.Still] : ['resize', e.Width, e.Height]
 // Where the routes are in the address. A page whose canvas says data-base, the path of the page in its site ("" at the
@@ -1198,6 +1211,11 @@ const routeOf = () => {
 const addressOf = route => base === null ? '#' + route : route === '/' && base !== '' ? base : base + encodeURI(route)
 // A link of the hidden DOM: the address of its route, as the browser shows it on hover and opens it in a new tab.
 const hrefOf = href => typeof href === 'string' && href.startsWith('/') ? addressOf(href) : href
+// Whether a link opens in a new tab (Ctrl or Cmd with a click or Enter, the middle button): a route of the page (its
+// href, raw, a path or after a #, from hrefOf) or an address of the web or of mail, href as the browser resolved it;
+// not javascript:, data: or any other scheme, which an href made of what a person typed could hold.
+const WEB = /^(https?|mailto):/i
+const opens = (raw, href) => typeof raw === 'string' && (raw.startsWith('/') || raw.startsWith('#') || WEB.test(href))
 // The browser's own keys always reach it, as in Flutter web, which lets a key through unless the app handled it; the
 // page's answer comes after the key is gone, so a short list stands in: Alt+Left and Alt+Right (Back and Forward, which
 // the page follows by the address), F5 and F11 and F12, Ctrl or Cmd with R (reload), L (the address bar), and + - = 0
@@ -1271,8 +1289,9 @@ export function Start(events, form, net) {
     if (typeof matchMedia !== 'function') return
     matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`).addEventListener('change', () => {
       const r = canvas.parentNode.getBoundingClientRect()
+      // a new size of the same frame loses its device's sizes, which were at the old ratio
       if (!glue.size) glue.size = [r.width, r.height, window.devicePixelRatio || 1, 0, 0]
-      else glue.size[2] = window.devicePixelRatio || 1
+      else { glue.size[2] = window.devicePixelRatio || 1; glue.size[3] = glue.size[4] = 0 }
       scrolls.stale()
       send({ Kind: 'fonts' })
       ratioWatched()
@@ -1316,7 +1335,9 @@ export function Start(events, form, net) {
     opened = false
     if (ev.button !== 1 && !ev.ctrlKey && !ev.metaKey) return
     const a = linkAt(ev)
-    if (a) { opened = true; ev.preventDefault(); ev.stopImmediatePropagation(); window.open(a.href, '_blank', 'noopener') }
+    if (!a) return
+    opened = true; ev.preventDefault(); ev.stopImmediatePropagation()
+    if (opens(a.getAttribute('href'), a.href)) window.open(a.href, '_blank', 'noopener')
   })
   for (const [name, action] of [['pointerdown', 'down'], ['pointerup', 'up'], ['pointermove', 'move']])
     box.addEventListener(name, ev => {
@@ -1358,12 +1379,13 @@ export function Start(events, form, net) {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') net.send('now') })
   }
   window.addEventListener('keydown', ev => {
-    if (ev.target.tagName === 'INPUT' || browsers(ev)) return
+    // a keydown without a key (some an autofill or an extension sends) is none of the page's
+    if (typeof ev.key !== 'string' || ev.target.tagName === 'INPUT' || browsers(ev)) return
     // Ctrl or Cmd and Enter on the link in focus opens it in a new tab, as on a link of a web page, where the browser
     // lets a page open one; the page doesn't hear it
     const a = document.activeElement
     if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey) && a && a.matches && a.matches('a[href]') && box.contains(a)) {
-      ev.preventDefault(); window.open(a.href, '_blank', 'noopener'); return
+      ev.preventDefault(); if (opens(a.getAttribute('href'), a.href)) window.open(a.href, '_blank', 'noopener'); return
     }
     const k = keyName(ev, false)
     if (k) { ev.preventDefault(); scrolls.sync(); send(keyOf(k, ev)) }

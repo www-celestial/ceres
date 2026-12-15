@@ -1,0 +1,72 @@
+(* The events of a page as ceres.js sends them in its form "lists", the fields of each in a list, made the dictionaries
+   that web.Handle takes (event), then what a page does with them: a finger's wheel keeps its Touch and Across, a
+   mouse's is the dictionary it always was. A finger dragged more across than down sends its sideways part with Across,
+   which only a line of chips of a page theme takes, and its part up or down without, as before. *)
+use src/headless
+use src/web
+use std/dict
+use std/list
+use std/text
+use std/value
+
+handled(events, p) = list.Reduce((q, x) -> web.Handle(event(x), q), p, events)   (* The page after the events, lists as ceres.js sends them. *)
+
+defn xOf(words, p)
+  (** The x of the first text that holds words in what the page p draws. *)
+  line = [text.Trim(l) for l in text.Split("\n", headless.Draw(p)) if text.Contains(words, l)][1]
+  text.Number(text.Split(",", text.Split(" ", line)[2])[1])
+end
+
+tableOf(p) = list.FindFirst(k -> p.Boxes[k].Node.Kind == "table", dict.Keys(p.Boxes))   (* The box of the page's table. *)
+
+offsetOf(p) = web.Get(p.Boxes[tableOf(p)].Node.Offset)   (* How far the page's table is scrolled. *)
+
+rows = [{N: k} for k in 1..100]
+
+defn page(theme)
+  (** A line of chips that a phone's width cuts, a table of 100 rows 300 high, and lines enough for the page to scroll. *)
+  v = web.Signal("a")
+  chips = web.Chips(v, [web.Chip(k, "Chip $k") for k in ["a", "b", "c", "d", "e", "f", "g", "h"]], "Filter")
+  table = web.Table(rows, [web.Column("N", r -> r.N)], height = 300, label = "Log")
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([chips, table, web.Stack([web.Text("Line $k") for k in 1..60])]))], theme = theme), width = 390, height = 760)
+end
+
+defn isMouseAsBefore()
+  (* the wheel of a mouse, from the eight fields of ceres.js or the six of before, is the dictionary of before *)
+  was = {Kind: "mouse", Action: "wheel", X: 100, Y: 30, Button: 0, Amount: -1}
+  got = [event(["mouse", "wheel", 100, 30, 0, -1, false, false]), event(["mouse", "wheel", 100, 30, 0, -1])]
+  list.All([value.Equal(e, was) and not ("Touch" in e) and not ("Across" in e) for e in got])
+end
+
+defn isFingerKept()
+  (* a finger's wheel says so, and so does its sideways part *)
+  down = event(["mouse", "wheel", 100, 30, 0, -0.5, true, false])
+  side = event(["mouse", "wheel", 100, 30, 0, -0.5, true, true])
+  list.All([down.Touch == true, not ("Across" in down), side.Touch == true, side.Across == true, side.Amount == -0.5])
+end
+
+defn isChipsTakeAFingerAcross()
+  (* in a page theme, a finger dragged 24 pixels to the left across the chips slides them 24 (its 2 pixels down move
+     the page); one dragged up from them leaves them, and the page scrolls *)
+  p = page(web.PageLight)
+  at0 = xOf("\"Chip a\"", p)
+  p = handled([["mouse", "wheel", 100, 30, 0, -2 / 48, true, false], ["mouse", "wheel", 100, 30, 0, -0.5, true, true]], p)
+  across = xOf("\"Chip a\"", p)
+  y = p.ScrollY
+  p = handled([["mouse", "wheel", 100, 30, 0, -0.25, true, false]], p)
+  list.All([across == at0 - 24, xOf("\"Chip a\"", p) == across, p.ScrollY == y + 12])
+end
+
+defn isAcrossIgnoredOffTheChips()
+  (* the sideways part of a finger dragged across the table moves neither the table nor the page *)
+  p = page(web.PageLight)
+  p = handled([["mouse", "wheel", 100, 200, 0, -1, true, true]], p)
+  offsetOf(p) == 0 and p.ScrollY == 0
+end
+
+defn isDeskTableTakesItsDownOnly()
+  (* in a desktop tool's theme, a finger dragged across a table scrolls it by its part down only, as before Across *)
+  p = page(web.Dark)
+  p = handled([["mouse", "wheel", 100, 200, 0, -0.25, true, false], ["mouse", "wheel", 100, 200, 0, -1, true, true]], p)
+  offsetOf(p) == 12 and p.ScrollY == 0
+end
