@@ -1,0 +1,113 @@
+(* The test of the chapter What a page reads and keeps on the device, docs/book/device.md (and docs/fr/book/device.md,
+   the same code): its example as the chapter writes it, and each sentence of the chapter about page.Disk and page.Store
+   that a value can check, on the headless back-end. *)
+use src/headless
+use src/web
+use std/result
+use std/sys
+use std/list
+use std/text
+use std/value
+
+(* ---- Disk reads, Store keeps *)
+
+defn isDiskReadingOwnFiles()
+  page = headless.Open(web.App([web.Route("/", p -> web.Text("Hi"))]))
+  emoji = page.Disk("emoji-en.js")
+  list.All([value.IsFunction(page.Disk), value.IsText(emoji), text.Contains("emojibase-data", emoji), value.IsMissing(page.Disk("nothing-here.js"))])
+end
+
+defn isStoreAsWritten()
+  kept = headless.Store()
+  kept.Put("note", "hello")
+  kept.Put("note 2", "again")
+  kept.Put("other", "x")
+  list.All([kept.Get("note") == "hello", value.Equal(kept.Names("note"), ["note", "note 2"]), value.IsMissing(kept.Get("nothing"))])
+end
+
+defn isStoreForgettingEmpty()
+  kept = headless.Store()
+  kept.Put("note", "hello")
+  kept.Put("note", "")
+  list.All([value.IsMissing(kept.Get("note")), value.IsEmpty(kept.Names(""))])
+end
+
+defn isNoStoreKeepingNothing()
+  (* Without a store, as on SDL, web.Keep keeps nothing. *)
+  page = headless.Open(web.App([web.Route("/", p -> web.Text("Hi"))]))
+  web.Keep(page, "note", "hello")
+  list.All([value.IsMissing(web.Kept(page, "note")), value.IsEmpty(web.KeptNames(page, "note"))])
+end
+
+(* ---- The example: one store given to two pages *)
+
+routes = [web.Route("/", p -> web.Stack([web.Button("Light", () -> web.SetLook(p, theme = "light")),
+  web.Button("Keep", () -> web.Keep(p, "note", "buy bread"))], pad = 12))]
+app = web.App(routes, theme = web.PageDark, look = "page")
+
+defn isSecondPageFindingWhatTheFirstKept()
+  kept = headless.Store()
+  first = headless.Open(app, store = kept)
+  first = headless.ClickOn("Light", first)
+  first = headless.ClickOn("Keep", first)
+  second = headless.Open(app, store = kept)
+  list.All([first.Theme.Name == "light", second.Theme.Name == "light", web.Kept(second, "note") == "buy bread",
+    value.Equal(web.KeptNames(second, "no"), ["note"])])
+end
+
+defn isAnotherStoreFindingNothing()
+  kept = headless.Store()
+  first = headless.ClickOn("Keep", headless.Open(app, store = kept))
+  other = headless.Open(app, store = headless.Store())
+  list.All([web.Kept(first, "note") == "buy bread", value.IsMissing(web.Kept(other, "note")), other.Theme.Name == "dark"])
+end
+
+(* ---- The chapter says what the test checks *)
+
+defn slurp(path)
+  got = sys.Read(path)
+  if result.IsOk(got) and value.IsText(got.Value) got.Value else "" end
+end
+
+defn codeOf(chapter)
+  (* The lines of the chapter's blocks of code, in order. *)
+  out = []
+  inside = false
+  for l in text.Split("\n", chapter)
+    if text.StartsWith("```", l)
+      inside = not inside
+    else if inside
+      out = list.Append(l, out)
+    end
+  end
+  out
+end
+
+defn isExampleAsWritten()
+  (* The lines of the example above, the app and the test that follows, are in the chapter's code as written, in English and in French. *)
+  example = []
+  inside = false
+  for l in text.Split("\n", slurp("tests/device-chapter.test.ce"))
+    if text.StartsWith("routes = [", l)
+      inside = true
+    else if text.StartsWith("defn isAnotherStore", l)
+      inside = false
+    end
+    if inside and l != ""
+      example = list.Append(l, example)
+    end
+  end
+  en = codeOf(slurp("docs/book/device.md"))
+  fr = codeOf(slurp("docs/fr/book/device.md"))
+  list.All([value.Len(example) > 10, list.All([list.Any([l == x for x in en]) and list.Any([l == x for x in fr]) for l in example]), value.Equal(en, fr)])
+end
+
+defn isChapterNamingTheContract()
+  words = ["page.Disk", "page.Store", "web.Keep", "web.Kept", "web.KeptNames", "headless.Store()", "web.SetLook", "web.Dock", "localStorage"]
+  list.All([list.All([text.Contains(w, slurp(f)) for w in words]) for f in ["docs/book/device.md", "docs/fr/book/device.md"]])
+end
+
+defn isChapterLinked()
+  list.All([text.Contains("device.md", slurp("docs/book/index.md")), text.Contains("device.md", slurp("docs/fr/book/index.md")),
+    text.Contains("device.md", slurp("docs/book/backends.md"))])
+end

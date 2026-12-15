@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Notices and the device
+
+- `THIRD-PARTY-NOTICES.md` is the one list of every third-party work in Ceres: the ported code, and a section Data and
+  fonts that names each work with its version, its licence and the file that holds the licence's full text (emojibase-data
+  18.0.0 and the Unicode CLDR annotations under UNICODE LICENSE V3, Figtree, IBM Plex Mono, Lucide, Adwaita Sans, JetBrains
+  Mono and Noto Sans) (`tests/notices.test.ce`, which also checks that the Unicode licence is the same, word for word, in
+  `web/emoji-en.js`, `web/emoji-fr.js` and the two emoji chapters). The `[test]` table of `cesia.toml` may read `docs` and
+  `THIRD-PARTY-NOTICES.md`.
+- A chapter, in English and in French, on what a page reads and keeps on the device: `page.Disk` reads Ceres's own `web/`
+  files, `page.Store` keeps texts (`web.Keep`, `web.Kept`, `web.KeptNames`, the look, a dock), where each is in a browser,
+  a test and a window of SDL3, and an example of one `headless.Store()` given to two pages (`tests/device-chapter.test.ce`).
+
 ### Emoji
 
 - `web.EmojiButton(…, onClose)`: `onClose()` runs when the panel was closed by Escape or by a press outside it, after

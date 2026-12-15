@@ -41,5 +41,8 @@ application web sur le web, comme des panneaux ancrés dans une fenêtre.
 11. [Le page look](look.md) : le look de Celestial pour une page web, `web.PageDark` et `web.PageLight` avec
     `look = "page"` : ses tokens et ses rôles, ce que fait chaque widget dedans, une page de messagerie, et ses fonts
     avec leur budget.
+12. [Ce qu'une page lit et garde sur l'appareil](device.md) : `page.Disk` lit les fichiers propres à Ceres, `page.Store`
+    garde des textes sur l'appareil, avec `web.Keep` et `web.Kept` ; où est chacun, dans un navigateur, un test et une
+    fenêtre.
 
 La référence des paquets, chaque nom public avec ses paramètres, est sous [Référence](ref/index.html).

@@ -1,0 +1,85 @@
+(* The notices of Ceres: THIRD-PARTY-NOTICES.md names every work that Ceres holds and did not write, with its version,
+   its licence and the file that holds the licence's full text; the Unicode licence of the emoji names is the same, word
+   for word, in the four files that hold it, with the notice of emojibase beside it in both heads. *)
+use std/list
+use std/result
+use std/sys
+use std/text
+use std/value
+
+defn slurp(path)
+  (* The text of a file, or "" where it can't be read. *)
+  got = sys.Read(path)
+  if result.IsOk(got) and value.IsText(got.Value) got.Value else "" end
+end
+
+defn bare(line)
+  (* A line of the licence without its comment mark (// and one space) and without the indent. *)
+  t = text.Trim(line)
+  if text.StartsWith("//", t) text.Trim(text.Slice(3, value.Len(t), t)) else t end
+end
+
+defn licenceOf(file)
+  (* The lines from UNICODE LICENSE V3 to the licence's last paragraph, bare. *)
+  lines = [bare(l) for l in text.Split("\n", slurp(file))]
+  out = []
+  inside = false
+  for l in lines
+    if l == "UNICODE LICENSE V3"
+      inside = true
+    end
+    if inside
+      out = list.Append(l, out)
+      if text.StartsWith("authorization of the copyright holder", l)
+        inside = false
+      end
+    end
+  end
+  out
+end
+
+holders = ["web/emoji-en.js", "web/emoji-fr.js", "docs/book/emoji.md", "docs/fr/book/emoji.md"]
+
+defn isUnicodeLicenceInFull()
+  first = licenceOf(holders[1])
+  whole = text.Join("\n", first)
+  list.All([value.Len(first) > 30, text.Contains("Copyright © 1991-2026 Unicode, Inc.", whole), text.Contains("Permission is hereby granted", whole),
+    text.Contains("THE DATA FILES AND SOFTWARE ARE PROVIDED \"AS IS\"", whole),
+    list.All([value.Equal(licenceOf(h), first) for h in holders])])
+end
+
+defn isEmojibaseNoticeThere()
+  heads = [text.Join("\n", [bare(l) for l in text.Split("\n", slurp(h))]) for h in [holders[1], holders[2]]]
+  list.All([text.Contains("MIT License", h) and text.Contains("Copyright (c) 2017-2019 Miles Johnson", h) and text.Contains("Permission is hereby granted, free of charge", h) for h in heads])
+end
+
+(* Each work of the section Data and fonts: its heading, its version, its licence, the file that holds the licence's
+   full text and the title that file holds. *)
+works = [
+  {Name: "emojibase-data", Version: "18.0.0", Licence: "MIT", File: "web/emoji-en.js", Title: "MIT License"},
+  {Name: "Unicode CLDR", Version: "emojibase-data 18.0.0", Licence: "UNICODE LICENSE V3", File: "web/emoji-fr.js", Title: "UNICODE LICENSE V3"},
+  {Name: "Figtree", Version: "2.0.3", Licence: "SIL OFL 1.1", File: "src/sdl/fonts/Figtree-OFL.txt", Title: "SIL OPEN FONT LICENSE Version 1.1"},
+  {Name: "IBM Plex Mono", Version: "2.5.0", Licence: "SIL OFL 1.1", File: "src/sdl/fonts/IBMPlexMono-OFL.txt", Title: "SIL OPEN FONT LICENSE Version 1.1"},
+  {Name: "Lucide", Version: "1.81.0", Licence: "ISC", File: "src/sdl/fonts/Lucide-ISC.txt", Title: "ISC License"},
+  {Name: "Adwaita Sans", Version: "51.0", Licence: "SIL OFL 1.1", File: "src/sdl/fonts/AdwaitaSans-OFL.txt", Title: "SIL OPEN FONT LICENSE Version 1.1"},
+  {Name: "JetBrains Mono", Version: "2.304", Licence: "SIL OFL 1.1", File: "src/sdl/fonts/JetBrainsMono-OFL.txt", Title: "SIL OPEN FONT LICENSE Version 1.1"},
+  {Name: "Noto Sans", Version: "2.015", Licence: "SIL OFL 1.1", File: "src/sdl/fonts/NotoSans-OFL.txt", Title: "SIL OPEN FONT LICENSE Version 1.1"}]
+
+defn sectionOf(w, notices)
+  (* The text of the notices from the work's heading to the next heading, or "". *)
+  parts = text.Split("\n### ", notices)
+  found = [p for p in parts if text.StartsWith(w.Name, p)]
+  if value.IsEmpty(found) "" else text.Split("\n## ", found[1])[1] end
+end
+
+defn isEveryWorkListed()
+  notices = slurp("THIRD-PARTY-NOTICES.md")
+  list.All([text.Contains("\n## Data and fonts", notices), text.Contains("\n### BlurHash", notices), text.Contains("Copyright (c) 2018 Wolt Enterprises", notices),
+    list.All([workListed(w, notices) for w in works])])
+end
+
+defn workListed(w, notices)
+  s = sectionOf(w, notices)
+  list.All([s != "", text.Contains(w.Version, s), text.Contains(w.Licence, s), text.Contains(w.File, s),
+    text.Contains(w.Title, slurp(w.File))])
+end

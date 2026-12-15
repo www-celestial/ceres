@@ -33,5 +33,7 @@ platform, at three densities: as the pages of a web app on the web, as docked pa
     for tests, SDL3 in a window, and the browser.
 11. [The page look](look.md): Celestial's look for a web page, `web.PageDark` and `web.PageLight` with `look = "page"`: its
     tokens and roles, what each widget does in it, a messaging page, and its fonts with their budget.
+12. [What a page reads and keeps on the device](device.md): `page.Disk` reads Ceres's own files, `page.Store` keeps
+    texts on the device, with `web.Keep` and `web.Kept`; where each is, in a browser, a test and a window.
 
 The reference of the packages, every public name with its parameters, is under [Reference](ref/index.html).

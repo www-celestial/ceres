@@ -71,7 +71,9 @@ headless.Draw(s) -->
 
 `headless.Click(x, y, page)`, `headless.ClickOn(name, page)`, `headless.Press(key, page)`, `headless.Type(text, page)`,
 `headless.Wheel(x, y, notches, page)` and `headless.Drag(x, y, x2, y2, page)` send the events a person would;
-`headless.Settle(page, until = ...)` lets the live screen bring what the app pushed.
+`headless.Settle(page, until = ...)` lets the live screen bring what the app pushed. Headless reads Ceres's own files
+(`page.Disk`) from disk and keeps what a page keeps in `headless.Store()`, in memory: see
+[What a page reads and keeps on the device](device.md).
 
 ## SDL3, a window on the desktop
 
@@ -93,11 +95,16 @@ sdl.Run(web.App([web.Route("/", p -> web.Title("Hello"))]), width = 400, height 
 
 `sdl.Shot(app, path, ...)` draws a page into a PNG under SDL's dummy driver, without a screen: `cesia do shots` makes
 the pictures of `shots/` so. `cesia do demo` opens the invoices page of `examples/invoices`, live from its app served
-in the same program, where an accountant pays an invoice elsewhere every 4 seconds.
+in the same program, where an accountant pays an invoice elsewhere every 4 seconds. The SDL3 back-end reads Ceres's own
+files from disk (`page.Disk`) and keeps nothing on the device (no `page.Store`): see
+[What a page reads and keeps on the device](device.md).
 
 ![The invoices page in a window of SDL3: the form, the unpaid invoices live, the graph of the unpaid sum by month, and the table of 100,000 invoices.](images/invoices.png)
 
 ## The browser: src/browser and web/ceres.js
+
+In a browser, `page.Disk` is missing (`ceres.js` fetches Ceres's files itself) and `page.Store` is the browser's local
+storage: see [What a page reads and keeps on the device](device.md).
 
 In the browser, the page's code, Ceres's and the app's, runs in WebAssembly, compiled by `cesia build --target wasm`:
 [Ceres in a web page](web.md) is the tutorial. `browser.Run(app, origin = ..., path = ...)` is the loop of a window,
