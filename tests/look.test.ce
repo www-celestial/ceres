@@ -880,6 +880,23 @@ defn isChipsAtTheirEndsLetThePageScroll()
   list.All([slid == 0, down == 12, back == 12, p.ScrollY == 0])
 end
 
+defn isPhoneShowsNoBandOfKeys()
+  (** A page theme on a phone's width shows no band of keys, as it draws no key cap: a phone has no keyboard, and the
+      band, cut at the window's edge there, gives its height back to the page. On a desk, and in another theme at every
+      width, the band shows as before; on a phone too while a view left with changes not saved asks what to do. *)
+  page = p -> web.Stack([web.Title("Home"), web.Input(web.Signal(""), label = "Name")])
+  opened = (theme, w) -> headless.Open(web.App([web.Route("/", page)], theme = theme), width = w, height = 760)
+  band = (theme, w) -> text.Contains("\"first field\"", headless.Draw(opened(theme, w)))
+  shown = [band(web.PageLight, 1280), band(web.PageDark, 1280), band(web.Light, 390), band(web.Dark, 390), band(web.Theme, 390)]
+  name = web.Signal("Ada")
+  second = p -> web.Stack([web.Unsaved(p, () -> web.Get(name) != "Ada"), web.Link("Back", "/"), web.Input(name, label = "Name")])
+  q = headless.Open(web.App([web.Route("/", p -> web.Link("Second", "/second")), web.Route("/second", second)], theme = web.PageLight), width = 390,
+    height = 760)
+  q = headless.ClickOn("Back", headless.Type("x", headless.ClickOn("Name", headless.ClickOn("Second", q))))
+  list.All([not band(web.PageLight, 390), not band(web.PageDark, 390), list.All(shown), opened(web.PageLight, 390).Height == 760,
+    text.Contains("The changes of this page aren't saved.", headless.Draw(q))])
+end
+
 defn isTapLeavesNoHover()
   (** A tap of a finger (a press and its release, no move) on a phone leaves nothing lit under where it was. *)
   b = web.IconButton("search", "Search", () -> missing)
