@@ -13,6 +13,16 @@ const cases = [
   ['AZERTY Ctrl+0', k('à', { ctrlKey: 1, code: 'Digit0' }), 1], ['AZERTY Ctrl+Shift+0', k('0', { ctrlKey: 1, shiftKey: 1, code: 'Digit0' }), 1],
   ['Ctrl+K', k('k', { ctrlKey: 1 }), 0], ['Alt+N', k('n', { altKey: 1 }), 0], ['Escape', k('Escape'), 0], ['Enter', k('Enter'), 0],
   ['a', k('a'), 0], ['F6', k('F6'), 0], ['Ctrl+Alt+R', k('r', { ctrlKey: 1, altKey: 1 }), 0], ['Ctrl+Shift+K', k('K', { ctrlKey: 1, shiftKey: 1 }), 0],
+  // the developer tools' other keys, and Cmd (Meta) as Ctrl
+  ['Ctrl+Shift+J', k('J', { ctrlKey: 1, shiftKey: 1 }), 1], ['Ctrl+Shift+C', k('C', { ctrlKey: 1, shiftKey: 1 }), 1],
+  ['Cmd+R', k('r', { metaKey: 1 }), 1], ['Cmd+L', k('l', { metaKey: 1 }), 1], ['Cmd+Shift+J', k('J', { metaKey: 1, shiftKey: 1 }), 1],
+  ['Cmd+-', k('-', { metaKey: 1, code: 'Minus' }), 1], ['Cmd+0', k('0', { metaKey: 1, code: 'Digit0' }), 1], ['Cmd+K', k('k', { metaKey: 1 }), 0],
+  ['Cmd+S', k('s', { metaKey: 1 }), 0], ['Ctrl+Shift+J without its code', k('J', { ctrlKey: 1, shiftKey: 1, code: undefined }), 1],
+  // = alone types; with Ctrl it zooms whatever its code
+  ['=', k('=', { code: 'Equal' }), 0], ['Ctrl+= without its code', k('=', { ctrlKey: 1 }), 1], ['Shift+=', k('+', { shiftKey: 1, code: 'Equal' }), 0],
+  // Caps Lock: the letter comes in capital without Shift, or small with it, and is the same key
+  ['CapsLock', k('CapsLock'), 0], ['Caps Lock Ctrl+R', k('R', { ctrlKey: 1 }), 1], ['Caps Lock Ctrl+L', k('L', { ctrlKey: 1 }), 1],
+  ['Caps Lock Ctrl+Shift+I', k('i', { ctrlKey: 1, shiftKey: 1 }), 1], ['Caps Lock Ctrl+K', k('K', { ctrlKey: 1 }), 0],
 ]
 let bad = 0
 for (const [name, ev, want] of cases) if (!!browsers(ev) !== !!want) { bad++; console.log('FAIL', name) }
