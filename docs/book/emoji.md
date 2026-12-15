@@ -28,7 +28,7 @@ lit, its name under the grid, cœur avec ruban.](images/emoji-picker-dark.png)
 
 ## The button
 
-`web.EmojiButton(onPick, label = "Emoji", recent = missing, lang = "en")`:
+`web.EmojiButton(onPick, label = "Emoji", recent = missing, lang = "en", size = missing, onClose = missing)`:
 
 - `onPick(emoji)` runs with the emoji picked, a text (`❤️`, whole, with its selector); the panel is closed by then and
   the focus is on the button. The page puts the emoji in its text and the focus where it wants: a composer puts it in
@@ -38,6 +38,9 @@ lit, its name under the grid, cœur avec ruban.](images/emoji-picker-dark.png)
   server). Each emoji picked goes first in it, once, 16 at most, and shows as a row *Recent* over the groups. Without
   `recent`, there is no such row.
 - `lang` is the language of the names that the search finds, `"en"` or `"fr"` (any other is `"en"`).
+- `onClose()` runs when the panel was closed by Escape or by a press outside it, after the focus went back to the
+  button, so that a page can put the focus where it wants. A pick doesn't call it (`onPick` does that); without it,
+  the focus stays on the button.
 
 The button is an icon button, a smile. The panel opens under it, or over it when there is no room under; Enter, Space
 or Down open it from the keyboard. Its texts (*Search emoji*, *Recent*, the names of the groups, *No emoji found*) are
@@ -67,6 +70,16 @@ and `COEUR` find the *cœur rouge* and its relatives. The emoji whose name has a
 keywords; among equals, the most used (as Unicode's emoji frequency ranking has them: ❤️ first for `coeur` or `heart`),
 then the one Unicode has had longest, in Unicode's order. Typing a new text starts the grid again at its top. Several
 words must all be found.
+
+`web.FindEmojis(query, lang = "en")` is the same search, for a page's own use: the rows of `web.Emojis(lang)` that
+`query` finds, best first, in the order the panel shows them. It is `[]` for an empty query and until the file of the
+language came; it reads the signal of `web.Emojis`, so a live part that calls it runs again when the emoji come.
+
+```cesia
+use std/list
+
+list.Take(1, [r.Emoji for r in web.FindEmojis("coeur", "fr")]) --> ["❤️"]
+```
 
 ## Emojis
 

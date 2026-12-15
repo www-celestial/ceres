@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Emoji
+
+- `web.EmojiButton(…, onClose)`: `onClose()` runs when the panel was closed by Escape or by a press outside it, after
+  the focus went back to the button; a pick doesn't call it. `web.FindEmojis(query, lang)` is the panel's search made
+  public: the rows of `web.Emojis(lang)` it finds, in the panel's order, `[]` for an empty query or before the data came
+  (`tests/emoji.test.ce`, `tests/emoji-find.test.ce`).
+
 ### Layout
 
 - In a stack as wide as its widest part (a stack in a `web.Row`), a part that is a `web.Stack` of nothing with a

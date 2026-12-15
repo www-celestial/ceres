@@ -246,3 +246,78 @@ defn isSearchStartingAtTheTopAfterAScroll()
   end
   ok
 end
+
+defn closer(counts, picked)
+  (** A page of an emoji button whose onClose counts in counts, the emoji it picks put in picked. *)
+  button = web.EmojiButton(e -> web.Set(picked, e), onClose = () -> web.Set(counts, web.Get(counts) + 1))
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Text("Composer"), button], pad = 10))]), width = 800, height = 600)
+end
+
+defn isOnCloseCalledByEscape()
+  (** Escape closes the panel and runs onClose once; nothing is picked. *)
+  counts = web.Signal(0)
+  picked = web.Signal("")
+  p = headless.Press("escape", headless.ClickOn("Emoji", closer(counts, picked)))
+  web.Get(counts) == 1 and web.Get(picked) == "" and not text.Contains("dialog", headless.Tree(p))
+end
+
+defn isOnCloseCalledByAPressOutside()
+  (** A click outside the panel closes it and runs onClose once. *)
+  counts = web.Signal(0)
+  p = headless.ClickOn("Emoji", closer(counts, web.Signal("")))
+  p = headless.Click(5, 5, p)
+  web.Get(counts) == 1 and not text.Contains("dialog", headless.Tree(p))
+end
+
+defn isOnCloseNotCalledByAPick()
+  (** A pick gives the emoji to onPick and never runs onClose. *)
+  counts = web.Signal(0)
+  picked = web.Signal("")
+  p = headless.ClickOn("grinning face", headless.ClickOn("Emoji", closer(counts, picked)))
+  web.Get(picked) == "😀" and web.Get(counts) == 0
+end
+
+defn isFocusOnTheButtonWithoutOnClose()
+  (** Without onClose, Escape still gives the focus back to the button. *)
+  p = headless.Press("escape", opened(web.Signal("")))
+  focusedOn(headless.Tree(p), "button \"Emoji\"")
+end
+
+defn isOnCloseAfterTheFocusIsBack()
+  (** When onClose runs, the focus is already on the button. *)
+  seen = web.Signal(false)
+  button = web.EmojiButton(e -> missing, onClose = () -> web.Set(seen, true))
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Text("Composer"), button], pad = 10))]), width = 800, height = 600)
+  p = headless.Press("escape", headless.ClickOn("Emoji", p))
+  web.Get(seen) and focusedOn(headless.Tree(p), "button \"Emoji\"")
+end
+
+defn isFindEmojisRankingAsThePanel()
+  (** The grid of a search shows the emoji of web.FindEmojis, in its order. *)
+  p = headless.Type("coeur", opened(web.Signal(""), lang = "fr"))
+  found = [r.Emoji for r in web.FindEmojis("coeur", "fr")]
+  names = options(p)
+  want = [r.Name for r in web.FindEmojis("coeur", "fr")]
+  n = list.Min(value.Len(names), value.Len(want))
+  ok = n > 8 and value.Equal(list.Take(n, names), list.Take(n, want)) and value.Len(found) > 0
+  if not ok
+    io.Print("$names\n$want")
+  end
+  ok
+end
+
+defn isFindEmojisFolded()
+  (** Case and accents don't change what is found. *)
+  p = opened(web.Signal(""), lang = "fr")
+  p = headless.Type("coeur", p)
+  a = [r.Emoji for r in web.FindEmojis("COEUR", "fr")]
+  b = [r.Emoji for r in web.FindEmojis("coeur", "fr")]
+  c = [r.Emoji for r in web.FindEmojis("cœur", "fr")]
+  value.Equal(a, b) and value.Len(b) > 0 and value.Equal(b, c)
+end
+
+defn isFindEmojisEmptyQuery()
+  (** An empty query finds nothing, even when the emoji are there. *)
+  p = opened(web.Signal(""), lang = "fr")
+  value.IsEmpty(web.FindEmojis("", "fr")) and value.IsEmpty(web.FindEmojis("  ", "fr"))
+end

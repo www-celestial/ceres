@@ -29,7 +29,7 @@ deuxième éclairé, son nom sous la grille, cœur avec ruban.](../../book/image
 
 ## Le bouton
 
-`web.EmojiButton(onPick, label = "Emoji", recent = missing, lang = "en")` :
+`web.EmojiButton(onPick, label = "Emoji", recent = missing, lang = "en", size = missing, onClose = missing)` :
 
 - `onPick(emoji)` s'exécute avec l'émoji choisi, un texte (`❤️`, entier, avec son sélecteur) ; le panneau est alors
   fermé et le focus est sur le bouton. La page met l'émoji dans son texte et le focus où elle veut : une zone de
@@ -39,6 +39,9 @@ deuxième éclairé, son nom sous la grille, cœur avec ruban.](../../book/image
   serveur). Chaque émoji choisi y passe en tête, une seule fois, 16 au plus, et s'affiche comme une ligne *Récents*
   au-dessus des groupes. Sans `recent`, pas de cette ligne.
 - `lang` est la langue des noms que la recherche trouve, `"en"` ou `"fr"` (toute autre vaut `"en"`).
+- `onClose()` s'exécute quand le panneau a été fermé par Échap ou par un appui en dehors, une fois le focus revenu sur
+  le bouton, pour qu'une page mette le focus où elle veut. Un choix ne l'appelle pas (c'est `onPick`) ; sans lui, le
+  focus reste sur le bouton.
 
 Le bouton est un bouton d'icône, un sourire. Le panneau s'ouvre sous lui, ou au-dessus quand il n'y a pas de place
 dessous ; Entrée, Espace ou Bas l'ouvrent au clavier. Ses textes (*Search emoji*, *Recent*, les noms des groupes, *No
@@ -68,6 +71,17 @@ français, `coeur` et `COEUR` trouvent le *cœur rouge* et ses proches. Les émo
 viennent d'abord, puis ceux trouvés par leurs mots-clés ; à égalité, le plus utilisé (selon le classement de fréquence
 des émojis d'Unicode : ❤️ en premier pour `coeur` ou `heart`), puis celui qu'Unicode a depuis le plus longtemps, dans
 l'ordre d'Unicode. Taper un nouveau texte ramène la grille à son début. Plusieurs mots doivent tous être trouvés.
+
+`web.FindEmojis(query, lang = "en")` est la même recherche, pour l'usage propre d'une page : les lignes de
+`web.Emojis(lang)` que `query` trouve, les meilleures d'abord, dans l'ordre où le panneau les montre. Elle vaut `[]`
+pour une requête vide et tant que le fichier de la langue n'est pas arrivé ; elle lit le signal de `web.Emojis`, donc
+une partie vivante qui l'appelle se recalcule quand les émojis arrivent.
+
+```cesia
+use std/list
+
+list.Take(1, [r.Emoji for r in web.FindEmojis("coeur", "fr")]) --> ["❤️"]
+```
 
 ## Emojis
 

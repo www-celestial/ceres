@@ -172,16 +172,22 @@ defn emojiUsualRank(e)
   dict.GetOr(e, 150, peek(usualRank))
 end
 
-defn emojiFound(q, l)
-  (** The emoji of the language l that the text q finds, best first: each word of q in the emoji's name or keywords;
-      those whose name holds a word that starts with each of them come first, then those whose keywords do, then the
-      rest; among equals, the most used (emojiUsual), then the emoji Unicode has had longest, then in its order. *)
+defn FindEmojis(query, lang = "en")
+  (** The rows of Emojis(lang) that the text query finds, best first, as the panel's search ranks them: each word of
+      query in the emoji's name or keywords, letters of any case and accents aside; those whose name holds a word that
+      starts with each of them come first, then those whose name or keywords do, then the rest; among equals, the most
+      used (the first hundred of Unicode's frequency ranking), then the emoji Unicode has had longest, then in its
+      order. It is [] for an empty query and until the emoji of the language came. It asks for them as Emojis does and
+      reads their signal, so a live part that calls it runs again when they come.
+
+        FindEmojis("", "fr") --> [] *)
+  l = emojiLang(lang)
+  rows = Get(Emojis(l))
   one = dict.Get(l, peek(emojiSets))
-  terms = [t for t in text.Split(" ", emojiFold(q)) if t != ""]
-  if value.IsMissing(one) or value.IsMissing(one.Keys) or value.IsEmpty(terms)
+  terms = [t for t in text.Split(" ", emojiFold(query)) if t != ""]
+  if value.IsMissing(one.Keys) or value.IsEmpty(terms) or value.IsEmpty(rows)
     return []
   end
-  rows = nowOf(one.Signal)
   ranks = []
   for i in 1..value.Len(one.Keys)
     r = emojiRank(terms, one.Keys[i])
@@ -189,7 +195,7 @@ defn emojiFound(q, l)
       ranks = list.Append(((r * 200 + emojiUsualRank(rows[i].Emoji)) * 10 + one.Ages[i]) * 10000 + i, ranks)
     end
   end
-  [rows[math.Mod(k, 10000)].Emoji for k in list.Sort(ranks)]
+  [rows[math.Mod(k, 10000)] for k in list.Sort(ranks)]
 end
 
 defn emojiRank(terms, k)
@@ -217,20 +223,21 @@ end
 
 (* ---- The button *)
 
-defn EmojiButton(onPick, label = "Emoji", recent = missing, lang = "en", size = missing)
+defn EmojiButton(onPick, label = "Emoji", recent = missing, lang = "en", size = missing, onClose = missing)
   (** A button that opens a panel of emoji, its icon a smile, label what a screen reader says of it and its tip. The
       first press asks for the emoji (web.Emojis), and the panel opens under the button once they came, or over it
       when there is no room under: a search field, which has the focus, the emoji picked lately, a tab for each group,
       a grid of the group chosen or of what the search found. onPick(emoji) runs with the emoji picked (a click, or
       Enter: in the search, the first found); the panel then closes, the focus back on the button, and the page puts
-      it where it wants. Escape or a press outside closes it. recent, a signal of a list of emoji that the page keeps
+      it where it wants. Escape or a press outside closes it, the focus back on the button, and then onClose(), when given,
+      runs; a pick doesn't call it. recent, a signal of a list of emoji that the page keeps
       where it wants, gets each emoji picked first, 16 at most, and shows as the row Recent; without it, no such row.
       lang, "en" or "fr", is the language of the names the search finds. The panel's texts are English, in the app's
       language through its Say. size draws it smaller than its target, as web.IconButton's (40 in a phone's composer).
 
         EmojiButton(e -> missing).Kids[1].Is --> "emojibutton"
         EmojiButton(e -> missing, size = 40).Kids[1].Size --> 40 *)
-  b = {Kind: "control", Is: "emojibutton", Label: label, Icon: "smile", Bare: true, Key: missing, On: onPick, Recent: recent, Lang: emojiLang(lang),
+  b = {Kind: "control", Is: "emojibutton", Label: label, Icon: "smile", Bare: true, Key: missing, On: onPick, Recent: recent, OnClose: onClose, Lang: emojiLang(lang),
     Open: Signal(false), Pack: "plus", Kit: plus, Fns: emojiButtonFns}
   if value.IsNumber(size)
     b.Size = size
@@ -288,6 +295,16 @@ defn emojiClosed(a, ui)
     u = touch(a, u)
   end
   closeLayer("d$a", u)
+end
+
+defn emojiLeft(a, ui)
+  (** The panel of the button a left without a pick (Escape, a press outside): closed, the focus back on the button,
+      then its onClose(), when it has one. A pick closes it with emojiClosed alone. *)
+  u = emojiClosed(a, ui)
+  if a in u.Boxes and value.IsFunction(dict.GetOr("OnClose", missing, u.Boxes[a].Node))
+    u.Boxes[a].Node.OnClose()
+  end
+  u
 end
 
 defn emojiPicked(a, e, ui)
@@ -376,7 +393,7 @@ defn emojiModal(l, e, ui)
   a = ui.Boxes[l.Root].Node.Owner
   if e.Kind == "mouse"
     if e.Action == "down" and not isOver(l.Root, e, ui)
-      return emojiClosed(a, ui)
+      return emojiLeft(a, ui)
     end
     return missing
   end
@@ -384,7 +401,7 @@ defn emojiModal(l, e, ui)
     return missing
   end
   if e.Key == "escape"
-    return emojiClosed(a, ui)
+    return emojiLeft(a, ui)
   end
   u = ui
   if not inLayer(u.Focus, l.Root, u)
@@ -547,7 +564,7 @@ defn emojiView(st)
   c = peek(st.Found)
   if c.Q != q
     (* the search changed, from the field or the grid: the grid starts again at its top, no emoji active *)
-    c = {Q: q, Items: if q == "" [] else emojiFound(q, st.Lang) end}
+    c = {Q: q, Items: if q == "" [] else [r.Emoji for r in FindEmojis(q, st.Lang)] end}
     put(c, st.Found)
     Set(st.Off, 0)
     Set(st.Active, 0)
