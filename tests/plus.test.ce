@@ -475,3 +475,29 @@ defn isLateAfterItsTime()
   after = headless.Draw(headless.Pass(1.5, headless.Pass(9, p)))
   list.All([text.Contains("\"Loading\"", early), not text.Contains("\"Late\"", early), text.Contains("\"Late\"", after), not text.Contains("\"Loading\"", after)])
 end
+
+defn scrolledOf(name, p)
+  (** The pixels that the widget named name scrolled inside itself, a grid's or a text area's. *)
+  id = idOf(name, web.Semantics(p))
+  kept = dict.GetOr(id, dict.GetOr(id, dict.Dict(), dict.GetOr("Edits", dict.Dict(), p.Plus)), dict.GetOr("Grids", dict.Dict(), p.Plus))
+  dict.GetOr("Top", 0, kept)
+end
+
+defn isAFingerAcrossNotScrollingAGridOrATextArea()
+  (* the part across of a finger dragged sideways on a touch screen moves neither, in a desktop theme; the part up or
+     down still scrolls them *)
+  notes = web.Signal(text.Join("\n", ["Line $i" for i in 1..30]))
+  p = headless.Open(web.App([web.Route("/", p -> web.Stack([web.TextArea(notes, label = "Notes", rows = 3),
+    web.Grid(gridRows(50), [web.Column("N", r -> r.N), web.Column("Name", r -> r.Name)], r -> r.N, label = "Rows", height = 200)], pad = 10))],
+    theme = web.Dark), width = 600, height = 400)
+  spots = [nodeOf(name, web.Semantics(p)) for name in ["Notes", "Rows"]]
+  wheel = (n, across, page) -> web.Handle({Kind: "mouse", Action: "wheel", X: n.X + math.Div(n.W, 2), Y: n.Y + math.Div(n.H, 2), Button: 0,
+    Amount: -0.5, Touch: true, Across: across}, page)
+  sideways = wheel(spots[2], true, wheel(spots[1], true, p))
+  down = wheel(spots[2], false, wheel(spots[1], false, p))
+  got = list.Concat([scrolledOf(name, sideways) for name in ["Notes", "Rows"]], [scrolledOf(name, down) for name in ["Notes", "Rows"]])
+  if not value.Equal(got, [0, 0, 24, 24])
+    io.Print(got)
+  end
+  value.Equal(got, [0, 0, 24, 24])
+end
