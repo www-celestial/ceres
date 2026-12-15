@@ -1,12 +1,15 @@
 // The glue of ceres.js that runs without a browser (run: node tests/web/glue.js). ceres.js is a browser module, so each
 // part is cut out of it: listed, the events as lists (the form of src/browser); touch, a finger on the canvas, driven
-// with a canvas, a clock and frames of this test's own; opens, the links a new tab may open.
+// with a canvas, a clock and frames of this test's own; opens, the links a new tab may open; hrefOf, the links of the
+// hidden DOM a screen reader may follow.
 const fs = require('fs'), path = require('path')
 const src = fs.readFileSync(path.join(__dirname, '../../web/ceres.js'), 'utf8')
 const cut = (re, name) => { const m = src.match(re); if (!m) { console.log('FAILED: ' + name + ' not found'); process.exit(1) } return m[0] }
 const listed = new Function(cut(/^const listed = e => [^\n]*(\n  [^\n]*)*/m, 'listed') + '; return listed')()
 const touchOf = new Function('performance', 'requestAnimationFrame', 'cancelAnimationFrame', cut(/^function touch\(canvas, at, send, scrolls\) \{[\s\S]*?^\}$/m, 'touch') + '; return touch')
 const opens = new Function(cut(/^const WEB = .*$/m, 'WEB') + '\n' + cut(/^const opens = .*$/m, 'opens') + '; return opens')()
+const hrefOf = (base, at) => new Function('base', 'location', [cut(/^const addressOf = .*$/m, 'addressOf'), cut(/^const WEB = .*$/m, 'WEB'),
+  cut(/^const hrefOf = href => \{[\s\S]*?^\}$/m, 'hrefOf')].join('\n') + '; return hrefOf')(base, { href: at })
 
 let bad = 0, count = 0
 const check = (name, got, want) => { count++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL', name, JSON.stringify(got), '!=', JSON.stringify(want)) } }
@@ -55,6 +58,16 @@ for (const raw of ['/users/42', '#/users/42', 'https://example.org/a', 'http://e
   check('opens ' + raw, opens(raw, href(raw)), true)
 for (const raw of ['javascript:alert(1)', 'JavaScript:alert(1)', ' javascript:alert(1)', 'data:text/html,<p>x</p>', 'vbscript:x', 'file:///etc/passwd', null])
   check('opens not ' + raw, opens(raw, href(raw)), false)
+
+// hrefOf: a link of the hidden DOM has a route's address, a web address or a mail (a relative one too); a script, data
+// or any other scheme has none, so that a screen reader can't follow it
+const paths = hrefOf('', 'https://example.org/app/page'), hashes = hrefOf(null, 'https://example.org/app/')
+check('href of a route', [paths('/users/42'), paths('/a b'), hashes('/users/42')], ['/users/42', '/a%20b', '#/users/42'])
+for (const raw of ['https://example.org/a', 'http://example.org/b', 'mailto:ana@example.org', 'other.html', '#top'])
+  check('href ' + raw, paths(raw), raw)
+for (const raw of ['javascript:alert(1)', 'JavaScript:alert(1)', ' javascript:alert(1)', 'java\tscript:alert(1)', 'data:text/html,<p>x</p>',
+  'vbscript:x', 'file:///etc/passwd', null, undefined])
+  check('no href ' + raw, paths(raw), null)
 
 console.log(bad ? 'FAILED' : 'ok ' + count)
 process.exit(bad ? 1 : 0)

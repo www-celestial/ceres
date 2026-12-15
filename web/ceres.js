@@ -712,7 +712,11 @@ export function mirror(layer, host) {
       const take = () => { if (el.value) host.event({ Kind: 'text', Text: el.value }); el.value = '' }
       el.addEventListener('input', ev => { if (!ev.isComposing) take() })
       el.addEventListener('compositionend', take)
-      el.addEventListener('keydown', ev => { const k = keyName(ev, true); if (k && !ev.isComposing && !browsers(ev)) { ev.preventDefault(); host.event(keyOf(k, ev)) } })
+      el.addEventListener('keydown', ev => {
+        // a keydown without a key (some an autofill or an extension sends) is none of the page's
+        if (typeof ev.key !== 'string') return
+        const k = keyName(ev, true); if (k && !ev.isComposing && !browsers(ev)) { ev.preventDefault(); host.event(keyOf(k, ev)) }
+      })
     }
     return el
   }
@@ -754,7 +758,13 @@ export function mirror(layer, host) {
       // a button turned off (web.Button's disabled) says so, in a page without the controls' glue too
       const disabled = field(e, 'Disabled')
       if (disabled !== field(o, 'Disabled')) { if (disabled !== undefined) el.setAttribute('aria-disabled', disabled); else el.removeAttribute('aria-disabled') }
-      if (tag === 'a' && href !== field(o, 'Href')) el.href = hrefOf(href)
+      if (tag === 'a' && href !== field(o, 'Href')) {
+        // a link without an address it may follow (hrefOf) keeps no href: a screen reader still names it a link, and
+        // following it does nothing
+        const to = hrefOf(href)
+        if (to === null) el.removeAttribute('href'); else el.href = to
+        if (role === 'link') { if (to === null) el.setAttribute('role', 'link'); else el.removeAttribute('role') }
+      }
       if (expanded !== field(o, 'Expanded')) { if (expanded !== undefined) el.setAttribute('aria-expanded', expanded); else el.removeAttribute('aria-expanded') }
       if (!invalid !== !field(o, 'Invalid')) { if (invalid) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid') }
       const fresh = o[1] !== role, [ia, ca] = places(role)
@@ -1209,12 +1219,19 @@ const routeOf = () => {
 }
 // The address of a route: after the base, or after the #.
 const addressOf = route => base === null ? '#' + route : route === '/' && base !== '' ? base : base + encodeURI(route)
-// A link of the hidden DOM: the address of its route, as the browser shows it on hover and opens it in a new tab.
-const hrefOf = href => typeof href === 'string' && href.startsWith('/') ? addressOf(href) : href
-// Whether a link opens in a new tab (Ctrl or Cmd with a click or Enter, the middle button): a route of the page (its
-// href, raw, a path or after a #, from hrefOf) or an address of the web or of mail, href as the browser resolved it;
-// not javascript:, data: or any other scheme, which an href made of what a person typed could hold.
+// An address of the web or of mail; not javascript:, data: or any other scheme, which an href made of what a person
+// typed could hold.
 const WEB = /^(https?|mailto):/i
+// A link of the hidden DOM: the address of its route, as the browser shows it on hover and opens it in a new tab, or
+// an address of the web or of mail (as the browser resolves it) as it is; null for any other href, which a screen
+// reader must not follow.
+const hrefOf = href => {
+  if (typeof href !== 'string') return null
+  if (href.startsWith('/')) return addressOf(href)
+  try { return WEB.test(new URL(href, location.href).href) ? href : null } catch (e) { return null }
+}
+// Whether a link opens in a new tab (Ctrl or Cmd with a click or Enter, the middle button): a route of the page (its
+// href, raw, a path or after a #, from hrefOf) or an address of the web or of mail, href as the browser resolved it.
 const opens = (raw, href) => typeof raw === 'string' && (raw.startsWith('/') || raw.startsWith('#') || WEB.test(href))
 // The browser's own keys always reach it, as in Flutter web, which lets a key through unless the app handled it; the
 // page's answer comes after the key is gone, so a short list stands in: Alt+Left and Alt+Right (Back and Forward, which
