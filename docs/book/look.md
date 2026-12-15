@@ -1,14 +1,14 @@
 # The page look
 
 The page look is the way Celestial's messaging app is drawn: Figtree and IBM Plex Mono for the letters, one petrol green
-for every action, a bar of modules near black at the left, the list of conversations on the paper and the conversation
-on a card with rounded corners. It is a look of Ceres, next to the plain look and to `web.Dark` and `web.Light` (the
-desktop tool's look, see [Layout like a desktop tool](desk.md)): an app chooses it with two words, and nothing changes
-for an app that doesn't.
+for every action, a bar of modules at the left (near black in the dark theme, a deep petrol in the light one), the list
+of conversations on the paper and the conversation on a card with rounded corners. It is a look of Ceres, next to the
+plain look and to `web.Dark` and `web.Light` (the desktop tool's look, see [Layout like a desktop tool](desk.md)): an
+app chooses it with two words, and nothing changes for an app that doesn't.
 
-![A messaging page in the page look, dark: the bar of modules at the left with the Discussions button lit, the list of four conversations under a search field and the chips All and Unread, the first one chosen with a badge 2, and the conversation on a card at its right, a message that names the reader on a warm band, and the box to write with a Send button in petrol.](images/look-dark.png)
+![A messaging page in the page look, dark: the bar of modules at the left with the Discussions button lit, the list of four conversations under a search field and the chips All and Unread, All chosen and edged in petrol, the first conversation chosen with a badge 2, and the conversation on a card at its right, a message that names the reader on a warm band, and the box to write with a Send button in petrol.](images/look-dark.png)
 
-![The same page in the light theme: a grey paper, the bar of modules still near black, white card, the chosen row in a pale petrol, the same petrol for the badge and for Send.](images/look-light.png)
+![The same page in the light theme: a grey paper, the bar of modules in a deep petrol, a white card, the chosen row and the chosen chip in a pale petrol, the same petrol for the badge and for Send.](images/look-light.png)
 
 The page of these pictures is built in [A messaging page](#a-messaging-page) below, and made again by
 `tools/docshots.sh` (`tools/docshots/look/look.ce`).
@@ -43,7 +43,7 @@ light = web.PageLight)`.
 ```cesia
 page = headless.ClickOn("Light", page)
 page.Theme.Name --> "light"
-page.Theme.Back --> 0xf2f3f4
+page.Theme.Back --> 0xf2f4f5
 ```
 
 A person who chose "light" in the desktop look, before the app changed to the page look, has `"light"` kept on their
@@ -52,7 +52,7 @@ machine: the next start gives them `web.PageLight`, not `web.Light`.
 ```cesia
 kept = headless.Store()
 kept.Put("look theme", "light")
-headless.Open(app, store = kept).Theme.Chrome --> 0x15181c
+headless.Open(app, store = kept).Theme.Chrome --> 0x0e3a3a
 ```
 
 ## Tokens and roles
@@ -62,13 +62,15 @@ alpha]`, alpha from 0 to 255) or a size in pixels. `web.Tokens.Web = {Dark, Ligh
 `Dark` and `Light` the colors of each theme, `Shape` the radii, `Type` the fonts and their sizes. A **role** is a field
 of a theme, the name a color is given by in a widget (`color = "Muted"`, `fill = "Panel"`): a page written with roles
 looks right in both themes without a color of its own. A theme takes each of its roles from a token, and the roles are
-those of `web.Dark`, with these of its own: `Chrome`, `ChromeRaised`, `ChromeInk`, `Faint`, `Mention`, `MentionInk` and
-`Fonts`.
+those of `web.Dark`, with these of its own: `Chrome`, `ChromeRaised`, `ChromeInk`, `ChromeMark`, `ChromeMarkInk`,
+`Faint`, `Mention`, `MentionInk`, `SoftInk`, `SoftHover`, `Notice`, `Count` (all in the table below), `IconStroke` (the
+stroke of its icons) and `Fonts` (the families of its letters); a phone's width sets more (see [On a phone's
+width](#on-a-phones-width)).
 
 ```cesia
 web.Tokens.Web.Dark.Primary --> 0x14807b
 web.Tokens.Web.Shape.RCard --> 12
-web.PageLight.Chrome --> 0x15181c
+web.PageLight.Chrome --> 0x0e3a3a
 web.PageDark.Link --> 0x5dd0c6
 ```
 
@@ -78,32 +80,38 @@ its colors by those names), set to the page's values; the violet of a state and 
 
 | Role | Token | What it paints | Dark | Light |
 |---|---|---|---|---|
-| `Back` | `Desk` | the page's ground, and the list on it | `#101316` | `#f2f3f4` |
+| `Back` | `Desk` | the page's ground, and the list on it | `#101316` | `#f2f4f5` |
 | `Panel` | `Panel` | a card: the conversation | `#16191d` | `#ffffff` |
 | `Paper` | `Recessed` | a well: a band sunk under the ground | `#0e1114` | `#f7f8f8` |
 | `Raised` | `Dropdown` | a menu, a dialog, a tip | `#1e2226` | `#ffffff` |
-| `Hover` | `GhostHover` | a button or a row under the mouse | `#1c2024` | `#f4f5f6` |
-| `Pressed` | `GhostPress` | the same, held down | `#24292e` | `#e3e5e7` |
-| `Soft` | `SelectInactive` | what is chosen: a row, a chip, a toggle pressed | `#13302e` | `#e3f0ef` |
-| `Edge` | `Divider` | a quiet line between parts | `#24292e` | `#e3e5e7` |
-| `Line` | `InputLine` | the border of a control and of the box to write | `#30363c` | `#d5d8db` |
-| `Ink` | `Fg` | the text | `#e8ebed` | `#15181c` |
-| `Strong` | `FgStrong` | a title's text | `#e8ebed` | `#15181c` |
-| `Muted` | `FgMuted` | the text of second importance | `#9aa2a9` | `#5c6166` |
-| `Faint` | `Faint` | the quietest text: a time, « edited » | `#8b939a` | `#62676c` |
+| `Hover` | `GhostHover` | a button or a row under the mouse | `#1c2024` | `#e6ecee` |
+| `Pressed` | `GhostPress` | the same, held down | `#24292e` | `#d7e0e3` |
+| `Soft` | `SelectInactive` | what is chosen: a row, a chip, a toggle pressed | `#13302e` | `#dcefed` |
+| `SoftInk` | `SoftInk` | the text on `Soft`: the label of the chosen chip | `#5dd0c6` | `#0b5c5c` |
+| `SoftHover` | `SoftHover` | `Soft` under the mouse: the chosen chip, row or toggle | `#173a37` | `#d2e9e7` |
+| `Edge` | `Divider` | a quiet line between parts | `#24292e` | `#e7eaec` |
+| `Line` | `InputLine` | the border of a control and of the box to write | `#30363c` | `#cdd3d7` |
+| `Ink` | `Fg` | the text | `#e8ebed` | `#14181c` |
+| `Strong` | `FgStrong` | a title's text | `#e8ebed` | `#14181c` |
+| `Muted` | `FgMuted` | the text of second importance | `#9aa2a9` | `#545b61` |
+| `Faint` | `Faint` | the quietest text: a time, « edited » | `#8b939a` | `#646b71` |
 | `Accent` | `Primary` | the main button, a badge of a count | `#14807b` | `#0f6e6e` |
 | `Link` | (its own) | a link's underline, the current item, a word found | `#5dd0c6` | `#0f6e6e` |
 | `Danger` | `Err` | an error, a deletion | `#f2706a` | `#bb2626` |
 | `Ok` | `Ok` | a success | `#3fb26b` | `#267241` |
 | `Warn` | `Warn` | a warning | `#f2c35b` | `#8a5300` |
-| `Mention` | `Mention` | the band of a message that names the reader | `#2a2413` | `#fff3dc` |
+| `Count` | `Count` | the fill of a badge that asks to be seen, white on it: a tab's count on a phone | `#d93a3a` | `#c62828` |
+| `Notice` | `Notice` | a quiet band that stands out: a pinned message | `#132623` | `#ecf5f4` |
+| `Mention` | `Mention` | the band of a message that names the reader | `#2a2413` | `#fff4dc` |
 | `MentionInk` | `MentionInk` | the text on it | `#f2c35b` | `#8a5300` |
-| `Chrome` | `Chrome` | the bar of modules | `#0a0c0e` | `#15181c` |
-| `ChromeRaised` | `ChromeRaised` | the lit button on it, a button under the mouse | `#1c2024` | `#262b30` |
-| `ChromeInk` | `ChromeInk` | the icons on it | `#aab2b9` | `#b7bdc2` |
+| `Chrome` | `Chrome` | the bar of modules | `#0a0c0e` | `#0e3a3a` |
+| `ChromeRaised` | `ChromeRaised` | the lit button on it, a button under the mouse | `#1c2024` | `#1a5654` |
+| `ChromeInk` | `ChromeInk` | the icons on it | `#aab2b9` | `#b9d3d1` |
+| `ChromeMark` | `ChromeMark` | the mark of the module shown on it, the button of the space | `#3fc1b8` | `#3fc1b8` |
+| `ChromeMarkInk` | `ChromeMarkInk` | the text on that mark | `#0b1f1e` | `#0b1f1e` |
 | `Header` | `Header` | the header of a table or a grid | `#0e1114` | `#f7f8f8` |
 | `Disabled` | `FgDisabled` | what is disabled | `#8b939a` | `#62676c` |
-| `Grid` and `Rule` | `Grid` | the lines of a table, the rules of a graph | `#24292e` | `#e3e5e7` |
+| `Grid` and `Rule` | `Grid` | the lines of a table, the rules of a graph | `#24292e` | `#e7eaec` |
 | `Chosen` | `Select` | what is selected: a row of a grid, the text selected in a text area with the focus | `#14807b` | `#0f6e6e` |
 | `ChosenInk` | `SelectInk` | the text on it | `#ffffff` | `#ffffff` |
 | `Band` | `Panel` | the band of keys, a toolbar, a status bar | `#16191d` | `#ffffff` |
@@ -112,12 +120,14 @@ Two tokens have no role of their own and are read by name: `Input`, the fill of 
 and `Focus`, the color of the frame of a field that has the focus (`#14807b`, `#0f6e6e`), with `FocusHalo`, the halo
 around it (`[0x5dd0c6, 56]`, `[0x0f6e6e, 41]`).
 
-Each text, over each surface it is drawn on, reaches the contrast that WCAG 2.2 AA asks of text, 4.5 to 1, and the ring of
-the focus 3 to 1; `tests/contrast.test.ce` measures every pair. The design's colors are kept but for three, moved to
-the nearest shade of their hue that reaches it: the dark `Faint` from `#858d95` (4.19 on `Soft`) to `#8b939a`, the light
-`Ok` from `#2e8a4f` to `#267241`, the light `Danger` from `#c62828` to `#bb2626`. The quiet edge of a field, `Line`, is not
-text and doesn't reach 3 to 1; a field is told apart from the page by its fill. `InputLineHigh`, `#8b939a` dark and `#62676c` light, is the edge of a box
-to check or a radio and the rail of a slider, which are no text either but must be seen.
+Each text, over each surface it is drawn on, reaches the contrast that WCAG 2.2 AA asks of text, 4.5 to 1, and the ring
+of the focus 3 to 1; `tests/contrast.test.ce` measures every pair. Only while a press lasts are three texts under it:
+on the light `Pressed`, `#d7e0e3`, `Faint` is 4.03 to 1, `Ok` 4.39 and a phone's `Danger` 4.19. The design's colors are
+kept but for three, moved to the nearest shade of their hue that reaches it: the dark `Faint` from `#858d95` (4.19 on
+`Soft`) to `#8b939a`, the light `Ok` from `#2e8a4f` to `#267241`, the light `Danger` from `#c62828` to `#bb2626`. The
+quiet edge of a field, `Line`, is not text and doesn't reach 3 to 1; a field is told apart from the page by its fill.
+`InputLineHigh`, `#8b939a` dark and `#62676c` light, is the edge of a box to check or a radio and the rail of a slider,
+which are no text either but must be seen.
 
 ### Radii, sizes and fonts
 
@@ -131,7 +141,9 @@ to check or a radio and the rail of a slider, which are no text either but must 
 | `RKey` | 4 | a key cap |
 
 `Tokens.Web.Type` holds `Font` (`"Figtree"`), `Code` (`"IBM Plex Mono"`) and the sizes `Body` 14, `Small` 12.5, `Title`
-17, `Figure` 20, `Line` 21, in pixels, and `Weights` `[400, 600, 700]`.
+17, `Figure` 20, `Line` 21, in pixels, and `Weights` `[400, 600, 700]`. A page theme's `IconStroke` is the width of the
+lines its icons are drawn with, on Lucide's grid of 24 (the icons' own square): 1.5 on a desk and 1.75 on a phone's
+width, as the boards draw them, where a theme without it draws Lucide's own 2.
 
 A page theme is a pixel larger than the desktop tool's and its fields are four pixels higher, at each density:
 
@@ -154,12 +166,12 @@ headless.Open(comfortable, width = 1280, height = 760).Theme.Field --> 38
 ## What each widget does in it
 
 Only a page theme, one that has the role `Chrome`, draws as this section says. In any other theme every widget is drawn
-exactly as before.
+as before, but for a few fixes that every theme takes (the CHANGELOG lists them).
 
-- **Buttons.** Radius 8. `"primary"` is filled with `Accent` and its label is strong; a secondary one has no fill and
-  a frame in `Line`; a ghost or icon button has no frame. A key cap (the `key` of a button) is code text at 11 pixels in
-  a frame of radius 4, with no fill, and is not drawn on a phone's width, which has no keyboard: the key still presses
-  the button where there is one.
+- **Buttons.** Radius 8. `"primary"` is filled with `Accent` and its label is strong; a secondary one has no fill and a
+  frame in `Line`; a ghost or icon button has no frame. A key cap (the `key` of a button) is code text at 11 pixels in a
+  frame of radius 4, with no fill, and is not drawn on a phone's width, which has no keyboard: the key still presses the
+  button where there is one. For the same reason the band of keys at the foot of the window doesn't show there.
 - **Fields** (`web.Input`, `web.Select`, `web.DateInput`, `web.TextArea`, a button of style `"field"`). Filled with
   the token `Input`, framed in `Line` (in the token `InputLineHover` under the mouse); `web.Input`, `web.Select`,
   `web.DateInput` and `web.TextArea`, with the focus, are framed in the token `Focus` (the petrol) after a halo of 3 pixels
@@ -169,9 +181,14 @@ exactly as before.
   like one is a run with `Color: "Link"`, which keeps that color. Every link is a stop of Tab; in the focus the keyboard brought it, it is ringed at
   its box, at the radius of a control.
 - **Pills and chips.** A `web.Pill` of tone `"Accent"` is a solid badge, white and strong on `Accent`, as the count of
-  unread messages of a row; one of tone `"Warn"` is drawn in `Mention` and `MentionInk`. `web.Chips` are separate pills,
-  26 pixels high (32 on a phone), framed in `Line` with a muted label; the chosen one is filled with `Soft` and its label
-  is strong, in `Link`.
+  unread messages of a row; one of tone `"Warn"` is drawn in `Mention` and `MentionInk`. `web.Chips` are separate pills
+  on one line that never wraps, 28 pixels high (36 on a phone), each framed in `Line`, its label 13 pixels in `Ink`
+  (medium, at the text's size, on a phone); the chosen one is filled with `Soft` and framed in `Accent` (in `Link` on a
+  phone), its label bold in `SoftInk`. A chip under the mouse is filled with `Hover`, the chosen one with `SoftHover`. A
+  line that its width cuts fades over its last 32 pixels (40 on a phone) and slides sideways under the wheel and under a
+  finger dragged across it, as far as its ends; at an end, the wheel scrolls the page. In a browser a finger slides it
+  where the browser doesn't scroll the page itself (a `web.Fill`); on a page the browser scrolls, the browser takes the
+  finger.
 - **Rows that go to a route.** `web.Row(…, to = "/c/purchasing")` and `web.Stack(…, to = …)` go to a route on a click
   anywhere in them that no child takes. Under the mouse the row is filled with `Hover` at its radius, held down with
   `Pressed`; a row with a fill (the chosen one, on `Soft`) keeps it, shaded with its ink over it (its `Ink` at alpha 20 under the mouse, 40 held down). Its title is a `web.Link` to the same
@@ -183,21 +200,79 @@ exactly as before.
   shows only its icon, in an icon button's square, with no chevron; `label` is what a screen reader says.
 - **The search box and the palette.** The list of a `web.SearchBox` is a card of the same kind. The hits that have the
   same `Label` follow each other under one heading (12 pixels, strong, `Muted`) instead of repeating it at their right;
-  the active hit is in `Soft`, and the words found are strong, in `Link`. `web.SearchBox(…, inline = true)` lays the hits
-  in the page under the field, as a palette does in its dialog, and `web.Dialog(…, top = true)` stands near the top
-  of the window, its top at 12 % of its height (48 pixels at least) and keeping it as the hits come, so that the field
-  doesn't move.
+  the active hit is in `Soft`, and the words found are strong, in `Link`. `web.SearchBox(…, inline = true)` lays the
+  hits in the page under the field, as a palette does in its dialog, and `web.Dialog(…, top = true)` stands near the top
+  of the window, its top at 96 pixels in a page theme (the board's; 12 % of the window's height, 48 pixels at least, in
+  another theme), and keeps it as the hits come, so that the field doesn't move.
 - **Toggles and tiles.** A `web.Button` or `web.IconButton` with `pressed` (mute, pin) is a toggle: while pressed it is
   drawn on `Soft`, its label and icon in `Link`, in every theme. `web.Tile(icon, label, onClick)` is a button of 56
-  pixels high with a 20 pixel icon over an 11 pixel label; in a page theme it is framed in `Line` with a radius of 10.
+  pixels high with a 20 pixel icon over an 11 pixel label; in a page theme it is framed in `Line` with a radius of 10,
+  and on a desk it is 52 pixels high, its icon 16 and its label 11.5, as the boards' tiles.
 - **The box to write.** A `web.TextArea` whose nearest box above that has a `border` (a stack or a row) draws no fill and no frame of its own; that
   box is framed in the token `Focus` with a halo of 3 pixels, around it and never over its inside, while the area has the focus.
 - **The bar of modules.** On a box filled with `"Chrome"`, a ghost or icon button is drawn in `ChromeInk`, raised in
   `ChromeRaised` and white under the mouse. The module one is in is an icon button inside a stack filled with
   `"ChromeRaised"`, radius 10.
-- **The ways of a phone.** `web.TabBar(items)` is the bar of ways at the foot of a phone's window, 56 pixels high, each
-  `web.Item` a link with its icon over its label and its count in a small badge of `Accent`; the one of the route shown is
-  drawn in `Link`.
+- **The ways of a phone.** `web.TabBar(items)` is the bar of ways at the foot of a phone's window, each `web.Item` a
+  link with its icon over its label. On a phone's width it is 69 pixels high (a hairline of `Edge` over items 68 high),
+  on the page's ground; the item of the route shown has its icon in a pill of `Soft`, in `Link`, and its label bold in
+  `SoftInk`, the others in `Muted`; a count is a badge of `Count`, white, at the pill's top right. Wider, and in every
+  other theme, the bar is 56 pixels high on `Panel`, the current item in `Link` and a count in a small badge of
+  `Accent`.
+
+## On a phone's width
+
+A window narrower than 760 pixels is a phone's. There a page theme takes the phone's look of its boards, and takes it
+again each time the window crosses 760, either way:
+
+- its fields and rows are 44 pixels high (see the densities above), its icons are drawn at a stroke of 1.75
+  (`IconStroke`), no key cap and no band of keys show (its field `Keys` is false: a phone has no keyboard; the band
+  still asks, while a view left with changes not saved waits), and its field `Phone` is true, which the widgets read to
+  take a phone's shapes (chips 36 high, the bar of ways 69, icon buttons 44 by 44); a live part of a page reads it as
+  `web.LookOf(page).Phone`;
+- its roles take the phone's colors: each role of the table below comes from a token of its own, a **Phone token** (a
+  token read only under 760 pixels), which the theme carries as a field of the same name.
+
+| Role | Phone token | Dark | Light |
+|---|---|---|---|
+| `Back` | `PhoneBack` | `#101316` | `#ffffff` |
+| `Well` (the fill of a field) | `PhoneField` | `#1c2126` | `#f2f5f6` |
+| `Edge` | `PhoneLine` | `#24292e` | `#e7eaec` |
+| `Line` | `PhoneBorder` | `#30363c` | `#cdd3d7` |
+| `Ink` and `Strong` | `PhoneInk` | `#e8ebed` | `#14181c` |
+| `Muted` | `PhoneMuted` | `#9aa2a9` | `#545b61` |
+| `Faint` | `PhoneFaint` | `#858d95` | `#646b71` |
+| `Accent` | `PhoneBrand` | `#14807b` | `#0f6e6e` |
+| `OnAccent` (the text on it) | `PhoneOnBrand` | `#ffffff` | `#ffffff` |
+| `Link` | `PhoneLink` | `#5dd0c6` | `#0f6e6e` |
+| `Soft` | `PhoneTint` | `#13302e` | `#dcefed` |
+| `SoftInk` | `PhoneTintInk` | `#5dd0c6` | `#0b5c5c` |
+| `SoftHover` | `PhoneTintHover` | `#173a37` | `#d2e9e7` |
+| `Notice` | `PhoneBand` | `#132623` | `#ecf5f4` |
+| `Mention` | `PhoneMention` | `#2a2413` | `#fff4dc` |
+| `MentionBar` (its bar at the left) | `PhoneMentionBar` | `#c9971f` | `#d99a00` |
+| `MentionInk` | `PhoneMentionInk` | `#f2c35b` | `#8a5300` |
+| `Guest` and `GuestInk` (the tag of a guest) | `PhoneGuest`, `PhoneGuestInk` | `#33291a`, `#f2c35b` | `#fff1d6`, `#8a5300` |
+| `Danger` | `PhoneDanger` | `#f2706a` | `#c62828` |
+| `Hover` and `Pressed` | `PhoneHover` | `#1c2024` | `#e6ecee` |
+
+`PhoneBack`, the page's ground on a phone, is white in the light look, where the desk's `Back` is a grey paper, and the
+same as `Back` in the dark one. The tokens a widget reads by their names follow too: `Fg` and `FgStrong` from
+`PhoneInk`, `Primary` from `PhoneBrand`, `GhostPress` from `PhonePress` (a button held down: `#24292e` dark, `#d7e0e3`
+light), `PrimaryHover` and `PrimaryPress` from `PhoneBrandHover` and `PhoneBrandPress` (the accent under the mouse and
+held down), and the others as their roles. A role that has no Phone token (`Count`, `Chrome`, `Panel`…), or whose Phone
+token a theme lacks, keeps its desk value.
+
+So an app that changes a role of `web.PageLight` or `web.PageDark` changes its Phone token too, or a phone shows the
+token's value: `Back` set alone gives white under 760 pixels.
+
+```cesia
+own = web.PageLight
+own.Back = 0xe9eef0
+headless.Open(web.App(routes, theme = own, look = "page"), width = 390, height = 760).Theme.Back --> 0xffffff
+own.PhoneBack = 0xe9eef0
+headless.Open(web.App(routes, theme = own, look = "page"), width = 390, height = 760).Theme.Back --> 0xe9eef0
+```
 
 ## A messaging page
 
@@ -314,16 +389,17 @@ night = headless.Scheme(true, desk)
 list.All([r.Ratio >= 4.5 for r in headless.Contrasts(night)]) --> true
 ```
 
-On a phone's width the bar and the card are out, the list fills the window inside those margins, and the field and the button are 44
-pixels high.
+On a phone's width the bar and the card are out, the list fills the window inside those margins, the field and the
+button are 44 pixels high, and the band of keys is gone.
 
 ```cesia
 phone = headless.Open(messaging, width = 390, height = 760)
 text.Contains("textbox \"Search\" = \"\" at 24,76 342x44", headless.Tree(phone)) --> true
 text.Contains("button \"Discussions\"", headless.Tree(phone)) --> false
+text.Contains("first field", headless.Draw(phone)) --> false
 ```
 
-![The list on a phone, in the light theme: the title Discussions with the button for a new one, the search field, the chips, four rows of 60 pixels, the second chosen in pale petrol, and the band of keys at the foot.](images/look-phone-light.png)
+![The list on a phone, in the light theme, on a white ground: the title Discussions with the button for a new one, the search field, the chips All and Unread 1 on one line, All chosen and edged in petrol, four rows of 60 pixels, the second chosen in pale petrol, and no band of keys at the foot, as a phone has no keyboard.](images/look-phone-light.png)
 
 The menu of the card's button of three dots opens under it, a card of radius 12 over a shadow: Mute with the crossed
 bell, Pin with its check mark, a line, Notifications….
@@ -352,12 +428,15 @@ phone = headless.Open(shell, width = 390, height = 760)
 text.Contains("button \"Go to…\" at 12,12 132x32", headless.Tree(desk)) --> true
 text.Contains("button \"Go to…\" at 12,12 84x44", headless.Tree(phone)) --> true
 desk = headless.Press("k", desk, ctrl = true)
-text.Contains("dialog \"Go to…\" at 400,91 480x120", headless.Tree(desk)) --> true
+text.Contains("dialog \"Go to…\" at 400,96 480x141", headless.Tree(desk)) --> true
 text.Contains("link \"Starred\" = \"2\" href /starred", headless.Tree(phone)) --> true
+text.Contains("navigation \"Main\" at 0,704 1280x56", headless.Tree(desk)) --> true
+text.Contains("navigation \"Main\" at 0,691 390x69", headless.Tree(phone)) --> true
 ```
 
 The button is 132 pixels wide on the desk with its key cap and 84 on the phone without; the palette's dialog stands at
-91 pixels from the top, 12 % of 760, and the bar of ways is a navigation with its two links.
+96 pixels from the top, the board's, and the bar of ways is a navigation with its two links, 56 pixels high on the desk
+and 69 on the phone.
 
 ## The fonts
 
@@ -377,13 +456,14 @@ Google Fonts serves Figtree), its italic, and IBM Plex Mono's one face, split in
 
 | Face | Source | Cut |
 |---|---|---|
-| Figtree 400, 500, 600, 700 and 800, one variable font | Figtree v2.0.3 | cut to latin and latin-ext (a **subset**: only the letters of these scripts), 22,200 bytes of WOFF2, where its five faces of one weight each weighed 62,852 |
+| Figtree 400, 500, 600, 700 and 800, one variable font | Figtree v2.0.3 | cut to latin and latin-ext (a **subset**: only the letters of these scripts), 22,316 bytes of WOFF2, where its five faces of one weight each weighed 62,852 |
 | Figtree italic 400 | Figtree v2.0.3 | the same cut, 13,020 bytes of WOFF2 |
 | IBM Plex Mono 400, twice | IBM Plex Mono 2.5.0 | IBM's own split files, Latin1 and Latin2, as IBM made them, 30,804 bytes of WOFF2; they cover latin and latin-ext |
 
-The budget is **`web/fonts.js` at 112,000 bytes at most**: it is 90,232, which is 66,024 bytes of WOFF2 written in
-88,032 characters of base64 (four strings, each padded on its own: 29,600 + 17,360 + 23,392 + 17,680), and a test (`tests/look.test.ce`) fails when the file passes the budget. On a slow mobile connection
-(50 KB/s, 400 ms for a round trip) the fonts arrive in about 2.2 seconds after the page's script; nothing waits for them.
+The budget is **`web/fonts.js` at 112,000 bytes at most**: it is 90,388, which is 66,140 bytes of WOFF2 written in
+88,188 characters of base64 (four strings, each padded on its own: 29,756 + 17,360 + 23,392 + 17,680), and a test
+(`tests/look.test.ce`) fails when the file passes the budget. On a slow mobile connection (50 KB/s, 400 ms for a round
+trip) the fonts arrive in about 2.2 seconds after the page's script; nothing waits for them.
 
 A page of the page look draws its **first frame in the system's fonts**, never later because of the fonts, and the page is
 laid out once more when they have loaded: that **relayout** is the event `{Kind: "fonts"}` of `web.Handle`. The text
