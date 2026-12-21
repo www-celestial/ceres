@@ -20,14 +20,33 @@ defn newUi(width, height, measure, theme)
     Prefs: {Contrast: missing, Colors: missing, Text: missing, Motion: missing}, Less: false, Motion: "system"}
 end
 
+defn spilling(id, ui)
+  (** Marks the box id and the boxes over it as holding a widget that may be outside them (Spills), a layer of a
+      web.Over or a negative margin's, so that the mouse looks into them outside their boxes too (hitIn); up to a box
+      that cuts its children (cuts), which the mouse never reaches outside. *)
+  u = ui
+  at = id
+  while at != 0 and at in u.Boxes and not dict.GetOr("Spills", false, u.Boxes[at]) and not cuts(u.Boxes[at].Node)
+    u.Boxes[at].Spills = true
+    at = u.Boxes[at].Parent
+  end
+  u
+end
+
+cutKinds = ["scroll", "split", "tabs", "fill", "dock", "control"]   (* The kinds of boxes that cut their children to their boxes: panes, scrollers, the controls that hold others (a dialog). *)
+cuts(n) = n.Kind in cutKinds or value.IsBool(dict.Get("Clip", n)) and n.Clip   (* Does a box of the node n cut its children to it (web.Stack's clip too)? *)
+
 defn mount(node, parent, ui)
   (** Mounts a widget under the box parent: {Id, Ui}. A live part runs once here, its reads followed. *)
   n = kid(node)
   id = fresh()
   u = ui
   u.Boxes[id] = {Id: id, Parent: parent, Node: n, Kids: [], W: 0, H: 0, X: 0, Y: 0, Cw: -1, Fit: false, Dirty: true, Items: [], Cache: missing, Laid: 0, Sem: missing, Enc: missing,
-    Gh: missing, Over: 0, Wrap: false}
+    Gh: missing, Over: 0, Wrap: false, Spills: false}
   k = n.Kind
+  if k in spills
+    u = spilling(parent, u)
+  end
   kf = dict.Get("Kit", n)
   if value.IsSome(kf) and (value.IsMissing(u.Kit) or not (dict.GetOr("Pack", "desk", n) in dict.GetOr("Packs", deskPack, u.Kit)))
     (* the first widget of a kit, a desktop tool's or the controls': the page takes its functions, which a page without

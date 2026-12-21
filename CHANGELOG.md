@@ -111,7 +111,8 @@
   margins too: a page's icon over its banner at `top = -42`. `web.Over(base, layers)` lays out base as alone and
   places each `web.At(item, left, top, right, bottom, width, height, anchor)` against its box, as CSS's absolute
   position: an edge from each side, both of a pair stretching it, `anchor = [0.5, 0.5]` centering it on its point;
-  the layers are drawn over the base in their order, the mouse reaches the top one first, and for a screen reader the
+  the layers are drawn over the base in their order, the mouse reaches the top one first, out of the boxes that hold
+  it too (a badge over a card's corner, unless a box that cuts its children cuts it), and for a screen reader the
   base comes first. A stack's or a row's `opacity` (0 to 1) multiplies the alphas of all it draws, its children's
   too, as `web.Motion` fades. The headless draw list gives a text's alpha (` a140`). A box that clips holds its
   children in one group, round when it is (op 18), whatever their number. The Main board's icon over its banner and
