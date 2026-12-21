@@ -1,9 +1,4 @@
-    lifted () {
-      if (asked && start && !panning) { held = asked; asked = null; mouse('move', held); return }
-      const p = asked || late
-      asked = late = null
-      if (p) { send({ Kind: 'key', Key: 'escape', Ctrl: false, Alt: false, Shift: false }); mouse('up', p) }
-    }// ceres.js: the browser's glue of Ceres, hand-written, no dependency. The page's code, Ceres's and the app's, runs in
+// ceres.js: the browser's glue of Ceres, hand-written, no dependency. The page's code, Ceres's and the app's, runs in
 // WebAssembly, compiled from Cesia by cesia build --target wasm; this paints its draw list with WebGL2 in one pass,
 // measures texts with the browser's own fonts, sends it the events, and keeps the hidden DOM of its semantics tree for
 // screen readers, typing (IME, autofill) and Cmd-F. It never decides anything about the page.
