@@ -936,6 +936,14 @@ end
 
 held(mods, left, right) = math.Mod(math.Div(mods, left), 2) == 1 or math.Mod(math.Div(mods, right), 2) == 1
 
+(* Is Ctrl held in the keys mods of SDL: Ctrl (0x40, 0x80) or Cmd (GUI, 0x400, 0x800), one key as a browser's ctrlKey or
+   metaKey is, so that Cmd and C copies on a Mac as Ctrl and C does elsewhere, and Cmd and a click follows a link. *)
+ctrlOf(mods) = held(mods, 0x40, 0x80) or held(mods, 0x400, 0x800)
+
+(* The press one with the keys held in mods: Ctrl (or Cmd) and Shift, as a grid's rows chosen one by one or in a run,
+   a link of a text area followed. *)
+withKeys(one, mods) = dict.Put("Shift", held(mods, 1, 2), dict.Put("Ctrl", ctrlOf(mods), one))
+
 whole(x) = math.Div(math.Floor(x), 1)
 
 defn decoded(e)
@@ -951,7 +959,7 @@ defn decoded(e)
   else if code == 0x300
     name = keyName(c.Get("u32", 28, e))
     mods = c.Get("u16", 32, e)
-    if value.IsMissing(name) missing else {Kind: "key", Key: name, Ctrl: held(mods, 0x40, 0x80), Alt: held(mods, 0x100, 0x200), Shift: held(mods, 1, 2)} end
+    if value.IsMissing(name) missing else {Kind: "key", Key: name, Ctrl: ctrlOf(mods), Alt: held(mods, 0x100, 0x200), Shift: held(mods, 1, 2)} end
   else if code == 0x303
     {Kind: "text", Text: c.Text(c.Get("ptr", 24, e))}
   else if code == 0x400
@@ -975,10 +983,8 @@ defn Events(w)
     if value.IsSome(one) and one.Kind == "theme"
       out = list.Append({Kind: "scheme", Dark: dark(w) != false}, out)
     else if value.IsSome(one) and one.Kind == "mouse" and one.Action == "down"
-      (* a press with Ctrl or Shift held, as a grid's rows chosen one by one or in a run, a link of a text area
-         followed: the keys held now, as a key's are *)
-      mods = w.Sdl.Mods()
-      out = list.Append(dict.Put("Shift", held(mods, 1, 2), dict.Put("Ctrl", held(mods, 0x40, 0x80), one)), out)
+      (* a press with the keys held now, as a key's are *)
+      out = list.Append(withKeys(one, w.Sdl.Mods()), out)
     else if value.IsSome(one)
       out = list.Append(one, out)
     end

@@ -440,8 +440,8 @@
   sizes of their own (a line as tall as its tallest run, the next under it), chips; its caret is as tall as the letters
   before it, and its caret, its selection and a click go where those letters are drawn. Ctrl (Cmd) and a click on a
   link of its runs follows it; a click alone puts the caret.
-- A press of the mouse says whether Ctrl (Cmd in a browser) and Shift are held, in a browser and in a desktop window
-  as a test could already say it: Shift and a press stretches the selection of a text area or a `web.Selectable`, and
+- A press of the mouse says whether Ctrl (or Cmd) and Shift are held, in a browser and in a desktop window as a test
+  could already say it, and a desktop window's Cmd is Ctrl for its keys too, as a browser's is (Cmd and C copies): Shift and a press stretches the selection of a text area or a `web.Selectable`, and
   a grid's rows are chosen one by one (Ctrl) or in a run (Shift) with the mouse there too.
 
 ### Tools
