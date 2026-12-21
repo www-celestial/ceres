@@ -559,8 +559,9 @@
   Enter drop it, Escape puts it back. A screen reader hears each step ("Row 1 lifted, position 1 of 5 in Tasks",
   "position 3 of 5 in Tasks", "Row 1 dropped…", "Row 1 back in its place"), in the app's words, and the widget is a
   button that says it can be dragged. (`tests/know-dnd.test.ce`; `tests/web/know.ce`, route `/dnd`.)
-- In a browser a finger held still 300 ms presses where it is (a long press), and from then on it is the mouse with
-  its button held, which drags; a tap and a quick drag that scrolls are as before.
+- In a browser a finger held still 300 ms on a `web.Draggable` lifts it, and from then on it is the mouse with its
+  button held, which drags; held still anywhere else it presses nothing and still pans, taps and flings, as before
+  (the page tells the glue it lifted something, `Held`).
 - `web.Tree(items, indent = missing, move = missing)` and `web.Item(..., mark = missing, actions = [])`: a row takes
   a mark before its label (a `web.IconTile`) and actions at its right (`web.IconButton`s), shown while the mouse is
   over it or it is chosen with the focus in the tree, always on a phone, inside its treeitem for a screen reader and

@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path')
 const src = fs.readFileSync(path.join(__dirname, '../../web/ceres.js'), 'utf8')
 const cut = (re, name) => { const m = src.match(re); if (!m) { console.log('FAILED: ' + name + ' not found'); process.exit(1) } return m[0] }
 const listed = new Function(cut(/^const listed = e => [^\n]*(\n  [^\n]*)*/m, 'listed') + '; return listed')()
-const touchOf = new Function('performance', 'requestAnimationFrame', 'cancelAnimationFrame', cut(/^function touch\(canvas, at, send, scrolls\) \{[\s\S]*?^\}$/m, 'touch') + '; return touch')
+const touchOf = new Function('performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout', cut(/^function touch\(canvas, at, send, scrolls\) \{[\s\S]*?^\}$/m, 'touch') + '; return touch')
 const opens = new Function(cut(/^const WEB = .*$/m, 'WEB') + '\n' + cut(/^const opens = .*$/m, 'opens') + '; return opens')()
 const hrefOf = (base, at) => new Function('base', 'location', [cut(/^const addressOf = .*$/m, 'addressOf'), cut(/^const WEB = .*$/m, 'WEB'),
   cut(/^const hrefOf = href => \{[\s\S]*?^\}$/m, 'hrefOf')].join('\n') + '; return hrefOf')(base, { href: at })
@@ -32,7 +32,7 @@ function dragged(moves) {
   let now = 0, frames = []
   const sent = [], handlers = {}
   const canvas = { addEventListener: (name, f) => { handlers[name] = f } }
-  const touch = touchOf({ now: () => now }, f => { frames.push(f); return frames.length }, () => { frames = [] })
+  const touch = touchOf({ now: () => now }, f => { frames.push(f); return frames.length }, () => { frames = [] }, () => 0, () => { })
   touch(canvas, ev => [ev.x, ev.y], e => sent.push(e), { at: () => null, sync: () => { } })
   const ev = (x, y) => ({ pointerType: 'touch', x, y, target: null })
   handlers.pointerdown(ev(...moves[0]))
@@ -55,6 +55,27 @@ check('finger across flings its down as before', across.flung.filter(e => !e.Acr
 // a finger that barely moves is a tap: a press and its release where it went down
 const tap = dragged([[100, 30], [103, 32]])
 check('tap', tap.moved.map(e => e.Action), ['down', 'up'])
+
+// a finger held still 300 ms asks the page (a press with Hold); only when the page says it lifted something (lifted) is
+// the finger the mouse; else it still pans, and a lift said after the pan is put back (Escape, the button let go)
+function held(lift, moves) {
+  let timer = null
+  const sent = [], handlers = {}
+  const canvas = { addEventListener: (name, f) => { handlers[name] = f } }
+  const touch = touchOf({ now: () => 0 }, () => 0, () => { }, f => { timer = f; return 1 }, () => { timer = null })
+  const t = touch(canvas, ev => [ev.x, ev.y], e => sent.push(e), { at: () => null, sync: () => { } })
+  const ev = (x, y) => ({ pointerType: 'touch', x, y, target: null })
+  handlers.pointerdown(ev(100, 30))
+  timer()
+  if (lift === 'before') t.lifted()
+  for (const [x, y] of moves) handlers.pointermove(ev(x, y))
+  if (lift === 'after') t.lifted()
+  handlers.pointerup(ev(...moves[moves.length - 1]))
+  return sent.map(e => e.Kind === 'key' ? e.Key : e.Action + (e.Hold ? ' hold' : ''))
+}
+check('hold, nothing lifted: the finger pans', held('never', [[100, 10], [100, -10]]), ['down hold', 'wheel', 'wheel'])
+check('hold, a widget lifted: the finger drags', held('before', [[100, 10], [100, -10]]), ['down hold', 'move', 'move', 'move', 'up'])
+check('hold, lifted once the finger panned: put back', held('after', [[100, 10], [100, -10]]), ['down hold', 'wheel', 'wheel', 'escape', 'up'])
 
 // opens: a new tab opens a route of the page, a web address or a mail; never a script or data
 const href = raw => { try { return new URL(raw, 'https://example.org/app/page.html').href } catch (e) { return raw } }

@@ -1,4 +1,9 @@
-// ceres.js: the browser's glue of Ceres, hand-written, no dependency. The page's code, Ceres's and the app's, runs in
+    lifted () {
+      if (asked && start && !panning) { held = asked; asked = null; mouse('move', held); return }
+      const p = asked || late
+      asked = late = null
+      if (p) { send({ Kind: 'key', Key: 'escape', Ctrl: false, Alt: false, Shift: false }); mouse('up', p) }
+    }// ceres.js: the browser's glue of Ceres, hand-written, no dependency. The page's code, Ceres's and the app's, runs in
 // WebAssembly, compiled from Cesia by cesia build --target wasm; this paints its draw list with WebGL2 in one pass,
 // measures texts with the browser's own fonts, sends it the events, and keeps the hidden DOM of its semantics tree for
 // screen readers, typing (IME, autofill) and Cmd-F. It never decides anything about the page.
@@ -1228,10 +1233,13 @@ function keyName(ev, typing) {
 // under it, as the wheel does (Touch), and goes on after the finger leaves, slower each frame (the fling of a phone's
 // list). A drag more across than down also sends its part across, with Across, which only a line of chips that the
 // window cuts takes (a page ignores it elsewhere); its part down is sent first, as before Across. A finger held still
-// 300 ms presses there (Hold: a widget that can be dragged lifts at once, web.Draggable), and from then on it is the
-// mouse with its button held, which drags and lets go where it leaves; the browser pans nothing under it any more.
+// 300 ms asks the page (a press with Hold) whether it lifts a widget that can be dragged there (web.Draggable); only when
+// the page says it did (Held, the lifted() of what this gives) is the finger from then on the mouse with its button
+// held, which drags and lets go where it leaves, the browser panning nothing under it; elsewhere the page ignores the
+// press and the finger still pans, taps or flings. A lift said once the finger panned or left is put back.
 function touch(canvas, at, send, scrolls) {
   let start = null, last = null, panning = false, across = false, vx = 0, vy = 0, fling = 0, native = false, hold = 0, held = null
+  let asked = null, late = null
   const wheel = (x, y, d, side) => send(side ? { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true, Across: true }
     : { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true })
   const mouse = (action, p, more) => send(Object.assign({ Kind: 'mouse', Action: action, X: p[0], Y: p[1], Button: 1, Amount: 0 }, more))
@@ -1239,12 +1247,14 @@ function touch(canvas, at, send, scrolls) {
     if (ev.pointerType !== 'touch') return
     cancelAnimationFrame(fling); clearTimeout(hold); start = last = [...at(ev), performance.now()]; panning = false; across = false; vx = vy = 0; held = null
     native = !!scrolls.at(ev.target) // a scroller pans by itself, and a pan there ends the tap (pointercancel)
-    hold = setTimeout(() => { if (start && !panning) { held = start; scrolls.sync(); mouse('down', start, { Touch: true, Hold: true }) } }, 300)
+    asked = late = null
+    hold = setTimeout(() => { if (start && !panning) { asked = last; scrolls.sync(); mouse('down', start, { Touch: true, Hold: true }) } }, 300)
   })
   canvas.addEventListener('pointermove', ev => {
     if (ev.pointerType !== 'touch' || !start) return
     const p = at(ev), now = performance.now()
     if (held) { held = p; mouse('move', p); return }
+    if (asked) asked = p
     if (!panning && Math.abs(p[1] - start[1]) + Math.abs(p[0] - start[0]) > 8) { panning = true; clearTimeout(hold); across = Math.abs(p[0] - start[0]) > Math.abs(p[1] - start[1]) }
     if (panning && !native) {
       const dx = across ? p[0] - last[0] : 0, dy = p[1] - last[1], dt = Math.max(1, now - last[2])
@@ -1261,6 +1271,7 @@ function touch(canvas, at, send, scrolls) {
     const [x, y] = start
     start = null
     if (held) { mouse('up', held); held = null; return }
+    if (asked) { late = asked; asked = null }
     if (!panning) { scrolls.sync(); send({ Kind: 'mouse', Action: 'down', X: x, Y: y, Button: 1, Amount: 0 }); send({ Kind: 'mouse', Action: 'up', X: x, Y: y, Button: 1, Amount: 0 }); return }
     if (native) return
     let t = performance.now()
@@ -1277,8 +1288,19 @@ function touch(canvas, at, send, scrolls) {
   // the browser took the finger away: what it held is put back (Escape), the button let go
   canvas.addEventListener('pointercancel', () => {
     clearTimeout(hold); start = null
+    if (asked) { late = asked; asked = null }
     if (held) { send({ Kind: 'key', Key: 'escape', Ctrl: false, Alt: false, Shift: false }); mouse('up', held); held = null }
   })
+  // the page lifted something under the finger held still: the finger is the mouse now, unless it panned or left since,
+  // when the lift is put back
+  return {
+    lifted () {
+      if (asked && start && !panning) { held = asked; asked = null; mouse('move', held); return }
+      const p = asked || late
+      asked = late = null
+      if (p) { send({ Kind: 'key', Key: 'escape', Ctrl: false, Alt: false, Shift: false }); mouse('up', p) }
+    }
+  }
 }
 
 // The scrollers of a page: a region that the browser scrolls by itself, on its compositor, as it scrolls a page of
@@ -1786,7 +1808,7 @@ export function Start(events, form, net) {
     scrolls.sync()
     const [x, y] = at(ev); send({ Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: -ev.deltaY * unit(ev) / 48 })
   }
-  touch(box, at, send, scrolls)
+  glue.touch = touch(box, at, send, scrolls)
   if (net) {
     // The network as the browser sees it, for the live screen: offline at once, online and a tab shown again try now.
     addEventListener('online', () => net.send('online'))
@@ -1914,6 +1936,7 @@ export const Patch = json => {
 // for a test that checks the hidden DOM against it (tests/web/check.js).
 export const Check = json => dispatchEvent(new CustomEvent('ceres-check', { detail: text(json) }))
 export const Wake = () => glue.wake()
+export const Held = () => { if (glue && glue.touch) glue.touch.lifted() }
 export const Begin = () => { glue.asked = glue.called = performance.now() }
 let cursor = 'default'
 export const Cursor = name => { const c = text(name); if (c !== cursor) { cursor = c; glue.box.style.cursor = c } }
