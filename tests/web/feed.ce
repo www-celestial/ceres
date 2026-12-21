@@ -1,6 +1,6 @@
 (* The page whose feed tests/web/feed.html reads in a browser: the history of a page as a web.Feed, 30 edits that ask
-   for 30 more near their end, each titled by who and when. tools/webshot.sh builds it (cesia build --target wasm
-   tests/web/feed.ce). *)
+   a server for 30 more near their end, each titled by who and when; the button Load is the server's answer, which
+   gives them, and none comes after 60. tools/webshot.sh builds it (cesia build --target wasm tests/web/feed.ce). *)
 use src/browser
 use src/web
 use std/list
@@ -8,16 +8,22 @@ use std/list
 edits = web.Signal([{N: k, Text: "Edit $k of the page"} for k in 1..30])
 
 defn more()
-  (* the next 30 rows, as a server would give them *)
-  n = list.Last(web.Get(edits)).N
-  if n < 60
-    web.Set(edits, list.Concat(web.Get(edits), [{N: k, Text: "Edit $k of the page"} for k in n + 1..n + 30]))
+  (* the next 30 rows asked of a server, whose answer comes later (true); at 60, nothing more *)
+  if list.Last(web.Get(edits)).N >= 60
+    return missing
   end
+  true
+end
+
+defn load()
+  (* the server's answer: the 30 rows asked *)
+  n = list.Last(web.Get(edits)).N
+  web.Set(edits, list.Concat(web.Get(edits), [{N: k, Text: "Edit $k of the page"} for k in n + 1..n + 30]))
 end
 
 defn history(p)
   web.Stack([web.Title("History"), web.Feed(edits, r -> r.N, r -> web.Text(r.Text), "History", title = r -> "Ana, day $(r.N)", place = r -> r.N,
-    count = () -> 60, more = more, height = 300), web.Button("After", () -> missing)], gap = 8, pad = 8)
+    count = () -> 60, more = more, height = 300), web.Row([web.Button("After", () -> missing), web.Button("Load", load)], gap = 8)], gap = 8, pad = 8)
 end
 
 browser.Run(web.App([web.Route("/", history)], title = "Feed — Ceres"))

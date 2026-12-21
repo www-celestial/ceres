@@ -689,12 +689,12 @@ export function painter(canvas) {
 // (update.patch(json), web.Patch's), and writes only the elements, the attributes and the places that changed: a frame
 // that moves rows moves their elements, and the rest of the DOM stays as it is. A node of the patch is [Id, Role, Name,
 // Value, X, Y, W, H, Focused, Extra], Extra its other fields ({Href}, {Invalid, Secret}, {Expanded}, {Count}, {Index},
-// {Level}, {Selected}, {Pressed}, {Current}, {Disabled}) or null, X and Y those of the tree less those of the nearest
-// node above it that has a width (an element sits in the element of that node), as they are when W is 0; a list of kids
-// is [Id, [Ids of its kids, in order]], and a kid that leaves it leaves the tree, with its own kids.
+// {Level}, {Selected}, {Pressed}, {Current}, {Disabled}, {Busy}) or null, X and Y those of the tree less those of the
+// nearest node above it that has a width (an element sits in the element of that node), as they are when W is 0; a list
+// of kids is [Id, [Ids of its kids, in order]], and a kid that leaves it leaves the tree, with its own kids.
 export const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li', article: 'article', region: 'section', navigation: 'nav' }
 const NAMED = { text: true, heading: true, cell: true, columnheader: true } // roles whose element holds its name as text
-export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current', 'Disabled', 'Skip']
+export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current', 'Disabled', 'Skip', 'Busy']
 const FOCUSED = { tree: true, tablist: true, table: true } // roles of widgets that take the focus, on a <div>
 // Where a node stands, by its role: a row among its table's rows (aria-rowindex) and a table's number of rows
 // (aria-rowcount); an item of a set (a radio, an option, a tab...) its place in it and the set's size (aria-posinset,
@@ -774,6 +774,10 @@ export function mirror(layer, host) {
       // a button turned off (web.Button's disabled) says so, in a page without the controls' glue too
       const disabled = field(e, 'Disabled')
       if (disabled !== field(o, 'Disabled')) { if (disabled !== undefined) el.setAttribute('aria-disabled', disabled); else el.removeAttribute('aria-disabled') }
+      // a feed waiting for the rows it asked (web.Feed's more, web.Chat's older) says so, in a page without the controls'
+      // glue too
+      const busy = field(e, 'Busy')
+      if (busy !== field(o, 'Busy')) { if (busy !== undefined && busy !== null) el.setAttribute('aria-busy', busy); else el.removeAttribute('aria-busy') }
       if (tag === 'a' && href !== field(o, 'Href')) {
         // a link without an address it may follow (hrefOf) keeps no href: a screen reader still names it a link, and
         // following it does nothing
