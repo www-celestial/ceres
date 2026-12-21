@@ -2,6 +2,8 @@
    tolerance; an exact zone ok up to 0.5 % of its pixels off, a text zone up to 3 % once each off pixel looked for its
    match one pixel around; the diff a grey copy of the second picture, its pixels off in red. *)
 use std/list
+use std/result
+use std/sys
 use std/text
 use std/value
 
@@ -62,4 +64,17 @@ defn isDiffRed()
   b = picture(2, 1, [30, 60, 90], marks = [[1, 0, [200, 60, 90]]])
   d = Compare(a, b, []).Diff
   list.All([d.Width == 2, d.Height == 1, d.Bands == 3, value.Equal(text.Bytes(d.Bytes), [60, 60, 60, 255, 0, 0])])
+end
+
+defn isWorkFolderInTheCheckout()
+  (* the work folder is in the checkout, where git ignores it; a relative output goes under it, an absolute one stays;
+     the task may read a sibling checkout and names no /tmp *)
+  toml = sys.Read("cesia.toml")
+  lines = if result.IsOk(toml) text.Split("\n", toml.Value) else [] end
+  at = [i for i in 1..value.Len(lines) if lines[i] == "[tasks.pixels]"]
+  allow = if value.Len(at) == 1 [lines[i] for i in at[1] + 1..at[1] + 2 if text.StartsWith("allow =", lines[i])] else [] end
+  rule = if value.Len(allow) == 1 allow[1] else "" end
+  list.All([Work == ".cesia/pixels", Placed("marks.png") == ".cesia/pixels/marks.png", Placed("cmp/marks") == ".cesia/pixels/cmp/marks",
+    Placed("/srv/a.png") == "/srv/a.png", text.Contains("\"read=..\"", rule), text.Contains("\"write=.cesia\"", rule),
+    not text.Contains("tmp", rule)])
 end

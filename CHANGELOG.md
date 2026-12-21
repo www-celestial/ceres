@@ -439,6 +439,10 @@
   `zone <name> <kind> <share>% ok|off` and fails when a zone is off: an `exact` zone at 0.5 % of its pixels off, a
   `text` zone at 3 % once each pixel looked one pixel around (`tools/pixel/compare.test.ce`). Its work lives in
   `.cesia/pixels`, which git ignores. `tools/webshot.ce` drives Chrome through the same helpers, `tools/chrome`.
+- `cesia do pixels` keeps its work in the checkout: `--work DIR` names its folder, `.cesia/pixels` by default, and a
+  relative output of `shoot` or `compare` goes under it (`marks.png` is `.cesia/pixels/marks.png`), an absolute one
+  where it says; the task may read a sibling checkout (`read=..`), as the app of a project that uses Ceres, and names
+  no `/tmp` (`tools/pixel/compare.test.ce`).
 
 ## 0.1.0 (2026-12-10)
 
