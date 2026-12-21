@@ -86,11 +86,12 @@ hears a feed named `label` whose articles are named by `title(row)`, the author 
 `place(row)` is the row's number among all the rows (`aria-posinset`), `missing` for a row that has none yet;
 `count()` how many there are in all (`aria-setsize`), -1 when it is missing. `more()` is called when the feed is
 scrolled within one screen of its end, once for each count of rows, to load the next ones; the feed is *busy*
-(`aria-busy`) from that call until the rows change, so a reader waits for them. Rows that come below a feed are not
-news: no button counts them.
+(`aria-busy`) from that call until the rows change, so a reader waits for them. A `more()` that asks a server for
+rows that come later returns `true`; one that returns anything else having changed nothing, as at the last page where
+nothing more comes, leaves the feed no longer busy. Rows that come below a feed are not news: no button counts them.
 
 `web.Chat(..., label, title, place, count)` gives a conversation the same: its `older()` makes it busy until the older
-rows come. Without a label a chat is a list, as before.
+rows come, by the same rule. Without a label a chat is a list, as before.
 
 The keys of a feed, as WAI-ARIA's feed pattern has them: Tab enters it on a row (a feed's first row in sight, a chat's
 last), Up and Down, PgDn and PgUp go to the row under or above, Home and End to the first and the last, each scrolled

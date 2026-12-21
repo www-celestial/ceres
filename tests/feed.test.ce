@@ -40,7 +40,11 @@ end
 defn isFeedMoreBusy()
   rows = web.Signal(numbered(1..20))
   asked = web.Signal(0)
-  p = history(rows, more = () -> web.Set(asked, web.Get(asked) + 1))
+  (* more() asks a server and says so (true): the rows come later *)
+  p = history(rows, more = defn ()
+    web.Set(asked, web.Get(asked) + 1)
+    true
+  end)
   none = web.Get(asked) == 0
   p = web.Update(headless.Wheel(100, 100, -100, p))
   p = web.Update(p)
@@ -78,4 +82,20 @@ defn isFocusKeptWhenItsRowGoes()
   web.Set(rows, numbered([1, 2, 3, 4, 6, 7]))
   p = web.Update(p)
   list.All([five, six, focusedArticle(7, p)])
+end
+
+defn isFeedNotBusyWhenMoreFindsNothing()
+  (* the last page: more() finds nothing, sets nothing and returns, and the feed is not left busy *)
+  rows = web.Signal(numbered(1..20))
+  asked = web.Signal(0)
+  p = history(rows, more = () -> web.Set(asked, web.Get(asked) + 1))
+  p = web.Update(headless.Wheel(100, 100, -100, p))
+  p = web.Update(p)
+  called = web.Get(asked) == 1
+  idle = semNode("feed", web.Semantics(p)).Busy == false
+  (* more() that gives its rows at once: busy ends as they come *)
+  more = web.Signal(numbered(1..20))
+  q = history(more, more = () -> web.Set(more, numbered(1..40)))
+  q = web.Update(web.Update(headless.Wheel(100, 100, -100, q)))
+  list.All([called, idle, value.Len(web.Get(more)) == 40, semNode("feed", web.Semantics(q)).Busy == false])
 end

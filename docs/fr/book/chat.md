@@ -90,11 +90,13 @@ d'écran entend un feed nommé `label` dont les articles sont nommés par `title
 textes de la ligne. `place(row)` est le numéro de la ligne parmi toutes (`aria-posinset`), `missing` pour une ligne
 qui n'en a pas encore ; `count()` combien il y en a en tout (`aria-setsize`), -1 quand il manque. `more()` est appelé
 quand le feed défile à moins d'un écran de sa fin, une fois par nombre de lignes, pour charger les suivantes ; le feed
-est *busy* (`aria-busy`, occupé) de cet appel jusqu'à ce que les lignes changent, et un lecteur les attend. Des lignes
-qui arrivent sous un feed ne sont pas des nouvelles : aucun bouton ne les compte.
+est *busy* (`aria-busy`, occupé) de cet appel jusqu'à ce que les lignes changent, et un lecteur les attend. Un
+`more()` qui demande à un serveur des lignes qui viendront plus tard rend `true` ; un `more()` qui rend autre chose sans
+rien avoir changé, comme à la dernière page où rien de plus ne vient, laisse le feed qui n'est plus busy. Des lignes qui
+arrivent sous un feed ne sont pas des nouvelles : aucun bouton ne les compte.
 
 `web.Chat(..., label, title, place, count)` donne la même chose à une conversation : son `older()` la rend busy jusqu'à
-ce que les lignes plus anciennes arrivent. Sans label, une conversation est une liste, comme avant.
+ce que les lignes plus anciennes arrivent, par la même règle. Sans label, une conversation est une liste, comme avant.
 
 Les touches d'un feed, comme le motif feed de WAI-ARIA les donne : Tab y entre sur une ligne (la première en vue d'un
 feed, la dernière d'une conversation), Haut et Bas, Page suivante et Page précédente vont à la ligne du dessous ou du

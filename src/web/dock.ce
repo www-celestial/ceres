@@ -81,10 +81,12 @@ defn Chat(rows, key, item, start = missing, older = missing, seen = missing, say
       label makes it a feed for a screen reader (WAI-ARIA's feed): a feed named label whose rows are articles, each
       named by title(row), a text as its author and time, then by the row's texts, so that a row in focus says who,
       when and what; place(row) is its number among all the rows (missing for a row that has none yet), count() how
-      many there are in all (-1 when it is missing). It is busy while older rows are asked and none came. A chat with
-      a label takes the focus as one with tools does, its rows lit by the keyboard, with no tools to show: PgDn and
-      PgUp go to the next and the previous row, Ctrl+End and Ctrl+Home leave the chat for the widget after it or
-      before it. Without label, a chat is a list as it was.
+      many there are in all (-1 when it is missing). It is busy (aria-busy) from the call of older() until the rows
+      change; an older() that returns having changed nothing, and not true (rows asked elsewhere that come later), leaves
+      it no longer busy, as at the first message, where nothing older comes. A chat with a label takes the focus as one
+      with tools does, its rows lit by the keyboard, with no tools to show: PgDn and PgUp go to the next and the
+      previous row, Ctrl+End and Ctrl+Home leave the chat for the widget after it or before it. Without label, a chat
+      is a list as it was.
 
         Chat(Signal([]), r -> r.Id, r -> Text(r.Name)).Kind --> "scroll"
         value.Len(Chat(Signal([]), r -> r.Id, r -> Text(r.Name), tools = r -> []).Kids) --> 2 *)
@@ -103,10 +105,12 @@ defn Feed(rows, key, item, label, title = missing, place = missing, count = miss
       is its number among all the rows, missing for none, and count() how many there are in all, -1 when it is missing.
       It is a web.Each of the signal rows in a scroll of height pixels (or of its panel's), opened at its first row;
       more() is called when it is scrolled within one screen of its end, once for each count of rows, after the page
-      is laid out, and the feed is busy (aria-busy) until the rows change. It takes the focus from Tab on its first
-      row in sight: Up and Down, PgDn and PgUp go to the next and the previous row, Home and End to the first and the
-      last, Ctrl+End and Ctrl+Home leave it for the widget after or before it. When the row in focus goes, the focus
-      goes to the row that takes its place, or to the one before when it was the last.
+      is laid out, and the feed is busy (aria-busy) from that call until the rows change. A more() that asks elsewhere
+      for rows that come later returns true; one that returns anything else having changed nothing (the last page,
+      where nothing more comes) leaves the feed no longer busy. It takes the focus from Tab on its first row in sight:
+      Up and Down, PgDn and PgUp go to the next and the previous row, Home and End to the first and the last, Ctrl+End
+      and Ctrl+Home leave it for the widget after or before it. When the row in focus goes, the focus goes to the row
+      that takes its place, or to the one before when it was the last.
 
         Feed(Signal([]), r -> r.Id, r -> Text(r.Name), "History").Chat.Label --> "History" *)
   chatNode(rows, key, item, {Start: missing, Older: missing, Seen: missing, Say: missing, Tools: missing, Label: label, Title: title, Place: place,
@@ -646,16 +650,17 @@ defn chatPlaced(id, c, maxW, h, most, asked, ui)
   later = []
   olderAt = st.OlderAt
   if value.IsFunction(n.Chat.Older) and count > 0 and off == 0 and st.OlderAt != count
-    later = list.Append(n.Chat.Older, later)
+    later = list.Append(chatAsk(n.Chat.Older, src, id), later)
     olderAt = count
   end
   moreAt = dict.GetOr("MoreAt", -1, st)
   more = dict.Get("More", n.Chat)
   if value.IsFunction(more) and count > 0 and most - off <= h and moreAt != count
-    later = list.Append(more, later)
+    later = list.Append(chatAsk(more, src, id), later)
     moreAt = count
   end
-  (* busy from the ask of older rows, or of more, until the rows change *)
+  (* busy from the ask of older rows, or of more, until the rows change, or until the call returns having changed
+     nothing and not said that its rows come later (chatAsk) *)
   ver = if isSignal(src) version(src) else missing end
   asking = olderAt != st.OlderAt or moreAt != dict.GetOr("MoreAt", -1, st)
   busy = asking or dict.GetOr("Busy", false, st) and count == dict.GetOr("BusyAt", -1, st) and value.Equal(ver, dict.Get("BusyVer", st))
@@ -679,6 +684,34 @@ defn chatPlaced(id, c, maxW, h, most, asked, ui)
     New: fresh, Last: if count > 0 order[count] else missing end, OlderAt: olderAt, Seen: if value.IsSome(seenNow) seenNow else st.Seen end, Box: id,
     MoreAt: moreAt, Busy: busy, BusyAt: count, BusyVer: if busy and not asking dict.Get("BusyVer", st) else ver end, First: firstNow}
   {Off: off, State: state, Jump: jump, Later: later, Known: known}
+end
+
+defn chatAsk(f, src, id)
+  (** The call of the chat id's older() or of a feed's more(), f, made once the page is laid out: when f returns having
+      changed nothing of the rows src, and not true (rows asked elsewhere that come later), the chat is no longer busy,
+      as at the last page, where nothing more comes. *)
+  defn ()
+    ver = if isSignal(src) version(src) else missing end
+    waits = f()
+    now = if isSignal(src) version(src) else missing end
+    if not (value.IsBool(waits) and waits) and value.Equal(ver, now)
+      fiber.Send(u -> chatIdle(id, src, u), hostAsks)
+    end
+    missing
+  end
+end
+
+defn chatIdle(id, src, ui)
+  (** The page with the chat id, its rows src, no longer busy: laid out again, its feed says so. *)
+  u = ui
+  known = if isSignal(src) "chat $(src.Id)" else missing end
+  if value.IsSome(known) and known in u.Chats
+    u.Chats[known].Busy = false
+  end
+  if id in u.Boxes and value.IsDict(u.Boxes[id].Cache) and value.IsDict(dict.Get("Chat", u.Boxes[id].Cache))
+    u.Boxes[id].Cache.Chat.Busy = false
+  end
+  if id in u.Boxes touch(id, u) else u end
 end
 
 (* ---- The tools of a chat's row (web.Chat's tools): their strip over the row under the pointer, or in focus. The
