@@ -481,3 +481,26 @@ defn isHtmlLongPasteQuick()
   e = doc.FromHtml(html, "h")
   value.Len(e.Blocks) == 3000 and sys.Now() - t0 < 6
 end
+
+defn shape(blocks)
+  (** The kinds, texts and kids of blocks, to compare them. *)
+  [[b.Kind, doc.TextOf(b), shape(b.Kids)] for b in blocks]
+end
+
+defn isHtmlGoogleDocsNestedList()
+  (* Google Docs puts the list of an indented item right in the list, after the item: it goes under that item *)
+  g = text.Join("", ["<meta charset=\"utf-8\"><b style=\"font-weight:normal;\" id=\"docs-internal-guid-1a2b\"><ul style=\"margin-top:0\">",
+    "<li dir=\"ltr\" style=\"list-style-type:disc\" aria-level=\"1\"><p dir=\"ltr\" role=\"presentation\"><span>Un</span></p></li>",
+    "<ul style=\"margin-top:0\"><li dir=\"ltr\" style=\"list-style-type:circle\" aria-level=\"2\"><p dir=\"ltr\" role=\"presentation\"><span>Deux</span></p></li></ul>",
+    "<li dir=\"ltr\" aria-level=\"1\"><p dir=\"ltr\" role=\"presentation\"><span>Trois</span></p></li></ul></b>"])
+  value.Equal(shape(doc.FromHtml(g, "g").Blocks), [["bullet", "Un", [["bullet", "Deux", []]]], ["bullet", "Trois", []]])
+end
+
+defn isHtmlWordList()
+  (* Word's lists are paragraphs of mso-list level n, their bullet or number in a span mso-list:Ignore *)
+  w = text.Join("\n", ["<p class=MsoListParagraphCxSpFirst style='text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>·<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>Un<o:p></o:p></p>",
+    "<p class=MsoListParagraphCxSpMiddle style='margin-left:72.0pt;mso-list:l0 level2 lfo1'><![if !supportLists]><span style='font-family:\"Courier New\"'><span style='mso-list:Ignore'>o<span style='font:7.0pt \"Times New Roman\"'>&nbsp; </span></span></span><![endif]>Deux<o:p></o:p></p>",
+    "<p class=MsoListParagraphCxSpLast style='mso-list:l1 level1 lfo2'><![if !supportLists]><span><span style='mso-list:Ignore'>1.<span>&nbsp;</span></span></span><![endif]>Trois<o:p></o:p></p>",
+    "<p class=MsoNormal>Fin<o:p></o:p></p>"])
+  value.Equal(shape(doc.FromHtml(w, "w").Blocks), [["bullet", "Un", [["bullet", "Deux", []]]], ["number", "Trois", []], ["paragraph", "Fin", []]])
+end

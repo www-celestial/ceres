@@ -25,9 +25,10 @@ entities = {amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: text.Char(1
 
 defn FromHtml(html, prefix)
   (** The document of an HTML text, its blocks' ids prefix-1, prefix-2... in their order: p and div bound paragraphs;
-      h1 to h3 headings (h4 to h6 of level 3); ul, ol and li lists, nested; an item with a checkbox a to-do (checked:
-      Done); blockquote a quote; pre a block of code (its language from a class language-x); hr a divider; a table its
-      rows and cells; strong and b bold, em and i italic, u underline, s, del and strike struck, code code, mark a
+      h1 to h3 headings (h4 to h6 of level 3); ul, ol and li lists, nested (a list right in a list, as Google Docs
+      writes an indented item, under the item before it; Word's paragraphs of mso-list level n items of level n); an
+      item with a checkbox a to-do (checked: Done); blockquote a quote; pre a block of code (its language from a class
+      language-x); hr a divider; a table its rows and cells; strong and b bold, em and i italic, u underline, s, del and strike struck, code code, mark a
       highlight; a href a link; br a line end in the run; img an "image" block {Src, Alt}; details and its summary a
       toggle; aside, or a figure of class callout, a callout. White space collapses as HTML does.
 
@@ -334,7 +335,7 @@ defn blocksIn(nodes, marks)
   (** The blocks of nodes, their texts with marks: the texts and the marks side by side a paragraph, each element of a
       block its blocks. *)
   acc = walked(nodes, marks, {Out: [], Runs: []})
-  flushedPara(acc).Out
+  wordNested(flushedPara(acc).Out)
 end
 
 defn flushedPara(acc)
@@ -391,6 +392,12 @@ defn blockOf(n, marks)
     for k in n.Kids
       if isElement(k) and k.Name == "li"
         out = list.Concat(out, itemOf(k, name == "ol", marks))
+      else if isElement(k) and (k.Name == "ul" or k.Name == "ol") and not value.IsEmpty(out) and out[value.Len(out)].Kind in itemKinds
+        (* a list right in a list (Google Docs's indented items) goes under the item before it *)
+        m = value.Len(out)
+        last = out[m]
+        last.Kids = list.Concat(last.Kids, blockOf(k, marks))
+        out = list.Append(last, list.Take(m - 1, out))
       else if isElement(k)
         out = list.Concat(out, blocksIn([k], marks))
       end
@@ -421,8 +428,82 @@ defn blockOf(n, marks)
     return if value.IsEmpty(rows) [] else [Block("", "table", kids = rows)] end
   else if name == "details"
     return [toggleOf(n, marks)]
+  else if name == "p" and value.IsSome(wordLevel(n))
+    (* an item of a list of Word: its bullet or number in a span of mso-list:Ignore, its level said in its style *)
+    sign = text.Join("", [c for c in text.Chars(rawText(wordSigns(n.Kids))) if not (c in spaces) and c != text.Char(160)])
+    ordered = value.Len(sign) >= 2 and value.Len(sign) <= 5 and text.EndsWith(".", sign) or text.EndsWith(")", sign)
+    one = led(if ordered "number" else "bullet" end, {}, blocksIn(wordless(n.Kids), marks))
+    return [dict.Put("Word", wordLevel(n), one)]
   end
   blocksIn(n.Kids, marks)
+end
+
+itemKinds = ["bullet", "number", "todo", "toggle"]   (* The kinds of the items of a list. *)
+wordSign(n) = isElement(n) and text.Contains("mso-list:ignore", text.Replace(" ", "", text.Lower(dict.GetOr("style", "", n.Attrs))))   (* Is n the span of the bullet or number of an item of Word? *)
+
+defn wordLevel(n)
+  (** The level of the item of a list of Word that the paragraph n is (its style's mso-list:l0 level2 lfo1), or missing. *)
+  st = text.Lower(dict.GetOr("style", "", n.Attrs))
+  at = text.Find("mso-list:", st)
+  if value.IsMissing(at) or at < 1
+    return missing
+  end
+  rest = text.Slice(at, value.Len(st), st)
+  l = text.Find("level", rest)
+  if value.IsMissing(l) or l < 1
+    return missing
+  end
+  digits = text.Join("", list.TakeWhile(c -> text.Contains(c, "0123456789"), text.Chars(text.Slice(l + 5, value.Len(rest), rest))))
+  if digits == "" missing else text.Number(digits) end
+end
+
+defn wordSigns(nodes)
+  (** The spans of nodes, inside them too, that hold the bullet or number of an item of Word. *)
+  out = []
+  for k in nodes
+    if wordSign(k)
+      out = list.Append(k, out)
+    else if isElement(k)
+      out = list.Concat(out, wordSigns(k.Kids))
+    end
+  end
+  out
+end
+
+defn wordless(nodes)
+  (** nodes without the spans of the bullet or number of an item of Word. *)
+  out = []
+  for k in nodes
+    if not wordSign(k)
+      out = list.Append(if isElement(k) dict.Put("Kids", wordless(k.Kids), k) else k end, out)
+    end
+  end
+  out
+end
+
+defn wordNested(blocks)
+  (** blocks with the items of Word (Word their level) each put under the item before it of the level above. *)
+  if not list.Any([value.IsSome(dict.Get("Word", b)) for b in blocks])
+    return blocks
+  end
+  out = []
+  for b in blocks
+    lvl = dict.Get("Word", b)
+    one = dict.Drop("Word", b)
+    out = if value.IsSome(lvl) and lvl > 1 under(out, one, lvl - 1) else list.Append(one, out) end
+  end
+  out
+end
+
+defn under(blocks, b, depth)
+  (** blocks with b after them, depth levels down the last items, as far as there are items. *)
+  m = value.Len(blocks)
+  if depth < 1 or m == 0 or not (blocks[m].Kind in itemKinds)
+    return list.Append(b, blocks)
+  end
+  last = blocks[m]
+  last.Kids = under(last.Kids, b, depth - 1)
+  list.Append(last, list.Take(m - 1, blocks))
 end
 
 defn led(kind, attrs, inner)

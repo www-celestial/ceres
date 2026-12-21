@@ -481,7 +481,8 @@
   and lazy lines too), so that a page compiled to WebAssembly reads Markdown as well. `doc.FromHtml(html, prefix)`
   reads what Notion, Word and Google Docs copy or export, tolerantly: tags left open close as HTML closes them,
   unknown tags give their text, scripts, styles, comments and every attribute go, a link leads only to http, https or
-  mailto; Notion's callouts, toggles and to-dos, Google Docs's bold and italic in spans. `doc.ToHtml(d, other)` writes it back, escaped, and `doc.ToText(d)`
+  mailto; Notion's callouts, toggles and to-dos, Google Docs's bold and italic in spans and its indented items, Word's
+  lists (paragraphs of `mso-list` level n). `doc.ToHtml(d, other)` writes it back, escaped, and `doc.ToText(d)`
   gives its plain text. `doc.Slice(d, from, to)` takes the part between two positions, and `doc.PasteSteps(d, at,
   slice, prefix)` the steps that paste one: its first block joins the text before the caret, its last the text after
   it. (`tests/doc.test.ce`.)
