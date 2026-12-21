@@ -57,8 +57,9 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       peers, a signal of [{Name, Color, Selection}], are the others who edit: each one's caret a bar of 1.5 in its
       colour, its name in a flag for 2 seconds after it moves and while the mouse is over it, its selection tinted.
       Steps that reach d from elsewhere move the selection, a link's popover and a composition with the text and
-      leave the history the person's own. A screen reader has a text box of many lines: headings at their level, lists and their items, to-dos as check
-      boxes, toggles as buttons, the block of the caret the text box it types in.
+      leave the history the person's own. A screen reader has a text box of many lines: headings at their level,
+      lists and their items, to-dos as check boxes, toggles as buttons, the block of the caret the text box it types
+      in.
       readOnly: the text can be selected and copied, links followed, toggles opened for the reader alone; nothing
       changes.
 
@@ -129,15 +130,23 @@ defn selOf(st, spots)
 end
 
 defn freshIds(id, d, count, ui)
-  (** count new ids for the blocks the editor id makes, its client's: the first client-n not in the document, and the
+  (** count new ids for the blocks the editor id makes, its client's: the first client-n that no block of the document
+      is, nor starts with client-n- (the ids of the copies made from it, in this mount or an earlier one), and the
       page that knows they are taken: {Ids, Ui}. *)
   n = ui.Boxes[id].Node
   st = edOf(id, ui)
+  pre = "$(n.Client)-"
+  taken = dict.Dict()
+  for b in treeOf(d).Order
+    if value.Len(b) > value.Len(pre) and text.StartsWith(pre, b)
+      taken[text.Split("-", text.Slice(value.Len(pre) + 1, value.Len(b), b))[1]] = true
+    end
+  end
   k = dict.GetOr("N", 0, st)
   out = []
   for _ in 1..count
     k += 1
-    while value.IsSome(doc.Find(d, "$(n.Client)-$k"))
+    while "$k" in taken
       k += 1
     end
     out = list.Append("$(n.Client)-$k", out)
