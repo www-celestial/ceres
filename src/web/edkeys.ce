@@ -62,7 +62,7 @@ defn edTyped(words, ui)
   else if value.IsSome(dict.Get("Bar", st))
     return ui
   end
-  typedAt(ui.Focus, words, unpicked(ui.Focus, ui))
+  seenSoon(ui.Focus, typedAt(ui.Focus, words, unpicked(ui.Focus, ui)))
 end
 
 defn typedAt(id, words, ui)
@@ -303,8 +303,8 @@ defn edKey(e, ui)
     return menuByKey(id, here, ui)
   end
   if k in ["left", "right", "up", "down", "home", "end", "pageup", "pagedown"]
-    (* Alt+Left and Right move by word as Ctrl does (macOS's Option) *)
-    return edMoved(id, k, ctrl or (dict.GetOr("Alt", false, e) and (k == "left" or k == "right")), shift, ui)
+    (* Alt+Left and Right move by word as Ctrl does (macOS's Option); the caret kept in sight *)
+    return caretShown(id, edMoved(id, k, ctrl or (dict.GetOr("Alt", false, e) and (k == "left" or k == "right")), shift, ui))
   else if ctrl and k == "a"
     return allSelected(id, ui)
   end
@@ -324,9 +324,9 @@ defn edKey(e, ui)
   else if ctrl and (k in markKeys or k == "s" and shift)
     return edMarked(id, if k == "s" "strike" else markKeys[k] end, ui)
   else if k == "enter"
-    return if shift typedAt(id, "\n", ui) else entered(id, ui) end
+    return seenSoon(id, if shift typedAt(id, "\n", ui) else entered(id, ui) end)
   else if k == "backspace" or k == "delete"
-    return erased(id, k == "backspace", ctrl, ui)
+    return seenSoon(id, erased(id, k == "backspace", ctrl, ui))
   end
   ui
 end
@@ -391,10 +391,13 @@ defn edMoved(id, k, ctrl, shift, ui)
     l = sp.Lines[lineAt(sp.Lines, c)]
     return caretSet(id, {Block: sp.Id, Offset: wholeAt(sp.Text, if k == "home" l.S else l.S + value.Len(l.T) end)}, shift, ui)
   end
+  if k == "pageup" or k == "pagedown"
+    return pageMoved(id, k == "pageup", shift, ui)
+  end
   (* up and down: the line above or under, in this block or the next, at the column kept *)
   goal = if value.IsSome(st.Goal) st.Goal else edCaretAt(sp, c, ui).X end
   li = lineAt(sp.Lines, c)
-  up = k == "up" or k == "pageup"
+  up = k == "up"
   if up and li > 1 or not up and li < value.Len(sp.Lines)
     l = sp.Lines[if up li - 1 else li + 1 end]
     return caretSet(id, {Block: sp.Id, Offset: caretNear(l, intoOf(sp, goal), sp.Text, sp.Size, ui)}, shift, ui, goal = goal)
@@ -610,3 +613,74 @@ defn erased(id, back, ctrl, ui)
   end
   if doc.HoldsText(next) and doc.HoldsText(b) edApply(id, [doc.Join(next.Id)], "other", ui, sel = [s.Lo, s.Lo]) else ui end
 end
+
+(* ---- The caret in sight *)
+
+defn pageMoved(id, up, shift, ui)
+  (** Page Up and Page Down in the editor id: the caret by what shows of it (the scroll around it, or the window) less
+      a line, from the middle of its line, to the line there at the column kept; the first or the last at most. *)
+  st = edOf(id, ui)
+  spots = edSpots(id, ui)
+  sp = spots[spotIndex(spots, st.Head.Block)]
+  c = list.Min(st.Head.Offset, value.Len(sp.Text))
+  goal = if value.IsSome(st.Goal) st.Goal else edCaretAt(sp, c, ui).X end
+  l = sp.Lines[lineAt(sp.Lines, c)]
+  s = scrollAbove(id, ui)
+  view = if s != 0 ui.Boxes[s].Cache.Seen else seenHeight(ui) end
+  mid = sp.Y + l.Y + l.H / 2
+  want = if up mid - list.Max(l.H, view - l.H) else mid + list.Max(l.H, view - l.H) end
+  (* the lowest line whose top is at want or above it; the first line when want is over them all *)
+  to = spots[1]
+  ln = spots[1].Lines[1]
+  for q in spots
+    for one in q.Lines
+      if q.Y + one.Y <= want and q.Y + one.Y > to.Y + ln.Y
+        to = q
+        ln = one
+      end
+    end
+  end
+  caretSet(id, {Block: to.Id, Offset: caretNear(ln, intoOf(to, goal), to.Text, to.Size, ui)}, shift, ui, goal = goal)
+end
+
+defn caretShown(id, ui)
+  (** The page once what holds the editor id shows its caret: each scroll around it, from the nearest out, then the
+      page, moved the least that brings the caret in sight (the page with a line of room around it), as a browser
+      keeps the caret of a field in view. *)
+  u = ui
+  if not (id in u.Boxes)
+    return u
+  end
+  st = edOf(id, u)
+  spots = edSpots(id, u)
+  i = if value.IsSome(st.Head) spotIndex(spots, st.Head.Block) else 0 end
+  if i == 0
+    return u
+  end
+  cb = edCaretAt(spots[i], list.Min(st.Head.Offset, value.Len(spots[i].Text)), u)
+  y = at(id, u).Y + cb.Y
+  h = cb.H
+  s = above(u.Boxes[id].Parent, "scroll", u)
+  while s != 0
+    c = u.Boxes[s].Cache
+    if value.IsDict(c) and c.Most > 0
+      top = at(s, u).Y
+      want = if y < top c.Offset - (top - y) else if y + h > top + c.Seen c.Offset + (y + h - top - c.Seen) else c.Offset end
+      want = list.Max(0, list.Min(c.Most, want))
+      if want != c.Offset
+        Set(u.Boxes[s].Node.Offset, want)
+        y -= want - c.Offset
+      end
+    end
+    s = above(u.Boxes[s].Parent, "scroll", u)
+  end
+  (* the page keeps a line of room over and under the caret, as far as it goes *)
+  if y < h
+    return scrolled(u.ScrollY + y - h, u)
+  else if y + 2 * h > seenHeight(u)
+    return scrolled(u.ScrollY + y + 2 * h - seenHeight(u), u)
+  end
+  u
+end
+
+seenSoon(id, ui) = if value.IsSome(ui.Plus) later("seen$id", 0, v -> if id in v.Boxes caretShown(id, v) else v end, ui) else ui end   (* The page that shows the caret of the editor id once it is laid out again (an edit moved it: Enter, Backspace, a letter). *)

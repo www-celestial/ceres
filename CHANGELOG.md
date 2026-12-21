@@ -497,11 +497,11 @@
   `/editor` of `tests/web/know.ce`.)
 - The editor edits: a caret of 1.5 that blinks (still under less motion), a click, a drag across blocks, a double
   and a triple click, Shift and a click; the arrows by letter and by line with their column kept across blocks, Ctrl
-  (or Alt, macOS's Option, which then goes back in no history) by word, Home, End, Ctrl+Home, Ctrl+End, Shift
-  extending; Enter cuts a block (the next item of a list, an empty item a paragraph), Shift+Enter a line, Backspace
-  and Delete join blocks or turn an item or a heading a paragraph (Backspace at the start of code does nothing), Tab
-  and Shift+Tab nest; Ctrl+B, I, U, Shift+S and E mark; Ctrl+Z and Ctrl+Y undo in groups; Ctrl+A the block
-  then all; Markdown's shortcuts as they are typed; an IME's composition drawn underlined in place and one step once
+  (or Alt, macOS's Option, which then goes back in no history) by word, Home, End, Page Up and Page Down by what
+  shows less a line, Ctrl+Home, Ctrl+End, Shift extending, the scrolls and the page following the caret; Enter cuts
+  a block (the next item of a list, an empty item a paragraph), Shift+Enter a line, Backspace and Delete join blocks
+  or turn an item or a heading a paragraph (Backspace at the start of code does nothing), Tab and Shift+Tab nest;
+  Ctrl+B, I, U, Shift+S and E mark; Ctrl+Z and Ctrl+Y undo in groups; Ctrl+A the block then all; Markdown's shortcuts as they are typed; an IME's composition drawn underlined in place and one step once
   committed (the glue tells it, `web/plus.js`). Each group of steps goes to `onSteps`. (`tests/know-editor.test.ce`.)
 - The editor copies and pastes: Ctrl+C and Ctrl+X put three forms on the clipboard, its plain text, its HTML and the
   part of the document itself (`application/x-ceres-doc`), and a paste takes the best there is: that part whole (its
