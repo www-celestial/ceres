@@ -1,0 +1,28 @@
+(* The edges of web.Stack's borderWidth under SDL's dummy driver: the masks of their round corners are made once for
+   whole radii and a window keeps a bounded number of them, as an edge scaled by web.Motion asks a new radius each
+   frame. Without SDL3 and SDL3_ttf on the machine, it passes without a word. *)
+use std/c
+use std/dict
+use std/result
+use std/value
+
+hasSdl() = result.IsOk(c.Open("SDL3", version = 0)) and result.IsOk(c.Open("SDL3_ttf", version = 0))
+
+defn isCornerMasksBounded()
+  if not hasSdl()
+    return true
+  end
+  w = Open("edges", 200, 200, vsync = false, driver = "dummy").Value
+  edge = r -> {Kind: "frame", X: 0, Y: 0, W: 120, H: 40, Color: 0x14213d, Widths: [1, 1, 2, 1], Radius: r}
+  _ = edgeAt(edge(6.2), 10, 10, w)
+  one = value.Len(dict.Keys(peek(w.Corners)))
+  _ = edgeAt(edge(6.4), 10, 10, w)
+  same = value.Len(dict.Keys(peek(w.Corners))) == one
+  (* a radius that shrinks a little each frame, as a popped box's: the masks kept stay bounded *)
+  for k in 0..300
+    _ = edgeAt(edge(4 + k * 0.05), 10, 10, w)
+  end
+  kept = value.Len(dict.Keys(peek(w.Corners)))
+  Close(w)
+  same and one == 4 and kept <= maxCorners
+end

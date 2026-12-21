@@ -22,6 +22,7 @@ Rgba = 0x16762004   (** SDL's format of 4 bytes a pixel, red, green, blue and al
 Rgb24 = 0x17101803   (** SDL's format of 3 bytes a pixel, which a PNG without alpha takes. *)
 MaxTexts = 4096   (** How many shaped texts a window keeps before it forgets them all. *)
 maxShades = 32   (* How many masks of shadows a window keeps before it forgets them all. *)
+maxCorners = 64   (* How many masks of round corners of edges a window keeps before it forgets them all. *)
 maxShapes = 64   (* How many shapes of drawings (web.Vector) a window keeps the vertices of before it forgets them all. *)
 
 (* A cell: a channel of size 1 that always holds one value, the window's caches, which every copy of it shares. *)
@@ -178,7 +179,7 @@ defn opened(title, width, height, fonts, vsync, driver, hidden)
   paths = if value.IsMissing(fonts) defaultFonts() else fonts end
   engine = ttf.Engine(ren)
   w = {Sdl: api, Ttf: ttf, Win: win, Ren: ren, Engine: engine, Paths: paths, Fonts: cell(dict.Dict()), Texts: cell(dict.Dict()), Icons: cell("icon"),
-    Masks: cell(dict.Dict()), Shades: cell(dict.Dict()), Shapes: cell(dict.Dict()), Sizes: cell(dict.Dict()), Rect: c.Alloc(16), IRect: c.Alloc(16), Out: c.Alloc(8), Event: c.Alloc(128),
+    Masks: cell(dict.Dict()), Shades: cell(dict.Dict()), Corners: cell(dict.Dict()), Shapes: cell(dict.Dict()), Sizes: cell(dict.Dict()), Rect: c.Alloc(16), IRect: c.Alloc(16), Out: c.Alloc(8), Event: c.Alloc(128),
     Buffer: cell({Block: c.Alloc(65536), Size: 65536}), Drops: cell(dict.Dict()), Width: width, Height: height}
   for face in ["body", "strong", "code"]
     _ = fontOf(14, face, w)?
@@ -737,9 +738,10 @@ end
 defn edgeAt(one, x, y, w)
   (** An edge of widths per side (web.Stack's borderWidth) at x, y: its sides as rectangles between its corners, and at
       round corners masks made once for their radius and widths, tinted. Each width is snapped as CSS snaps a
-      border's, to whole pixels, 1 at least. *)
+      border's, to whole pixels, 1 at least. The radius is rounded to a whole pixel, so that a radius
+      that changes a little each frame (web.Motion's pop) asks no new mask each time. *)
   ws = [if v <= 0 0 else list.Max(1, math.Floor(v)) end for v in one.Widths]
-  r = list.Max(0, list.Min([dict.GetOr("Radius", 0, one), one.W / 2, one.H / 2]))
+  r = math.Div(math.Round(list.Max(0, list.Min([dict.GetOr("Radius", 0, one), one.W / 2, one.H / 2]))), 1)
   setColor(one.Color, alphaOf(one), w)
   (* how far each corner reaches along its sides: its radius, or the side's width where that is wider *)
   s = if r > 0 math.Div(math.Ceil(list.Max(ws) + r), 1) else 0 end
@@ -766,11 +768,18 @@ end
 defn cornerMask(r, a, b, ri, sx, sy, right, down, w)
   (** The mask of a corner of an edge, sx by sy pixels: the box round at r less the box inset by a across and b up and
       down, round at ri, as the shader of web/ceres.js draws it; right and down say which corner (1 for the right or
-      the lower one). Made once for its numbers. *)
-  key = "corner $r $a $b $ri $sx $sy $right $down"
-  masks = peek(w.Masks)
+      the lower one). Made once for its numbers; a window keeps maxCorners, then forgets them all, their textures
+      destroyed, as it does the shadows'. *)
+  key = "$r $a $b $ri $sx $sy $right $down"
+  masks = peek(w.Corners)
   if key in masks
     return masks[key]
+  end
+  if value.Len(dict.Keys(masks)) >= maxCorners
+    for t in dict.Values(masks)
+      w.Sdl.DestroyTexture(t)
+    end
+    masks = dict.Dict()
   end
   big = 4096.0
   px = []
@@ -790,7 +799,7 @@ defn cornerMask(r, a, b, ri, sx, sy, right, down, w)
   _ = w.Sdl.TextureBlend(t, Blend)
   c.Free(block)
   masks[key] = t
-  put(masks, w.Masks)
+  put(masks, w.Corners)
   t
 end
 
@@ -1069,6 +1078,9 @@ defn Close(w)
   end
   for s in dict.Values(peek(w.Shades))
     w.Sdl.DestroyTexture(s.Tex)
+  end
+  for t in dict.Values(peek(w.Corners))
+    w.Sdl.DestroyTexture(t)
   end
   for f in dict.Values(peek(w.Fonts))
     w.Ttf.CloseFont(f)
