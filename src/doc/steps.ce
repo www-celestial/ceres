@@ -3,9 +3,9 @@
    are ordered by a server and replayed over each other (doc.Rebase).
 
    Apply logs a step with what it found: a Remove gains Gone, the ids of every block it took away, those under them
-   included; a Join gains Into and At, the block it joined into and its length before. MapPos reads them, so a
-   position is mapped through the step as the Log holds it. An undo may be a step of several, {Step: "steps", Steps},
-   applied, mapped and undone in order as one. *)
+   included, and Before, for each of its ids the block before it that stayed; a Join gains Into and At, the block it
+   joined into and its length before. MapPos reads them, so a position is mapped through the step as the Log holds it.
+   An undo may be a step of several, {Step: "steps", Steps}, applied, mapped and undone in order as one. *)
 use std/dict
 use std/list
 use std/result
@@ -170,7 +170,20 @@ defn applied(blocks, step)
         gone[i] = true
       end
     end
-    return result.Ok({Blocks: without(gone, blocks), Step: dict.Put("Gone", dict.Keys(gone), step)})
+    (* and, for each block taken away, the one before it that stays, where what was to go after it goes *)
+    before = dict.Dict()
+    for id in step.Ids
+      p = placeOf(id, blocks)
+      sibs = kidsOf(p.Parent, blocks)
+      j = p.Index - 1
+      while j >= 1 and sibs[j].Id in gone
+        j -= 1
+      end
+      if j >= 1
+        before[id] = sibs[j].Id
+      end
+    end
+    return result.Ok({Blocks: without(gone, blocks), Step: dict.Merge(step, {Gone: dict.Keys(gone), Before: before})})
   else if k == "move"
     return moveApplied(blocks, step)
   else if k == "set"
@@ -319,7 +332,10 @@ defn Invert(step, before)
     b = findIn(step.Block, blocks)
     return {Step: "marks", Block: step.Block, From: step.From, To: step.To, Runs: slicedRuns(b.Runs, step.From, step.To)}
   else if k == "insert"
-    return Remove([b.Id for b in step.Blocks])
+    (* logged as Apply would: every block it takes away, and the one that stays before them *)
+    top = [b.Id for b in step.Blocks]
+    before = dict.Dict([{Key: id, Value: step.After} for id in top])
+    return {Step: "remove", Ids: top, Gone: idsIn(step.Blocks), Before: before}
   else if k == "remove"
     gone = dict.Dict()
     for id in step.Ids
@@ -334,7 +350,7 @@ defn Invert(step, before)
     b = findIn(step.Id, blocks)
     return Set(step.Id, kind = b.Kind, attrs = b.Attrs)
   else if k == "split"
-    return Join(step.Id)
+    return {Step: "join", Block: step.Id, Into: step.Block, At: step.At}
   else if k == "join"
     b = findIn(step.Block, blocks)
     p = placeOf(step.Block, blocks)

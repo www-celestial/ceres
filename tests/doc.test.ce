@@ -218,6 +218,91 @@ defn isRebaseDropsGone()
   value.IsEmpty(doc.Rebase([doc.Replace("b1", 1, 1, [doc.Run("x")])], [ok(doc.Apply(d, doc.Remove(["b1"]))).Log[1].Step]))
 end
 
+defn isUndoOlderGroupOverRemote()
+  (* "abc" typed, later "XYZ" before it, then a colleague's Q between the two: two undos leave Q alone *)
+  e = doc.New([doc.Block("b1", "paragraph")])
+  s1 = doc.Replace("b1", 0, 0, [doc.Run("abc")])
+  h = doc.Record(doc.History(), [s1], e, 0)
+  e = ok(doc.Apply(e, s1))
+  s2 = doc.Replace("b1", 0, 0, [doc.Run("XYZ")])
+  h = doc.Record(h, [s2], e, 2)
+  e = ok(doc.Apply(e, s2))
+  e = ok(doc.Apply(e, doc.Replace("b1", 3, 3, [doc.Run("Q")])))
+  h = doc.Others(h, [e.Log[value.Len(e.Log)].Step])
+  u = doc.Undo(h, e)
+  u2 = doc.Undo(u.History, u.Doc)
+  textOf(doc.Find(u.Doc, "b1")) == "Qabc" and textOf(doc.Find(u2.Doc, "b1")) == "Q"
+end
+
+defn logged(e, steps)
+  (** steps applied to e one after the other, each as Apply logged it. *)
+  out = []
+  f = e
+  for s in steps
+    f = ok(doc.Apply(f, s))
+    out = list.Append(f.Log[value.Len(f.Log)].Step, out)
+  end
+  out
+end
+
+defn replayed(e, theirs, mine)
+  (** The document e once theirs were applied, then mine rebased over them. *)
+  f = e
+  for s in list.Concat(theirs, doc.Rebase(mine, theirs))
+    f = ok(doc.Apply(f, s))
+  end
+  f
+end
+
+defn isRebaseSplitOverDelete()
+  (* they take "njou" away while I cut "Bonjour" after "Bonj" and type X after "ou": X lands before "r" *)
+  e = doc.New([doc.Block("b1", "paragraph", [doc.Run("Bonjour")])])
+  f = replayed(e, logged(e, [doc.Replace("b1", 2, 6, [])]), logged(e, [doc.Split("b1", 4, "c1"), doc.Replace("c1", 2, 2, [doc.Run("X")])]))
+  textOf(doc.Find(f, "b1")) == "Bo" and textOf(doc.Find(f, "c1")) == "Xr"
+end
+
+defn isRebaseDeleteOverSplit()
+  (* I take "njou" away while they cut "Bonjour" after "Bonj": both halves lose their part *)
+  e = doc.New([doc.Block("b1", "paragraph", [doc.Run("Bonjour")])])
+  f = replayed(e, logged(e, [doc.Split("b1", 4, "c1")]), logged(e, [doc.Replace("b1", 2, 6, [])]))
+  textOf(doc.Find(f, "b1")) == "Bo" and textOf(doc.Find(f, "c1")) == "r"
+end
+
+defn isRebaseJoinOverInsert()
+  (* they type Y at the start of "jour" while I join it to "Bon" and type X after "jo" *)
+  e = doc.New([doc.Block("b1", "paragraph", [doc.Run("Bon")]), doc.Block("b2", "paragraph", [doc.Run("jour")])])
+  f = replayed(e, logged(e, [doc.Replace("b2", 0, 0, [doc.Run("Y")])]), logged(e, [doc.Join("b2"), doc.Replace("b1", 5, 5, [doc.Run("X")])]))
+  textOf(doc.Find(f, "b1")) == "BonYjoXur" and value.IsMissing(doc.Find(f, "b2"))
+end
+
+defn isTypingAfterRemoteJoins()
+  (* "a" typed at the end, a colleague's "XY" at the start, then "b" right after the "a": one group, one undo *)
+  s1 = doc.Replace("b1", 7, 7, [doc.Run("a")])
+  h = doc.Record(doc.History(), [s1], d, 0)
+  e = ok(doc.Apply(d, s1))
+  e = ok(doc.Apply(e, doc.Replace("b1", 0, 0, [doc.Run("XY")])))
+  h = doc.Others(h, [e.Log[value.Len(e.Log)].Step])
+  s2 = doc.Replace("b1", 10, 10, [doc.Run("b")])
+  h = doc.Record(h, [s2], e, 0.2)
+  e = ok(doc.Apply(e, s2))
+  u = doc.Undo(h, e)
+  value.Len(h.Undo) == 1 and textOf(doc.Find(u.Doc, "b1")) == "XYBonjour"
+end
+
+defn isInsertAfterRemovedGoesAfterKept()
+  (* I put a divider after b2 while they take b2 away: it goes after b1, not first *)
+  e = doc.New([doc.Block("b1", "paragraph", [doc.Run("un")]), doc.Block("b2", "paragraph", [doc.Run("deux")]), doc.Block("b3", "paragraph", [doc.Run("trois")])])
+  f = replayed(e, logged(e, [doc.Remove(["b2"])]), [doc.Insert([doc.Block("n", "divider")], after = "b2")])
+  value.Equal([b.Id for b in f.Blocks], ["b1", "n", "b3"])
+end
+
+defn isRemoveTakesSplitHalf()
+  (* they cut b2 in two while I take it away: both halves go *)
+  e = doc.New([doc.Block("b1", "paragraph", [doc.Run("un")]), doc.Block("b2", "paragraph", [doc.Run("deux")])])
+  f = replayed(e, logged(e, [doc.Split("b2", 2, "c2")]), logged(e, [doc.Remove(["b2"])]))
+  value.Equal([b.Id for b in f.Blocks], ["b1"])
+end
+
 defn ruled(words, kind = "paragraph")
   (** The document of one block b1 of kind holding words, and its steps of Rules at the end of words. *)
   e = doc.New([doc.Block("b1", kind, [doc.Run(words)])])

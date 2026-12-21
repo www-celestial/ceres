@@ -1,0 +1,153 @@
+(* Steps two people make at once on one document, drawn at random (a seeded generator, so a failure comes back the
+   same): text put in, taken away and replaced, blocks cut and joined, marks. Replayed over each other (passed), both
+   orders end on the same document, and the letters in it are those a reference says: the first letters and the
+   letters put in, less those taken away. And a person's groups undone one by one between others' steps take away
+   only that person's work. *)
+use std/list
+use std/math
+use std/result
+use std/text
+use std/value
+
+nextOf(s) = math.Mod(s * 16807, 2147483647)   (* The next state of a Park and Miller generator. *)
+
+defn pick(s, n)
+  (** A number from 1 to n drawn from the state s: {N, S}, S the next state. *)
+  t = nextOf(s)
+  {N: math.Mod(t, n) + 1, S: t}
+end
+
+lettersOf(d) = text.Join("", [TextOf(b) for b in d.Blocks])   (* The letters of a flat document, block after block. *)
+fresh(k) = text.Char(19968 + k)   (* The k-th letter never seen before. *)
+
+defn sameLetters(a, b)
+  (** Do the texts a and b hold the same letters, whatever their order? *)
+  value.Equal(list.Sort(text.Chars(a)), list.Sort(text.Chars(b)))
+end
+
+defn drawn(e, s, k)
+  (** A step drawn for the flat document e from the state s, its new letters and ids from k on: {Step, S, K}. *)
+  r = pick(s, value.Len(e.Blocks))
+  b = e.Blocks[r.N]
+  n = Length(b)
+  c = pick(r.S, 6)
+  a = pick(c.S, n + 1)
+  w = pick(a.S, n - a.N + 2)
+  from = a.N - 1
+  to = list.Min(n, from + w.N - 1)
+  kind = c.N
+  if kind == 5 and r.N == 1 or (kind == 2 or kind == 3 or kind == 6) and to == from
+    kind = 1
+  end
+  if kind == 1
+    return {Step: Replace(b.Id, from, from, [Run(text.Str(fresh(k), fresh(k + 1)))]), S: w.S, K: k + 2}
+  else if kind == 2
+    return {Step: Replace(b.Id, from, to, []), S: w.S, K: k}
+  else if kind == 3
+    return {Step: Replace(b.Id, from, to, [Run(fresh(k))]), S: w.S, K: k + 1}
+  else if kind == 4
+    return {Step: Split(b.Id, from, "s$k"), S: w.S, K: k + 1}
+  else if kind == 5
+    return {Step: Join(b.Id), S: w.S, K: k}
+  end
+  {Step: AddMark(b.Id, from, to, Mark(if math.Mod(k, 2) == 0 "bold" else "italic" end)), S: w.S, K: k}
+end
+
+defn made(e, s, k, count)
+  (** count steps drawn and applied one after the other to e: {Steps, Doc, S, K}, the steps as Apply logged them. *)
+  out = []
+  f = e
+  st = s
+  kk = k
+  for _ in 1..count
+    one = drawn(f, st, kk)
+    st = one.S
+    kk = one.K
+    got = Apply(f, one.Step)
+    f = got.Value
+    out = list.Append(f.Log[value.Len(f.Log)].Step, out)
+  end
+  {Steps: out, Doc: f, S: st, K: kk}
+end
+
+defn applyAll(e, steps)
+  (** e once steps were applied, or the text of the first that didn't. *)
+  f = e
+  for s in steps
+    got = Apply(f, s)
+    if result.IsErr(got)
+      return got.Error
+    end
+    f = got.Value
+  end
+  f
+end
+
+start = New([Block("b1", "paragraph", [Run("abcde")]), Block("b2", "paragraph", [Run("fghi")]), Block("b3", "paragraph", [Run("jk")])])   (* Where each case starts. *)
+
+defn isConcurrentConverge()
+  (* 1000 cases of one to four steps each side: both orders apply, end on the same blocks, with the letters both kept *)
+  s = 20261222
+  for _ in 1..1000
+    n1 = pick(s, 4)
+    mine = made(start, n1.S, 1000, n1.N)
+    n2 = pick(mine.S, 4)
+    theirs = made(start, n2.S, 2000, n2.N)
+    s = theirs.S
+    t = passed(mine.Steps, theirs.Steps, 1)
+    one = applyAll(theirs.Doc, t.Mine)
+    two = applyAll(mine.Doc, t.Over)
+    if value.IsText(one) or value.IsText(two) or not value.Equal(one.Blocks, two.Blocks)
+      return false
+    end
+    (* the letters: the first, less those either took away, with those either put in *)
+    kept = [ch for ch in text.Chars(lettersOf(start)) if text.Contains(ch, lettersOf(mine.Doc)) and text.Contains(ch, lettersOf(theirs.Doc))]
+    news = [ch for ch in list.Concat(text.Chars(lettersOf(mine.Doc)), text.Chars(lettersOf(theirs.Doc))) if not text.Contains(ch, lettersOf(start))]
+    if not sameLetters(lettersOf(one), text.Join("", list.Concat(kept, news)))
+      return false
+    end
+  end
+  true
+end
+
+defn isUndoAmongOthers()
+  (* 500 cases: my steps (each its own group) and others' steps one after the other, at random; then every group of
+     mine undone: what stays is the first letters and those of the others, less those the others took away *)
+  s = 7
+  for _ in 1..500
+    e = start
+    h = History()
+    theirsIn = ""
+    theirsOut = ""
+    k = 3000
+    c = pick(s, 6)
+    s = c.S
+    for j in 1..(c.N + 1)
+      who = pick(s, 2)
+      one = drawn(e, who.S, k)
+      s = one.S
+      k = one.K
+      if who.N == 1
+        h = Record(h, [one.Step], e, j * 10)
+        e = Apply(e, one.Step).Value
+      else
+        before = lettersOf(e)
+        e = Apply(e, one.Step).Value
+        h = Others(h, [e.Log[value.Len(e.Log)].Step])
+        after = lettersOf(e)
+        theirsIn = text.Str(theirsIn, text.Join("", [ch for ch in text.Chars(after) if not text.Contains(ch, before)]))
+        theirsOut = text.Str(theirsOut, text.Join("", [ch for ch in text.Chars(before) if not text.Contains(ch, after)]))
+      end
+    end
+    u = Undo(h, e)
+    while value.IsSome(u)
+      e = u.Doc
+      u = Undo(u.History, e)
+    end
+    want = [ch for ch in text.Chars(text.Str(lettersOf(start), theirsIn)) if not text.Contains(ch, theirsOut)]
+    if not sameLetters(lettersOf(e), text.Join("", want))
+      return false
+    end
+  end
+  true
+end

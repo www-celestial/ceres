@@ -110,43 +110,93 @@ defn moved(h, d, from, to)
 end
 
 defn Others(h, steps)
-  (** The history h once steps of others were applied after it, each as Apply logged it: the steps of every group,
-      to undo and to redo, mapped over them.
+  (** The history h once steps of others were applied after it, each as Apply logged it: each group, to undo and to
+      redo, mapped over them, the newest first, and those steps carried back through it before the group under it
+      meets them, as an older group was made before the newer ones. A group with nothing left to undo goes.
 
         Others(History(), []).Undo --> [] *)
   if value.IsEmpty(steps)
     return h
   end
   out = h
-  out.Undo = [dict.Put("Steps", Rebase(g.Steps, steps), g) for g in h.Undo]
-  out.Redo = [dict.Put("Steps", Rebase(g.Steps, steps), g) for g in h.Redo]
+  out.Undo = carried(h.Undo, steps)
+  out.Redo = carried(h.Redo, steps)
   out
 end
 
+defn carried(groups, steps)
+  (** groups (the last the next to apply) each mapped over steps, those carried back through it on the way. *)
+  over = steps
+  out = []
+  k = value.Len(groups)
+  while k >= 1
+    g = groups[k]
+    t = passed(g.Steps, over, 1)
+    if not value.IsEmpty(t.Mine)
+      one = g
+      one.Steps = t.Mine
+      one.Last = lastOver(dict.GetOr("Last", {}, g), over)
+      out = list.Prepend(one, out)
+    end
+    over = t.Over
+    k -= 1
+  end
+  out
+end
+
+defn lastOver(last, over)
+  (** The last step of a group of typing, its caret moved over the steps over, so that what is typed next joins it
+      only where it truly follows on; {} when its block went. *)
+  if dict.Get("Step", last) != "replace"
+    return last
+  end
+  n = runsLength(last.Runs)
+  p = {Block: last.Block, Offset: last.From + n}
+  for r in over
+    p = pointOver(p, r, 1)
+    if value.IsMissing(p)
+      return {}
+    end
+  end
+  dict.Merge(last, {Block: p.Block, From: p.Offset - n, To: p.Offset - n + last.To - last.From})
+end
+
 defn Rebase(local, over)
-  (** The steps local, made one after the other on a document, replayed over the steps over applied to it first (each
-      as Apply logged it): each mapped over the steps of over, those mapped over the local ones before it. A step whose
-      block went is left out; text put in at one place by both comes after that of over.
+  (** The steps local, made one after the other on a document, replayed over the steps over applied to it first; both
+      as Apply logged them (a Join with Into, a Remove with Gone). Each local step is mapped over over, those mapped over
+      the local steps before it; a range another cut (a block split inside it, text put in inside it) is done in its
+      parts; a step whose block went is left out; text put in at one place by both comes after that of over.
 
         Rebase([Replace("b1", 5, 5, [Run("!")])], [Replace("b1", 1, 1, [Run("xy")])])[1].From --> 7 *)
-  mine = local
+  passed(local, over, 1).Mine
+end
+
+defn passed(mine, over, bias)
+  (** The steps mine and the steps over, each made one after the other on the same document: {Mine, Over}, mine
+      replayed after over (text put in at one place by both after that of over with bias 1, before it with -1) and
+      over replayed after mine. Applied either way, they end on the same document. *)
+  out = mine
+  rest = []
   for r in over
     next = []
     rr = r
-    for s in mine
-      if value.IsSome(rr)
-        m = stepOver(s, rr, 1)
+    for s in out
+      if value.IsMissing(rr)
+        next = list.Append(s, next)
+      else
+        m = stepOver(s, rr, bias)
+        rr = stepOver(rr, s, 0 - bias)
         if value.IsSome(m)
-          rr = stepOver(rr, s, 0 - 1)
           next = list.Append(m, next)
         end
-      else
-        next = list.Append(s, next)
       end
     end
-    mine = next
+    out = next
+    if value.IsSome(rr)
+      rest = list.Append(rr, rest)
+    end
   end
-  mine
+  {Mine: out, Over: rest}
 end
 
 defn goneBy(r)
@@ -162,58 +212,169 @@ defn goneBy(r)
   []
 end
 
-defn stepOver(s, r, bias)
-  (** The step s mapped over the step r applied before it: its places moved, or missing when its block went. Text
-      put in where r put its own goes after it with bias 1, before it with -1. *)
-  k = dict.Get("Step", s)
-  gone = goneBy(r)
-  if k in ["replace", "addMark", "removeMark", "marks"]
-    if s.From == s.To
-      p = MapPos({Block: s.Block, Offset: s.From}, r, bias = bias)
+textSteps = ["replace", "addMark", "removeMark", "marks"]   (* The steps on the characters of one block. *)
+
+defn pointOver(pos, r, bias)
+  (** The place pos mapped over the step r (as Apply logged it), or missing when its block went. Text put in at pos
+      itself, or a block cut there, leaves it after with bias 1, before with -1; inside text r replaced, after r's. *)
+  k = dict.Get("Step", r)
+  if k == "replace" and pos.Block == r.Block
+    o = pos.Offset
+    n = runsLength(r.Runs)
+    if o < r.From or o == r.From and (r.From < r.To or bias < 0)
+      return pos
+    end
+    if o > r.To
+      return {Block: pos.Block, Offset: o + n - (r.To - r.From)}
+    end
+    return {Block: pos.Block, Offset: r.From + n}
+  else if k == "split" and pos.Block == r.Block
+    if pos.Offset < r.At or pos.Offset == r.At and bias < 0
+      return pos
+    end
+    return {Block: r.Id, Offset: pos.Offset - r.At}
+  else if k == "steps"
+    p = pos
+    for one in r.Steps
+      p = pointOver(p, one, bias)
       if value.IsMissing(p)
         return missing
       end
-      return dict.Merge(s, {Block: p.Block, From: p.Offset, To: p.Offset})
     end
-    a = MapPos({Block: s.Block, Offset: s.From}, r, bias = 1)
-    b = MapPos({Block: s.Block, Offset: s.To}, r, bias = 0 - 1)
-    if value.IsMissing(a) or value.IsMissing(b) or a.Block != b.Block
-      return missing
+    return p
+  end
+  MapPos(pos, r, bias = bias)
+end
+
+defn piece(s, block, from, to, lo, hi, first)
+  (** The part of the step s on the characters lo to hi of its range, now from from to to in block; first, the part
+      that takes a Replace's runs. *)
+  out = dict.Merge(s, {Block: block, From: from, To: to})
+  if s.Step == "replace"
+    out.Runs = if first s.Runs else [] end
+  else if s.Step == "marks"
+    out.Runs = slicedRuns(s.Runs, lo - s.From, hi - s.From)
+  end
+  out
+end
+
+oneOf(parts) = if value.Len(parts) == 1 parts[1] else {Step: "steps", Steps: parts} end   (* One step of parts. *)
+
+defn rangeOver(s, r, bias)
+  (** The step s on a range of characters (From before To) mapped over r: moved, or in two parts when r cut it (a
+      block split inside it, text r put in inside it, which s leaves alone), or missing when nothing of it is left. *)
+  k = dict.Get("Step", r)
+  f = s.From
+  t = s.To
+  if k == "replace" and r.Block == s.Block
+    n = runsLength(r.Runs)
+    d = n - (r.To - r.From)
+    if t <= r.From
+      return s
+    else if f >= r.To
+      return dict.Merge(s, {From: f + d, To: t + d})
+    else if f >= r.From and t <= r.To
+      (* all its characters went with r's: a Replace still puts its runs in, after r's when r's range starts first, by
+         bias when both start at one place *)
+      if s.Step != "replace"
+        return missing
+      end
+      p = if f == r.From and bias < 0 r.From else r.From + n end
+      return dict.Merge(s, {From: p, To: p})
     end
-    to = list.Max(a.Offset, b.Offset)
-    if k != "replace" and (to == a.Offset or k == "marks" and to - a.Offset != s.To - s.From)
-      return missing
+    (* its own runs go where its range starts: before r's when it starts first, after them when r's starts first,
+       by bias when both start at one place; the parts are done from the last, whose places the others would move *)
+    at = if f < r.From f else if f == r.From and bias < 0 r.From else r.From + n end
+    alone = s.Step == "replace" and f >= r.From and not (t > r.To and at == r.From + n)
+    parts = []
+    if t > r.To
+      parts = [piece(s, s.Block, r.From + n, t + d, r.To, t, f >= r.From and not alone)]
     end
-    return dict.Merge(s, {Block: a.Block, From: a.Offset, To: to})
+    if alone
+      parts = list.Append(dict.Merge(s, {From: at, To: at}), parts)
+    end
+    if f < r.From
+      parts = list.Append(piece(s, s.Block, f, r.From, f, r.From, true), parts)
+    end
+    return oneOf(parts)
+  else if k == "split" and r.Block == s.Block
+    if r.At <= f
+      return dict.Merge(s, {Block: r.Id, From: f - r.At, To: t - r.At})
+    else if r.At >= t
+      return s
+    end
+    return oneOf([piece(s, s.Block, f, r.At, f, r.At, true), piece(s, r.Id, 0, t - r.At, r.At, t, false)])
+  end
+  a = MapPos({Block: s.Block, Offset: f}, r, bias = 1)
+  b = MapPos({Block: s.Block, Offset: t}, r, bias = 0 - 1)
+  if value.IsMissing(a) or value.IsMissing(b)
+    return missing
+  end
+  dict.Merge(s, {Block: a.Block, From: a.Offset, To: b.Offset})
+end
+
+defn stepOver(s, r, bias)
+  (** The step s mapped over the step r, both made on the same document and r applied first (each as Apply logged
+      it): its places moved, done in parts when r cut its range, or missing when nothing of it is left to do. Text put
+      in where r put its own goes after it with bias 1, before it with -1; of two Sets of one block, the one with
+      bias 1 stays. *)
+  k = dict.Get("Step", s)
+  rk = dict.Get("Step", r)
+  if k == "steps"
+    inner = passed(s.Steps, [r], bias).Mine
+    return if value.IsEmpty(inner) missing else dict.Put("Steps", inner, s) end
+  else if rk == "steps"
+    out = s
+    for one in r.Steps
+      out = stepOver(out, one, bias)
+      if value.IsMissing(out)
+        return missing
+      end
+    end
+    return out
+  end
+  gone = goneBy(r)
+  if k in textSteps
+    if s.From == s.To
+      p = pointOver({Block: s.Block, Offset: s.From}, r, bias)
+      return if value.IsMissing(p) missing else dict.Merge(s, {Block: p.Block, From: p.Offset, To: p.Offset}) end
+    end
+    return rangeOver(s, r, bias)
   else if k == "split"
-    p = MapPos({Block: s.Block, Offset: s.At}, r, bias = 0 - 1)
+    p = pointOver({Block: s.Block, Offset: s.At}, r, bias)
     return if value.IsMissing(p) missing else dict.Merge(s, {Block: p.Block, At: p.Offset}) end
   else if k == "join"
     if s.Block in gone
       return missing
     end
     if value.IsSome(dict.Get("Into", s))
-      p = MapPos({Block: s.Into, Offset: s.At}, r, bias = 1)
+      (* the block joined goes after all the text of the one before, that put in at its end by r included *)
+      p = pointOver({Block: s.Into, Offset: s.At}, r, 1)
       return if value.IsMissing(p) dict.Drop("Into", s) else dict.Merge(s, {Into: p.Block, At: p.Offset}) end
     end
     return s
   else if k == "remove"
-    ids = [i for i in s.Ids if not (i in gone)]
-    return if value.IsEmpty(ids) missing else dict.Merge(s, {Ids: ids, Gone: [i for i in dict.GetOr("Gone", s.Ids, s) if not (i in gone)]}) end
+    had = dict.GetOr("Gone", s.Ids, s)
+    (* a block r cut from, or took out of, one this takes away goes with it *)
+    born = if (rk == "split" and r.Block in had or rk == "move" and r.Id in had) [r.Id] else [] end
+    ids = list.Concat([i for i in s.Ids if not (i in gone)], born)
+    return if value.IsEmpty(ids) missing else dict.Merge(s, {Ids: ids, Gone: list.Concat([i for i in had if not (i in gone)], born)}) end
   else if k == "insert"
     if value.IsSome(s.Parent) and s.Parent in gone
       return missing
     end
-    return if value.IsSome(s.After) and s.After in gone dict.Put("After", missing, s) else s end
+    return if value.IsSome(s.After) and s.After in gone dict.Put("After", keptBefore(s.After, r), s) else s end
   else if k == "move" or k == "set"
     id = s.Id
     if id in gone or k == "move" and value.IsSome(s.Parent) and s.Parent in gone
       return missing
     end
-    return if k == "move" and value.IsSome(s.After) and s.After in gone dict.Put("After", missing, s) else s end
-  else if k == "steps"
-    inner = Rebase(s.Steps, [r])
-    return if value.IsEmpty(inner) missing else dict.Put("Steps", inner, s) end
+    if k == "set" and rk == "set" and r.Id == id and bias < 0
+      return missing
+    end
+    return if k == "move" and value.IsSome(s.After) and s.After in gone dict.Put("After", keptBefore(s.After, r), s) else s end
   end
   s
 end
+
+keptBefore(id, r) = dict.Get(id, dict.GetOr("Before", dict.Dict(), r))   (* The block that was before id, which r took away, and that r kept; missing: the first. *)
