@@ -477,7 +477,8 @@
   `` `code` `` and `~~strike~~` in the text, none in code. (`tests/doc.test.ce`.)
 - `doc.FromMarkdown(text, prefix)` and `doc.ToMarkdown(d, other)` read and write CommonMark with GitHub's task lists
   and tables (headings, paragraphs with their marks and links, nested lists, to-dos, quotes, fenced code, rules,
-  tables; an app's block written by `other`). `doc.FromHtml(html, prefix)` reads what Notion, Word and Google Docs
+  tables; an app's block written by `other`), its blocks read by Ceres itself (setext headings, code indented by 4
+  and lazy lines too), so that a page compiled to WebAssembly reads Markdown as well. `doc.FromHtml(html, prefix)` reads what Notion, Word and Google Docs
   copy or export, tolerantly: tags left open close as HTML closes them, unknown tags give their text, scripts,
   styles, comments and every attribute go, a link leads only to http, https or mailto; Notion's callouts, toggles and
   to-dos, Google Docs's bold and italic in spans. `doc.ToHtml(d, other)` writes it back, escaped, and `doc.ToText(d)`
