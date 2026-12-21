@@ -15,13 +15,14 @@ drawn(p) = text.Split("\n", headless.Draw(p))   (* The lines of the draw list of
 said(p) = [s.Words for s in headless.Said(p)]   (* What the page p said to a screen reader. *)
 count(part, lines) = value.Len([l for l in lines if text.Contains(part, l)])   (* How many lines hold part. *)
 
-defn page(drops, accept = missing, n = 5, height = missing)
+defn page(drops, accept = missing, n = 5, height = missing, motion = false)
   (** A page of n rows of 30, each a web.Draggable of its number, in a zone named Rows that keeps what was dropped in
-      drops: [data, index]; in a web.Scroll of height when there is one. *)
+      drops: [data, index]; in a web.Scroll of height when there is one; moving (motion), or under less motion as a
+      headless page is. *)
   rows = [web.Draggable(web.Stack([web.Text("Row $i")], height = 30, pad = 6), i, "Row $i") for i in 1..n]
   zone = web.DropZone(web.Stack(rows, gap = 0), accept = accept, onDrop = (d, i) -> web.Set(drops, list.Append([d, i], web.Get(drops))), label = "Rows")
   inner = if value.IsSome(height) web.Scroll(zone, height = height) else zone end
-  headless.Open(web.App([web.Route("/", _ -> web.Stack([inner], width = 300, pad = 20))], theme = look.Light), width = 600, height = 400)
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([inner], width = 300, pad = 20))], theme = look.Light), width = 600, height = 400, motion = motion)
 end
 
 defn spot(name, n)
@@ -69,7 +70,7 @@ end
 defn isGhost()
   (* mid-drag the row is drawn twice: in its place, faded, and under the pointer over the page; once after *)
   drops = web.Signal([])
-  p = page(drops)
+  p = page(drops, motion = true)
   r1 = row(1, p)
   p = headless.Move(r1.X + 20, mid(r1) + 50, down(r1.X + 20, mid(r1), p))
   twice = count("\"Row 1\"", drawn(p)) == 2 and has("a102", [l for l in drawn(p) if text.Contains("\"Row 1\"", l)])
@@ -158,7 +159,7 @@ end
 defn isAutoScroll()
   (* ten rows in a scroll of 100: the pointer 10 pixels above its bottom edge scrolls it, more as time passes *)
   drops = web.Signal([])
-  p = page(drops, n = 10, height = 100)
+  p = page(drops, n = 10, height = 100, motion = true)
   r1 = row(1, p)
   edge = r1.Y + 100
   p = headless.Move(r1.X + 20, edge - 10, down(r1.X + 20, mid(r1), p))
@@ -173,4 +174,16 @@ defn isTreeNode()
   p = page(web.Signal([]))
   tree = text.Split("\n", headless.Tree(p))
   has("button \"Row 1\"", tree)
+end
+
+defn isStillNoGhostScrollJumps()
+  (* under less motion, a headless page's own: no ghost follows the pointer, and the scroll near its edge goes by what
+     it shows less 40 pixels at once *)
+  drops = web.Signal([])
+  p = page(drops, n = 10, height = 100)
+  r1 = row(1, p)
+  p = headless.Move(r1.X + 20, mid(r1) + 30, down(r1.X + 20, mid(r1), p))
+  once = count("\"Row 1\"", drawn(p)) == 1
+  p = headless.Move(r1.X + 20, r1.Y + 90, p)
+  once and r1.Y - row(1, p).Y == 60
 end

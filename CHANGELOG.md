@@ -569,7 +569,9 @@
   The keys: Space lifts the widget in focus, the arrows move it in its list or to the list before or after, Space or
   Enter drop it, Escape puts it back. A screen reader hears each step ("Row 1 lifted, position 1 of 5 in Tasks",
   "position 3 of 5 in Tasks", "Row 1 dropped…", "Row 1 back in its place"), in the app's words, and the widget is a
-  button that says it can be dragged. (`tests/know-dnd.test.ce`; `tests/web/know.ce`, route `/dnd`.)
+  button that says it can be dragged. Under less motion no ghost follows the pointer and the scroll near an edge goes
+  by what it shows less 40 pixels at once, every half second. (`tests/know-dnd.test.ce`; `tests/web/know.ce`, route
+  `/dnd`.)
 - In a browser a finger held still 300 ms on a `web.Draggable` lifts it, and from then on it is the mouse with its
   button held, which drags; held still anywhere else it presses nothing and still pans, taps and flings, as before
   (the page tells the glue it lifted something, `Held`).
@@ -580,7 +582,8 @@
   `move(key, parent, index)` the rows move: the mouse drags one before or after another (the top or bottom quarter of
   a row), or into one (its middle held 600 ms, which opens it); the keys lift the row chosen with Space, move it with
   Up and Down, put it under the row above with Right and one level out with Left, drop it with Space, put it back
-  with Escape; each step is said. In a page look the rows are the boards' sidebar: 28 high a pixel apart, the arrow
+  with Escape; each step is said; a row dragged near the edge of its scroll, or of the page, scrolls it as a
+  `web.DropZone` does. In a page look the rows are the boards' sidebar: 28 high a pixel apart, the arrow
   of 12 in the faint ink before a row that has rows under it, its slot kept before a leaf, the label at 14 in the
   medium face, the row chosen on the soft fill. A desktop theme's tree draws as before. (`tests/know-tree.test.ce`;
   `tests/web/know.ce`, route `/tree`.)

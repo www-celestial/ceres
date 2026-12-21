@@ -7,7 +7,9 @@
    that accepts what it carries shows where it would go: a line of 2 pixels in the theme's color of the choice
    (Chosen), round at 1, before the place it would come before; an empty zone fills with Soft. The nearest web.Scroll
    under the pointer, or else the page, scrolls
-   when the pointer is within 40 pixels of its edge, up to 16 pixels a frame, more the nearer. The button let go
+   when the pointer is within 40 pixels of its edge, up to 16 pixels a frame, more the nearer. Under less motion
+   (ui.Still) no ghost follows the pointer, and the scroll goes by what it shows less 40 pixels at once, every half
+   second. The button let go
    drops it there: the zone's onDrop(data, index) runs, index from 1 to n + 1, the place it comes before among the n
    places of the zone as they are (its own counted); let go over its own place, over no zone or over one that refuses,
    nothing runs. Escape puts it back.
@@ -157,7 +159,7 @@ defn liftedAt(id, x, y, keys, ui)
   u
 end
 
-ghosted(id, keys, u) = if keys u else layer("lift", "ghost", id, {Kind: "layer", Is: "ghost", Owner: id, Kids: [], Pack: "plus", Kit: plus, Fns: ghostFns}, false, u) end   (* The page with the ghost of what the mouse lifted from id over it (none for the keys). *)
+ghosted(id, keys, u) = if keys or u.Still u else layer("lift", "ghost", id, {Kind: "layer", Is: "ghost", Owner: id, Kids: [], Pack: "plus", Kit: plus, Fns: ghostFns}, false, u) end   (* The page with the ghost of what the mouse lifted from id over it (none for the keys or under less motion). *)
 
 defn partLifted(id, part, label, x, y, ox, oy, keys, ui)
   (** The page with a part of the widget id lifted (a block of an editor), named label, the pointer at x, y of the
@@ -354,7 +356,9 @@ end
 defn edgeScroll(key, x, y, again, ui)
   (** The page once the scroll under the pointer at x, y of the window moved, when it is near its edge: the nearest
       web.Scroll that has more than it shows, or else the page; again(ui), the same once more with where the pointer
-      is over found again, a frame later while it moves (the timer key). *)
+      is over found again, a frame later while it moves (the timer key; without the kit's timers, web.Plus, a step at
+      each move of the pointer only). Under less motion it goes by what it shows less 40 pixels at once, every half
+      second. *)
   u = ui
   root = u.Boxes[u.Root]
   k = if y < seenHeight(u) hitIn(u.Root, x - root.X, y + u.ScrollY - root.Y, u) else 0 end
@@ -363,7 +367,7 @@ defn edgeScroll(key, x, y, again, ui)
   if s != 0
     p = at(s, u)
     h = u.Boxes[s].H
-    by = edgeBy(y - p.Y, h)
+    by = stillBy(edgeBy(y - p.Y, h), h, u)
     n = u.Boxes[s].Node
     was = Get(n.Offset)
     now = list.Max(0, list.Min(u.Boxes[s].Cache.Most, was + by))
@@ -372,13 +376,19 @@ defn edgeScroll(key, x, y, again, ui)
       moved = true
     end
   else
-    by = edgeBy(y, seenHeight(u))
+    by = stillBy(edgeBy(y, seenHeight(u)), seenHeight(u), u)
     was = u.ScrollY
     u = if by != 0 scrolled(u.ScrollY + by, u) else u end
     moved = u.ScrollY != was
   end
-  if moved later(key, 1 / 60, again, u) else cancel(key, u) end
+  if value.IsMissing(u.Plus)
+    (* no kit in the page, no timer: a step at each move of the pointer *)
+    return u
+  end
+  if moved later(key, if u.Still 0.5 else 1 / 60 end, again, u) else cancel(key, u) end
 end
+
+stillBy(by, h, u) = if u.Still and by != 0 (if by > 0 1 else -1 end) * list.Max(dndStep, h - dndEdge) else by end   (* The pixels a scroll h high moves at once: by, or under less motion what it shows less 40, the same way. *)
 
 (* ---- The keys *)
 
