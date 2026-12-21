@@ -441,6 +441,8 @@
   before it, and its caret, its selection and a click go where those letters are drawn. Ctrl (Cmd) and a click, or the
   middle button, on a link of its runs opens it in a new tab, as on a link of a `web.Text` (the back-end's new
   `page.OpenTab`; a desktop window, which has no tabs, follows it); a click alone puts the caret.
+  PgDn and PgUp go a view less one line, by the heights of its lines, so a page of tall lines is not passed over; the
+  lines are measured again only when the text, the width, the size or the look changed, not when the caret moves.
 - A press of the mouse says whether Ctrl (or Cmd) and Shift are held, in a browser and in a desktop window as a test
   could already say it, and a desktop window's Cmd is Ctrl for its keys too, as a browser's is (Cmd and C copies):
   Shift and a press stretches the selection of a text area or a `web.Selectable`, and a grid's rows are chosen one by

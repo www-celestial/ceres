@@ -555,9 +555,14 @@ defn layTextArea(id, maxW, ui)
   if value.IsSome(runs) and got.Value.Off
     runs = [dict.Put("Color", ink, r) for r in runs]
   end
-  (* each line its top and its height: the area's line, or as tall as a run of a size of its own needs *)
+  (* each line its top and its height: the area's line, or as tall as a run of a size of its own needs; the lines of
+     the last layout when nothing they come from changed (a caret moved, a focus): its text, room, size, line, runs,
+     whether it is off, and the look (Styles, which a theme or fonts that change move on) *)
   lead = {Step: lh, Dy: dy, N: if phone {} else n end}
-  lines = placedLines(if value.IsSome(runs) runLinesOf(runs, s, inner, size, lead, u) else linesOf(s, inner, size, u) end, lh)
+  made = [s, inner, size, lh, got.Value.Off, phone, dict.GetOr("Styles", 0, u)]
+  was = u.Boxes[id].Cache
+  lines = if not asks and value.IsDict(was) and value.Equal(dict.Get("Made", was), made) was.Lines
+    else placedLines(if value.IsSome(runs) runLinesOf(runs, s, inner, size, lead, u) else linesOf(s, inner, size, u) end, lh) end
   (* a text written right to left (bidi.ce): each line at the right of the text's room, its first letter at its right
      end, where the caret, the selection and the mouse find it (mirrored) *)
   rtl = directionOf(s) == "rtl"
@@ -663,7 +668,7 @@ defn layTextArea(id, maxW, ui)
     u.Takers[id] = true   (* it takes the wheel itself, where the back-end scrolls the page (web.Encoded's 13s) *)
   end
   cached(id, w, h, out, {Lines: lines, Line: lh, Top: top, View: view, Full: full, Text: got.Value.Label, Value: s, Size: size,
-    Most: list.Max(0, full - view), Offset: top, Mirrored: rtl, Inner: inner}, u)
+    Most: list.Max(0, full - view), Offset: top, Mirrored: rtl, Inner: inner, Made: made}, u)
 end
 
 defn runsGiven(xs, s, ink, t)
@@ -870,9 +875,12 @@ defn areaKey(e, ui)
     i = lineAt(lines, c)
     l = lines[i]
     goal = if value.IsSome(ed.Goal) ed.Goal else xIn(l, c - l.S, size, ui) end
-    page = list.Max(1, math.Div(c0.View, c0.Line) - 1)
-    step = if k == "up" (-1) else if k == "down" 1 else if k == "pageup" (-page) else page end
-    j = i + step
+    (* a page is the view less one line of the area, from the middle of the caret's line, by the heights of the lines
+       (a tall line is one), one line at least *)
+    by = list.Max(c0.Line, c0.View - c0.Line)
+    mid = l.Y + math.Div(l.H, 2)
+    j = if k == "up" i - 1 else if k == "down" i + 1 else if k == "pageup" list.Min(i - 1, lineAtY(lines, mid - by))
+      else list.Max(i + 1, lineAtY(lines, mid + by)) end
     to = if j < 1 0 else if j > value.Len(lines) m else caretNear(lines[j], goal, s, size, ui) end
     return caretMoved(id, to, shift, ui, goal = goal)
   else if k == "home" or k == "end"

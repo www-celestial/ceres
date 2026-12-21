@@ -6,7 +6,9 @@ use examples/notes/look
 use src/web
 use src/headless
 use std/dict
+use std/fiber
 use std/list
+use std/math
 use std/text
 use std/value
 
@@ -194,4 +196,52 @@ defn isAreaCtrlClickNewTab()
   q.OpenTab = href -> web.Set(tabs, list.Append(href, web.Get(tabs)))
   q = press(true, 1, q)
   outside and list.Last(web.Get(tabs)) == "/p/x" and web.Path(q) == "/"
+end
+
+defn isAreaPageByHeights()
+  (* PgDn and PgUp go a view less one line of the area, by the heights of its lines: in an area of 4 rows of 21 (84),
+     each line of letters of 40 is 60 high, so a page goes one line, not three *)
+  v = web.Signal("a\nb\nc\nd\ne\nf\ng\nh")
+  sel = web.Signal([0, 0])
+  p = headless.Press("tab", page(web.TextArea(v, label = "Notes", rows = 4, runs = s -> [{Text: s, Size: 40}], selection = sel)))
+  p = headless.Press("home", p, ctrl = true)
+  p = headless.Press("pagedown", p)
+  down = web.Get(sel)
+  p = headless.Press("pagedown", p)
+  twice = web.Get(sel)
+  p = headless.Press("pageup", p)
+  value.Equal([down, twice, web.Get(sel)], [[2, 2], [4, 4], [2, 2]])
+end
+
+(* The calls of the measure of a page, counted without being followed (a cell of std/fiber). *)
+calls = fiber.Channel(size = 1)
+_ = fiber.Send(0, calls)
+
+defn counted(s, size, font)
+  (** headless's measure, each call counted in calls. *)
+  n = fiber.Receive(calls, timeout = 0).Value
+  _ = fiber.Send(n + 1, calls)
+  if font == "icon" size else value.Len(s) * math.Div(math.Round(size), 2) end
+end
+
+defn countNow()
+  (** The calls counted so far. *)
+  n = fiber.Receive(calls, timeout = 0).Value
+  _ = fiber.Send(n, calls)
+  n
+end
+
+defn isAreaLinesKept()
+  (* a text area measures its lines again only when its text, its width, its size or its look changed: a caret moved
+     measures the few letters before it, not every word again *)
+  v = web.Signal(text.Join(" ", ["word$k" for k in 1..60]))
+  p = headless.Press("tab", page(web.TextArea(v, label = "Notes", rows = 3)))
+  p = headless.Press("home", p, ctrl = true)
+  p.Measure = {Width: counted, Line: size -> math.Round(size) + math.Div(math.Round(size), 2), Base: (size, font) -> size}
+  a = countNow()
+  p = web.Handle({Kind: "fonts"}, p)
+  b = countNow()
+  p = headless.Press("right", p)
+  c = countNow()
+  b - a > 60 and c - b < 10
 end
