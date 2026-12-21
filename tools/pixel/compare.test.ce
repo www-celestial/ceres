@@ -1,0 +1,65 @@
+(* The compare of two pictures, zone by zone (pixel.Compare): a pixel off when a channel differs by more than the
+   tolerance; an exact zone ok up to 0.5 % of its pixels off, a text zone up to 3 % once each off pixel looked for its
+   match one pixel around; the diff a grey copy of the second picture, its pixels off in red. *)
+use std/list
+use std/text
+use std/value
+
+(* A picture of w by h pixels of one color [r, g, b], and some pixels of another: [[x, y, [r, g, b]], ...], x and y from 0. *)
+defn picture(w, h, color, marks = [])
+  rows = []
+  for y in 0..h - 1
+    bytes = []
+    for x in 0..w - 1
+      c = color
+      for m in marks
+        if m[1] == x and m[2] == y
+          c = m[3]
+        end
+      end
+      bytes = list.Concat(bytes, c)
+    end
+    rows = list.Append(text.FromBytes(bytes), rows)
+  end
+  {Width: w, Height: h, Bands: 3, Bytes: text.Join("", rows)}
+end
+
+white = [255, 255, 255]
+ink = [20, 33, 61]
+
+defn isSameNoneOff()
+  a = picture(4, 4, white)
+  got = Compare(a, a, [])
+  z = got.Zones[1]
+  list.All([value.Len(got.Zones) == 1, z.Name == "all", z.Kind == "text", z.Off == 0, z.Ok])
+end
+
+defn isUnderTolerance()
+  a = picture(4, 4, white)
+  eight = Compare(a, picture(4, 4, white, marks = [[1, 1, [247, 255, 255]]]), [{Name: "box", X: 0, Y: 0, W: 4, H: 4, Kind: "exact"}])
+  nine = Compare(a, picture(4, 4, white, marks = [[1, 1, [246, 255, 255]]]), [{Name: "box", X: 0, Y: 0, W: 4, H: 4, Kind: "exact"}])
+  eight.Zones[1].Off == 0 and nine.Zones[1].Off == 1
+end
+
+defn isExactFailsAtOnePercent()
+  a = picture(100, 100, white)
+  b = picture(100, 100, white, marks = [[k, 50, ink] for k in 0..99])
+  z = Compare(a, b, [{Name: "page", X: 0, Y: 0, W: 100, H: 100, Kind: "exact"}]).Zones[1]
+  z.Off == 100 and z.Share == 1 and not z.Ok
+end
+
+defn isShiftedTextMatches()
+  (* a dark mark 3 wide and 5 high, moved one pixel to the right *)
+  mark = dx -> list.FlatMap(x -> [[x + dx, y, ink] for y in 6..10], [x for x in 8..10])
+  a = picture(20, 20, white, marks = mark(0))
+  b = picture(20, 20, white, marks = mark(1))
+  got = Compare(a, b, [{Name: "words", X: 0, Y: 0, W: 20, H: 20, Kind: "text"}, {Name: "shape", X: 0, Y: 0, W: 20, H: 20, Kind: "exact"}])
+  got.Zones[1].Ok and got.Zones[1].Off == 0 and not got.Zones[2].Ok and got.Zones[2].Off == 10
+end
+
+defn isDiffRed()
+  a = picture(2, 1, [30, 60, 90])
+  b = picture(2, 1, [30, 60, 90], marks = [[1, 0, [200, 60, 90]]])
+  d = Compare(a, b, []).Diff
+  list.All([d.Width == 2, d.Height == 1, d.Bands == 3, value.Equal(text.Bytes(d.Bytes), [60, 60, 60, 255, 0, 0])])
+end

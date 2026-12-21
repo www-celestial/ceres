@@ -1,0 +1,83 @@
+(* The compare of two pictures of one size, zone by zone, that tools/pixels.ce prints: pure functions of their pixels, as
+   std/image's Pixels gives them ({Width, Height, Bands, Bytes}, a byte for each band of each pixel, row by row). *)
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn Compare(a, b, zones, tolerance = 8)
+  (** The pixels of a and b compared in each zone of zones, a list of {Name, X, Y, W, H, Kind}, Kind "exact" or "text";
+      the whole picture is one text zone named "all" when zones is empty. A pixel is off when one of its channels (red,
+      green, blue) differs by more than tolerance. An exact zone is Ok when at most 0.5 % of its pixels are off; a text
+      zone, where a text may be drawn a pixel aside, counts a pixel off only when one picture finds no pixel of its
+      color in the other at its place or one pixel around it, and is Ok up to 3 %. It gives {Zones: [{Name, Kind, Off,
+      Share, Ok}], Diff}, Share in percent, Diff the pixels of a grey copy of b with every pixel off painted red.
+
+        a = {Width: 1, Height: 1, Bands: 3, Bytes: text.FromBytes([255, 255, 255])}
+        Compare(a, a, []).Zones[1].Ok --> true *)
+  all = [{Name: "all", X: 0, Y: 0, W: a.Width, H: a.Height, Kind: "text"}]
+  got = [zoneOf(a, b, z, tolerance) for z in (all if value.IsEmpty(zones) else zones)]
+  {Zones: got, Diff: diffOf(a, b, tolerance)}
+end
+
+defn zoneOf(a, b, z, tolerance)
+  (** The zone z of a and b compared: {Name, Kind, Off, Share, Ok}. *)
+  x0 = list.Max(0, z.X)
+  y0 = list.Max(0, z.Y)
+  x1 = list.Min(list.Min(a.Width, b.Width), z.X + z.W)
+  y1 = list.Min(list.Min(a.Height, b.Height), z.Y + z.H)
+  near = z.Kind == "text"
+  off = 0
+  for y in y0..y1 - 1
+    for x in x0..x1 - 1
+      if far(a, x, y, b, x, y, tolerance) and (not near or unmatched(a, b, x, y, tolerance) or unmatched(b, a, x, y, tolerance))
+        off += 1
+      end
+    end
+  end
+  total = list.Max(1, (x1 - x0) * (y1 - y0))
+  share = off * 100.0 / total
+  {Name: z.Name, Kind: z.Kind, Off: off, Share: share, Ok: share <= (3 if near else 0.5)}
+end
+
+at(p, x, y) = (y * p.Width + x) * p.Bands + 1   (* Where the pixel x, y (from 0) of the pixels p starts in its bytes. *)
+
+defn far(a, ax, ay, b, bx, by, tolerance)
+  (** Is the pixel ax, ay of a off from the pixel bx, by of b: one channel more than tolerance apart? *)
+  i = at(a, ax, ay)
+  j = at(b, bx, by)
+  red = math.Abs(text.Byte(i, a.Bytes) - text.Byte(j, b.Bytes))
+  green = math.Abs(text.Byte(i + 1, a.Bytes) - text.Byte(j + 1, b.Bytes))
+  blue = math.Abs(text.Byte(i + 2, a.Bytes) - text.Byte(j + 2, b.Bytes))
+  red > tolerance or green > tolerance or blue > tolerance
+end
+
+defn unmatched(a, b, x, y, tolerance)
+  (** Does the pixel x, y of a find no pixel of its color in b, at x, y or one pixel around it? *)
+  for dy in -1..1
+    for dx in -1..1
+      bx = x + dx
+      by = y + dy
+      if bx >= 0 and by >= 0 and bx < b.Width and by < b.Height and not far(a, x, y, b, bx, by, tolerance)
+        return false
+      end
+    end
+  end
+  true
+end
+
+defn diffOf(a, b, tolerance)
+  (** The pixels of a grey copy of b, (r + g + b) / 3 on each channel, its pixels off from a's painted red. *)
+  rows = [text.FromBytes(list.FlatMap(x -> diffPixel(a, b, x, y, tolerance), [x for x in 0..b.Width - 1])) for y in 0..b.Height - 1]
+  {Width: b.Width, Height: b.Height, Bands: 3, Bytes: text.Join("", rows)}
+end
+
+defn diffPixel(a, b, x, y, tolerance)
+  (** The pixel x, y of the diff: [255, 0, 0] when it is off, else b's grey. *)
+  if x >= a.Width or y >= a.Height or far(a, x, y, b, x, y, tolerance)
+    return [255, 0, 0]
+  end
+  j = at(b, x, y)
+  g = math.Div(text.Byte(j, b.Bytes) + text.Byte(j + 1, b.Bytes) + text.Byte(j + 2, b.Bytes), 3)
+  [g, g, g]
+end

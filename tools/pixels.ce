@@ -1,0 +1,321 @@
+(* cesia do pixels: a page shot in Chrome without a window, and two pictures compared zone by zone.
+
+     cesia do pixels shoot <file.html[#route]> <width> <height> <out.png> [--dark] [--click NAME]... [--key KEYS]...
+       [--type TEXT]... [--drag X,Y,X2,Y2]... [--lift X,Y,X2,Y2] [--eval JS] [--work DIR]
+     cesia do pixels compare <ref> <ours> <width> <height> <prefix> [--zones zones.json] [--work DIR] and the options of shoot
+
+   shoot serves the folder of the html file on a free port of 127.0.0.1, opens it at width by height css pixels, one
+   device pixel each (the system's dark scheme with --dark), waits until it is ready (its fonts loaded and two frames
+   drawn; a page of Ceres shown, its hidden DOM there, its fonts loaded or failed and no frame painted for 300 ms), plays
+   a person in the order given, and writes its picture. --click presses the widget of that name (its aria-label in the
+   hidden DOM, as headless.ClickOn finds it, else an element whose text it is); --key presses keys, one after the other,
+   split at spaces ("Tab", "Shift+Tab", "Ctrl+K", "a", "Space"); --type types a text in the widget in focus; --drag presses
+   at X,Y, moves in 10 steps to X2,Y2 and lets go; --lift does the same without letting go, so the picture shows the
+   drag under way. --eval prints the value of a JavaScript expression once the person played. It prints each request of
+   the page with its time from the start of the page and its status, the first frame of a page of Ceres, and every
+   error of the page.
+
+   compare takes a reference and ours, each an html page (shot as shoot does, with the same options) or a png, and writes
+   <prefix>-ref.png, <prefix>-ours.png, <prefix>-diff.png (ours in grey, every pixel off in red), <prefix>-side.png (the
+   reference at the left, ours at the right) and, for each zone, <prefix>-<zone>.png (the zone of the reference, of
+   ours and of the diff, side by side). zones.json is a list of {Name, X, Y, W, H, Kind}, Kind "exact" for shapes or
+   "text" where a text is drawn (pixel.Compare says how each is judged); without it the whole picture is one text zone.
+   It prints a line a zone, "zone <name> <kind> <share>% ok|off", and ends with 1 when a zone is off.
+
+   Its work, the shots, the compares and Chrome's profile, lives in the work folder, .cesia/pixels in the checkout by
+   default, which git ignores: an output path that is not absolute is taken under it. CHROME names the browser, a
+   Chrome or a chrome-headless-shell. *)
+use tools/chrome
+use tools/pixel
+use std/dict
+use std/fiber
+use std/http
+use std/image
+use std/io
+use std/json
+use std/list
+use std/net
+use std/path
+use std/result
+use std/sys
+use std/text
+use std/value
+
+usage = text.Str("usage: cesia do pixels shoot <file.html[#route]> <width> <height> <out.png> [--dark] [--click NAME]... [--key KEYS]... [--type TEXT]... [--drag X,Y,X2,Y2]... [--lift X,Y,X2,Y2] [--eval JS] [--work DIR]\n",
+  "       cesia do pixels compare <ref.html[#route]|ref.png> <ours.html[#route]|ours.png> <width> <height> <prefix> [--zones zones.json] [--work DIR] [the options of shoot]")
+
+failed(message) = result.Err({Kind: "pixels", Message: message})
+
+defn parsed(args)
+  (** The words and the options of the command line args: an Ok of {Words, Dark, Acts, Eval, Zones, Work}, Acts the
+      person's acts in their order, each [kind, value]. *)
+  out = {Words: [], Dark: false, Acts: [], Eval: missing, Zones: missing, Work: pixel.Work}
+  k = 1
+  n = value.Len(args)
+  while k <= n
+    a = args[k]
+    if a == "--dark"
+      out.Dark = true
+    else if a in ["--click", "--key", "--type", "--drag", "--lift", "--eval", "--zones", "--work"]
+      if k == n
+        return failed("$a needs a value.\n$usage")
+      end
+      k += 1
+      v = args[k]
+      if a == "--eval"
+        out.Eval = v
+      else if a == "--zones"
+        out.Zones = v
+      else if a == "--work"
+        out.Work = v
+      else if a in ["--drag", "--lift"]
+        xy = [text.Number(t) for t in text.Split(",", v)]
+        if value.Len(xy) != 4 or list.Any([value.IsMissing(t) for t in xy])
+          return failed("$a takes X,Y,X2,Y2, not $v.")
+        end
+        out.Acts = list.Append([text.Slice(3, value.Len(a), a), xy], out.Acts)
+      else
+        out.Acts = list.Append([text.Slice(3, value.Len(a), a), v], out.Acts)
+      end
+    else if text.StartsWith("--", a)
+      return failed("Unknown option $a.\n$usage")
+    else
+      out.Words = list.Append(a, out.Words)
+    end
+    k += 1
+  end
+  result.Ok(out)
+end
+
+defn served(file)
+  (** The folder of the html page file (its route after a # or none) served on a free port of 127.0.0.1: an Ok of the
+      page's address. *)
+  parts = text.Split("#", file)
+  page = parts[1]
+  if not sys.Exists(page)
+    return failed("No page $page.")
+  end
+  route = if value.Len(parts) > 1 text.Str("#", text.Join("#", list.Skip(1, parts))) else "" end
+  l = net.Listen(0)?
+  folder = path.Dir(page)
+  fiber.Spawn(() -> http.Serve(http.App() then http.Static("", if folder == "" "." else folder end), listener = l))
+  result.Ok("http://127.0.0.1:$(net.Port(l))/$(path.Base(page))$route")
+end
+
+(* The middle of the widget named name in the page, as headless.ClickOn finds it: an element of that aria-label, one
+   that takes the mouse first, else an element without children whose text it is; null when there is none. *)
+findName = "(name => { const live = 'button, a, input, textarea, select, table, [role=button], [role=link], [role=textbox], [role=combobox], [role=tab], [role=treeitem], [role=radio], [role=checkbox], [role=switch], [role=menuitem], [role=option]'; const named = [...document.querySelectorAll('[aria-label]')].filter(e => e.getAttribute('aria-label') === name); let e = named.find(x => x.matches(live)) || named[0]; if (!e) e = [...document.querySelectorAll('body *')].find(x => x.children.length === 0 && x.textContent.trim() === name); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })"
+
+(* What the page asked for, from the start of the page in milliseconds, with its status (0 when the browser doesn't
+   say), and when a page of Ceres painted its first frame. *)
+asked = "(async () => { let first = null; if (document.querySelector('#page > canvas')) { try { first = (await import(new URL('ceres.js', location.href).href)).Stats().firstPaint } catch (e) { } } return { First: first, Requests: performance.getEntriesByType('resource').map(e => [Math.round(e.startTime), e.responseStatus || 0, e.name]) } })()"
+
+defn errorOf(m)
+  (** The error a message of the page m tells, or missing: an exception, an error written to the console or logged. *)
+  p = dict.GetOr("params", {}, m)
+  if m["method"] == "Runtime.exceptionThrown"
+    d = p["exceptionDetails"]
+    e = dict.GetOr("exception", {}, d)
+    return "$(dict.GetOr("description", dict.GetOr("text", "an exception", d), e))"
+  end
+  if m["method"] == "Runtime.consoleAPICalled" and p["type"] == "error"
+    return text.Join(" ", ["$(dict.GetOr("value", dict.GetOr("description", "", a), a))" for a in p["args"]])
+  end
+  if m["method"] == "Log.entryAdded" and p["entry"]["level"] == "error"
+    return "$(p["entry"]["text"]) $(dict.GetOr("url", "", p["entry"]))"
+  end
+  missing
+end
+
+defn shot(b, page, width, height, out, o)
+  (** The page shot in the Chrome b ({Proc, Conn}) as the options o say, its picture written at out: an Ok of the lines
+      it prints, its requests, its first frame, its errors and the value of --eval. *)
+  conn = b.Conn
+  heard = fiber.Channel()
+  url = served(page)?
+  n = 1
+  for method in ["Network.enable", "Runtime.enable", "Log.enable"]
+    n += 1
+    _ = chrome.Ask(conn, n, method, {}, heard = heard)?
+  end
+  _ = chrome.Ask(conn, n + 1, "Emulation.setDeviceMetricsOverride", {width: width, height: height, deviceScaleFactor: 1, mobile: false}, heard = heard)?
+  _ = chrome.Ask(conn, n + 2, "Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "dark" if o.Dark else "light"}]}, heard = heard)?
+  _ = chrome.Ask(conn, n + 3, "Page.navigate", {url: url}, heard = heard)?
+  n += 4
+  (* the new page loaded, before its readiness is asked in it *)
+  start = sys.Now()
+  base = text.Split("#", url)[1]
+  while sys.Now() - start < 30
+    n += 1
+    at = chrome.Evaluated(conn, n, "location.href.split('#')[0] + ' ' + document.readyState", heard = heard)
+    if result.IsOk(at) and at.Value == "$base complete"
+      break
+    end
+    sys.Sleep(0.05)
+  end
+  n += 1
+  _ = chrome.Ready(conn, n, heard = heard)?
+  for act in o.Acts
+    n = played(conn, n, act, heard)?
+    n += 1
+    _ = chrome.Ready(conn, n, heard = heard)?
+  end
+  n += 1
+  bytes = chrome.Shot(conn, n)?
+  sys.Mkdir(path.Dir(out))?
+  sys.Write(out, bytes)?
+  lines = []
+  if value.IsSome(o.Eval)
+    n += 1
+    lines = list.Append("eval $(json.Text(chrome.Evaluated(conn, n, o.Eval, heard = heard)?))", lines)
+  end
+  n += 1
+  got = chrome.Evaluated(conn, n, asked, heard = heard)?
+  for r in got["Requests"]
+    lines = list.Append("request $(r[1]) ms $(if r[2] == 0 "-" else r[2] end) $(r[3])", lines)
+  end
+  if value.IsSome(got["First"])
+    lines = list.Append("first frame $(text.Decimals(0, got["First"])) ms", lines)
+  end
+  while true
+    m = fiber.Receive(heard, timeout = 0)
+    if result.IsErr(m)
+      break
+    end
+    e = errorOf(m.Value)
+    if value.IsSome(e)
+      lines = list.Append("error $e", lines)
+    end
+  end
+  result.Ok(list.Append("shot $out", lines))
+end
+
+defn played(conn, n, act, heard)
+  (** The act [kind, value] played in the page of conn: an Ok of the last number of command sent. *)
+  kind = act[1]
+  v = act[2]
+  if kind == "click"
+    at = chrome.Evaluated(conn, n + 1, text.Str(findName, "(", json.Text(v), ")"), heard = heard)?
+    if value.IsMissing(at)
+      return failed("The page has no widget named \"$v\".")
+    end
+    return chrome.Clicked(conn, n + 1, at[1], at[2], heard = heard)
+  end
+  if kind == "key"
+    return chrome.Pressed(conn, n, [chrome.KeyNamed(k) for k in text.Split(" ", v) if k != ""], heard = heard)
+  end
+  if kind == "type"
+    _ = chrome.Typed(conn, n + 1, v, heard = heard)?
+    return result.Ok(n + 1)
+  end
+  chrome.Dragged(conn, n, [v[1], v[2]], [v[3], v[4]], release = kind == "drag", heard = heard)
+end
+
+defn opened(o, width, height)
+  (** A Chrome of its own, its profile in the work folder: an Ok of {Proc, Conn}. *)
+  profile = path.Join(o.Work, "chrome")
+  sys.Mkdir(profile)?
+  chrome.Opened(sys.Env("CHROME"), profile, size = [width, height])
+end
+
+defn shareOf(share)
+  (** A share in percent written with at most two decimals and none it doesn't need: 0, 0.5, 1.25. *)
+  t = text.Decimals(2, share)
+  while text.Contains(".", t) and (text.EndsWith("0", t) or text.EndsWith(".", t))
+    t = text.Slice(1, value.Len(t) - 1, t)
+  end
+  t
+end
+
+isPicture(file) = text.EndsWith(".png", text.Lower(file))
+
+defn shootOne(o)
+  (** cesia do pixels shoot: an Ok of the lines to print. *)
+  if value.Len(o.Words) != 5
+    return failed(usage)
+  end
+  width = text.Number(o.Words[3])
+  height = text.Number(o.Words[4])
+  if not value.IsInt(width) or not value.IsInt(height)
+    return failed("The width and the height are whole numbers.\n$usage")
+  end
+  b = opened(o, width, height)?
+  got = shot(b, o.Words[2], width, height, pixel.Placed(o.Words[5], work = o.Work), o)
+  sys.Stop(b.Proc)
+  got
+end
+
+defn pictured(b, input, width, height, out, o)
+  (** The picture of input, an html page shot in the Chrome b or a png, written at out: an Ok of the lines to print. *)
+  if isPicture(input)
+    sys.Mkdir(path.Dir(out))?
+    sys.Write(out, sys.Read(input)?)?
+    return result.Ok(["picture $input"])
+  end
+  shot(b, input, width, height, out, o)
+end
+
+defn compareTwo(o)
+  (** cesia do pixels compare: an Ok of [lines to print, every zone ok]. *)
+  if value.Len(o.Words) != 6
+    return failed(usage)
+  end
+  width = text.Number(o.Words[4])
+  height = text.Number(o.Words[5])
+  if not value.IsInt(width) or not value.IsInt(height)
+    return failed("The width and the height are whole numbers.\n$usage")
+  end
+  prefix = pixel.Placed(o.Words[6], work = o.Work)
+  zones = if value.IsSome(o.Zones) json.Parse(sys.Read(o.Zones)?)? else [] end
+  shots = isPicture(o.Words[2]) and isPicture(o.Words[3])
+  b = if shots missing else opened(o, width, height)? end
+  ref = pictured(b, o.Words[2], width, height, "$prefix-ref.png", o)
+  ours = if result.IsOk(ref) pictured(b, o.Words[3], width, height, "$prefix-ours.png", o) else ref end
+  if value.IsSome(b)
+    sys.Stop(b.Proc)
+  end
+  lines = list.Concat(ref?, ours?)
+  a = image.Pixels(image.Open("$prefix-ref.png")?)?
+  c = image.Pixels(image.Open("$prefix-ours.png")?)?
+  got = pixel.Compare(a, c, zones)
+  diff = image.FromPixels(got.Diff)
+  _ = image.Save("$prefix-diff.png", diff)?
+  refImage = image.Open("$prefix-ref.png")?
+  oursImage = image.Open("$prefix-ours.png")?
+  side = image.New(a.Width + c.Width, list.Max(a.Height, c.Height)) then image.Compose(refImage, left = 0, top = 0) then image.Compose(oursImage, left = a.Width, top = 0)
+  _ = image.Save("$prefix-side.png", side)?
+  for z in zones
+    w = list.Max(1, list.Min(z.W, list.Min(a.Width, c.Width) - z.X))
+    h = list.Max(1, list.Min(z.H, list.Min(a.Height, c.Height) - z.Y))
+    cut = img -> image.Crop(z.X, z.Y, w, h, img)
+    three = image.New(3 * w + 16, h, color = "#ffffff") then image.Compose(cut(refImage), left = 0, top = 0) then image.Compose(cut(oursImage), left = w + 8, top = 0) then image.Compose(cut(diff), left = 2 * w + 16, top = 0)
+    _ = image.Save("$prefix-$(z.Name).png", three)?
+  end
+  for z in got.Zones
+    lines = list.Append("zone $(z.Name) $(z.Kind) $(shareOf(z.Share))% $(if z.Ok "ok" else "off" end)", lines)
+  end
+  result.Ok([lines, list.All([z.Ok for z in got.Zones])])
+end
+
+defn main()
+  (** Runs the command of sys.Args: an Ok of [lines to print, every zone ok]. *)
+  o = parsed(sys.Args)?
+  if value.IsEmpty(o.Words)
+    return failed(usage)
+  end
+  if o.Words[1] == "shoot"
+    return result.Ok([shootOne(o)?, true])
+  end
+  if o.Words[1] == "compare"
+    return compareTwo(o)
+  end
+  failed("Unknown command $(o.Words[1]).\n$usage")
+end
+
+ran = main()
+if result.IsErr(ran)
+  io.Print("pixels: $(ran.Error.Message)")
+  sys.Exit(2)
+end
+io.Print(text.Join("\n", ran.Value[1]))
+sys.Exit(if ran.Value[2] 0 else 1 end)

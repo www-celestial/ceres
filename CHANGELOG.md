@@ -343,6 +343,16 @@
 - The book's chapter The page look, in English and French: how to turn it on, its tokens and roles, what each widget does in it, a messaging page (list, conversation, menu, dialog, palette, tab bar) checked headless, its fonts, their budget and their licenses, `tools/fonts.sh`. Its pictures, dark and light, come from `tools/docshots.sh` (`tools/docshots/look`).
 - The browser keeps its keys: F5, F11, F12, Ctrl or Cmd with R, L, + - = 0 (zoom, with or without Shift), Ctrl or Cmd and Shift with I, J, C, R, as Alt+Left and Alt+Right already did, are reserved for the browser (reload, full screen, developer tools, the address bar, zoom) and never reach the page, so a `web.Button` can't take them (the examples use "f2" now); every other key is the page's as before (tests/web/keys.js, which tools/webshot.sh runs with tests/web/glue.js); a key event without a key (as an autofill may send) is left to the browser. In a window of SDL the F-keys are named `"f1"` to `"f24"`, as in a browser, so a button's `key = "f2"` answers there too.
 
+### Tools
+
+- `cesia do pixels` shoots a page in headless Chrome and compares it with a reference, zone by zone:
+  `cesia do pixels shoot page.html#/route 1440 900 out.png` plays a person first (`--click`, `--key`, `--type`,
+  `--drag`, `--lift`, `--dark`, `--eval`) and prints the page's requests and errors; `cesia do pixels compare ref
+  ours 1440 900 prefix --zones zones.json` writes the two pictures, their diff and the side by side, prints
+  `zone <name> <kind> <share>% ok|off` and fails when a zone is off: an `exact` zone at 0.5 % of its pixels off, a
+  `text` zone at 3 % once each pixel looked one pixel around (`tools/pixel/compare.test.ce`). Its work lives in
+  `.cesia/pixels`, which git ignores. `tools/webshot.ce` drives Chrome through the same helpers, `tools/chrome`.
+
 ## 0.1.0 (2026-12-10)
 
 The first release: a `[deps]` table at `v0.1.0`, as the README's Install says. Ceres needs Cesia 1.3. Versions below

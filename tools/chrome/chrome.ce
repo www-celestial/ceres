@@ -1,0 +1,180 @@
+(* Chrome without a window, driven by its DevTools protocol over a WebSocket of std/websocket: what tools/webshot.ce
+   and tools/pixels.ce share. A Chrome of its own starts with its profile in a folder (Opened); Ask sends a command and
+   gives its result; Sized, Scheme, Ready, Evaluated, Pressed, Clicked, Dragged, Typed and Shot open a page at a size,
+   ask the system's dark or light scheme, wait for its fonts and its first frame, play a person, and take its picture. *)
+use std/dict
+use std/encode
+use std/fiber
+use std/http
+use std/json
+use std/list
+use std/result
+use std/sys
+use std/text
+use std/value
+use std/websocket
+
+defn Ask(conn, id, method, params, heard = missing)
+  (** Sends a command of the DevTools protocol and gives its result, the messages before it left aside, or sent to the
+      channel heard when it is given (the events of the page: its requests, its errors). *)
+  _ = websocket.Send(json.Text({id: id, method: method, params: params}), conn)
+  while true
+    m = json.Parse(fiber.Receive(conn.Messages, timeout = 30)?)?
+    if value.IsDict(m) and "id" in m and m["id"] == id
+      return result.Ok(m["result"])
+    end
+    if value.IsSome(heard) and value.IsDict(m) and "method" in m
+      fiber.Send(m, heard)
+    end
+  end
+end
+
+defn Opened(chrome, profile, size = [1100, 860])
+  (** A Chrome of its own without a window, of size [width, height], its profile in the folder profile, and the
+      WebSocket of its page: an Ok of {Proc, Conn}. chrome is its program, "chrome" when missing. *)
+  _ = sys.Remove("$profile/DevToolsActivePort")
+  proc = sys.Start(if value.IsMissing(chrome) "chrome" else chrome end, args = ["--headless=new", "--no-sandbox", "--use-angle=swiftshader",
+    "--enable-unsafe-swiftshader", "--window-size=$(size[1]),$(size[2])", "--remote-debugging-port=0", "--user-data-dir=$profile", "about:blank"])?
+  start = sys.Now()
+  while not sys.Exists("$profile/DevToolsActivePort") and sys.Now() - start < 10
+    sys.Sleep(0.05)
+  end
+  port = text.Split("\n", sys.Read("$profile/DevToolsActivePort")?)[1]
+  targets = json.Parse(http.Fetch("http://127.0.0.1:$port/json")?.Body)?
+  page = [t for t in targets if t["type"] == "page"][1]
+  result.Ok({Proc: proc, Conn: websocket.Dial(page["webSocketDebuggerUrl"])?})
+end
+
+defn Sized(conn, id, width, height)
+  (** The page of conn laid out at width by height css pixels, one device pixel each, as a desk's window: an Ok. *)
+  Ask(conn, id, "Emulation.setDeviceMetricsOverride", {width: width, height: height, deviceScaleFactor: 1, mobile: false})
+end
+
+defn Scheme(conn, id, dark, media = [])
+  (** The system's colors dark or light for the page of conn (prefers-color-scheme), and the media features of media,
+      as [{name: "forced-colors", value: "active"}]: an Ok. *)
+  Ask(conn, id, "Emulation.setEmulatedMedia", {features: list.Concat([{name: "prefers-color-scheme", value: "dark" if dark else "light"}], media)})
+end
+
+(* What a page is ready for its picture once it holds: its fonts loaded and two frames of the browser drawn; a page of
+   Ceres (a canvas in #page, its glue ceres.js beside it) shown, its hidden DOM there, its fonts of the page look
+   loaded or failed (globalThis.ceresFonts, which tests/web/fonts.html reads too), and no frame painted for 300 ms. *)
+readiness = text.Str("(async () => { const wait = ms => new Promise(r => setTimeout(r, ms)); ",
+  "const frames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); let m = null; ",
+  "if (document.querySelector('#page > canvas')) { try { m = await import(new URL('ceres.js', location.href).href) } catch (e) { m = null } } ",
+  "if (m) { for (let t = 0; t < 15000 && !m.Tree(); t += 50) await wait(50); ",
+  "for (let t = 0; t < 15000 && globalThis.ceresFonts === 'loading'; t += 50) await wait(50); ",
+  "let n = -1; for (let t = 0; t < 10000 && m.Stats().frames.length !== n; t += 300) { n = m.Stats().frames.length; await wait(300) } } ",
+  "await document.fonts.ready; await frames(); return true })()")
+
+Ready(conn, id, heard = missing) = Evaluated(conn, id, readiness, heard = heard)   (** Waits until the page of conn is ready for its picture (readiness): an Ok. *)
+
+defn Evaluated(conn, id, expression, heard = missing)
+  (** The value of a JavaScript expression in the page of conn, a promise waited for: an Ok of it, or an Err of the
+      exception it threw. *)
+  got = Ask(conn, id, "Runtime.evaluate", {expression: expression, awaitPromise: true, returnByValue: true}, heard = heard)?
+  if value.IsDict(got) and value.IsSome(dict.Get("exceptionDetails", got))
+    return result.Err({Kind: "page", Message: "$(dict.Get("description", got["result"]))"})
+  end
+  result.Ok(dict.Get("value", got["result"]))
+end
+
+defn Shot(conn, id)
+  (** The picture of the page of conn as it shows, PNG: an Ok of its bytes. *)
+  got = Ask(conn, id, "Page.captureScreenshot", {format: "png"})?
+  encode.Unbase64(got["data"])
+end
+
+defn Pressed(conn, n, keys, heard = missing)
+  (** Does keys in the page of conn, one after the other, as the keyboard and the mouse send them: a key of Codes, or
+      one after "Shift+", "Ctrl+", "Alt+" or "Meta+"; {Key, Code, Vk, Text, Shift}, a key as a layout of the keyboard
+      sends it, Text what it types (a ? is Shift and / on a QWERTY keyboard, code "Slash", and Shift and , on an AZERTY
+      one, code "KeyM"); {Click: [x, y]}, the left button pressed and let go there. Wait, in a dict, the seconds after
+      it, 0.3 by default. An Ok of the last number of command sent. *)
+  m = n
+  for k in keys
+    a = if value.IsText(k) KeyNamed(k) else k end
+    if value.IsSome(dict.Get("Click", a))
+      for kind in ["mousePressed", "mouseReleased"]
+        m += 1
+        _ = Ask(conn, m, "Input.dispatchMouseEvent", {type: kind, x: a.Click[1], y: a.Click[2], button: "left", clickCount: 1}, heard = heard)?
+      end
+    else
+      shift = 8 if dict.GetOr("Shift", false, a) else 0
+      mods = shift + (2 if dict.GetOr("Ctrl", false, a) else 0) + (1 if dict.GetOr("Alt", false, a) else 0) + (4 if dict.GetOr("Meta", false, a) else 0)
+      words = dict.Get("Text", a)
+      down = {type: "rawKeyDown", key: a.Key, code: a.Code, windowsVirtualKeyCode: a.Vk, modifiers: mods}
+      if value.IsSome(words)
+        down = {type: "keyDown", key: a.Key, code: a.Code, windowsVirtualKeyCode: a.Vk, modifiers: mods, text: words, unmodifiedText: words}
+      end
+      m += 1
+      _ = Ask(conn, m, "Input.dispatchKeyEvent", down, heard = heard)?
+      m += 1
+      _ = Ask(conn, m, "Input.dispatchKeyEvent", {type: "keyUp", key: a.Key, code: a.Code, windowsVirtualKeyCode: a.Vk, modifiers: mods}, heard = heard)?
+    end
+    sys.Sleep(dict.GetOr("Wait", 0.3, a))
+  end
+  result.Ok(m)
+end
+
+(* The keys a page is given by name, as the browser names them, with their codes of Windows (windowsVirtualKeyCode). *)
+Codes = {Tab: 9, Enter: 13, Escape: 27, Backspace: 8, Delete: 46, Home: 36, End: 35, PageUp: 33, PageDown: 34, ArrowLeft: 37, ArrowUp: 38,
+  ArrowRight: 39, ArrowDown: 40, F2: 113, F6: 117}
+
+defn KeyNamed(k)
+  (** The key k, a name of Codes, " " or a letter or a digit, after "Shift+", "Ctrl+", "Alt+" or "Meta+" or not, as
+      Pressed wants it. *)
+  rest = k
+  mods = {Shift: false, Ctrl: false, Alt: false, Meta: false}
+  for m in ["Shift", "Ctrl", "Alt", "Meta"]
+    if text.StartsWith("$m+", rest) and value.Len(rest) > value.Len(m) + 1
+      mods[m] = true
+      rest = text.Slice(value.Len(m) + 2, value.Len(rest), rest)
+    end
+  end
+  key = if rest == "Space" " " else rest end
+  base = {Shift: mods.Shift, Ctrl: mods.Ctrl, Alt: mods.Alt, Meta: mods.Meta}
+  if key in Codes
+    return dict.Merge(base, {Key: key, Code: key, Vk: Codes[key]})
+  end
+  if key == " "
+    return dict.Merge(base, {Key: " ", Code: "Space", Vk: 32, Text: " " if not mods.Ctrl else missing})
+  end
+  up = text.Upper(key)
+  code = if up >= "0" and up <= "9" "Digit$up" else "Key$up" end
+  typed = if mods.Ctrl or mods.Alt or mods.Meta missing else (up if mods.Shift else key) end
+  dict.Merge(base, {Key: up if mods.Shift else key, Code: code, Vk: text.Code(up), Text: typed})
+end
+
+defn Clicked(conn, n, x, y, heard = missing)
+  (** The left button pressed and let go at x, y of the page of conn, the mouse moved there first: an Ok of the last
+      number of command sent. *)
+  m = n
+  for kind in ["mouseMoved", "mousePressed", "mouseReleased"]
+    m += 1
+    _ = Ask(conn, m, "Input.dispatchMouseEvent", {type: kind, x: x, y: y, button: "left", buttons: 0 if kind == "mouseMoved" else 1, clickCount: 1}, heard = heard)?
+  end
+  result.Ok(m)
+end
+
+defn Dragged(conn, n, from, to, release = true, heard = missing)
+  (** The left button pressed at from, [x, y], moved in 10 steps to to, and let go there unless release is false, so
+      that the page shows the drag under way: an Ok of the last number of command sent. *)
+  m = n + 2
+  _ = Ask(conn, n + 1, "Input.dispatchMouseEvent", {type: "mouseMoved", x: from[1], y: from[2], button: "none", buttons: 0}, heard = heard)?
+  _ = Ask(conn, n + 2, "Input.dispatchMouseEvent", {type: "mousePressed", x: from[1], y: from[2], button: "left", buttons: 1, clickCount: 1}, heard = heard)?
+  for k in 1..10
+    m += 1
+    x = from[1] + (to[1] - from[1]) * k / 10.0
+    y = from[2] + (to[2] - from[2]) * k / 10.0
+    _ = Ask(conn, m, "Input.dispatchMouseEvent", {type: "mouseMoved", x: x, y: y, button: "left", buttons: 1}, heard = heard)?
+    sys.Sleep(0.02)
+  end
+  if release
+    m += 1
+    _ = Ask(conn, m, "Input.dispatchMouseEvent", {type: "mouseReleased", x: to[1], y: to[2], button: "left", buttons: 0, clickCount: 1}, heard = heard)?
+  end
+  result.Ok(m)
+end
+
+Typed(conn, id, words, heard = missing) = Ask(conn, id, "Input.insertText", {text: words}, heard = heard)   (** words typed in the widget in focus of the page of conn, as the keyboard's letters land in it: an Ok. *)

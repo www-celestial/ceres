@@ -18,12 +18,11 @@
    chrome-headless-shell; the browser's profile is in /tmp/ceres-webshot, and axe-core, which tools/webshot.sh fetches
    from npm, in /tmp/ceres-webshot/axe-core.js. *)
 use examples/invoices/server
-use std/dict
+use tools/chrome
 use std/encode
 use std/fiber
 use std/http
 use std/io
-use std/json
 use std/list
 use std/live
 use std/net
@@ -31,110 +30,45 @@ use std/result
 use std/sys
 use std/text
 use std/value
-use std/websocket
 
 profile = "/tmp/ceres-webshot"
 
-defn ask(conn, id, method, params)
-  (** Sends a command of the DevTools protocol and gives its result, the messages before it left aside. *)
-  _ = websocket.Send(json.Text({id: id, method: method, params: params}), conn)
-  while true
-    m = json.Parse(fiber.Receive(conn.Messages, timeout = 30)?)?
-    if value.IsDict(m) and "id" in m and m["id"] == id
-      return result.Ok(m["result"])
-    end
-  end
-end
-
-defn opened(chrome)
-  (** A Chrome of its own without a window, and the WebSocket of its page: an Ok of {Proc, Conn}. *)
-  _ = sys.Remove("$profile/DevToolsActivePort")
-  proc = sys.Start(if value.IsMissing(chrome) "chrome" else chrome end, args = ["--headless=new", "--no-sandbox", "--use-angle=swiftshader",
-    "--enable-unsafe-swiftshader", "--window-size=1100,860", "--remote-debugging-port=0", "--user-data-dir=$profile", "about:blank"])?
-  start = sys.Now()
-  while not sys.Exists("$profile/DevToolsActivePort") and sys.Now() - start < 10
-    sys.Sleep(0.05)
-  end
-  port = text.Split("\n", sys.Read("$profile/DevToolsActivePort")?)[1]
-  targets = json.Parse(http.Fetch("http://127.0.0.1:$port/json")?.Body)?
-  page = [t for t in targets if t["type"] == "page"][1]
-  result.Ok({Proc: proc, Conn: websocket.Dial(page["webSocketDebuggerUrl"])?})
-end
-
-defn played(chrome, url, scheme, shot, keys = [], media = [], size = missing, fontSize = missing)
+defn played(exe, url, scheme, shot, keys = [], media = [], size = missing, fontSize = missing)
   (** Opens url in a Chrome of its own, the system's colors dark or light as scheme says (and the media features of
       media, as [{name: "forced-colors", value: "active"}]), waits until the page's title starts with "done", and
       writes the picture of the page at shot unless it is missing: an Ok of the title. With keys, once the title
       starts with "ready" it presses them, one after the other, as the keyboard sends them ("F6", "Shift+F6"). size, [width,
       height], is the window's, a phone's under 760 pixels across, 1100 by 860 by default. fontSize, in pixels, is
       the browser's own size of text (16 by default), as a person sets it in its settings. *)
-  b = opened(chrome)?
+  b = chrome.Opened(exe, profile)?
   proc = b.Proc
   conn = b.Conn
   start = sys.Now()
-  _ = ask(conn, 1, "Emulation.setEmulatedMedia", {features: list.Concat([{name: "prefers-color-scheme", value: scheme}], media)})?
+  _ = chrome.Ask(conn, 1, "Emulation.setEmulatedMedia", {features: list.Concat([{name: "prefers-color-scheme", value: scheme}], media)})?
   if value.IsSome(size)
-    _ = ask(conn, 2, "Emulation.setDeviceMetricsOverride", {width: size[1], height: size[2], deviceScaleFactor: 1, mobile: size[1] < 760})?
+    _ = chrome.Ask(conn, 2, "Emulation.setDeviceMetricsOverride", {width: size[1], height: size[2], deviceScaleFactor: 1, mobile: size[1] < 760})?
   end
   if value.IsSome(fontSize)
-    _ = ask(conn, 3, "Page.setFontSizes", {fontSizes: {standard: fontSize}})?
+    _ = chrome.Ask(conn, 3, "Page.setFontSizes", {fontSizes: {standard: fontSize}})?
   end
-  _ = ask(conn, 4, "Page.navigate", {url: url})?
+  _ = chrome.Ask(conn, 4, "Page.navigate", {url: url})?
   title = ""
   n = 4
   while not text.StartsWith("done", title) and sys.Now() - start < 40
     sys.Sleep(0.2)
     n += 1
-    title = ask(conn, n, "Runtime.evaluate", {expression: "document.title"})?["result"]["value"]
+    title = chrome.Ask(conn, n, "Runtime.evaluate", {expression: "document.title"})?["result"]["value"]
     if not value.IsEmpty(keys) and text.StartsWith("ready", title)
-      n = pressed(conn, n, keys)?
+      n = chrome.Pressed(conn, n, keys)?
       keys = []
     end
   end
   if value.IsSome(shot)
-    got = ask(conn, n + 1, "Page.captureScreenshot", {format: "png"})?
+    got = chrome.Ask(conn, n + 1, "Page.captureScreenshot", {format: "png"})?
     sys.Write(shot, encode.Unbase64(got["data"])?)?
   end
   sys.Stop(proc)
   result.Ok(title)
-end
-
-defn pressed(conn, n, keys)
-  (** Does keys in the page of conn, one after the other, as the keyboard and the mouse send them: a key of codes, or
-      "Shift+" one; {Key, Code, Vk, Text, Shift}, a key as a layout of the keyboard sends it, Text what it types (a ?
-      is Shift and / on a QWERTY keyboard, code "Slash", and Shift and , on an AZERTY one, code "KeyM"); {Click: [x,
-      y]}, the left button pressed and let go there. Wait, in a dict, the seconds after it, 0.3 by default. An Ok of the
-      last number of command sent. *)
-  m = n
-  for k in keys
-    a = if value.IsText(k) keyNamed(k) else k end
-    if value.IsSome(dict.Get("Click", a))
-      for kind in ["mousePressed", "mouseReleased"]
-        m += 1
-        _ = ask(conn, m, "Input.dispatchMouseEvent", {type: kind, x: a.Click[1], y: a.Click[2], button: "left", clickCount: 1})?
-      end
-    else
-      mods = if dict.GetOr("Shift", false, a) 8 else 0 end
-      words = dict.Get("Text", a)
-      down = {type: "rawKeyDown", key: a.Key, code: a.Code, windowsVirtualKeyCode: a.Vk, modifiers: mods}
-      if value.IsSome(words)
-        down = {type: "keyDown", key: a.Key, code: a.Code, windowsVirtualKeyCode: a.Vk, modifiers: mods, text: words, unmodifiedText: words}
-      end
-      m += 1
-      _ = ask(conn, m, "Input.dispatchKeyEvent", down)?
-      m += 1
-      _ = ask(conn, m, "Input.dispatchKeyEvent", {type: "keyUp", key: a.Key, code: a.Code, windowsVirtualKeyCode: a.Vk, modifiers: mods})?
-    end
-    sys.Sleep(dict.GetOr("Wait", 0.3, a))
-  end
-  result.Ok(m)
-end
-
-defn keyNamed(k)
-  (** The key k of codes, or "Shift+" one, as pressed wants it. *)
-  shift = text.StartsWith("Shift+", k)
-  key = if shift text.ByteSlice(7, text.ByteLength(k), k) else k end
-  {Key: key, Code: key, Vk: codes[key], Shift: shift}
 end
 
 (* What the hidden DOM of the search box must hold once "brun" was typed in it and Down pressed twice: a real input,
@@ -154,25 +88,23 @@ kitPages = [["checkbox", [], "[role=checkbox]"], ["switch", [], "[role=switch]"]
   ["image", [], "[role=img]"], ["selectable", [], "h1"],
   ["searchbox", ["Tab", "text:brun", "ArrowDown", "ArrowDown"], text.Str("js:", searchHeld)]]
 
-codes = {Tab: 9, Enter: 13, Escape: 27, ArrowDown: 40, F6: 117}   (** The key codes of the keys the gallery's pages are given. *)
-
 (* The rules axe-core runs: WCAG 2.2 A and AA, and its good practices. *)
 axeRun = text.Str("axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']}})",
   ".then(r => r.violations.map(v => v.id + ' x' + v.nodes.length + ' (' + v.nodes.slice(0, 2).map(n => n.target.join(' ')).join(', ') + ')').join('; '))")
 
-defn audited(chrome, at, route, keys, want, axe)
+defn audited(exe, at, route, keys, want, axe)
   (** Opens the page of the gallery at route, gives it keys, and runs axe-core on it (its source axe): an Ok of
       "done axe /route" with ", no violation", or with "off:" and what is wrong. *)
-  b = opened(chrome)?
+  b = chrome.Opened(exe, profile)?
   conn = b.Conn
   n = 1
-  _ = ask(conn, n, "Page.navigate", {url: "$at/kit.html#/$route"})?
+  _ = chrome.Ask(conn, n, "Page.navigate", {url: "$at/kit.html#/$route"})?
   ready = false
   start = sys.Now()
   while not ready and sys.Now() - start < 30
     sys.Sleep(0.2)
     n += 1
-    ready = ask(conn, n, "Runtime.evaluate", {expression: "import(new URL('ceres.js', location.href).href).then(m => !!m.Tree()).catch(() => false)",
+    ready = chrome.Ask(conn, n, "Runtime.evaluate", {expression: "import(new URL('ceres.js', location.href).href).then(m => !!m.Tree()).catch(() => false)",
       awaitPromise: true, returnByValue: true})?["result"]["value"] == true
   end
   sys.Sleep(0.8)
@@ -180,12 +112,12 @@ defn audited(chrome, at, route, keys, want, axe)
     if text.StartsWith("text:", k)
       (* a text typed, as the keyboard's letters land in the input in focus *)
       n += 1
-      _ = ask(conn, n, "Input.insertText", {text: text.ByteSlice(6, text.ByteLength(k), k)})?
+      _ = chrome.Ask(conn, n, "Input.insertText", {text: text.ByteSlice(6, text.ByteLength(k), k)})?
       sys.Sleep(0.6)
     else
       for kind in ["keyDown", "keyUp"]
         n += 1
-        _ = ask(conn, n, "Input.dispatchKeyEvent", {type: kind, key: k, code: k, windowsVirtualKeyCode: codes[k]})?
+        _ = chrome.Ask(conn, n, "Input.dispatchKeyEvent", {type: kind, key: k, code: k, windowsVirtualKeyCode: chrome.Codes[k]})?
       end
     end
     sys.Sleep(0.3)
@@ -193,11 +125,11 @@ defn audited(chrome, at, route, keys, want, axe)
   sys.Sleep(0.5)
   n += 1
   check = if text.StartsWith("js:", want) text.ByteSlice(4, text.ByteLength(want), want) else "!!document.querySelector('$want')" end
-  held = ask(conn, n, "Runtime.evaluate", {expression: check, returnByValue: true})?["result"]["value"] == true
+  held = chrome.Ask(conn, n, "Runtime.evaluate", {expression: check, returnByValue: true})?["result"]["value"] == true
   n += 1
-  _ = ask(conn, n, "Runtime.evaluate", {expression: "$axe;0"})?
+  _ = chrome.Ask(conn, n, "Runtime.evaluate", {expression: "$axe;0"})?
   n += 1
-  found = ask(conn, n, "Runtime.evaluate", {expression: axeRun, awaitPromise: true, returnByValue: true})?["result"]["value"]
+  found = chrome.Ask(conn, n, "Runtime.evaluate", {expression: axeRun, awaitPromise: true, returnByValue: true})?["result"]["value"]
   sys.Stop(b.Proc)
   if not ready
     return result.Ok("done axe /$route, off: the page never showed")
@@ -235,7 +167,7 @@ selfChecks = [["announce.html?ceres-check", "done announced"], ["feed.html?ceres
    given once ready and the media features it is opened with when the entry has them, at the size of window and with the
    picture it writes and the browser's size of text, when it has them too ([page, want, keys, media, size, shot,
    fontSize]): an Ok of its title. *)
-selfPlayed(chrome, at, one) = played(chrome, "$at/tests/$(one[1])", "light", if value.Len(one) >= 6 one[6] else missing end,
+selfPlayed(exe, at, one) = played(exe, "$at/tests/$(one[1])", "light", if value.Len(one) >= 6 one[6] else missing end,
   keys = if value.Len(one) >= 3 one[3] else [] end, media = if value.Len(one) >= 4 one[4] else [] end, size = if value.Len(one) >= 5 one[5] else missing end,
   fontSize = if value.Len(one) >= 7 one[7] else missing end)
 
@@ -247,12 +179,12 @@ defn main()
       and tests/web/picker.ce dark and light, the page of tests/web/faces.ce with its fonts and without, and the routes
       of tests/web/route.ce in the browser's address and its history, then checks the pages of the gallery with
       axe-core: an Ok of their titles, one a line. *)
-  chrome = sys.Env("CHROME")
+  exe = sys.Env("CHROME")
   only = sys.Env("WEBSHOT_ONLY")
   if value.IsText(only) and only != ""
     (* only the pages of tests/web that check themselves and of the gallery whose name holds it, as while one element
        is made *)
-    return onlyThose(chrome, only)
+    return onlyThose(exe, only)
   end
   store = server.Store()
   l = net.Listen(0)?
@@ -264,29 +196,29 @@ defn main()
     then http.Static("", "examples/invoices")
   fiber.Spawn(() -> http.Serve(app, listener = l))
   at = "http://127.0.0.1:$(net.Port(l))"
-  page = played(chrome, "$at/tests/page.html?ceres-check", "light", "shots/invoices-webgl.png")?
-  dark = played(chrome, "$at/tests/align.html?ceres-check", "dark", missing)?
-  light = played(chrome, "$at/tests/align.html?ceres-check", "light", missing)?
-  emojiDark = played(chrome, "$at/tests/emoji.html?ceres-check", "dark", missing)?
-  emojiLight = played(chrome, "$at/tests/emoji.html?ceres-check", "light", missing)?
-  pickerDark = played(chrome, "$at/tests/picker.html?ceres-check", "dark", missing)?
-  pickerLight = played(chrome, "$at/tests/picker.html?ceres-check", "light", missing)?
-  fonts = wants("done fonts", played(chrome, "$at/tests/fonts.html", "dark", missing)?)
-  bare = wants("done fonts-missing", played(chrome, "$at/bare/fonts.html", "dark", missing)?)
-  routes = played(chrome, "$at/tests/route.html", "light", missing)?
-  deep = played(chrome, "$at/tests/route.html#/second", "light", missing)?
-  real = played(chrome, "$at/paths", "light", missing)?
-  realDeep = played(chrome, "$at/paths/second", "light", missing)?
-  realOld = played(chrome, "$at/paths#/second", "light", missing)?
+  page = played(exe, "$at/tests/page.html?ceres-check", "light", "shots/invoices-webgl.png")?
+  dark = played(exe, "$at/tests/align.html?ceres-check", "dark", missing)?
+  light = played(exe, "$at/tests/align.html?ceres-check", "light", missing)?
+  emojiDark = played(exe, "$at/tests/emoji.html?ceres-check", "dark", missing)?
+  emojiLight = played(exe, "$at/tests/emoji.html?ceres-check", "light", missing)?
+  pickerDark = played(exe, "$at/tests/picker.html?ceres-check", "dark", missing)?
+  pickerLight = played(exe, "$at/tests/picker.html?ceres-check", "light", missing)?
+  fonts = wants("done fonts", played(exe, "$at/tests/fonts.html", "dark", missing)?)
+  bare = wants("done fonts-missing", played(exe, "$at/bare/fonts.html", "dark", missing)?)
+  routes = played(exe, "$at/tests/route.html", "light", missing)?
+  deep = played(exe, "$at/tests/route.html#/second", "light", missing)?
+  real = played(exe, "$at/paths", "light", missing)?
+  realDeep = played(exe, "$at/paths/second", "light", missing)?
+  realOld = played(exe, "$at/paths#/second", "light", missing)?
   own = []
   for one in selfChecks
-    own = list.Append(wants(one[2], selfPlayed(chrome, at, one)?), own)
+    own = list.Append(wants(one[2], selfPlayed(exe, at, one)?), own)
   end
-  audits = kitAudits(chrome, kitPages)?
+  audits = kitAudits(exe, kitPages)?
   result.Ok(list.Concat(list.Concat([page, dark, light, emojiDark, emojiLight, pickerDark, pickerLight, fonts, bare, routes, deep, real, realDeep, realOld], own), audits))
 end
 
-defn onlyThose(chrome, only)
+defn onlyThose(exe, only)
   (** The pages of tests/web that check themselves whose address holds only, then the pages of the gallery whose route
       holds it: an Ok of their titles. *)
   l = net.Listen(0)?
@@ -294,13 +226,13 @@ defn onlyThose(chrome, only)
   own = []
   for one in selfChecks
     if text.Contains(only, one[1])
-      own = list.Append(wants(one[2], selfPlayed(chrome, "http://127.0.0.1:$(net.Port(l))", one)?), own)
+      own = list.Append(wants(one[2], selfPlayed(exe, "http://127.0.0.1:$(net.Port(l))", one)?), own)
     end
   end
-  result.Ok(list.Concat(own, kitAudits(chrome, [one for one in kitPages if text.Contains(only, one[1])])?))
+  result.Ok(list.Concat(own, kitAudits(exe, [one for one in kitPages if text.Contains(only, one[1])])?))
 end
 
-defn kitAudits(chrome, pages)
+defn kitAudits(exe, pages)
   (** Serves the gallery and checks each of its pages with axe-core: an Ok of their titles. *)
   if value.IsEmpty(pages)
     return result.Ok([])
@@ -310,7 +242,7 @@ defn kitAudits(chrome, pages)
   axe = sys.Read("$profile/axe-core.js")?
   audits = []
   for one in pages
-    audits = list.Append(audited(chrome, "http://127.0.0.1:$(net.Port(kit))", one[1], one[2], one[3], axe)?, audits)
+    audits = list.Append(audited(exe, "http://127.0.0.1:$(net.Port(kit))", one[1], one[2], one[3], axe)?, audits)
   end
   result.Ok(audits)
 end
