@@ -89,3 +89,20 @@ defn isRovingStopsSkippedForAScreenReader()
 end
 
 flat(n) = list.Prepend(n, list.FlatMap(k -> flat(k), n.Kids))   (* A node and every node under it. *)
+
+defn isFieldInARowKeepingItsStop()
+  (* a field first in each row of a web.Each keeps its own stop and its own keys: the row's stop is its link, and Down
+     in the field leaves it where it is *)
+  notes = web.Signal("")
+  row = i -> web.Row([web.Input(notes, label = "Note $i"), web.Link("Page $i", "/p/$i")], gap = 8)
+  page = p -> web.Stack([web.Button("Before", none), web.Roving(web.Each(web.Signal([1, 2, 3]), i -> i, row)), web.Button("After", none)])
+  p = headless.Open(web.App([web.Route("/", page)]), width = 400, height = 800)
+  p = press("tab", press("tab", p))
+  field = text.Contains("textbox \"Note 1\" = \"\" focused", headless.Tree(p))
+  p = press("down", p)
+  stays = text.Contains("textbox \"Note 1\" = \"\" focused", headless.Tree(p))
+  fields = [n for n in flat(web.Semantics(p)) if n.Role == "textbox"]
+  links = [n for n in flat(web.Semantics(p)) if n.Role == "link"]
+  list.All([field, stays, value.Len(fields) == 3, not list.Any([dict.GetOr("Skip", false, n) for n in fields]),
+    value.Len([n for n in links if dict.GetOr("Skip", false, n)]) == 2])
+end

@@ -8,11 +8,11 @@ defn Roving(item)
   (** item, a list of rows (each a web.Row(…, to =) whose title is a link, a button or a link), as one stop of Tab:
       the row last focused, else the one that goes to the route shown, else the first. Up and Down go to the row before
       or after, Home and End to the first or the last, and Tab leaves the list. Its stops are the buttons and links in
-      it, in the order of the page; in a web.Each, the first widget of each row that takes the focus, its other
-      widgets out of the order of Tab (a row of several actions gives them with web.Chat's tools). A field or another
-      widget in it keeps its own stop. For a screen reader the rows stay as they are, the stops that are not the
-      current one out of the browser's order of Tab. When the row in focus goes, the focus goes to the row at its
-      place. It takes no room and draws nothing of its own.
+      it, in the order of the page; in a web.Each, the first button or link of each row, its other ones out of the
+      order of Tab (a row of several actions gives them with web.Chat's tools). A field or another widget in it, in a
+      row or not, keeps its own stop and its own keys. For a screen reader the rows stay as they are, the stops that are
+      not the current one out of the browser's order of Tab. When the row in focus goes, the focus goes to the row at
+      its place. It takes no room and draws nothing of its own.
 
         Roving(Stack(["a"])).Kind --> "rove" *)
   n = kid(item)
@@ -21,8 +21,8 @@ end
 
 defn roveWalk(id, ui, rid)
   (** The widgets that take the focus in the box id of the roving list rid, in the order of the page: [{Id, Is,
-      Stop}], Is "stop" (a stop of the list), "off" (another widget of a row of a web.Each, out of the order of Tab) or
-      "other" (one that keeps its own stop, as a field), Stop the stop of its row. *)
+      Stop}], Is "stop" (a stop of the list), "off" (another button or link of a row of a web.Each, out of the order of
+      Tab) or "other" (one that keeps its own stop, as a field), Stop the stop of its row. *)
   b = ui.Boxes[id]
   n = b.Node
   k = n.Kind
@@ -38,10 +38,13 @@ defn roveWalk(id, ui, rid)
   end
   rows = own
   for c in b.Kids
+    (* a row's stop is its first button or link, its other ones out of the order of Tab; a field keeps its own *)
     got = roveWalk(c, ui, rid)
-    if not value.IsEmpty(got)
-      first = got[1].Id
-      rows = list.Concat(rows, [{Id: g.Id, Is: if g.Id == first "stop" else "off" end, Stop: first} for g in got])
+    first = list.FindFirst(g -> g.Is != "other", got)
+    if value.IsSome(first)
+      rows = list.Concat(rows, [g if g.Is == "other" else {Id: g.Id, Is: if g.Id == first.Id "stop" else "off" end, Stop: first.Id} for g in got])
+    else
+      rows = list.Concat(rows, got)
     end
   end
   rows

@@ -156,10 +156,10 @@ to the route shown (the page open), else the first; when the row in focus goes (
 row now at its place.
 
 Its stops are the buttons and links in `item`, in the order of the page: the link of a `web.Row(…, to =)`, which is that
-row's one stop. In a `web.Each`, only the first widget of a row that takes the focus is a stop, and the other widgets of
-the row leave the order of Tab: a row of several actions gives them with `web.Chat`'s tools. A field in the list keeps
-its own stop. In the hidden DOM the rows stay as they are, the stops but the current one with `tabindex="-1"`, so that a
-screen reader that moves with Tab goes the same way.
+row's one stop. In a `web.Each`, only the first button or link of a row is a stop, and its other buttons and links
+leave the order of Tab: a row of several actions gives them with `web.Chat`'s tools. A field in the list, in a row or
+not, keeps its own stop and its own keys. In the hidden DOM the rows stay as they are, the stops but the current one
+with `tabindex="-1"`, so that a screen reader that moves with Tab goes the same way.
 
 ```cesia
 use deps/www-celestial/ceres/src/web
