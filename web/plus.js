@@ -313,7 +313,7 @@ export function Emojis(lang) {
 export function Copy(t) { try { navigator.clipboard.writeText(textOf(t)).catch(() => { }) } catch (e) { } }
 
 // Links the controls of the page to the browser: what happens comes to the page among its events (more.tell), as
-// {Kind: "told", Message}. Gives [whether the system asks for less motion].
+// {Kind: "told", Message}. The system's less motion comes by web/ceres.js (its motion event).
 export function Link() {
   more.put = put
   more.op = draw
@@ -322,6 +322,4 @@ export function Link() {
   EXTRAS.push('Sel', 'Font', 'Runs')
   const canvas = document.querySelector('canvas')
   if (canvas) drops(canvas)
-  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  return [still]
 }

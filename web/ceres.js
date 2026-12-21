@@ -1447,6 +1447,11 @@ export function Start(events, form, net) {
   for (const q of [stronger, forced]) if (q) q.addEventListener('change', () => send(prefs()))
   if (scheme && forced) scheme.addEventListener('change', () => { if (forced.matches) send(prefs()) })
   const shownPrefs = prefs()
+  // the size of text has no event of its own: read again as the window changes size and as the tab comes back
+  let textNow = shownPrefs.Text
+  const textCheck = () => { const t = textScale(); if (t !== textNow) { textNow = t; send(prefs()) } }
+  addEventListener('resize', textCheck)
+  document.addEventListener('visibilitychange', textCheck)
   return [Math.floor(r.width), Math.floor(r.height), location.origin, routeOf() || canvas.dataset.path || '/', /[?&]ceres-check\b/.test(location.search), scheme ? scheme.matches : null, bar,
     still ? still.matches : false, [shownPrefs.Contrast, shownPrefs.Colors, shownPrefs.Text]]
 }
@@ -1467,8 +1472,9 @@ function systemColors() {
   el.remove()
   return out
 }
-// How much larger the system's text is than the web's default of 16 pixels: 1 for none.
-const textScale = () => { const s = parseFloat(getComputedStyle(document.documentElement).fontSize); return s > 0 ? s / 16 : 1 }
+// The size of the system's text in percent of the web's default of 16 pixels (the browser's own setting of the size of
+// text, its root's font-size): 100 for none.
+const textScale = () => { const s = parseFloat(getComputedStyle(document.documentElement).fontSize); return s > 0 ? Math.round(s / 16 * 100) : 100 }
 
 // What the page put off until its frame is shown (web.Ahead): 'later' sent in a task of its own, which runs after the
 // browser's frame when it is asked for in the page's.

@@ -30,8 +30,12 @@ group(x, y, w, h, clip, items) = {Kind: "group", X: x, Y: y, W: w, H: h, Clip: c
 
 (* The size of a text widget: its own in pixels, or the theme's for "title", "small" (tags, counts, notes) and
    "figure" (a number that stands out, as a count of a dashboard). *)
-sizeOf(n, t) = t.Size if value.IsMissing(n.Size) else t.Title if n.Size == "title" else t.Size - 1.5 if n.Size == "small" else figureOf(t) if n.Size == "figure" else n.Size
-figureOf(t) = if value.IsDict(dict.Get("Sizes", t)) t.Sizes.Figure else 20 end   (* The size of a figure. *)
+sizeOf(n, t) = t.Size if value.IsMissing(n.Size) else t.Title if n.Size == "title" else t.Size - grownBy(1.5, t) if n.Size == "small" else figureOf(t) if n.Size == "figure" else grownBy(n.Size, t)
+figureOf(t) = grownBy(if value.IsDict(dict.Get("Sizes", t)) t.Sizes.Figure else 20 end, t)   (* The size of a figure. *)
+
+(* A size in pixels as the theme's text factor makes it (textSized, web.SetLook's text): s at 100. *)
+grownBy(s, t) = if value.IsNumber(dict.Get("TextScale", t)) percentOf(s, t.TextScale) else s end
+grown(t) = dict.GetOr("TextScale", 100, t) > 100   (* Is the text larger than the theme's own? A box's height is then the least it takes. *)
 widthOf(s, size, font, u) = u.Measure.Width(s, size, font)   (* The width of a text in pixels, in a font: "body", "strong" or "code". *)
 lineOf(size, u) = u.Measure.Line(size)   (* The height of a line of text. *)
 
@@ -417,7 +421,7 @@ defn layStack(id, maxW, fit, ui)
     end
   end
   w = if value.IsSome(fixed) fixed else if fit and not phoneFilled(n, u) widest + 2 * pad else maxW end
-  h = if value.IsSome(dict.Get("Height", n)) n.Height else if value.IsEmpty(growing) y + pad else list.Max(given, y + pad) end
+  h = if value.IsSome(dict.Get("Height", n)) (list.Max(n.Height, y + pad) if grown(u.Theme) else n.Height) else if value.IsEmpty(growing) y + pad else list.Max(given, y + pad) end
   align = dict.GetOr("Align", "start", n)
   room = w - 2 * pad
   y = pad
@@ -477,7 +481,7 @@ defn layRow(id, maxW, fit, ui)
   for c in b.Kids
     tall = list.Max(tall, u.Boxes[c].H)
   end
-  h = if value.IsSome(n.Height) n.Height else if value.IsSome(given) list.Max(b.Gh, tall + 2 * n.Pad) else tall + 2 * n.Pad end
+  h = if value.IsSome(n.Height) (list.Max(n.Height, tall + 2 * n.Pad) if grown(u.Theme) else n.Height) else if value.IsSome(given) list.Max(b.Gh, tall + 2 * n.Pad) else tall + 2 * n.Pad end
   room = h - 2 * n.Pad
   x = n.Pad
   for c in b.Kids
@@ -1013,7 +1017,7 @@ defn layLink(id, maxW, ui)
   end
   t = u.Theme
   (* on a phone in a page theme, the link that is the title of a row going to its route is 16 pixels, a row's title *)
-  size = if value.IsNumber(dict.Get("Size", n)) n.Size else if dict.GetOr("Phone", false, t) and standsFor(id, u) != 0 16 else t.Size end
+  size = if value.IsNumber(dict.Get("Size", n)) grownBy(n.Size, t) else if dict.GetOr("Phone", false, t) and standsFor(id, u) != 0 grownBy(16, t) else t.Size end
   h = lineOf(size, u)
   c = role("Link", t)
   ink = if value.IsSome(dict.Get("Color", n)) tone(n.Color, t) else missing end

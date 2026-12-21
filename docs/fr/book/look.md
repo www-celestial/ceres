@@ -232,6 +232,34 @@ headless.Prefs({Colors: missing}, forced).Theme.Back == web.PageDark.Back --> tr
 
 ![La même page dans les couleurs forcées du système, ici blanc avec des textes noirs : le bouton principal en Highlight, l'anneau du focus autour.](../../book/images/look-forced.png)
 
+## Moins de mouvement et un texte plus grand
+
+Le page look bouge peu : un message apparaît en fondu, un panneau glisse, une réaction saute. Avec moins de mouvement,
+celui que la personne choisit (`web.SetLook(p, motion = "less")`) ou celui du système (`prefers-reduced-motion`, suivi
+quand il change), rien ne bouge et les spinners s'arrêtent ; `motion = "full"` bouge même quand le système en demande
+moins.
+
+Ses tailles sont des tokens, elles grandissent donc avec le texte : `web.SetLook(p, textSize = 200)`, ou la taille de
+texte du navigateur, rend chaque texte, ligne, champ et espace deux fois plus grand ; les 44 pixels d'un téléphone
+restent le minimum.
+
+| Taille | 100 | 200 |
+|---|---|---|
+| `Size` (le texte) | 14 | 28 |
+| `Title` | 17 | 34 |
+| `Row` | 30 | 60 |
+| `Field` | 32 | 64 |
+| `Gap` | 8 | 16 |
+
+```cesia
+large = headless.Prefs({Text: 200}, headless.Open(app, width = 1280, height = 760))
+large.Theme.Field --> 64
+still = headless.Prefs({Motion: "reduce"}, headless.Open(app, width = 1280, height = 760, motion = true))
+still.Still --> true
+```
+
+![Le page look avec le texte du navigateur deux fois plus grand : le titre, les textes, les boutons, le champ et la bande des touches.](../../book/images/look-text-200.png)
+
 ## Ce que fait chaque widget dans ce look
 
 Seul un theme de page, un theme qui a le rôle `Chrome`, dessine comme le dit cette section. Dans tout autre theme,

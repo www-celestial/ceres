@@ -1142,3 +1142,75 @@ defn isForcedNoWhiteLeft()
   end
   list.All([value.IsEmpty(whites), text.Contains("\"3\"", drawn)])
 end
+
+(* ---- Less motion and larger text *)
+
+defn motionPage(store = missing)
+  (** A page of the page look with a spinner (a progress that can't tell how far it is), its moves on. *)
+  page = _ -> web.Stack([web.Progress(missing, label = "Loading"), web.Text("Hello")])
+  headless.Open(web.App([web.Route("/", page)], theme = web.PageDark, look = "page"), store = store, motion = true)
+end
+
+spun(p) = headless.Draw(p) != headless.Draw(headless.Pass(0.2, p))   (* Does the spinner turn: drawn otherwise 0.2 s later? *)
+
+defn isMotionLessStillsTheSpinners()
+  p = motionPage()
+  turning = spun(p)
+  web.SetLook({Router: p.Router}, motion = "less")
+  p = headless.Settle(p)
+  list.All([turning, web.LookOf({Router: p.Router}).Motion == "less", p.Still, not spun(p)])
+end
+
+defn isSystemMotionFollowedLive()
+  p = headless.Prefs({Motion: "reduce"}, motionPage())
+  still = p.Still and not spun(p)
+  p = headless.Prefs({Motion: "no-preference"}, p)
+  list.All([still, not p.Still, spun(p), web.LookOf({Router: p.Router}).Motion == "system"])
+end
+
+defn isMotionFullOverSystem()
+  p = headless.Prefs({Motion: "reduce"}, motionPage())
+  web.SetLook({Router: p.Router}, motion = "full")
+  p = headless.Settle(p)
+  list.All([web.LookOf({Router: p.Router}).Motion == "full", not p.Still, spun(p)])
+end
+
+defn textPage(store = missing)
+  (** A page of the page look with a text of the theme's size and one of its own, 12 pixels. *)
+  page = _ -> web.Stack([web.Text("Hello"), web.Text("Small", size = 12)])
+  headless.Open(web.App([web.Route("/", page)], theme = web.PageDark, look = "page"), store = store, width = 1280, height = 800)
+end
+
+heightOf(name, p) = nodeNamed(name, web.Semantics(p)).H   (* The height of the node named name in the page p. *)
+
+defn isTextTwiceAsLarge()
+  p = textPage()
+  h = heightOf("Hello", p)
+  small = heightOf("Small", p)
+  rows = web.Signal([{Id: 1, Text: "Message 1"}])
+  c = alone(web.Chat(rows, m -> m.Id, m -> web.Text(m.Text), height = 300), web.PageDark)
+  row = heightOf("Message 1", c)
+  web.SetLook({Router: p.Router}, textSize = 200)
+  web.SetLook({Router: c.Router}, textSize = 200)
+  p = headless.Settle(p)
+  c = headless.Settle(c)
+  list.All([math.Abs(heightOf("Hello", p) - 2 * h) <= 1, heightOf("Small", p) >= 2 * small - 1, heightOf("Message 1", c) >= 2 * row - 1,
+    web.LookOf({Router: p.Router}).Text == 200])
+end
+
+defn isSystemTextFollowed()
+  p = textPage()
+  h = heightOf("Hello", p)
+  p = headless.Prefs({Text: 125}, p)
+  list.All([math.Abs(heightOf("Hello", p) - 1.25 * h) <= 1, web.LookOf({Router: p.Router}).Text == "system"])
+end
+
+defn isLookKept()
+  s = headless.Store()
+  p = motionPage(store = s)
+  web.SetLook({Router: p.Router}, motion = "less", textSize = 150)
+  _ = headless.Settle(p)
+  q = motionPage(store = s)
+  l = web.LookOf({Router: q.Router})
+  list.All([l.Motion == "less", l.Text == 150, q.Still, s.Get("look motion") == "less", s.Get("look text") == "150"])
+end

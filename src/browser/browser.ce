@@ -58,7 +58,7 @@ defn Run(app, origin = missing, path = missing)
   ui = web.Start(app, page[1], page[2], Measure(), origin = if value.IsMissing(origin) page[3] else origin end,
     path = first, wake = events, net = net, dark = dark, store = Store(), native = if value.Len(page) >= 7 page[7] else 0 end,
     clip = {Put: route -> js.Call("../../web/ceres.js", "Copy", [route])}, telemetry = told, host = "browser", still = value.Len(page) >= 8 and page[8] == true,
-    prefs = if value.Len(page) >= 9 and value.IsArray(page[9]) prefsOf("prefs", page[9][1], page[9][2], page[9][3]) else missing end)
+    prefs = startPrefs(page))
   (* what the page says to a screen reader (web.Announce): by ariaNotify, or a live region beside the page *)
   ui.Notify = (words, urgent) -> js.Call("../../web/ceres.js", "Notify", [words, urgent])
   f = dict.Get("Fonts", ui.Theme)
@@ -195,10 +195,22 @@ defn event(x)
   end
 end
 
+defn startPrefs(page)
+  (** The system's settings at the page's start, as web/ceres.js's Start gives them (its 8th and 9th): {Contrast, Colors,
+      Text, Motion}, Motion "reduce" or "no-preference"; missing from a glue that gives no 9th. *)
+  if value.Len(page) < 9 or not value.IsArray(page[9])
+    return missing
+  end
+  out = prefsOf("prefs", page[9][1], page[9][2], page[9][3])
+  out.Motion = if page[8] == true "reduce" else "no-preference" end
+  out
+end
+
 defn prefsOf(k, contrast, colors, size)
   (** The system's settings of what can be seen, as the page sends them: {Kind: k, Contrast, Colors, Text}, Colors the
-      eight system colors of forced colors by their names (web's forcedTheme), or missing when they are off.
-        prefsOf("prefs", "more", [1, 2, 3, 4, 5, 6, 7, 8], 1.25).Colors.Highlight --> 4
+      eight system colors of forced colors by their names (web's forcedTheme), or missing when they are off, Text the
+      size of its text in percent of 16 pixels.
+        prefsOf("prefs", "more", [1, 2, 3, 4, 5, 6, 7, 8], 125).Colors.Highlight --> 4
         prefsOf("prefs", "no-preference", missing, 1).Colors --> missing *)
   named = missing
   if value.IsArray(colors) and value.Len(colors) == 8

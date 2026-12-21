@@ -4,6 +4,12 @@
 
 ### Accessibility
 
+- Less motion: `web.SetLook(p, motion = "less" | "full" | "system")`, kept on the machine; with less, the person's or
+  the system's (`prefers-reduced-motion`, followed live), nothing moves and the spinners stand; `"full"` moves even
+  when the system asks for less. `web.LookOf(p).Motion`; `headless.Prefs({Motion: "reduce"}, p)` in a test.
+- A larger text: `web.SetLook(p, textSize = 200)` (50 to 400 percent) or the browser's own size of text grows every
+  text, row, field and gap; a text of its own size too, and a box's height becomes the least it takes, so a grown text
+  is never cut; a phone's 44 pixels stay the least. `web.LookOf(p).Text`; `headless.Prefs({Text: 125}, p)`.
 - A stronger contrast: `web.PageDarkMore` and `web.PageLightMore` put every text at 7:1 (WCAG 1.4.6) and the edges of
   fields at 3:1; a page of the page look takes them when the system asks (`prefers-contrast: more`) or by
   `web.SetLook(p, contrast = "more" | "normal" | "system")`, kept on the machine; `web.LookOf(p).Contrast`.

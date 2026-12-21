@@ -224,6 +224,32 @@ headless.Prefs({Colors: missing}, forced).Theme.Back == web.PageDark.Back --> tr
 
 ![The same page in the system's forced colors, here white with black texts: the main button in Highlight, the ring of the focus around it.](images/look-forced.png)
 
+## Less motion and a larger text
+
+The page look moves little: a message fades in, a panel slides, a reaction pops. With less motion, the person's
+(`web.SetLook(p, motion = "less")`) or the system's (`prefers-reduced-motion`, followed as it changes), nothing moves
+and the spinners stand; `motion = "full"` moves even when the system asks for less.
+
+Its sizes are tokens, so they grow together with the text: `web.SetLook(p, textSize = 200)`, or the browser's own
+size of text, makes every text, row, field and gap twice as large; a phone's 44 pixels stay the least.
+
+| Size | 100 | 200 |
+|---|---|---|
+| `Size` (the text) | 14 | 28 |
+| `Title` | 17 | 34 |
+| `Row` | 30 | 60 |
+| `Field` | 32 | 64 |
+| `Gap` | 8 | 16 |
+
+```cesia
+large = headless.Prefs({Text: 200}, headless.Open(app, width = 1280, height = 760))
+large.Theme.Field --> 64
+still = headless.Prefs({Motion: "reduce"}, headless.Open(app, width = 1280, height = 760, motion = true))
+still.Still --> true
+```
+
+![The page look with the browser's text twice as large: the title, the texts, the buttons, the field and the band of keys.](images/look-text-200.png)
+
 ## What each widget does in it
 
 Only a page theme, one that has the role `Chrome`, draws as this section says. In any other theme every widget is drawn

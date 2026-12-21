@@ -140,9 +140,10 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
 - `prefs` tells what the system asks of what can be seen, at the start and at each change: `Contrast` `"more"` or
   `"no-preference"` (`prefers-contrast`), `Colors` the eight system colors of `forced-colors: active` as 0xRRGGBB, in
   the order `Canvas`, `CanvasText`, `LinkText`, `Highlight`, `HighlightText`, `ButtonFace`, `ButtonText`, `GrayText`
-  (null when the colors are not forced), and `Text` the size of the root's text over 16 pixels; `src/browser` gives
-  them to `web.Start(..., prefs = {Contrast, Colors, Text})`, `Colors` by their names, and `web.Handle` takes the
-  changes. The canvas and the hidden DOM are `forced-color-adjust: none`: the page paints its own forced colors (look.md,
+  (null when the colors are not forced), and `Text` the size of the root's text in percent of 16 pixels (100 for
+  none), read again as the window changes size and as the tab comes back; `src/browser` gives them to
+  `web.Start(..., prefs = {Contrast, Colors, Text, Motion})`, `Colors` by their names, `Motion` `"reduce"` from
+  `still`, and `web.Handle` takes the changes. The canvas and the hidden DOM are `forced-color-adjust: none`: the page paints its own forced colors (look.md,
   *A stronger contrast*);
 - the scrollers of the bytes (above, *Scrolling by the back-end*) are real `<div>`s that the browser scrolls; the
   canvas leaves a hole where each one shows. A scroller that nothing of the frame is painted over (the painter marks

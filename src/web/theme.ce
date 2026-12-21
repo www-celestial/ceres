@@ -3,6 +3,7 @@
    ("Panel", "Muted"), so a page looks right in both themes without a color of its own. *)
 use std/bug
 use std/dict
+use std/list
 use std/math
 use std/text
 use std/value
@@ -387,9 +388,38 @@ defn atDensity(t, name)
   out
 end
 
+percentOf(x, f) = if math.Mod(x * f, 100) == 0 math.Div(x * f, 100) else x * f / 100 end   (* f percent of x, a whole number when it is one (28, not 28.0). *)
+
+defn textSized(t, factor)
+  (** The theme t with its text factor percent as large as its own (web.SetLook's text, or the system's size of text):
+      its text and title, rows, fields and gaps grown or shrunk with it, TextScale factor (a text's own size follows it
+      too, and above 100 a box's height is the least it takes, its grown text never cut). 100 or missing leaves t as it
+      is.
+
+        textSized(PageDark, 200).Size --> 28
+        textSized(PageDark, 200).Field --> 64
+        textSized(PageDark, 100).Field --> 32 *)
+  if not value.IsNumber(factor) or factor == 100 or not value.IsDict(t)
+    return t
+  end
+  out = t
+  for name in ["Size", "Title"]
+    if value.IsNumber(dict.Get(name, t))
+      out[name] = percentOf(t[name], factor)
+    end
+  end
+  for name in ["Row", "Field", "Gap"]
+    if value.IsNumber(dict.Get(name, t))
+      out[name] = math.Div(t[name] * factor + 50, 100)
+    end
+  end
+  out.TextScale = factor
+  out
+end
+
 defn phoneSized(t, width)
   (** The theme t for a window of width pixels: in a page theme on a phone's width (under web's phoneWidth) a field and
-      a row are 44 pixels high, a target for a finger, Phone is true (the widgets take a phone's shapes), Keys is false
+      a row are 44 pixels high at least (more with a larger text, textSized), a target for a finger, Phone is true (the widgets take a phone's shapes), Keys is false
       (a phone has no keyboard: no band of keys, as no key cap; a question of changes not saved still shows in the
       band), and its roles take the phone's colors, each from its Phone token
       (phoneRoles: the ground Back from PhoneBack, Ink from PhoneInk, Soft from PhoneTint...), as do the tokens its
@@ -407,8 +437,8 @@ defn phoneSized(t, width)
     return t
   end
   out = t
-  out.Field = 44
-  out.Row = 44
+  out.Field = list.Max(44, if value.IsNumber(dict.Get("TextScale", t)) t.Field else 0 end)
+  out.Row = list.Max(44, if value.IsNumber(dict.Get("TextScale", t)) t.Row else 0 end)
   out.Phone = true
   out.Keys = false
   out.IconStroke = 1.75

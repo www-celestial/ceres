@@ -224,3 +224,32 @@ web.SetLook({Router: p.Router}, contrast = "more")
 web.LookOf({Router: p.Router}).Contrast --> "more"
 headless.Settle(p).Theme.Muted == web.PageDarkMore.Muted --> true
 ```
+
+## Less motion, a larger text
+
+Nothing on a page moves when the person asks for less motion: no slide, no fade (`web.Motion`), no spinner that turns
+(it stands at a quarter), every change drawn at once (WCAG 2.3.3). The page follows the system's setting
+(`prefers-reduced-motion`) as it changes; `web.SetLook(p, motion = "less")` asks for it whatever the system says,
+`"full"` moves all the same, `"system"` (the default) follows the system again.
+
+Every text grows with the size of text the browser is set to (its settings, 16 pixels by default, 32 for twice), and
+with `web.SetLook(p, textSize = 200)` (50 to 400, in percent, `"system"` to follow the browser again): its rows,
+fields and gaps grow with it, a text of its own size too, and a box given a height takes more when its grown text
+needs it, never cutting it (WCAG 1.4.4). A phone's rows and fields stay 44 pixels high at least. The browser's own
+zoom (Ctrl +) needs nothing: the page is laid out again at its new width. Both choices are kept on the machine as the
+theme is; `web.LookOf(p).Motion` and `.Text` read them.
+
+![The page look with the browser's text at 32 pixels: every text, the buttons, the field and the band of keys twice as large.](images/look-text-200.png)
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+
+page = p -> web.Stack([web.Text("Hello")])
+p = headless.Open(web.App([web.Route("/", page)], theme = web.PageDark, look = "page"))
+web.SetLook({Router: p.Router}, motion = "less", textSize = 200)
+p = headless.Settle(p)
+p.Still --> true
+p.Theme.Field --> 64
+web.LookOf({Router: p.Router}).Text --> 200
+```
