@@ -97,6 +97,15 @@
   part that reads it is made again only as the window crosses `w` (a list that stays beside a conversation's details
   on a desk wide enough for the four columns). `web.Stack` and `web.Row` take `pad` as a function too, as `fill`,
   `border` and `radius`: a conversation on a card 8 pixels in on a desk fills a phone's window, mounted once.
+- `web.PageLook(tokens, name, link, shape =, lifts =)` makes a page theme of an app's own, as `web.PageDark` and
+  `web.PageLight` are made: its colors from tokens named as `web.Tokens.Web`'s, its radii (`shape`, over
+  `web.Tokens.Web.Shape`, with `RDialog`, `RRow` and `RTag` for a dialog, a row of a list or a menu, and a tag), its
+  lifts, the colors of a chart (`ChartGrid`, `ChartBase`, `ChartLabel`) and the five fills of the faces of people
+  (`Avatars`). `web.App(look = {Light, Dark})` takes such a look and follows the system between the two. In forced
+  colors the chart takes CanvasText and GrayText, the faces ButtonFace. Two faces of code more, `"codeMedium"` (IBM
+  Plex Mono 500) and `"codeStrong"` (600), which a browser loads the first time it draws one (`web/fonts-code.js`,
+  after the first frame). `examples/notes/look` is the look of a notes app made this way
+  (`tests/know-look.test.ce`; its palette and faces in `tests/web/know.ce`, route `/look`).
 
 ### Conversations
 

@@ -69,8 +69,10 @@ Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figt
 
 ### IBM Plex Mono
 
-Version 2.5.0, SIL OFL 1.1. The keys and the code of the page look. The full text of the licence is in
-`src/sdl/fonts/IBMPlexMono-OFL.txt`; `web/fonts.js` names it in its head.
+Version 2.5.0, SIL OFL 1.1. The keys and the code of the page look: IBM's own files of its Regular, Medium and
+SemiBold, unmodified (`src/sdl/fonts/IBMPlexMono-Regular.ttf`, `IBMPlexMono-Medium.ttf`, `IBMPlexMono-SemiBold.ttf`;
+the split WOFF2 of the Regular in `web/fonts.js`, of the Medium and the SemiBold in `web/fonts-code.js`). The full text
+of the licence is in `src/sdl/fonts/IBMPlexMono-OFL.txt`; `web/fonts.js` and `web/fonts-code.js` name it in their heads.
 
 ```
 Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"

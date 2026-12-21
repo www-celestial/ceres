@@ -15,7 +15,7 @@
 //                            changes come as 'scheme', bar the width of the browser's scroll bars; net, a channel, gets
 //                            the browser's 'online' and 'offline', and 'now' when the tab is shown
 //   Measure(text, size, font)  the width of a text in pixels, font 'body', 'strong', 'title', 'italic', 'code',
-//                            'medium', 'heavy' or 'icon'; Line(size) a line's height, the letters of every font in its middle; Base(size,
+//                            'medium', 'heavy', 'codeMedium', 'codeStrong' or 'icon'; Line(size) a line's height, the letters of every font in its middle; Base(size,
 //                            font) where the baseline of a line is, from its top
 //   Cursor(name)             the mouse's cursor over the canvas, as CSS names it: 'default', 'text', 'col-resize'...
 //   Keep(name, text), Kept(name)  a text kept in the browser's local storage for the page, as a web.Dock keeps its
@@ -37,11 +37,13 @@
 // Nothing is drawn while nothing changes: a frame is asked only by Wake.
 
 // The CSS fonts of the faces, by their number in the draw list: body, strong, code, icon, italic, title, medium, heavy, then
-// the icons at the strokes 1.5 and 1.75 (a theme's IconStroke, web/icons-15.js and web/icons-175.js). The system's,
+// the icons at the strokes 1.5 and 1.75 (a theme's IconStroke, web/icons-15.js and web/icons-175.js), then code at 500
+// and 600 (codeMedium and codeStrong, web/fonts-code.js). The system's,
 // until a page theme's own are loaded (Fonts); fontsEpoch counts their changes, so that a painter makes again what it
 // measured and drew in the faces before.
 let FONTS = ['system-ui, sans-serif', '600 system-ui, sans-serif', 'ui-monospace, Menlo, Consolas, monospace', 'ceres-icons', 'italic system-ui, sans-serif', '700 system-ui, sans-serif',
-  '500 system-ui, sans-serif', '800 system-ui, sans-serif', 'ceres-icons-15', 'ceres-icons-175']
+  '500 system-ui, sans-serif', '800 system-ui, sans-serif', 'ceres-icons-15', 'ceres-icons-175', '500 ui-monospace, Menlo, Consolas, monospace',
+  '600 ui-monospace, Menlo, Consolas, monospace']
 let fontsEpoch = 0
 const perFont = () => FONTS.map(() => new Map()) // a cache for each face
 // The faces of a page theme, the families body and code, in web/fonts.js, which the build puts beside this file:
@@ -55,11 +57,27 @@ export function Fonts(body, code) {
   import('./fonts.js').then(m => m.Load()).then(() => {
     FONTS = [`${b}, system-ui, sans-serif`, `600 ${b}, system-ui, sans-serif`, `'${c}', ui-monospace, Menlo, Consolas, monospace`, 'ceres-icons',
       `italic ${b}, system-ui, sans-serif`, `700 ${b}, system-ui, sans-serif`, `500 ${b}, system-ui, sans-serif`, `800 ${b}, system-ui, sans-serif`,
-      'ceres-icons-15', 'ceres-icons-175']
+      'ceres-icons-15', 'ceres-icons-175', `500 '${c}', ui-monospace, Menlo, Consolas, monospace`, `600 '${c}', ui-monospace, Menlo, Consolas, monospace`]
     fontsEpoch++
     globalThis.ceresFonts = 'ready'
     dispatchEvent(new Event('ceres-fonts'))
   }, () => { globalThis.ceresFonts = 'failed' })
+}
+// The faces of code at 500 and 600 (codeMedium and codeStrong, faces 10 and 11), web/fonts-code.js, which the build puts
+// beside this file: imported once the first frame that draws a text in one of them is painted, in a page theme that
+// asked for its fonts (Fonts), so that nothing more loads before that frame; meanwhile the text is drawn in the code
+// face the browser has, and once they are loaded the page is laid out and painted again in them (ceres-fonts).
+// globalThis.ceresCode says where they are: 'loading', 'ready' or 'failed'.
+let codeMissed = false
+function codeWanted() {
+  codeMissed = false
+  if (globalThis.ceresCode) return
+  globalThis.ceresCode = 'loading'
+  import('./fonts-code.js').then(m => m.Load()).then(() => {
+    fontsEpoch++
+    globalThis.ceresCode = 'ready'
+    dispatchEvent(new Event('ceres-fonts'))
+  }, () => { globalThis.ceresCode = 'failed' })
 }
 // The fonts of the icons, one for each stroke: web/icons.js (Lucide's 2, face 3), web/icons-15.js (1.5, face 8) and
 // web/icons-175.js (1.75, face 9), which the build puts beside this file: each imported the first time a page draws one
@@ -285,7 +303,7 @@ export function painter(canvas) {
   const lineOf = size => Math.ceil(size * 1.4)
   // The number of a face in FONTS, from its name.
   const faceOf = name => name === 'strong' ? 1 : name === 'code' ? 2 : name === 'icon' ? 3 : name === 'italic' ? 4 : name === 'title' ? 5 :
-    name === 'medium' ? 6 : name === 'heavy' ? 7 : 0
+    name === 'medium' ? 6 : name === 'heavy' ? 7 : name === 'codeMedium' ? 10 : name === 'codeStrong' ? 11 : 0
   // The fonts that the caches were made in, fontsEpoch's: when they changed (Fonts), every width, CSS font, box of a
   // font and run is made again in the new, and the next frame is painted whole, even one that is the same as the last.
   let epoch = fontsEpoch
@@ -320,6 +338,7 @@ export function painter(canvas) {
     let e = bySize.get(key)
     if (e !== undefined) return e
     const c = font(f, size * dpr)
+    if (f >= 10 && globalThis.ceresFonts && !globalThis.ceresCode) codeMissed = true
     if (stripFont !== c) { strip.font = c; stripFont = c }
     if (!isIcon(f) && PICTO.test(text) && (e = split(text)) !== null) { bySize.set(key, e); return e }
     if (track) strip.letterSpacing = track * dpr + 'px'
@@ -1564,6 +1583,7 @@ export function Paint(bytes) {
   sc.done()
   const now = performance.now()
   if (stats.firstPaint === null) stats.firstPaint = now
+  if (codeMissed) codeWanted()
   stats.frames.push(now - glue.asked)
   glue.painted = glue.asked
   stats.waits.push(glue.called - glue.asked)

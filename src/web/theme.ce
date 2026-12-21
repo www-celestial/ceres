@@ -154,10 +154,24 @@ Dark = look(Tokens.Desktop.Dark, "dark", 0x61adff)
       Light.Paper --> 0xf9fafb *)
 Light = look(Tokens.Desktop.Light, "light", 0x004d9b)
 
-defn pageLook(k, name, link)
-  (** A theme of the page look from its tokens k (web.Tokens.Web): the roles of a desktop tool's theme (look), with
-      the edges of the page's design, Edge its quiet line and Line the border of a control, its radius, its sizes, and
-      the roles of its own, with the families of its faces. *)
+defn PageLook(tokens, name, link, shape = missing, lifts = missing)
+  (** A theme of the page look made from tokens (web.Tokens.Web.Dark or Light, or an app's own with the same names): the
+      roles of a desktop tool's theme, with the edges of the page's design, Edge its quiet line and Line the border of a
+      control, its radius, its sizes, and the roles of its own, with the families of its faces. name is "dark" or
+      "light", link the color of a link. shape, a dictionary of radii, changes those of web.Tokens.Web.Shape that it
+      names: RControl a button, a field or a control's row, RFile a file's card, RCard a card, RMenu a menu, RPill a
+      pill, RKey a key cap, and three that web.Tokens.Web.Shape leaves to each widget's own: RDialog a dialog, RRow a
+      row of a list, of the side bar or of a menu, RTag a tag or a pill (a theme without them draws those as before).
+      lifts are the shadows under what stands over the page, {Tile, Menu, Dialog, Card, Raised}, each a list of
+      web.Shadow; without them a menu and a dialog keep their offset shade. The tokens may also give ChartGrid,
+      ChartBase and ChartLabel, the grid, the base line and the labels of a chart (Grid, Axis and FgMuted by default),
+      and Avatars, the five fills of web.Avatar (Face1 to Face5 by default). web.PageDark and web.PageLight are made
+      by it.
+
+        PageLook(Tokens.Web.Light, "light", 0x0f6e6e).Panel --> 0xffffff
+        PageLook(Tokens.Web.Light, "light", 0x2559c8, shape = {RControl: 3}).Shape.RControl --> 3
+        PageLook(Tokens.Web.Light, "light", 0x2559c8, shape = {RControl: 3}).Shape.RCard --> 12 *)
+  k = tokens
   t = look(k, name, link)
   t.Edge = k.Divider
   t.Line = k.InputLine
@@ -192,6 +206,13 @@ defn pageLook(k, name, link)
     t[name] = k[name]
   end
   t.Fonts = {Body: Tokens.Web.Type.Font, Code: Tokens.Web.Type.Code}
+  (* its radii, its lifts, the roles of a chart and the fills of the faces of people *)
+  t.Shape = if value.IsDict(shape) dict.Merge(Tokens.Web.Shape, shape) else Tokens.Web.Shape end
+  t.Lifts = lifts
+  t.ChartGrid = dict.GetOr("ChartGrid", k.Grid, k)
+  t.ChartBase = dict.GetOr("ChartBase", k.Axis, k)
+  t.ChartLabel = dict.GetOr("ChartLabel", k.FgMuted, k)
+  t.Avatars = dict.GetOr("Avatars", [k.Face1, k.Face2, k.Face3, k.Face4, k.Face5], k)
   t
 end
 
@@ -224,13 +245,13 @@ phoneTokens = [["Fg", "PhoneInk"], ["FgStrong", "PhoneInk"], ["FgMuted", "PhoneM
       PageDark.Name --> "dark"
       PageDark.Back --> 0x101316
       PageDark.Fonts.Body --> "Figtree" *)
-PageDark = pageLook(Tokens.Web.Dark, "dark", 0x5dd0c6)
+PageDark = PageLook(Tokens.Web.Dark, "dark", 0x5dd0c6)
 
 (** The light theme of the same look: a grey paper, white cards, the bar of modules near black, the petrol of the
     action for the links too.
 
       PageLight.Panel --> 0xffffff *)
-PageLight = pageLook(Tokens.Web.Light, "light", 0x0f6e6e)
+PageLight = PageLook(Tokens.Web.Light, "light", 0x0f6e6e)
 
 defn tokensWith(k, by)
   (** The tokens k with the values of by in place of theirs. *)
@@ -266,12 +287,12 @@ moreLight = tokensWith(Tokens.Web.Light, {ChromeInk: 0xd7f1ef, DropdownLine: 0x7
 
       PageDarkMore.Name --> "dark"
       PageDarkMore.Back == PageDark.Back --> true *)
-PageDarkMore = pageLook(moreDark, "dark", 0x64d7cc)
+PageDarkMore = PageLook(moreDark, "dark", 0x64d7cc)
 
 (** The light theme of the page look at a stronger contrast: the texts darker, as PageDarkMore's lighter.
 
       PageLightMore.Name --> "light" *)
-PageLightMore = pageLook(moreLight, "light", 0x0a4e4e)
+PageLightMore = PageLook(moreLight, "light", 0x0a4e4e)
 
 defn moreOf(t, looks = "page")
   (** The « more » theme of t: PageDarkMore or PageLightMore for web.PageDark and web.PageLight; for a look given as a
@@ -303,14 +324,14 @@ forcedKinds = {
   CanvasText: ["Ink", "Strong", "Muted", "Faint", "MentionInk", "GuestInk", "ErrInk", "Warn", "Ok", "Danger", "ChromeInk", "Line", "Edge", "Grid", "Rule",
     "MentionBar", "PhoneInk", "PhoneMuted", "PhoneFaint", "PhoneMentionInk", "PhoneGuestInk", "PhoneDanger", "PhoneBorder", "PhoneLine", "PhoneMentionBar",
     "Fg", "FgStrong", "FgMuted", "TabOff", "Icon", "Live", "Add", "Err", "Info", "Violet", "InputLine", "InputLineHover", "InputLineHigh", "DropdownLine",
-    "Divider", "Axis", "S3"],
+    "Divider", "Axis", "S3", "ChartBase", "ChartLabel"],
   LinkText: ["Link", "SoftInk", "PhoneLink", "PhoneTintInk", "S1"],
   Highlight: ["Accent", "Chosen", "Count", "ChromeMark", "PhoneBrand", "PhoneBrandHover", "PhoneBrandPress", "Primary", "PrimaryHover", "PrimaryPress",
     "Select", "Focus", "S2"],
   HighlightText: ["ChosenInk", "OnAccent", "ChromeMarkInk", "PhoneOnBrand", "SelectInk"],
   ButtonFace: ["Raised", "Dropdown", "Face1", "Face2", "Face3", "Face4", "Face5", "Face6"],
   ButtonText: ["FaceInk", "S5"],
-  GrayText: ["Disabled", "FgDisabled", "S4"]}
+  GrayText: ["Disabled", "FgDisabled", "S4", "ChartGrid"]}
 
 (* The fields of a theme that are sizes, not colors, which have the names of tokens that are colors: a theme's Title
    is the size of a title, its Icon the size of an icon. *)
@@ -341,6 +362,16 @@ defn forcedTheme(colors, t)
       end
     end
   end
+  (* the fills of the faces of people, ButtonFace, and the colors of a palette, CanvasText: each a list or a dictionary *)
+  if value.IsArray(dict.Get("Avatars", t))
+    out.Avatars = [colors.ButtonFace for c in t.Avatars]
+  end
+  pal = dict.Get("Palette", t)
+  if value.IsArray(pal)
+    out.Palette = [colors.CanvasText for c in pal]
+  else if value.IsDict(pal)
+    out.Palette = dict.Dict([{Key: name, Value: colors.CanvasText} for name in dict.Keys(pal)])
+  end
   if value.IsDict(k)
     k.FocusHalo = [colors.Highlight, 0]
     out.Tokens = k
@@ -359,7 +390,19 @@ end
 
 paged(t) = value.IsDict(t) and value.IsSome(dict.Get("Chrome", t))   (* Is t a theme of the page look, one that has Chrome? *)
 
-shape(name, t, fallback) = if paged(t) Tokens.Web.Shape[name] else fallback end   (* A radius of web.Tokens.Web.Shape in a page theme, else fallback. *)
+defn shape(name, t, fallback)
+  (* A radius of a page theme: its Shape's (web.PageLook's shape over web.Tokens.Web.Shape), else web.Tokens.Web.Shape's;
+     fallback in any other theme, and for a radius neither names (RDialog, RRow, RTag), so that a theme without it draws
+     as before. *)
+  if not paged(t)
+    return fallback
+  end
+  own = dict.Get("Shape", t)
+  if value.IsDict(own) and value.IsNumber(dict.Get(name, own))
+    return own[name]
+  end
+  dict.GetOr(name, fallback, Tokens.Web.Shape)
+end
 
 defn atDensity(t, name)
   (** The theme t at the density name, "dense", "compact" or "comfortable" (web.Densities): a theme without Tokens

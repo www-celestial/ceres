@@ -1,0 +1,48 @@
+(* A page theme made by web.PageLook: web.PageDark and web.PageLight are made by it as they were, a theme carries its
+   own radii (Shape), an app takes a look given as a dictionary of its themes, and the faces of IBM Plex Mono 500 and
+   600, "codeMedium" and "codeStrong", for a text and for a run; the example look of examples/notes/look, the boards'
+   palette, radii and avatars. *)
+use examples/notes/look
+use src/web
+use src/headless
+use std/list
+use std/text
+use std/value
+
+page(w) = headless.Open(web.App([web.Route("/", _ -> web.Stack([w], width = 400))], theme = look.Light), width = 800, height = 600)   (* A page of w in the example look. *)
+drawn(w) = text.Split("\n", headless.Draw(page(w)))   (* The lines of the draw list of that page. *)
+has(part, lines) = list.Any([text.Contains(part, l) for l in lines])   (* Does a line hold part? *)
+
+defn isPageLooksUnchanged()
+  dark = value.Equal(web.PageLook(web.Tokens.Web.Dark, "dark", 0x5dd0c6), web.PageDark)
+  light = value.Equal(web.PageLook(web.Tokens.Web.Light, "light", 0x0f6e6e), web.PageLight)
+  dark and light and web.PageDark.Back == 0x101316 and web.PageLight.Panel == 0xffffff
+end
+
+defn isShapePerTheme()
+  button = web.Button("Ok", () -> missing, style = "field")
+  mine = drawn(button)
+  theirs = text.Split("\n", headless.Draw(headless.Open(web.App([web.Route("/", _ -> web.Stack([button], width = 400))], theme = web.PageLight), width = 800, height = 600)))
+  framed = (r, lines) -> list.Any([text.StartsWith("frame ", l) and text.EndsWith(" $r", l) for l in lines])
+  framed("r3", mine) and framed("r8", theirs) and not framed("r8", mine)
+end
+
+defn isLookDict()
+  routes = [web.Route("/", _ -> web.Text("Hello"))]
+  app = web.App(routes, look = {Light: look.Light, Dark: web.PageDark})
+  dark = headless.Draw(headless.Open(app, dark = true))
+  light = headless.Draw(headless.Open(app, dark = false))
+  list.All([text.StartsWith("rect 0,0 800x600 #101316", dark), text.StartsWith("rect 0,0 800x600 #f3f5f9", light)])
+end
+
+defn isCodeFaces()
+  one = drawn(web.Text("x", font = "codeMedium"))
+  two = drawn(web.Text([{Text: "y", Font: "codeStrong"}]))
+  has("text 12,12 \"x\" 14 codeMedium #1e1f22", one) and has("\"y\" 14 codeStrong ", two)
+end
+
+defn isExampleLook()
+  t = look.Light
+  list.All([t.Back == 0xf3f5f9, t.Ink == 0x1e1f22, t.Link == 0x2559c8, t.Shape.RDialog == 6, t.Shape.RControl == 3, value.Equal(t.Avatars, [0x2f7fd1, 0x7a4fd0, 0x2e7d4f, 0xc2410c, 0xb03a5b]),
+    t.ChartGrid == 0xe3e5e7, t.ChartBase == 0xc4c8cc, t.ChartLabel == 0x5c6166, value.IsMissing(t.Lifts)])
+end
