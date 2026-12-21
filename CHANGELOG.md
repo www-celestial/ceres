@@ -125,15 +125,19 @@
   rows of bars, and OntologiePro's two columns, match Chrome's grid within the pixel tool's exact zones
   (`tests/know-layout.test.ce`; `tests/web/know.ce`, route `/tracks`).
 - Four small marks of a page of notes. `web.Avatar(name, color, size = 20, image)`: a circle, the initials of the
-  first two words in the strong face, white (9.5 at 20, 12 at 32), its color one of the theme's `Avatars` picked by
-  the name's code points, the same each time, or a picture in the circle; a screen reader reads an image of the name.
-  `web.IconTile(icon, size = 20, back, ink, radius)`: an icon of `web.Icons` (or an emoji) on a square tile, the icon
-  13 on 20, 40 on 78, round at 3, 4 or 6 by size, Soft and Accent by default. `web.Keycap(keys, inverted = false)`:
-  the code face at 11 on a card, edged 1, 1, 2, 1 at the radius of a key cap; inverted, white for a dark button.
-  `web.Segmented(v, options, key, label)`: a radio group drawn as segments of a track, the chosen one raised on the
-  card in the strong face; Left and Right, Home and End choose (a radio group takes Home and End too). The side bar's
-  faces, tiles and key cap and the views' segments of the boards sit where Chrome draws them, their letters a shade
-  lighter (`tests/know-widgets.test.ce`; `tests/web/know.ce`, route `/marks`).
+  first two words in the strong face, in the theme's `FaceInk` (9.5 at 20, 12 at 32), its color one of the theme's
+  `Avatars` picked by the name's code points, the same each time, or a picture in the circle; a screen reader reads an
+  image of the name. `web.IconTile(icon, size = 20, back, ink, radius)`: an icon of `web.Icons` (or an emoji) on a
+  square tile, the icon 13 on 20, 40 on 78, round at 3, 4 or 6 by size, Soft and Accent by default.
+  `web.Keycap(keys, inverted = false)`: the code face at 11 on a card, edged 1, 1, 2, 1 at the radius of a key cap;
+  inverted, white for a dark button. `web.Segmented(v, options, key, label, wide = false, dot, name)`: a radio group
+  named `name` drawn as segments of a track, the chosen one raised on the card in the strong face; Left and Right,
+  Home and End choose (a radio group takes Home and End too); `wide` fills its place, the segments sharing it, and
+  `dot(o)` draws a dot of a color before an option, as OntologiePro's « Écrite | Déduite ». At a larger text the
+  letters of a face, a key cap and the segments grow and their boxes with them; in forced colors the initials, an inverted key and the chosen
+  segment take the system's colors. The side bar's faces, tiles and key cap, the views' segments and OntologiePro's
+  sit where Chrome draws them, their letters a shade lighter (`tests/know-widgets.test.ce`; `tests/web/know.ce`, route
+  `/marks`).
 - `web.Button(..., face = widget)` draws a button as any widget, as `web.Menu`'s `face` does: a search of a head drawn as a
   drawing, a text and a key cap, still a button named by its label for a screen reader and `headless.ClickOn`, reached
   by Tab, pressed by Enter, Space and its key, the ring of the focus round the face (over it now, a menu's too). Every
