@@ -352,6 +352,17 @@
 - The book's chapter The page look, in English and French: how to turn it on, its tokens and roles, what each widget does in it, a messaging page (list, conversation, menu, dialog, palette, tab bar) checked headless, its fonts, their budget and their licenses, `tools/fonts.sh`. Its pictures, dark and light, come from `tools/docshots.sh` (`tools/docshots/look`).
 - The browser keeps its keys: F5, F11, F12, Ctrl or Cmd with R, L, + - = 0 (zoom, with or without Shift), Ctrl or Cmd and Shift with I, J, C, R, as Alt+Left and Alt+Right already did, are reserved for the browser (reload, full screen, developer tools, the address bar, zoom) and never reach the page, so a `web.Button` can't take them (the examples use "f2" now); every other key is the page's as before (tests/web/keys.js, which tools/webshot.sh runs with tests/web/glue.js); a key event without a key (as an autofill may send) is left to the browser. In a window of SDL the F-keys are named `"f1"` to `"f24"`, as in a browser, so a button's `key = "f2"` answers there too.
 
+### Drawing
+
+- `web.Shadow(x, y, blur, spread, color, alpha, inset)` draws CSS's box shadows around a `web.Stack` or a `web.Row`
+  (`shadow =`, one, a list, or the name of a lift of the theme: `"tile"`, `"menu"`, `"dialog"`, `"card"`, `"raised"`):
+  blurred as a browser blurs them (a Gaussian of half the blur, the analytic shadow of a rounded box after Evan
+  Wallace), rings (a spread without a blur), inset rings and inset bars (an active tab's), never under the box, none in
+  forced colors. A theme with lifts (`web.PageLook(lifts =)`) puts them under its menus, dialogs and tips instead of
+  the offset shades. In the browser a shadow is one quad of the same draw call (op 14); SDL makes its mask once for
+  its numbers. The shadows of the boards match Chrome's CSS within the pixel tool's exact zones
+  (`tests/know-draw.test.ce`; `tests/web/know.ce`, route `/shadows`).
+
 ### Tools
 
 - `cesia do pixels` shoots a page in headless Chrome and compares it with a reference, zone by zone:

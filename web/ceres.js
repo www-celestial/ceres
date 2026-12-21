@@ -102,23 +102,73 @@ function iconsWanted() {
 }
 const iconsMissed = new Set() // the faces of icons left out of a frame, their font not yet loaded
 // A vertex: its place p, its color c, its place in the atlas t, the box b of its rectangle (center, half sizes), r its
-// corner's radius and whether it is an edge (r.x -1 for a text, -2 for an emoji of a text, from the color atlas), k the
-// clip in pixels of the canvas (x, y from its bottom, width, height): what a scissor would cut, so that a whole frame is
-// one draw call.
+// corner's radius and whether it is an edge (r.x -1 for a text, -2 for an emoji of a text, from the color atlas; for a
+// shadow -(4 + inset + 2 (spread + 256) + 1024 radius) and r.y its blur, t its offset: shade), k the clip in pixels of
+// the canvas (x, y from its bottom, width, height): what a scissor would cut, so that a whole frame is one draw call.
 const VS = `#version 300 es
 in vec2 p; in vec4 c; in vec2 t; in vec4 b; in vec2 r; in vec4 k;
 uniform vec2 s;
-out vec4 vc; out vec2 vt; out vec4 vb; out vec2 vr; out vec2 vp; flat out highp vec4 vk;
-void main() { vc = c; vt = t; vb = b; vr = r; vp = p; vk = k; gl_Position = vec4(p.x / s.x * 2.0 - 1.0, 1.0 - p.y / s.y * 2.0, 0.0, 1.0); }`
+out vec4 vc; out vec2 vt; out vec4 vb; out vec2 vr; out vec2 vp; flat out highp vec4 vk; flat out highp vec4 vs;
+void main() {
+  vc = c; vt = t; vb = b; vr = r; vp = p; vk = k; vs = vec4(0.0);
+  if (r.x < -3.5) {
+    highp float m = -r.x - 4.0, inset = mod(m, 2.0);
+    m = floor(m / 2.0);
+    vs = vec4(floor(m / 512.0), mod(m, 512.0) - 256.0, r.y * 0.5, 1.0 + inset);
+    vr = vec2(-3.0, 0.0);
+  }
+  gl_Position = vec4(p.x / s.x * 2.0 - 1.0, 1.0 - p.y / s.y * 2.0, 0.0, 1.0);
+}`
 const FS = `#version 300 es
 precision mediump float;
-in vec4 vc; in vec2 vt; in vec4 vb; in vec2 vr; in vec2 vp; flat in highp vec4 vk;
+in vec4 vc; in vec2 vt; in vec4 vb; in vec2 vr; in vec2 vp; flat in highp vec4 vk; flat in highp vec4 vs;
 uniform sampler2D a; uniform sampler2D e;
 out vec4 o;
+// How much of the pixel at q the box of center c, half sizes h and corners of radius r covers, as a rect's edge.
+highp float inside(highp vec2 q, highp vec2 c, highp vec2 h, highp float r) {
+  r = min(r, min(h.x, h.y));
+  highp vec2 d = abs(q - c) - h + r;
+  return clamp(0.5 - (length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r), 0.0, 1.0);
+}
+// The same box blurred by a Gaussian of sigma: across, the integral of the Gaussian over the box's row at each height
+// in closed form (an erf), and along, four samples of it weighted by the Gaussian, after Evan Wallace's « Fast rounded
+// rectangle shadows » (madebyevan.com/shaders/fast-rounded-rectangle-shadows, public domain); without a blur, the box.
+highp vec2 erf2(highp vec2 x) {
+  highp vec2 s = sign(x), a = abs(x);
+  x = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+  x *= x;
+  return s - s / (x * x);
+}
+highp float blurred(highp vec2 q, highp vec2 c, highp vec2 h, highp float r, highp float sigma) {
+  if (sigma < 0.25) return inside(q, c, h, r);
+  r = min(r, min(h.x, h.y));
+  q -= c;
+  highp float start = clamp(-3.0 * sigma, q.y - h.y, q.y + h.y), end = clamp(3.0 * sigma, q.y - h.y, q.y + h.y);
+  highp float step = (end - start) / 4.0, y = start + step * 0.5, v = 0.0;
+  for (int i = 0; i < 4; i++) {
+    highp float delta = min(h.y - r - abs(q.y - y), 0.0), curved = h.x - r + sqrt(max(0.0, r * r - delta * delta));
+    highp vec2 across = 0.5 + 0.5 * erf2((q.x + vec2(-curved, curved)) * (0.70710678 / sigma));
+    v += (across.y - across.x) * exp(-(y * y) / (2.0 * sigma * sigma)) / (2.50662827 * sigma) * step;
+    y += step;
+  }
+  return v;
+}
+// A shadow (web.Shadow) of the box vb at the radius vs.x, moved by vt, grown by the spread vs.y, blurred by the sigma
+// vs.z: outside the box (vs.w 1), the box itself left out; inside it (vs.w 2), what the box shifted and shrunk leaves.
+highp float shadow() {
+  highp float r = vs.x, sp = vs.y;
+  if (vs.w < 1.5) {
+    // the corners grown by the spread as CSS grows them: a square corner stays square
+    highp float sr = sp <= 0.0 ? max(0.0, r + sp) : r >= sp ? r + sp : r + sp * (1.0 + pow(r / sp - 1.0, 3.0));
+    return blurred(vp, vb.xy + vt, max(vb.zw + sp, 0.0), sr, vs.z) * (1.0 - inside(vp, vb.xy, vb.zw, r));
+  }
+  return inside(vp, vb.xy, vb.zw, r) * (1.0 - blurred(vp, vb.xy + vt, max(vb.zw - sp, 0.0), max(0.0, r - sp), vs.z));
+}
 void main() {
   highp vec2 f = gl_FragCoord.xy;
   if (f.x < vk.x || f.y < vk.y || f.x >= vk.x + vk.z || f.y >= vk.y + vk.w) discard;
   if (vr.x < 0.0) {
+    if (vr.x < -2.5) { o = vec4(vc.rgb, vc.a * shadow()); return; }
     if (vr.x > -1.5) { o = vec4(vc.rgb, vc.a * texture(a, vt).r); return; }
     vec4 t = textureLod(e, vt, 0.0);
     o = vec4(t.rgb / max(t.a, 0.001), t.a * vc.a);
@@ -444,6 +494,18 @@ export function painter(canvas) {
     put(x, y, u0, v0); put(x + w, y + h, u1, v1); put(x, y + h, u0, v1)
   }
   function point(x, y) { bx = x; by = y; put(x, y, 0, 0) } // a vertex of a filled triangle
+  // A shadow of the box x, y, w, h at the radius rad, moved by ox, oy, blurred by blur, grown by spread, inside the box
+  // when inset: a quad over all it shades, the box grown by 1.5 blur (three sigmas), the spread and the offset, or the
+  // box itself when inset; its numbers packed into the corner of its vertices, which the vertex shader unpacks.
+  function shade(x, y, w, h, rad, ox, oy, blur, spread, inset) {
+    if (n + 6 * STRIDE > verts.length) grow(6 * STRIDE)
+    const g = inset ? 0 : 1.5 * blur + Math.max(spread, 0) + 1, gx = inset ? 0 : g + Math.abs(ox), gy = inset ? 0 : g + Math.abs(oy)
+    const s = Math.max(-255, Math.min(255, Math.round(spread)))
+    bx = x + w / 2; by = y + h / 2; bw = w / 2; bh = h / 2; br = -(4 + (inset ? 1 : 0) + 2 * (s + 256) + 1024 * Math.max(0, Math.round(rad))); be = blur
+    const x0 = x - gx, y0 = y - gy, x1 = x + w + gx, y1 = y + h + gy
+    put(x0, y0, ox, oy); put(x1, y0, ox, oy); put(x1, y1, ox, oy)
+    put(x0, y0, ox, oy); put(x1, y1, ox, oy); put(x0, y1, ox, oy)
+  }
   // The parts of a text with emoji at x, y, each at its place in it: its letters from the atlas in the text's color, its
   // emoji from the color atlas in their own, the text's alpha only.
   function pieces(parts, x, y, size, f) {
@@ -562,6 +624,15 @@ export function painter(canvas) {
           scissor()
         } else { has[d] = has[d - 1]; kx[d] = kx[d - 1]; ky[d] = ky[d - 1]; kw[d] = kw[d - 1]; kh[d] = kh[d - 1]; own[d] = false }
         k += 6
+      } else if (op === 14) {
+        // a shadow (web.Shadow): the box X Y W H at Radius, DX DY Blur Spread Color Alpha Inset
+        const x = f[k + 1] + dx, y = f[k + 2] + dy, w = f[k + 3], h = f[k + 4], ins = f[k + 12] > 0
+        const g = ins ? 0 : 1.5 * f[k + 8] + Math.max(f[k + 9], 0) + 1, gx = ins ? 0 : g + Math.abs(f[k + 6]), gy = ins ? 0 : g + Math.abs(f[k + 7])
+        if (x - gx < sx1 && y - gy < sy1 && x + w + gx > sx0 && y + h + gy > sy0) {
+          color(f[k + 10], f[k + 11])
+          shade(x, y, w, h, f[k + 5], f[k + 6], f[k + 7], f[k + 8], f[k + 9], ins)
+        }
+        k += 13
       } else if (op === 12) {
         // a scroller: the page's canvas leaves a hole where it shows (on), its tiles paint what it holds (in its own
         // painter); drawn in place, as a group, where no one takes it (a tile of another scroller)
@@ -1035,6 +1106,10 @@ function scrollers(container, base, send, wheel, bar) {
         d++; ox[d] = f[k + 1] + dx; oy[d] = f[k + 2] + dy
         if (f[k + 5]) span(oy[d], oy[d] + f[k + 4], item(k, k + 6, dx, dy)) // a clip: where it cuts
         k += 6
+      } else if (op === 14) {
+        // a shadow: what it shades, its box grown by its blur, its spread and its offset
+        const g = f[k + 12] > 0 ? 0 : 1.5 * f[k + 8] + Math.max(f[k + 9], 0) + 1 + Math.abs(f[k + 7])
+        span(f[k + 2] + dy - g, f[k + 2] + dy + f[k + 4] + g, item(k, k + 13, dx, dy)); k += 13
       } else if (op === 7) { d--; k += 1 }
       else k += op === 13 ? 8 : 1
     }

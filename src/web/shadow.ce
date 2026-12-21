@@ -1,0 +1,61 @@
+(* Shadows: web.Shadow, the lifts of a theme that a box names, and the draw items of a box's shadows. *)
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn Shadow(x = 0, y = 0, blur = 0, spread = 0, color = 0x000000, alpha = 1, inset = false)
+  (** A shadow of a box, as CSS's box-shadow: moved by x, y, blurred by blur pixels (a Gaussian whose sigma is half the
+      blur, as a browser's), grown by spread on every side (shrunk when it is negative), in color (0xRRGGBB or a role of
+      the theme, as "Ink") at alpha, from 0 to 1. Its corners follow the box's radius grown by spread, and it is drawn
+      only outside the box, never under it, so that a box without a fill shows the page through it.
+
+      A ring is a shadow of no blur and a spread: Shadow(spread = 3, color = 0xf5a524) rings a box in gold 3 pixels
+      wide, at its radius. inset = true draws the shadow inside the box instead, along its edges, over its fill and
+      under its children: a ring inside with a spread (Shadow(spread = 2, inset = true)), a bar along one edge with an
+      offset alone (Shadow(y = -2, color = "Ink", inset = true) is a bar of 2 pixels at the bottom of the box, as an
+      active tab's). A web.Stack or a web.Row takes a shadow, a list of them, or the name of one of the theme's lifts
+      (web.PageLook's): "tile", "menu", "dialog", "card" or "raised". In the forced colors of a system no shadow is
+      drawn, as a browser drops box-shadow there.
+
+        Shadow(y = 8, blur = 24, color = 0x14213d, alpha = 0.14).Blur --> 24
+        Shadow(spread = 3, color = 0xf5a524).Inset --> false
+        Shadow(y = -2, inset = true).Y --> -2 *)
+  {Kind: "shadow", X: x, Y: y, Blur: blur, Spread: spread, Color: color, Alpha: alpha, Inset: inset}
+end
+
+defn shadowsOf(s, t)
+  (** The shadows that a box's shadow gives in the theme t: a web.Shadow, a list of them, or the name of one of the
+      theme's lifts ("dialog" or "Dialog" for t.Lifts.Dialog); none for missing, for a lift the theme hasn't, and in
+      forced colors. *)
+  if value.IsMissing(s) or dict.Get("Forced", t) == true
+    return []
+  end
+  if value.IsText(s)
+    lifts = dict.Get("Lifts", t)
+    if not value.IsDict(lifts)
+      return []
+    end
+    got = dict.Get(s, lifts)
+    if value.IsMissing(got) and text.ByteLength(s) > 0
+      got = dict.Get(text.Str(text.Upper(text.Slice(1, 1, s)), text.Slice(2, value.Len(s), s)), lifts)
+    end
+    return if value.IsArray(got) got else if value.IsDict(got) [got] else [] end
+  end
+  if value.IsArray(s) s else [s] end
+end
+
+defn shadowItems(x, y, w, h, r, shadows, inset, t)
+  (** The draw items of the shadows of the box x, y, w by h of radius r, those inset (inset = true) or those outside:
+      {Kind: "shadow", X, Y, W, H, Radius, DX, DY, Blur, Spread, Color, Alpha, Inset}, X, Y, W, H the box's, DX, DY
+      the shadow's offset, Alpha from 0 to 255. *)
+  [{Kind: "shadow", X: x, Y: y, W: w, H: h, Radius: r, DX: s.X, DY: s.Y, Blur: s.Blur, Spread: s.Spread, Color: tone(s.Color, t),
+    Alpha: math.Div(math.Round(list.Max(0, list.Min(1, s.Alpha)) * 255), 1), Inset: s.Inset} for s in shadows if s.Inset == inset]
+end
+
+defn lifted(name, w, h, r, t, otherwise)
+  (** The shadows under what stands over the page, w by h at radius r: those of the theme's lift name ("Menu",
+      "Dialog") when it has Lifts (web.PageLook's), else otherwise, the offset shade it had before. *)
+  if value.IsDict(dict.Get("Lifts", t)) shadowItems(0, 0, w, h, r, shadowsOf(name, t), false, t) else otherwise end
+end

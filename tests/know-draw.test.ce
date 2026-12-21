@@ -1,0 +1,75 @@
+(* What Ceres draws for the boards of a knowledge tool: shadows as CSS's box-shadow (web.Shadow), blurred, rings,
+   inset rings and inset bars, and the lifts of a theme (web.PageLook) that a box names. Each box is a web.Stack laid
+   out at 12,12 in the example look of examples/notes/look. *)
+use examples/notes/look
+use src/web
+use src/headless
+use std/list
+use std/text
+use std/value
+
+page(w) = headless.Open(web.App([web.Route("/", _ -> web.Stack([w], width = 400))], theme = look.Light), width = 800, height = 600)   (* A page of w in the example look. *)
+drawn(w) = text.Split("\n", headless.Draw(page(w)))   (* The lines of the draw list of that page. *)
+box(shadow, radius = 6) = web.Stack([], width = 200, height = 100, radius = radius, fill = 0xffffff, shadow = shadow)   (* A white box with shadow. *)
+
+defn at(part, lines)
+  (** The number of the first line that holds part, 0 for none. *)
+  for i in 1..value.Len(lines)
+    if text.Contains(part, lines[i])
+      return i
+    end
+  end
+  0
+end
+
+defn isDialogShadowLines()
+  lines = drawn(box("dialog"))
+  a = at("shadow 12,12 200x100 r6 0,8 b24 s0 #14213d a36", lines)
+  b = at("shadow 12,12 200x100 r6 0,28 b64 s0 #14213d a61", lines)
+  c = at("rect 12,12 200x100 #ffffff r6", lines)
+  a > 0 and b > a and c > b
+end
+
+defn isRingIsSpread()
+  lines = drawn(box(web.Shadow(spread = 3, color = 0xf5a524), radius = 4))
+  at("shadow 12,12 200x100 r4 0,0 b0 s3 #f5a524", lines) > 0
+end
+
+defn isInsetBar()
+  lines = drawn(box(web.Shadow(y = -2, color = 0x1e1f22, inset = true), radius = 0))
+  bar = at("shadow 12,12 200x100 0,-2 b0 s0 #1e1f22 inset", lines)
+  bar > 0 and bar > at("rect 12,12 200x100 #ffffff", lines)
+end
+
+defn isInsetRing()
+  at(" 0,0 b0 s2 #7a4fd0 inset", drawn(box(web.Shadow(spread = 2, color = 0x7a4fd0, inset = true)))) > 0
+end
+
+defn isNoLiftNoShadow()
+  (* a lift the theme hasn't, and a page theme without Lifts: nothing drawn *)
+  plain = headless.Draw(headless.Open(web.App([web.Route("/", _ -> web.Stack([box("dialog")], width = 400))], theme = web.PageLight), width = 800, height = 600))
+  at("shadow", drawn(box("nothing"))) == 0 and not text.Contains("shadow", plain)
+end
+
+defn isShadowEncoded()
+  items = [{Kind: "shadow", X: 12, Y: 12, W: 200, H: 100, Radius: 6, DX: 0, DY: 8, Blur: 24, Spread: 0, Color: 0x14213d, Alpha: 36, Inset: false}]
+  nums = text.Numbers("f32", text.ByteSlice(9, 8 + 13 * 4, web.Encode(items)))
+  value.Equal(nums, [14, 12, 12, 200, 100, 6, 0, 8, 24, 0, 0x14213d, 36, 0])
+end
+
+defn isForcedDrawsNoShadow()
+  colors = {Canvas: 0x000000, CanvasText: 0xffffff, LinkText: 0xffff00, Highlight: 0x1aebff, HighlightText: 0x000000, ButtonFace: 0x000000,
+    ButtonText: 0xffffff, GrayText: 0x3ff23f}
+  forced = headless.Prefs({Colors: colors}, page(box(web.Shadow(spread = 3, color = 0xf5a524))))
+  not text.Contains("shadow", headless.Draw(forced))
+end
+
+defn isDialogLifted()
+  (* a dialog open in a theme with Lifts: its shadows are the lift Dialog, the offset shade gone *)
+  open = web.Signal(true)
+  d = web.Dialog(open, "Formula", web.Text("Total TTC"))
+  lines = drawn(d)
+  near = at(" 0,8 b24 s0 #14213d a36", lines)
+  far = at(" 0,28 b64 s0 #14213d a61", lines)
+  near > 0 and far > near and at("\"Total TTC\"", lines) > far and at("#000000 r6 a", lines) == 0
+end

@@ -21,6 +21,7 @@ Blend = 1   (** SDL's blend mode that mixes by alpha. *)
 Rgba = 0x16762004   (** SDL's format of 4 bytes a pixel, red, green, blue and alpha. *)
 Rgb24 = 0x17101803   (** SDL's format of 3 bytes a pixel, which a PNG without alpha takes. *)
 MaxTexts = 4096   (** How many shaped texts a window keeps before it forgets them all. *)
+maxShades = 32   (* How many masks of shadows a window keeps before it forgets them all. *)
 
 (* A cell: a channel of size 1 that always holds one value, the window's caches, which every copy of it shares. *)
 defn cell(v)
@@ -64,7 +65,8 @@ sdlSpecs = {Version: ["SDL_GetVersion", [], "i32"], Init: ["SDL_Init", ["u32"], 
   Read: ["SDL_RenderReadPixels", ["ptr", "ptr"], "ptr"], Convert: ["SDL_ConvertSurface", ["ptr", "u32"], "ptr"],
   DestroySurface: ["SDL_DestroySurface", ["ptr"], "void"], DestroyRenderer: ["SDL_DestroyRenderer", ["ptr"], "void"],
   DestroyWindow: ["SDL_DestroyWindow", ["ptr"], "void"], Quit: ["SDL_QuitSubSystem", ["u32"], "void"], SetTitle: ["SDL_SetWindowTitle", ["ptr", "text"], "bool"],
-  SystemTheme: ["SDL_GetSystemTheme", [], "i32"], SetClipboard: ["SDL_SetClipboardText", ["text"], "bool"]}
+  SystemTheme: ["SDL_GetSystemTheme", [], "i32"], SetClipboard: ["SDL_SetClipboardText", ["text"], "bool"],
+  Render: ["SDL_RenderTexture", ["ptr", "ptr", "ptr", "ptr"], "bool"], DestroyTexture: ["SDL_DestroyTexture", ["ptr"], "void"]}
 
 ttfSpecs = {Init: ["TTF_Init", [], "bool"], Engine: ["TTF_CreateRendererTextEngine", ["ptr"], "ptr"], Open: ["TTF_OpenFont", ["text", "f32"], "ptr"],
   Make: ["TTF_CreateText", ["ptr", "ptr", "text", "u64"], "ptr"], Color: ["TTF_SetTextColor", ["ptr", "u8", "u8", "u8", "u8"], "bool"],
@@ -175,7 +177,7 @@ defn opened(title, width, height, fonts, vsync, driver, hidden)
   paths = if value.IsMissing(fonts) defaultFonts() else fonts end
   engine = ttf.Engine(ren)
   w = {Sdl: api, Ttf: ttf, Win: win, Ren: ren, Engine: engine, Paths: paths, Fonts: cell(dict.Dict()), Texts: cell(dict.Dict()), Icons: cell("icon"),
-    Masks: cell(dict.Dict()), Sizes: cell(dict.Dict()), Rect: c.Alloc(16), IRect: c.Alloc(16), Out: c.Alloc(8), Event: c.Alloc(128),
+    Masks: cell(dict.Dict()), Shades: cell(dict.Dict()), Sizes: cell(dict.Dict()), Rect: c.Alloc(16), IRect: c.Alloc(16), Out: c.Alloc(8), Event: c.Alloc(128),
     Buffer: cell({Block: c.Alloc(65536), Size: 65536}), Drops: cell(dict.Dict()), Width: width, Height: height}
   for face in ["body", "strong", "code"]
     _ = fontOf(14, face, w)?
@@ -317,6 +319,115 @@ defn masked(kind, r, w)
 end
 
 cover(r, d) = list.Max(0.0, list.Min(1.0, r + 0.5 - d))   (* How much of a pixel at distance d lies inside a radius. *)
+
+(* ---- Shadows (web.Shadow): their masks made on the CPU by the formulas of the shader of web/ceres.js *)
+
+defn insideAt(qx, qy, cx, cy, hx, hy, r)
+  (** How much of the pixel at qx, qy the box of center cx, cy, half sizes hx, hy and corners of radius r covers. *)
+  rr = list.Min([r, hx, hy])
+  dx = math.Abs(qx - cx) - hx + rr
+  dy = math.Abs(qy - cy) - hy + rr
+  ox = list.Max(dx, 0.0)
+  oy = list.Max(dy, 0.0)
+  list.Max(0.0, list.Min(1.0, 0.5 - (math.Sqrt(ox * ox + oy * oy) + list.Min(list.Max(dx, dy), 0.0) - rr)))
+end
+
+defn erfOf(x)
+  (** The error function, within 5e-4 (Abramowitz and Stegun 7.1.27). *)
+  s = if x < 0 (-1.0) else 1.0 end
+  a = math.Abs(x)
+  y = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a
+  y = y * y
+  s - s / (y * y)
+end
+
+defn blurredAt(qx, qy, cx, cy, hx, hy, r, sigma)
+  (** The same box blurred by a Gaussian of sigma, at qx, qy: across, the integral of the Gaussian over the box's row
+      in closed form, along, four samples of it weighted by the Gaussian, after Evan Wallace's « Fast rounded rectangle
+      shadows » (public domain); without a blur, the box. *)
+  if sigma < 0.25
+    return insideAt(qx, qy, cx, cy, hx, hy, r)
+  end
+  rr = list.Min([r, hx, hy])
+  px = qx - cx
+  py = qy - cy
+  start = list.Max(py - hy, list.Min(py + hy, -3.0 * sigma))
+  stop = list.Max(py - hy, list.Min(py + hy, 3.0 * sigma))
+  step = (stop - start) / 4.0
+  y = start + step * 0.5
+  v = 0.0
+  for _ in 1..4
+    delta = list.Min(hy - rr - math.Abs(py - y), 0.0)
+    curved = hx - rr + math.Sqrt(list.Max(0.0, rr * rr - delta * delta))
+    across = (erfOf((px + curved) * 0.70710678 / sigma) - erfOf((px - curved) * 0.70710678 / sigma)) * 0.5
+    v += across * math.Exp(-(y * y) / (2.0 * sigma * sigma)) / (2.50662827 * sigma) * step
+    y += step
+  end
+  v
+end
+
+(* The radius of a shadow's corners grown by spread sp, as CSS grows them: a square corner stays square. *)
+spreadRadius(r, sp) = if sp <= 0 list.Max(0.0, r + sp) else if r >= sp r + sp else r + sp * (1.0 + (r / sp - 1.0) * (r / sp - 1.0) * (r / sp - 1.0)) end
+
+defn shadeMask(one, w)
+  (** The mask of a shadow item (its box's size and radius, its offset, blur, spread, inside or not): a white texture
+      whose alpha is how much of each pixel it shades, over the box grown by 1.5 blur, the spread and the offset (the
+      box itself for an inset one), made once for those numbers: {Tex, GX, GY, W, H}. A window keeps maxShades. *)
+  r = list.Min([dict.GetOr("Radius", 0, one), one.W / 2, one.H / 2])
+  key = "$(one.W) $(one.H) $r $(one.DX) $(one.DY) $(one.Blur) $(one.Spread) $(one.Inset)"
+  shades = peek(w.Shades)
+  if key in shades
+    return shades[key]
+  end
+  if value.Len(dict.Keys(shades)) >= maxShades
+    for s in dict.Values(shades)
+      w.Sdl.DestroyTexture(s.Tex)
+    end
+    shades = dict.Dict()
+  end
+  inset = one.Inset
+  sp = one.Spread
+  g = if inset 0 else math.Div(math.Ceil(1.5 * one.Blur + list.Max(sp, 0) + 1), 1) end
+  gx = if inset 0 else g + math.Div(math.Ceil(math.Abs(one.DX)), 1) end
+  gy = if inset 0 else g + math.Div(math.Ceil(math.Abs(one.DY)), 1) end
+  mw = math.Div(math.Ceil(one.W), 1) + 2 * gx
+  mh = math.Div(math.Ceil(one.H), 1) + 2 * gy
+  hx = one.W / 2.0
+  hy = one.H / 2.0
+  cx = gx + hx
+  cy = gy + hy
+  sigma = one.Blur / 2.0
+  rows = []
+  for py in 0..(mh - 1)
+    row = []
+    qy = py + 0.5
+    for px in 0..(mw - 1)
+      qx = px + 0.5
+      a = if inset insideAt(qx, qy, cx, cy, hx, hy, r) * (1.0 - blurredAt(qx, qy, cx + one.DX, cy + one.DY, list.Max(hx - sp, 0.0), list.Max(hy - sp, 0.0), list.Max(0.0, r - sp), sigma))
+        else blurredAt(qx, qy, cx + one.DX, cy + one.DY, list.Max(hx + sp, 0.0), list.Max(hy + sp, 0.0), spreadRadius(r, sp), sigma) * (1.0 - insideAt(qx, qy, cx, cy, hx, hy, r)) end
+      row = list.Append(0xffffff + math.Div(math.Round(list.Max(0.0, list.Min(1.0, a)) * 255), 1) * 0x1000000, row)
+    end
+    rows = list.Append(text.FromNumbers("u32", row), rows)
+  end
+  block = c.Alloc(mw * mh * 4)
+  c.Store(text.Join("", rows), 0, block)
+  t = w.Sdl.Texture(w.Ren, Rgba, 0, mw, mh)
+  _ = w.Sdl.Upload(t, missing, block, mw * 4)
+  _ = w.Sdl.TextureBlend(t, Blend)
+  c.Free(block)
+  got = {Tex: t, GX: gx, GY: gy, W: mw, H: mh}
+  shades[key] = got
+  put(shades, w.Shades)
+  got
+end
+
+defn shade(one, x, y, w)
+  (** A shadow item at x, y: its mask, tinted in its color at its alpha, over what it shades. *)
+  m = shadeMask(one, w)
+  _ = w.Sdl.ColorMod(m.Tex, red(one.Color), green(one.Color), blue(one.Color))
+  _ = w.Sdl.AlphaMod(m.Tex, alphaOf(one))
+  _ = w.Sdl.Render(w.Ren, m.Tex, missing, area(x - m.GX, y - m.GY, m.W, m.H, w))
+end
 
 defn round(one, kind, x, y, w)
   (** A rectangle with round corners, from its mask stretched as a 9-grid and tinted. *)
@@ -475,6 +586,8 @@ defn paint(items, dx, dy, cl, w)
       else if k == "tris"
         v = tris(shifted(one.Points, dx, dy), one.Color, alphaOf(one))
         _ = w.Sdl.Geometry(w.Ren, missing, buffer(text.FromNumbers("f32", v), w), math.Div(value.Len(v), 8), missing, 0)
+      else if k == "shadow"
+        shade(one, one.X + dx, one.Y + dy, w)
       end
     end
   end
@@ -661,6 +774,9 @@ defn Close(w)
   (** Closes a window and frees what it took. *)
   for t in dict.Values(peek(w.Texts))
     w.Ttf.DestroyText(t)
+  end
+  for s in dict.Values(peek(w.Shades))
+    w.Sdl.DestroyTexture(s.Tex)
   end
   for f in dict.Values(peek(w.Fonts))
     w.Ttf.CloseFont(f)
