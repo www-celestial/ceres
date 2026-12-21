@@ -447,6 +447,15 @@
   could already say it, and a desktop window's Cmd is Ctrl for its keys too, as a browser's is (Cmd and C copies):
   Shift and a press stretches the selection of a text area or a `web.Selectable`, and a grid's rows are chosen one by
   one (Ctrl) or in a run (Shift) with the mouse there too.
+- `web.TextArea(v, suggest = (text, caret) -> …)` suggests completions at the caret: the function gives `missing` or
+  `{From, To, Options}`, each option a `web.Command`, which takes `insert`, the text put in place of the letters
+  `From` to `To` with the caret after it (`on()` runs when it has none), and `about`, a text or a widget that says what
+  it is. A popup lists them under the caret's line (over it when there is no room), at most 8 of 30 pixels before it
+  scrolls, under the titles of their groups, with their icons and keys, and a pane at its right about the one active;
+  Down and Up move, Enter or Tab take it, Escape closes it until the text changes, the mouse makes an option active
+  and a click takes it. The focus stays in the area; for a screen reader it controls the popup's listbox
+  (`aria-autocomplete`, `aria-controls`, `aria-activedescendant`). (`tests/know-suggest.test.ce`; `tests/web/know.ce`,
+  route `/suggest`, the formula line of the Formules board.)
 
 ### Tools
 

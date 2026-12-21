@@ -1,0 +1,138 @@
+(* The completions of a text area (web.TextArea's suggest): a popup under the caret's line with the options the page
+   gives for the word typed, moved by Up and Down, taken by Enter, Tab or a click, closed by Escape until the text
+   changes; a pane at its right about the option active; for a screen reader, the area a combobox whose listbox holds
+   the options. The area is laid out at 12,12 in the notes look (examples/notes/look). *)
+use examples/notes/look
+use src/web
+use src/headless
+use std/list
+use std/text
+use std/value
+
+app(w) = web.App([web.Route("/", _ -> web.Stack([w], width = 400))], theme = look.Light)   (* An app of w. *)
+page(w) = headless.Open(app(w), width = 900, height = 600)   (* The page of w. *)
+has(part, lines) = list.Any([text.Contains(part, l) for l in lines])   (* Does a line of lines hold part? *)
+drawn(p) = text.Split("\n", headless.Draw(p))   (* The lines of the draw list of the page p. *)
+
+defn lineOf(part, lines)
+  (** The first line that holds part, or "". *)
+  for l in lines
+    if text.Contains(part, l)
+      return l
+    end
+  end
+  ""
+end
+
+(* The functions of a formula: SOMME and SI, each with what it inserts and a word about it. *)
+functions = [web.Command("SOMME", insert = "SOMME(", group = "Fonctions", key = "Tab", about = "Additionne des nombres."),
+  web.Command("SI", insert = "SI(", group = "Fonctions", about = "Choisit selon une condition.")]
+
+defn wordBefore(s, caret)
+  (** Where the word that ends at caret starts in s (letters from 0 before it): after the last space or bracket. *)
+  k = caret
+  while k > 0 and not text.Contains(text.Slice(k, k, s), " ()+*;=")
+    k -= 1
+  end
+  k
+end
+
+defn suggested(s, caret)
+  (** The functions that start with the word before the caret, when it starts with a letter S. *)
+  from = wordBefore(s, caret)
+  w = text.Slice(from + 1, caret, s)
+  if w == "" or not text.StartsWith("S", text.Upper(w))
+    return missing
+  end
+  {From: from, To: caret, Options: [f for f in functions if text.StartsWith(text.Upper(w), f.Label)]}
+end
+
+area(v) = web.TextArea(v, label = "Formule", rows = 2, suggest = suggested)   (* A field of formulas with completions. *)
+
+typed(words, v) = headless.Type(words, headless.Press("tab", page(area(v))))   (* The page once words were typed in the field. *)
+
+defn isOpens()
+  (* "S" typed: both functions under the field, after its own items *)
+  lines = drawn(typed("S", web.Signal("")))
+  field = text.Join("\n", lines)
+  at = text.Find("\"S\"", field)
+  value.IsSome(at) and has("\"SOMME\"", lines) and has("\"SI\"", lines) and text.Find("\"SOMME\"", field) > at
+end
+
+defn isEnterInserts()
+  v = web.Signal("")
+  p = headless.Press("enter", typed("SO", v))
+  once = web.Get(v)
+  p = headless.Type("x", p)
+  once == "SOMME(" and web.Get(v) == "SOMME(x" and not has("\"SI\"", drawn(p))
+end
+
+defn isTabAndDownTake()
+  (* Down makes SI active, Tab takes it; the focus stays in the field *)
+  v = web.Signal("")
+  p = headless.Press("tab", headless.Press("down", typed("S", v)))
+  web.Get(v) == "SI(" and text.Contains("focused", lineOf("\"Formule\"", text.Split("\n", headless.Tree(p))))
+end
+
+defn isEscapeCloses()
+  v = web.Signal("")
+  p = headless.Press("escape", typed("S", v))
+  shut = not has("\"SOMME\"", drawn(p))
+  p = headless.Type("O", p)
+  shut and has("\"SOMME\"", drawn(p)) and web.Get(v) == "SO"
+end
+
+defn isTreeCombobox()
+  tree = text.Split("\n", headless.Tree(typed("S", web.Signal(""))))
+  box = lineOf("\"Formule\"", tree)
+  option = lineOf("option \"SOMME\"", tree)
+  text.StartsWith("combobox", text.Trim(box)) and text.Contains("expanded", box) and text.Contains("selected", option) and has("listbox", tree)
+end
+
+defn isTreeTextareaWhenShut()
+  (* closed, the field is the text area it was, no listbox *)
+  tree = text.Split("\n", headless.Tree(headless.Press("escape", typed("S", web.Signal("")))))
+  text.StartsWith("textarea", text.Trim(lineOf("\"Formule\"", tree))) and not has("listbox", tree)
+end
+
+defn isAboutPane()
+  (* the pane about the option active, at the popup's right: the popup 320 wide *)
+  lines = drawn(typed("S", web.Signal("")))
+  row = lineOf("\"SOMME\"", lines)
+  about = lineOf("\"Additionne des nombres.\"", lines)
+  xOf = l -> text.Number(text.Split(",", text.Split(" ", text.Trim(l))[2])[1])
+  row != "" and about != "" and xOf(about) >= xOf(row) - 40 + 320
+end
+
+defn isClickTakes()
+  (* a click on SI takes it *)
+  v = web.Signal("")
+  p = typed("S", v)
+  row = lineOf("\"SI\"", drawn(p))
+  parts = text.Split(",", text.Split(" ", text.Trim(row))[2])
+  p = headless.Click(text.Number(parts[1]) + 4, text.Number(parts[2]) + 4, p)
+  web.Get(v) == "SI("
+end
+
+defn isOnRuns()
+  (* an option without insert runs its on(), the text as it was *)
+  v = web.Signal("")
+  ran = web.Signal(false)
+  pick = (s, c) -> if s == "" missing else {From: 0, To: c, Options: [web.Command("Aide", on = () -> web.Set(ran, true))]} end
+  p = headless.Press("tab", page(web.TextArea(v, label = "Formule", suggest = pick)))
+  p = headless.Press("enter", headless.Type("a", p))
+  web.Get(ran) and web.Get(v) == "a" and not has("\"Aide\"", drawn(p))
+end
+
+defn isAboutWidget()
+  (* about, a widget: drawn in the pane, and in the tree after the listbox *)
+  ex = web.Stack([web.Text("SOMME(1; 2) donne 3")])
+  pick = (s, c) -> if s == "" missing else {From: 0, To: c, Options: [web.Command("SOMME", insert = "SOMME(", about = ex)]} end
+  p = headless.Type("S", headless.Press("tab", page(web.TextArea(web.Signal(""), label = "Formule", suggest = pick))))
+  lines = drawn(p)
+  row = lineOf("\"SOMME\"", lines)
+  about = lineOf("\"SOMME(1; 2) donne 3\"", lines)
+  xOf = l -> text.Number(text.Split(",", text.Split(" ", text.Trim(l))[2])[1])
+  tree = text.Split("\n", headless.Tree(p))
+  row != "" and about != "" and xOf(about) >= xOf(row) - 40 + 320 and has("SOMME(1; 2) donne 3", tree)
+end

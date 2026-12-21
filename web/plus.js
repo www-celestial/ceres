@@ -320,7 +320,7 @@ export function Link() {
   more.op = draw
   TAGS.textarea = 'textarea'
   for (const f in ARIA) if (!EXTRAS.includes(f)) EXTRAS.push(f)
-  EXTRAS.push('Sel', 'Font', 'Runs')
+  EXTRAS.push('Sel', 'Font', 'Runs', 'Area')
   const canvas = document.querySelector('canvas')
   if (canvas) drops(canvas)
 }

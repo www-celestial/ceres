@@ -16,7 +16,7 @@ use std/text
 use std/value
 
 defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabled = missing, readOnly = false, most = missing, keys = missing, grows = missing,
-  focus = missing, runs = missing, selection = missing, lineHeight = missing)
+  focus = missing, runs = missing, selection = missing, lineHeight = missing, suggest = missing)
   (** A field of many lines bound to a signal v of a text: label names it for a screen reader, placeholder shows,
       muted, while it is empty; rows is its height in lines, width its width in pixels (the width it is given by
       default); most, the most letters it takes; readOnly, its text can be selected and copied, not changed; disabled
@@ -42,17 +42,24 @@ defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabl
       nothing else says it (Ceres has no mode of its own for tests, where an error could). lineHeight, web.Text's:
       each line that many times its size high, its letters and its caret in its middle (a desk's composer: 22 for 14,
       as its board); on a phone's width, where the area's text is 16, its lines are the phone's own, so that one area
-      serves both.
+      serves both. suggest, a function of the area's text and its caret (the letters before it, from 0) that gives
+      missing or its completions there, {From, To, Options}: a popup under the caret's line lists Options, each a
+      web.Command (its label, icon, group, key, and about, a text or a widget shown at the popup's right while it is
+      active); Down and Up move in it, Enter or Tab take the option active, which puts its insert in place of the
+      letters From to To (after From letters, up to To) with the caret after it, or runs its on(); Escape closes it
+      until the text changes; a click takes an option. It is asked again as the text or the caret moves while the area
+      has the focus.
 
         TextArea(Signal(""), label = "Notes").Is --> "textarea"
         TextArea(Signal(""), lineHeight = 22 / 14).LineHeight > 1.5 --> true *)
   {Kind: "control", Is: "textarea", Value: v, Label: label, Placeholder: placeholder, Rows: rows, Width: width, Disabled: disabled, ReadOnly: readOnly,
     Most: most, Keys: keys, Grows: grows, Focus: focus, Runs: runs, Selection: selection, Pack: "plus", Kit: plus, Fns: areaTextFns,
-    LineHeight: if value.IsNumber(lineHeight) lineHeight else missing end}
+    LineHeight: if value.IsNumber(lineHeight) lineHeight else missing end, Suggest: if value.IsFunction(suggest) suggest else missing end}
 end
 
 areaTextFns() = {Lay: layTextArea, Sem: semTextArea, Down: textDown, Drag: textDrag, Up: (d, e, ui) -> ui, Key: textKey, Typed: textTyped,
-  Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "text"}, Scroll: textScroll, From: textFrom, Act: (id, ui) -> ui, Tab: textTab}   (* The functions of a text area. *)
+  Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "text"}, Scroll: textScroll, From: textFrom, Act: (id, ui) -> ui, Tab: textTab, Open: openSuggest,
+  SugOf: areaSugOf, SugSet: areaSugSet, SugTake: areaTake, SugAt: areaSugAt}   (* The functions of a text area. *)
 
 padX = 8   (* The room at the left and the right of a text area's text. *)
 padY = 6   (* The room over and under its text. *)
@@ -594,7 +601,22 @@ defn layTextArea(id, maxW, ui)
     top = if cl.Y < top cl.Y else if cl.Y + cl.H > top + view cl.Y + cl.H - view else top end
   end
   told = not same(dict.Get("Sel", fit), dict.Get("Sel", ed)) or not value.Equal(dict.Get("Asked", fit), dict.Get("Asked", ed))
-  if top != ed.Top or c != ed.C or a != ed.A or c != dict.GetOr("Seen", -1, ed) or dict.Get("Had", ed) != s or told or asks
+  (* its completions (suggest), asked again when its text or its caret moved while it has the focus; shut when it
+     loses it, and by Escape, until its text changes; its popup wanted while they show *)
+  sugWas = dict.Get("Sug", ed)
+  sug = if value.IsSome(n.Suggest) areaSuggested(n, s, c, u.Focus == id and not got.Value.Off and not n.ReadOnly, sugWas) else sugWas end
+  sugMoved = value.IsSome(n.Suggest) and not value.Equal(sug, sugWas)
+  if sugMoved
+    fit.Sug = sug
+  end
+  if value.IsSome(n.Suggest)
+    u.Plus.Want[id] = u.Focus == id and sugShows(sug)
+    r = sugListOf(id, u)
+    if r != 0 and sugMoved
+      u = touch(r, u)
+    end
+  end
+  if top != ed.Top or c != ed.C or a != ed.A or c != dict.GetOr("Seen", -1, ed) or dict.Get("Had", ed) != s or told or asks or sugMoved
     fit.Seen = if u.Focus == id c else -1 end
     fit.Top = top
     u = withEdit(id, fit, u)
@@ -702,6 +724,10 @@ defn semTextArea(b, x, y, ui, inner)
   if shown(n.Placeholder) != ""
     one.Desc = shown(n.Placeholder)
   end
+  if value.IsSome(n.Suggest)
+    (* its completions showing: the combobox of their listbox *)
+    one = sugCombo(one, b.Id, dict.Get("Sug", ed), ui)
+  end
   [one]
 end
 
@@ -807,12 +833,26 @@ defn pageTook(id, e, ui)
   not (value.IsBool(r) and not r)
 end
 
-textTab(back, ui) = if not back and pageTook(ui.Focus, {Key: "tab"}, ui) ui else missing end   (* Tab, when the page takes it: the focus stays. *)
+defn textTab(back, ui)
+  (** Tab, when the completions show (it takes the option active) or the page takes it: the focus stays. *)
+  if not back and sugShows(areaSugOf(ui.Focus, ui))
+    return areaSugKey({Kind: "key", Key: "tab"}, ui)
+  end
+  if not back and pageTook(ui.Focus, {Key: "tab"}, ui) ui else missing end
+end
 
 defn textKey(e, ui)
   (** The keys of a text area in focus: first the page's, by its keys, then its own. *)
   id = ui.Focus
-  if off(ui.Boxes[id].Node) or pageTook(id, e, ui)
+  if off(ui.Boxes[id].Node)
+    return ui
+  end
+  (* its completions first, while they show: Up, Down, Enter, Tab and Escape are theirs *)
+  took = areaSugKey(e, ui)
+  if value.IsSome(took)
+    return took
+  end
+  if pageTook(id, e, ui)
     return ui
   end
   areaKey(e, caughtUp(id, ui))
@@ -1014,4 +1054,94 @@ defn textScroll(id, by, ui)
   ed = editOf(id, ui)
   ed.Top = list.Max(0, list.Min(c.Full - c.View, c.Top + by))
   touch(id, withEdit(id, ed, ui))
+end
+
+(* ---- Completions (suggest.ce) *)
+
+defn areaSuggested(n, s, c, mine, was)
+  (** The state of the completions of a text area of text s, its caret at c (suggest.ce's, with Seen, [s, c], what
+      its suggest was asked for): asked again when s or c moved while the area has the focus (mine), shut still when
+      only the caret moved; shut when the area hasn't the focus, until its text changes. *)
+  if not mine
+    if sugShows(was)
+      shut = was
+      shut.Shut = true
+      return shut
+    end
+    return was
+  end
+  seen = [s, c]
+  if value.IsDict(was) and value.Equal(dict.Get("Seen", was), seen)
+    return was
+  end
+  st = suggestFresh(suggestGot(n.Suggest(s, c)), was)
+  st.Seen = seen
+  if value.IsDict(was) and value.IsArray(dict.Get("Seen", was)) and was.Seen[1] == s and dict.GetOr("Shut", false, was)
+    st.Shut = true
+  end
+  st
+end
+
+areaSugOf(id, ui) = dict.Get("Sug", editOf(id, ui))   (* The state of the completions of the text area id. *)
+
+defn areaSugSet(id, st, ui)
+  (** The text area id with the state st of its completions, drawn again with its popup. *)
+  ed = editOf(id, ui)
+  ed.Sug = st
+  u = touch(id, withEdit(id, ed, ui))
+  r = sugListOf(id, u)
+  if r != 0 touch(r, u) else u end
+end
+
+defn areaTake(id, o, ui)
+  (** The option o of the completions of the text area id taken: its insert put in place of what was typed (From..To
+      of its suggest), the caret after it, a step that Ctrl+Z undoes; or its on() run, the popup shut until the text
+      changes. *)
+  n = ui.Boxes[id].Node
+  st = areaSugOf(id, ui)
+  s = textOfArea(n)
+  if value.IsText(dict.Get("Insert", o)) and not off(n) and not n.ReadOnly
+    from = list.Max(0, list.Min(value.Len(s), st.Got.From))
+    to = list.Max(from, list.Min(value.Len(s), st.Got.To))
+    at1 = from + value.Len(o.Insert)
+    return changed(id, "$(head(s, from))$(o.Insert)$(tail(s, to + 1))", at1, at1, "other", ui)
+  end
+  shut = st
+  shut.Shut = true
+  u = areaSugSet(id, shut, ui)
+  if value.IsFunction(dict.Get("On", o))
+    _ = o.On()
+  end
+  u
+end
+
+defn areaSugKey(e, ui)
+  (** A key of the text area in focus for its completions while they show (Up, Down, Enter, Tab, Escape, without Ctrl
+      or Alt): the page after it, or missing for a key that goes on to the area. *)
+  id = ui.Focus
+  st = areaSugOf(id, ui)
+  if not sugShows(st) or dict.GetOr("Ctrl", false, e) or dict.GetOr("Alt", false, e) or dict.GetOr("Shift", false, e)
+    return missing
+  end
+  got = suggestKey(e.Key, st)
+  if value.IsMissing(got)
+    return missing
+  end
+  if value.IsSome(got.Take) areaTake(id, got.Take, ui) else areaSugSet(id, got.State, ui) end
+end
+
+defn areaSugAt(id, ui)
+  (** Where the text that the completions replace starts in the text area id, in the window: {X, Y, H}, the top and
+      the height of its line. *)
+  b = ui.Boxes[id]
+  c = b.Cache
+  st = areaSugOf(id, ui)
+  p = at(id, ui)
+  if not value.IsDict(c) or value.IsEmpty(c.Lines) or not sugShows(st)
+    return {X: p.X, Y: p.Y, H: b.H}
+  end
+  k = list.Max(0, list.Min(value.Len(c.Value), st.Got.From))
+  l = c.Lines[lineAt(c.Lines, k)]
+  into = xIn(l, k - l.S, c.Size, ui)
+  {X: p.X + padX + (if dict.GetOr("Mirrored", false, c) c.Inner - into else into end), Y: p.Y + padY + l.Y - c.Top, H: l.H}
 end

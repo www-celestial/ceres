@@ -1,0 +1,371 @@
+(* The completions at a caret: one popup of options, each a web.Command, that a web.TextArea (its suggest) and the
+   editor (its /, @ and [[) share. The owner of the popup, a text area or an editor, keeps its state, {Got, Active,
+   Top, Shut}: Got what its suggest function gave, {From, To, Options}, Active the option active (from 1), Top the
+   options scrolled past, Shut whether Escape closed it. The popup is a layer over the page under the caret's line, or
+   over it when there is no room under: 320 pixels wide, at most 8 options of 30 shown before it scrolls, each under
+   the title of its group (12, strong, faint), its icon, its label, its key at its right; a pane of 280 at its right
+   says what the option active is (its about, a text or a widget), when an option has one. Down and Up move, Enter or
+   Tab take the option active, Escape closes the popup until the text changes; the mouse over an option makes it
+   active, a click takes it. For a screen reader the owner is a combobox that controls the popup's listbox, its option
+   active its aria-activedescendant (W3C, APG's combobox with a listbox popup), the focus staying where one types.
+
+   An owner's functions (its kind's) give the popup what it needs: SugOf(a, ui), its state; SugSet(a, st, ui), the page
+   with its state changed; SugTake(a, option, ui), the page once option was taken (its insert put in place of From..To,
+   or its on() run); SugAt(a, ui), {X, Y, H}, where the text that From starts is, its line's top and height, in the
+   window. *)
+use std/dict
+use std/list
+use std/math
+use std/value
+
+sugRow = 30   (* The height of an option. *)
+sugWide = 320   (* The width of the list of options. *)
+sugPane = 280   (* The width of the pane about the option active. *)
+sugMost = 8   (* The options shown at once; more scroll. *)
+sugIn = 6   (* The room inside the card, around the options. *)
+
+defn suggestGot(x)
+  (** What a suggest function gave, as the popup takes it: {From, To, Options}, its options those that are commands
+      (a dict with a Label), From and To whole numbers; missing for anything else, and for no option. *)
+  if not value.IsDict(x) or not value.IsNumber(dict.Get("From", x)) or not value.IsNumber(dict.Get("To", x))
+    return missing
+  end
+  opts = [o for o in dict.GetOr("Options", [], x) if value.IsDict(o) and value.IsText(dict.Get("Label", o))]
+  if value.IsEmpty(opts) missing else {From: x.From, To: x.To, Options: opts} end
+end
+
+sugShows(st) = value.IsDict(st) and value.IsSome(dict.Get("Got", st)) and not dict.GetOr("Shut", false, st)   (* Does the popup of state st show? *)
+
+defn suggestKey(name, st)
+  (** A key while the popup of state st shows: {State, Take}, the state after it and the option it takes (Enter or
+      Tab) or missing; Down and Up move around its ends, Escape shuts it. missing for a key that isn't the popup's. *)
+  if not sugShows(st) or not (name in ["down", "up", "enter", "tab", "escape"])
+    return missing
+  end
+  m = value.Len(st.Got.Options)
+  s = st
+  if name == "escape"
+    s.Shut = true
+    return {State: s, Take: missing}
+  end
+  if name == "enter" or name == "tab"
+    return {State: s, Take: st.Got.Options[list.Max(1, list.Min(m, st.Active))]}
+  end
+  s.Active = if name == "down" math.Mod(st.Active, m) + 1 else if st.Active <= 1 m else st.Active - 1 end
+  s.Top = sugTopFor(s)
+  {State: s, Take: missing}
+end
+
+defn sugTopFor(st)
+  (** The options scrolled past, so that the option active shows among the 8. *)
+  top = dict.GetOr("Top", 0, st)
+  if st.Active <= top
+    return st.Active - 1
+  end
+  if st.Active > top + sugMost
+    return st.Active - sugMost
+  end
+  top
+end
+
+defn suggestFresh(got, was)
+  (** The state of a popup that got options again, after its text or its caret moved: the first option active, the
+      same one when it is still there (by its label), shut no more. *)
+  if value.IsMissing(got)
+    return {Got: missing, Active: 1, Top: 0, Shut: false}
+  end
+  active = 1
+  if sugShows(was) and was.Active <= value.Len(was.Got.Options)
+    label = was.Got.Options[was.Active].Label
+    found = indexWhere(o -> o.Label == label, got.Options)
+    if value.IsSome(found)
+      active = found
+    end
+  end
+  st = {Got: got, Active: active, Top: 0, Shut: false}
+  st.Top = sugTopFor(st)
+  st
+end
+
+(* ---- Its layer *)
+
+sugFns() = {Lay: laySuggest, Sem: semSuggest, Place: placeSuggest, Down: sugDown, Up: sugUp, Move: sugMove, Hover: sugHover, Act: sugAct,
+  Scroll: sugScroll}   (* The functions of the popup over the page. *)
+
+openSuggest(a, ui) = layer("d$a", "suggest", a, {Kind: "layer", Is: "suggest", Owner: a, Kids: [], Pack: "plus", Kit: plus, Fns: sugFns}, false, ui)   (* The popup of the owner a, opened over the page; the focus stays in a. *)
+
+defn sugListOf(a, ui)
+  (** The box of the popup of the owner a while it shows, or 0. *)
+  l = layerOf("d$a", ui)
+  if value.IsSome(l) and l.Root in ui.Boxes l.Root else 0 end
+end
+
+defn sugStateOf(a, ui)
+  (** The state of the popup of the owner a, as its SugOf gives it. *)
+  f = hook(ui.Boxes[a].Node, "SugOf", ui)
+  f(a, ui)
+end
+
+defn suggestLayer(st, w, aboutW, least, ui)
+  (** The items of a popup of state st, w pixels wide for its options and aboutW for its pane (0 for none), least
+      pixels high at least (a widget about the option active): its card,
+      the titles of the groups, the options in view, the one active lit, the about of the active one as a text: {Items,
+      H, Spots}, Spots each option's {Y, H, I} in view. *)
+  t = ui.Theme
+  size = t.Size
+  small = size - 1
+  lh = lineOf(size, ui)
+  r = dict.GetOr("Radius", 4, t)
+  card = shape("RMenu", t, r)
+  opts = st.Got.Options
+  top = dict.GetOr("Top", 0, st)
+  out = []
+  spots = []
+  y = sugIn
+  group0 = if top > 0 dict.GetOr("Group", "", opts[top]) else missing end
+  shown1 = 0
+  i = top + 1
+  while i <= value.Len(opts) and shown1 < sugMost
+    o = opts[i]
+    g = dict.GetOr("Group", "", o)
+    if g != "" and g != group0
+      (* the title of a group: 12, strong, faint, 10 over it and 4 under it, as the boards' lists *)
+      out = list.Append(words(sugIn + 8, y + 10, g, 12, role("Faint", t), "strong"), out)
+      y += 14 + lineOf(12, ui)
+    end
+    group0 = g
+    lit = i == st.Active
+    ink = if lit role("Link", t) else t.Ink end
+    if lit
+      out = list.Append(rect(sugIn, y, w - 2 * sugIn, sugRow, pickFill(t), shape("RRow", t, r)), out)
+    end
+    x = sugIn + 8
+    if value.IsText(dict.Get("Icon", o))
+      out = list.Append(iconItem(x, y + math.Div(sugRow - 16, 2), o.Icon, 16, if lit ink else role("Faint", t) end), out)
+      x += 24
+    end
+    right = w - sugIn - 8
+    if value.IsSome(dict.Get("Key", o))
+      kn = keyName(o.Key)
+      kw = widthOf(kn, small, "code", ui)
+      right -= kw
+      out = list.Append(words(right, y + math.Div(sugRow - lineOf(small, ui), 2), kn, small, t.Muted, "code"), out)
+      right -= 10
+    end
+    out = list.Append(group(x, y, list.Max(0, right - x), sugRow, true, [words(0, math.Div(sugRow - lh, 2), o.Label, size, ink)]), out)
+    spots = list.Append({Y: y, H: sugRow, I: i}, spots)
+    y += sugRow
+    shown1 += 1
+    i += 1
+  end
+  h = y + sugIn
+  if value.Len(opts) > sugMost
+    (* the bar of a list that scrolls *)
+    bar = list.Max(16, math.Div((h - 2 * sugIn) * sugMost, value.Len(opts)))
+    room = h - 2 * sugIn - bar
+    out = list.Append(rect(w - 5, sugIn + math.Div(room * top, value.Len(opts) - sugMost), 3, bar, t.Muted, 2), out)
+  end
+  if aboutW > 0
+    about = dict.Get("About", opts[list.Max(1, list.Min(value.Len(opts), st.Active))])
+    if value.IsText(about) and about != ""
+      ls = wrapped(about, aboutW - 32, size - 0.5, "body", ui)
+      ah = lineOf(size - 0.5, ui)
+      ay = 12
+      for one in ls
+        out = list.Append(words(w + 16, ay, one, size - 0.5, t.Muted), out)
+        ay += ah
+      end
+      h = list.Max(h, ay + 12)
+    end
+    h = list.Max(h, least)
+    out = list.Append(rect(w, sugIn, 1, h - 2 * sugIn, role("Edge", t)), out)
+  end
+  all = w + aboutW
+  under = lifted("Menu", all, h, card, t, [{Kind: "rect", X: 1, Y: 3, W: all, H: h, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}])
+  out = list.Concat(list.Append(rect(0, 0, all, h, role("Raised", t), card), under), out)
+  out = list.Append(frame(0, 0, all, h, liftEdge(t), card), out)
+  {Items: out, H: h, Spots: spots}
+end
+
+defn laySuggest(id, maxW, ui)
+  (** The popup of its owner over the page: its options at the left, the pane about the option active at their right
+      when an option has one (a text drawn, a widget mounted, its one kid); nothing while the owner shows none. *)
+  b = ui.Boxes[id]
+  a = b.Node.Owner
+  st = if a in ui.Boxes sugStateOf(a, ui) else missing end
+  if not sugShows(st)
+    return cached(id, 0, 0, [], {Spots: [], Names: [], Active: 0, Count: 0, Pane: missing, Label: ""}, ui)
+  end
+  u = ui
+  opts = st.Got.Options
+  panes = list.Any([value.IsSome(dict.Get("About", o)) for o in opts])
+  aboutW = if panes sugPane else 0 end
+  w = list.Min(sugWide, list.Max(160, u.Width - aboutW - 8))
+  active = opts[list.Max(1, list.Min(value.Len(opts), st.Active))]
+  about = dict.Get("About", active)
+  (* a widget about the option active: mounted as the popup's one kid, again when the option active changes *)
+  key = if value.IsDict(about) [st.Active, active.Label] else missing end
+  was = if value.IsDict(b.Cache) dict.Get("Pane", b.Cache) else missing end
+  if not value.Equal(key, was)
+    for k in b.Kids
+      u = unmount(k, u)
+    end
+    u.Boxes[id].Kids = []
+    if value.IsDict(about)
+      got = mount(about, id, u)
+      u = got.Ui
+      u.Boxes[id].Kids = [got.Id]
+    end
+  end
+  least = 0
+  for k in u.Boxes[id].Kids
+    u = layout(k, aboutW - 32, true, u)
+    u = place(k, w + 16, 12, u)
+    least = list.Max(least, u.Boxes[k].H + 24)
+  end
+  drawn1 = suggestLayer(st, w, aboutW, least, u)
+  label = if value.IsDict(u.Boxes[a].Cache) dict.GetOr("Text", "", u.Boxes[a].Cache) else "" end
+  cached(id, w + aboutW, drawn1.H, list.Concat(drawn1.Items, kidGroups(u.Boxes[id], u)), {Spots: drawn1.Spots, Names: [o.Label for o in opts], Active: st.Active,
+    Count: value.Len(opts), Pane: key, Label: label}, u)
+end
+
+defn placeSuggest(l, ui)
+  (** The popup placed under the line where its text starts (SugAt of its owner), at that text's left, 4 pixels
+      under; over the line when there is no room under it; inside the window. *)
+  a = l.Anchor
+  if not (a in ui.Boxes)
+    return ui
+  end
+  f = hook(ui.Boxes[a].Node, "SugAt", ui)
+  if value.IsMissing(f)
+    return anchorBelow(l.Root, a, 4, ui)
+  end
+  c = f(a, ui)
+  b = ui.Boxes[l.Root]
+  room = seenHeight(ui)
+  y = if c.Y + c.H + 4 + b.H <= room or c.Y - 4 - b.H < 0 c.Y + c.H + 4 else c.Y - 4 - b.H end
+  x = list.Max(4, list.Min(c.X - sugIn - 8, ui.Width - b.W - 4))
+  place(l.Root, x, y + ui.ScrollY, ui)
+end
+
+defn semSuggest(b, x, y, ui, inner)
+  (** The popup for a screen reader: a listbox of its options, each named by its label, the one active selected; the
+      widget about the option active after it. *)
+  c = b.Cache
+  if value.IsEmpty(c.Spots)
+    return inner
+  end
+  kids = []
+  m = c.Count
+  for s in c.Spots
+    k = {Id: "$(b.Id)o$(s.I)", Role: "option", Name: c.Names[s.I], Value: missing, X: x, Y: y + s.Y, W: b.W, H: s.H, Focused: false, Kids: [], Index: s.I, Count: m}
+    if c.Active == s.I
+      k.Selected = true
+    end
+    kids = list.Append(k, kids)
+  end
+  one = node("listbox", c.Label, b, x, y, ui)
+  one.Focused = false
+  one.Kids = kids
+  list.Prepend(one, inner)
+end
+
+sugSpotAt(c, y) = list.FindFirst(s -> y >= s.Y and y < s.Y + s.H, c.Spots)   (* The option at y in the popup, or missing. *)
+
+defn sugDown(h, e, ui)
+  (** A press on an option is held until the button comes up; the focus stays with the owner. *)
+  s = sugSpotAt(ui.Boxes[h.Id].Cache, h.Y)
+  u = ui
+  u.Drag = {Kind: "plus", Box: h.Id, Part: if value.IsSome(s) s.I else missing end, X: e.X, Y: e.Y, Clicks: 1}
+  u
+end
+
+defn sugUp(d, e, ui)
+  (** The button comes up over the option pressed: it is taken. *)
+  if value.IsMissing(d.Part) or not isOver(d.Box, e, ui)
+    return ui
+  end
+  p = at(d.Box, ui)
+  s = sugSpotAt(ui.Boxes[d.Box].Cache, e.Y - p.Y)
+  if value.IsMissing(s) or s.I != d.Part
+    return ui
+  end
+  sugTake(ui.Boxes[d.Box].Node.Owner, d.Part, ui)
+end
+
+defn sugTake(a, i, ui)
+  (** The option i of the popup of the owner a taken: its owner puts it in place. *)
+  if not (a in ui.Boxes)
+    return ui
+  end
+  st = sugStateOf(a, ui)
+  if not sugShows(st) or i < 1 or i > value.Len(st.Got.Options)
+    return ui
+  end
+  f = hook(ui.Boxes[a].Node, "SugTake", ui)
+  f(a, st.Got.Options[i], ui)
+end
+
+defn sugMove(l, e, ui)
+  (** The mouse over an option makes it active. *)
+  b = ui.Boxes[l.Root]
+  a = b.Node.Owner
+  if not (a in ui.Boxes) or value.IsEmpty(dict.GetOr("Spots", [], b.Cache))
+    return ui
+  end
+  p = at(l.Root, ui)
+  s = sugSpotAt(b.Cache, e.Y - p.Y)
+  st = sugStateOf(a, ui)
+  if value.IsMissing(s) or not sugShows(st) or st.Active == s.I
+    return ui
+  end
+  st.Active = s.I
+  f = hook(ui.Boxes[a].Node, "SugSet", ui)
+  touch(l.Root, f(a, st, ui))
+end
+
+defn sugHover(h, ui)
+  (** What the mouse is over in the popup: an option, which a click takes. *)
+  s = sugSpotAt(ui.Boxes[h.Id].Cache, h.Y)
+  {Id: 0, Part: missing, Cursor: if value.IsSome(s) "pointer" else "default" end}
+end
+
+sugAct(id, ui, part = missing) = if value.IsSome(part) sugTake(ui.Boxes[id].Node.Owner, part, ui) else ui end   (* A screen reader's click on an option: it is taken. *)
+
+defn sugScroll(id, by, ui)
+  (** The wheel over the popup scrolls its options, an option a notch; missing at an end, where the page scrolls. *)
+  a = ui.Boxes[id].Node.Owner
+  if not (a in ui.Boxes)
+    return missing
+  end
+  st = sugStateOf(a, ui)
+  if not sugShows(st)
+    return missing
+  end
+  most = list.Max(0, value.Len(st.Got.Options) - sugMost)
+  top = list.Max(0, list.Min(most, st.Top + (if by > 0 1 else -1 end)))
+  if top == st.Top
+    return missing
+  end
+  st.Top = top
+  f = hook(ui.Boxes[a].Node, "SugSet", ui)
+  touch(id, f(a, st, ui))
+end
+
+defn sugCombo(one, a, st, ui)
+  (** The semantic node one of the owner a, a text area's, made the combobox of its popup while it shows: expanded,
+      its listbox named by aria-controls, its option active by aria-activedescendant; the element stays a text area
+      (Area). *)
+  r = sugListOf(a, ui)
+  if not sugShows(st) or r == 0
+    return one
+  end
+  k = one
+  k.Role = "combobox"
+  k.Area = true
+  k.Auto = "list"
+  k.Expanded = true
+  k.Controls = "ceres-$r"
+  k.Active = "ceres-$(r)o$(st.Active)"
+  k
+end

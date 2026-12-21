@@ -1,7 +1,7 @@
 (* The gallery of what Ceres draws for a knowledge tool, in the notes look (examples/notes/look), one route for each
    part: /look its palette and its faces, /shadows its shadows, /vector its drawings, /borders its edges, /placement
    its margins and layers, /tracks its columns, /runs the runs of its texts, /marks its faces, tiles, key caps and
-   segments, /faces its controls drawn as any widget. know.html opens the route its address names after #, as #/look;
+   segments, /faces its controls drawn as any widget, /suggest the completions of a formula. know.html opens the route its address names after #, as #/look;
    "/" lists the routes. Built by cesia build --target wasm tests/web/know.ce, shot by cesia do pixels shoot
    tests/web/know.html#/look 1440 900 look.png. *)
 use examples/notes/look
@@ -10,6 +10,7 @@ use src/web
 use std/list
 use std/math
 use std/text
+use std/value
 
 t = look.Light
 k = t.Tokens
@@ -202,6 +203,79 @@ defn facesPage(p)
   web.Stack([web.Row([search, account, web.Button("Nouvelle page", () -> missing, icon = plus)], gap = 16, align = "center")], gap = 40, pad = 8)
 end
 
+(* The completions of the formula line of the Formules board: after "[" the properties of the class, else the functions
+   whose name starts with the word typed; each function says what it does in the pane at the popup's right, SOMME with
+   its syntax as a widget. *)
+digits = "0123456789"
+letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZÉÈÀ"
+props = [web.Command("Client", insert = "[Client]", group = "Propriétés", icon = "link", about = "Le client de la facture : une chose de la classe Client."),
+  web.Command("Services", insert = "[Services]", group = "Propriétés", icon = "link", about = "Les services facturés : plusieurs choses."),
+  web.Command("Lignes", insert = "[Lignes]", group = "Propriétés", icon = "link", about = "Les lignes de la facture : plusieurs choses, chacune son montant."),
+  web.Command("Sous-total", insert = "[Sous-total]", group = "Propriétés", icon = "variable", about = "Un nombre calculé par une autre formule.")]
+sommeAbout = web.Stack([web.Row([web.Text("SOMME", size = 15, font = "codeStrong"), web.Text("Maths", size = 12, color = 0x7c828c), web.Text("SUM en anglais", size = 12.5, color = 0x7c828c)], gap = 8),
+  web.Text("SOMME(nombre1; [nombre2]; …)", size = 13, font = "code"),
+  web.Text(["Additionne des nombres. Sur un lien vers plusieurs choses, additionne la propriété nommée de chacune : ", {Text: "SOMME([Lignes].[Montant])", Font: "code", Size: 12.5}, "."],
+    size = 13.5, color = 0x4f5560, lineHeight = 1.45)], gap = 10)
+fns = [web.Command("SOMME", insert = "SOMME(", group = "Fonctions", key = "tab", about = sommeAbout),
+  web.Command("SOMME.SI.ENS", insert = "SOMME.SI.ENS(", group = "Fonctions", about = "Additionne les nombres dont les lignes remplissent toutes les conditions."),
+  web.Command("SI", insert = "SI(", group = "Fonctions", about = "Donne une valeur si la condition est vraie, une autre sinon."),
+  web.Command("RECHERCHEX", insert = "RECHERCHEX(", group = "Fonctions", about = "Cherche une valeur dans une liste et donne celle qui lui correspond."),
+  web.Command("MOIS.DECALER", insert = "MOIS.DECALER(", group = "Fonctions", about = "La date tant de mois avant ou après une autre, au dernier jour du mois.")]
+
+defn formulaSuggest(s, caret)
+  (* the word that ends at the caret: after the last operator, space or bracket *)
+  from = caret
+  while from > 0 and not text.Contains(text.Slice(from, from, s), " ()+-*/;=<>")
+    from -= 1
+  end
+  w = text.Upper(text.Slice(from + 1, caret, s))
+  if w == ""
+    return missing
+  end
+  if text.StartsWith("[", w)
+    return {From: from, To: caret, Options: [c for c in props if text.StartsWith(text.Slice(2, value.Len(w), w), text.Upper(c.Label))]}
+  end
+  {From: from, To: caret, Options: [f for f in fns if text.StartsWith(w, f.Label)]}
+end
+
+defn formulaRuns(s)
+  (* the runs of a formula: its functions strong in navy, its references on their tint, its numbers amber, the rest muted *)
+  out = []
+  i = 1
+  n = value.Len(s)
+  while i <= n
+    ch = text.Slice(i, i, s)
+    j = i
+    if ch == "["
+      while j < n and text.Slice(j, j, s) != "]"
+        j += 1
+      end
+      out = list.Append({Text: text.Slice(i, j, s), Color: 0x2f6be0, Back: 0xe6eefc, Radius: 2, Pad: [0, 2], Font: "code"}, out)
+    else if text.Contains(ch, digits)
+      while j < n and text.Contains(text.Slice(j + 1, j + 1, s), "$digits,")
+        j += 1
+      end
+      out = list.Append({Text: text.Slice(i, j, s), Color: 0x8a5a00, Font: "code"}, out)
+    else if text.Contains(text.Upper(ch), letters)
+      while j < n and text.Contains(text.Upper(text.Slice(j + 1, j + 1, s)), "$letters.")
+        j += 1
+      end
+      out = list.Append({Text: text.Slice(i, j, s), Color: 0x14213d, Font: "codeMedium"}, out)
+    else
+      out = list.Append({Text: ch, Color: 0x4f5560, Font: "code"}, out)
+    end
+    i = j + 1
+  end
+  out
+end
+
+defn suggestPage(p)
+  (* the formula line of the Formules board, a text area in runs that suggests functions and properties *)
+  f = web.Signal("=")
+  line = web.TextArea(f, label = "Formule", rows = 2, runs = formulaRuns, suggest = formulaSuggest, lineHeight = 22 / 14)
+  web.Stack([web.Text("Formule de Total TTC", size = 13, color = 0x4f5560), web.Stack([line], width = 640)], gap = 8, pad = 24)
+end
+
 routes = [["/look", "Look: the palette and the faces", lookPage], ["/shadows", "Shadows: lifts, a ring, an inset bar", shadowsPage],
   ["/vector", "Vector: the sky banner, a chart, a graph", vectorPage],
   ["/borders", "Borders: widths per side, dashes, round clips", bordersPage],
@@ -209,7 +283,8 @@ routes = [["/look", "Look: the palette and the faces", lookPage], ["/shadows", "
   ["/tracks", "Tracks: shares, pixels, spans", tracksPage],
   ["/runs", "Runs: tints, links on their rule, marks, chips", runsPage],
   ["/marks", "Marks: faces, tiles, key caps, segments", marksPage],
-  ["/faces", "Faces: controls drawn as any widget, icons as drawings", facesPage]]
+  ["/faces", "Faces: controls drawn as any widget, icons as drawings", facesPage],
+  ["/suggest", "Suggest: the completions of a formula, a pane about each", suggestPage]]
 
 home(p) = web.Stack(list.Concat([web.Title("Know gallery")], [web.Link(r[2], r[1]) for r in routes]), gap = 12, pad = 24)
 

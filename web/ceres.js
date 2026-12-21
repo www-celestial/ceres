@@ -1060,9 +1060,12 @@ export function mirror(layer, host) {
   function put(k, e) {
     if (k === root) { root.e = e; return }
     // a heading is h1 to h6 by its level (web.Title's), h2 without one; a combobox that one types in (web.SearchBox's,
-    // aria-autocomplete) a real <input role=combobox>, the one of a choice only (web.Select's) a <div>
-    const role = e[1], tag = role === 'heading' ? 'h' + Math.min(6, Math.max(1, field(e, 'Level') || 2))
-      : TAGS[role] || (role === 'combobox' && field(e, 'Auto') ? 'input' : field(e, 'Href') !== undefined ? 'a' : 'div')
+    // aria-autocomplete) a real <input role=combobox>, the one of a choice only (web.Select's) a <div>; a text area whose
+    // completions show (Area) stays its <textarea>, which ARIA in HTML lets take no role: a textbox that controls their
+    // listbox (aria-autocomplete, aria-controls, aria-activedescendant), without aria-expanded, which a textbox hasn't
+    const role = e[1], area = role === 'combobox' && field(e, 'Area') === true
+    const tag = role === 'heading' ? 'h' + Math.min(6, Math.max(1, field(e, 'Level') || 2))
+      : area ? 'textarea' : TAGS[role] || (role === 'combobox' && field(e, 'Auto') ? 'input' : field(e, 'Href') !== undefined ? 'a' : 'div')
     let o = k.e || NONE, el = k.el
     if (k.tag !== tag) {
       const made = element(tag)
@@ -1071,7 +1074,7 @@ export function mirror(layer, host) {
       el = k.el = made; k.tag = tag; o = NONE
     }
     if (o[1] !== role) {
-      if (!TAGS[role] && role !== 'text' && role !== 'scroller') el.setAttribute('role', role); else el.removeAttribute('role')
+      if (!TAGS[role] && role !== 'text' && role !== 'scroller' && !area) el.setAttribute('role', role); else el.removeAttribute('role')
       // a scroller's nodes are in it (place), where the browser scrolls them with what it shows; the mouse is the page's
       // contained: a row that comes or goes in it is laid out alone, nothing around it
       if (role === 'scroller') { el.id = 'ceres-scroller-' + e[0]; el.style.pointerEvents = 'none'; el.style.contain = 'strict' }
@@ -1083,7 +1086,7 @@ export function mirror(layer, host) {
       if (NAMED[role]) el.textContent = e[2]
     }
     if (e[9] || o[9]) {
-      const href = field(e, 'Href'), expanded = field(e, 'Expanded'), invalid = field(e, 'Invalid'), index = field(e, 'Index'), count = field(e, 'Count')
+      const href = field(e, 'Href'), expanded = area ? undefined : field(e, 'Expanded'), invalid = field(e, 'Invalid'), index = field(e, 'Index'), count = field(e, 'Count')
       const level = field(e, 'Level'), selected = field(e, 'Selected'), pressed = field(e, 'Pressed'), current = field(e, 'Current')
       if (level !== field(o, 'Level') && role !== 'heading') { if (level !== undefined) el.setAttribute('aria-level', level); else el.removeAttribute('aria-level') }
       if (selected !== field(o, 'Selected')) { if (selected !== undefined) el.setAttribute('aria-selected', selected); else el.removeAttribute('aria-selected') }
