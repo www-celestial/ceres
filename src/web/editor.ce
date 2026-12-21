@@ -54,8 +54,9 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       web.Draggable does (one lift): by ⋮⋮, a finger held on it, or Space on it selected whole, then the arrows (Up
       and Down in its level, Left and Right to the level before or after: the top, a column, the blocks under a
       block), Space or Enter to drop, Escape to put it back, each place said; Ctrl+Shift+Up and Down say it too.
-      peers, a signal of [{Name, Color, Selection}], are the others who edit: each one's caret a bar of 1.5 in its
-      colour, its name in a flag for 2 seconds after it moves and while the mouse is over it, its selection tinted.
+      peers, a signal of [{Name, Color, Selection, Id}] (Id, optional, tells two of one name apart), are the others
+      who edit: each one's caret a bar of 1.5 in its colour, its name in a flag for 2 seconds after it moves and
+      while the mouse is over it, its selection tinted.
       Steps that reach d from elsewhere move the selection, a link's popover and a composition with the text and
       leave the history the person's own. A screen reader has a text box of many lines: headings at their level,
       lists and their items, to-dos as check boxes, toggles as buttons, the block of the caret the text box it types
@@ -274,9 +275,13 @@ defn layEditor(id, maxW, ui)
   u.Boxes[id].Kids = [c.Kids[k].Box for k in dict.Keys(c.Kids)]
   u.Boxes[id].Apps = c.Kids
   spots = c.Spots
-  (* a caret in a block that went (another's step, an undo) is let go; the focus without one takes the first text *)
+  (* a caret in a block hidden (a toggle closed over it) goes to the end of the nearest text shown before it; one in
+     a block that went (another's step, an undo) is let go; the focus without one takes the first text *)
   if value.IsSome(st.Head) and spotIndex(spots, st.Head.Block) == 0
-    st.Head = missing
+    t0 = treeOf(d)
+    i0 = dict.Get(st.Head.Block, t0.Index)
+    before = if value.IsSome(i0) [s for s in spots if dict.GetOr(s.Id, i0, t0.Index) < i0] else [] end
+    st.Head = if value.IsEmpty(before) missing else {Block: list.Last(before).Id, Offset: value.Len(list.Last(before).Text)} end
   end
   if value.IsSome(st.Anchor) and (value.IsMissing(st.Head) or spotIndex(spots, st.Anchor.Block) == 0)
     st.Anchor = st.Head
@@ -636,7 +641,7 @@ defn edEdited(m, id, ui)
     return if m[1] == "edit" and value.IsSome(dict.Get("Link", st)) and ch.Text != "" linkTyped(id, ch.Text, ui) else touch(id, ui) end
   end
   if m[1] == "compose"
-    st.Comp = if span {Block: b.Id, From: ch.From, To: ch.To, Text: ch.Text} else {Block: b.Id, From: s.Lo.Offset, To: s.Lo.Offset, Text: ch.Text} end
+    st.Comp = if span {Block: b.Id, From: ch.From, To: ch.To, Text: ch.Text} else {Block: s.Lo.Block, From: s.Lo.Offset, To: s.Lo.Offset, Text: ch.Text} end
     return touch(id, withEd(id, st, ui))
   end
   st.Comp = missing
@@ -1148,7 +1153,8 @@ end
 defn edTake(id, o, ui)
   (** The option o of the completions of the editor id taken: the trigger and what was typed after it out, then its
       insert put in: runs (a mention, a link to a page) or a text at their place, {Blocks} after the block, {Kind,
-      Attrs} the block turned that kind; or, without one, its on(at) run, at where the trigger was. *)
+      Attrs} the block turned that kind (its colours kept); or, without one, its on() run, as the palette's (the app
+      has at, where the trigger was, from suggest). *)
   n = ui.Boxes[id].Node
   st = edOf(id, ui)
   sg = dict.Get("Sug", st)
@@ -1177,13 +1183,14 @@ defn edTake(id, o, ui)
     p = doc.Place(d, b.Id)
     steps = list.Append(doc.Insert(renumbered(ins.Blocks, got.Ids[1]).Blocks, parent = p.Parent, after = b.Id), steps)
   else if value.IsDict(ins) and value.IsText(dict.Get("Kind", ins))
-    steps = list.Append(doc.Set(b.Id, ins.Kind, dict.GetOr("Attrs", {}, ins)), steps)
+    steps = list.Append(doc.Set(b.Id, ins.Kind, turnedAttrs(b, dict.GetOr("Attrs", {}, ins))), steps)
   end
   sg.Shut = true
   st.Sug = sg
   u = edApply(id, steps, "other", withEd(id, st, u), sel = [caret, caret])
   if value.IsMissing(ins) and value.IsFunction(dict.Get("On", o))
-    _ = o.On(at1)
+    (* as the palette's: the app knows where from suggest(trigger, query, at) *)
+    _ = o.On()
   end
   u
 end

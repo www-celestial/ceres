@@ -132,8 +132,12 @@ end
 (* ---- Lifting a block: by ⋮⋮, a finger held on it, or Space on the block selected whole, through src/web/dnd.ce's
    lift (its ghost, its scroll at the edges, its keys, what it says); the editor says where a block can go *)
 
-edLiftFns() = {Home: edLiftHome, Aim: edLiftAim, Step: edLiftStep, Drop: (id, l, ui) -> blockDropped(id, l.Data, l.To, ui), Ghost: edLiftGhost}   (* What
-  an editor tells dnd.ce of its blocks lifted. *)
+edLiftFns() = {Home: edLiftHome, Aim: edLiftAim, Step: edLiftStep, Drop: edLiftDrop, Ghost: edLiftGhost}   (* What an editor tells dnd.ce of its
+  blocks lifted. *)
+
+liftGone(id, l, ui) = value.IsMissing(doc.Find(docOf(ui.Boxes[id].Node), l.Data))   (* Did the block lifted l go (another's step)? *)
+
+edLiftDrop(id, l, ui) = if liftGone(id, l, ui) ui else blockDropped(id, l.Data, l.To, ui) end   (* The page once the block lifted l is dropped where it would go. *)
 
 defn edLiftDown(id, hd, e, ui)
   (** A press on the handle ⋮⋮ of a block: held, to lift the block once it moves (at once for a finger held still,
@@ -209,6 +213,10 @@ defn edLiftUp(d, e, ui)
   ids = if g.Block in picked picked else [g.Block] end
   p = at(id, u)
   sp = list.FindFirst(q -> q.Id == g.Block, blockRows(dict.GetOr("Places", [], u.Boxes[id].Cache)))
+  if value.IsMissing(sp)
+    (* the block went meanwhile, another's step *)
+    return u
+  end
   r = handRects(sp, edSpots(id, u))
   openBlockMenu(id, ids, p.X + r.Grip[1], p.Y + r.Grip[2] + r.Grip[4] + 2, u)
 end
@@ -237,7 +245,10 @@ defn levelSaid(id, up, ui)
 end
 
 defn edLiftHome(id, l, ui)
-  (** Where the block lifted l is: {To: missing, Words}. *)
+  (** Where the block lifted l is: {To: missing, Words}; nowhere once it went. *)
+  if liftGone(id, l, ui)
+    return {To: missing, Words: ""}
+  end
   t = treeOf(docOf(ui.Boxes[id].Node))
   up = t.Parent[l.Data]
   sibs = t.Kids[up]
@@ -252,7 +263,7 @@ end
 
 defn placeSaid(id, l, g, ui)
   (** {To, Words} for the block lifted l going to g, blockDrop's: To missing when g is missing or its own place. *)
-  if value.IsMissing(g)
+  if value.IsMissing(g) or liftGone(id, l, ui)
     return edLiftHome(id, l, ui)
   end
   d = docOf(ui.Boxes[id].Node)
@@ -281,6 +292,9 @@ defn edLiftStep(id, l, key, ui)
       no move. *)
   t = treeOf(docOf(ui.Boxes[id].Node))
   block = l.Data
+  if liftGone(id, l, ui)
+    return missing
+  end
   up = t.Parent[block]
   sibs = [k for k in t.Kids[up] if k != block]
   i = list.IndexOf(block, t.Kids[up])
@@ -664,19 +678,13 @@ defn blocksNested(id, ids, back, ui)
 end
 
 defn blocksTurned(id, ids, kind, attrs, ui)
-  (** The blocks of text ids turned into kind, its attrs, their colours kept. *)
+  (** The blocks of text ids turned into kind, its attrs, their colours kept (turnedAttrs). *)
   d = docOf(ui.Boxes[id].Node)
   steps = []
   for k in ids
     b = doc.Find(d, k)
     if value.IsSome(b) and doc.HoldsText(b)
-      keep = dict.Dict()
-      for key in ["Color", "Back"]
-        if value.IsSome(dict.Get(key, b.Attrs))
-          keep[key] = b.Attrs[key]
-        end
-      end
-      steps = list.Append(doc.Set(k, kind, dict.Merge(attrs, keep)), steps)
+      steps = list.Append(doc.Set(k, kind, turnedAttrs(b, attrs)), steps)
     end
   end
   edApply(id, steps, "other", ui)
@@ -788,4 +796,16 @@ defn unpicked(id, ui)
   end
   st.Picked = []
   withEd(id, st, ui)
+end
+
+defn turnedAttrs(b, attrs)
+  (** The attrs of the block b turned into another kind, whichever way (Turn into, a command of /, Backspace or Enter
+      that make it a paragraph): attrs, the new kind's, with b's colours (Color, Back) kept. *)
+  keep = dict.Dict()
+  for key in ["Color", "Back"]
+    if value.IsSome(dict.Get(key, b.Attrs))
+      keep[key] = b.Attrs[key]
+    end
+  end
+  dict.Merge(attrs, keep)
 end

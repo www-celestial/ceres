@@ -960,3 +960,82 @@ defn isLinkWwwGetsHttps()
   q = headless.Press("enter", headless.Type("javascript:alert(1)", headless.Press("k", whole("deux", page(d2)), ctrl = true)))
   https and value.IsEmpty(linked(d2, 2))
 end
+
+defn isBackspaceAtCodeStartStays()
+  (* Backspace at the start of code does nothing: the code doesn't join the block before *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Intro")]), doc.Block("b2", "code", [run("x = 1")])]))
+  p = headless.Press("backspace", startOf("x = 1", page(d)))
+  value.Equal(texts(d), ["Intro", "x = 1"]) and web.Get(d).Blocks[2].Kind == "code"
+end
+
+defn isTurnKeepsColours()
+  (* Backspace at a heading's start and a slash command turn the block and keep its colours, as Turn into does *)
+  d = web.Signal(doc.New([doc.Block("b1", "heading", [run("Titre")], {Level: 2, Color: "red"})]))
+  p = headless.Press("backspace", startOf("Titre", page(d)))
+  back = web.Get(d).Blocks[1].Kind == "paragraph" and value.Equal(web.Get(d).Blocks[1].Attrs, {Color: "red"})
+  d2 = web.Signal(doc.New([doc.Block("b1", "paragraph", [], {Back: "yellow"})]))
+  q = headless.Press("enter", headless.Type("ti", headless.Type("/", headless.Click(70, 20, page(d2, suggest = offered)))))
+  back and value.Equal(web.Get(d2).Blocks[1].Attrs, {Level: 3, Back: "yellow"})
+end
+
+ran = web.Signal(0)   (* How many times a command of the tests ran. *)
+
+defn isCommandOnAsThePalettes()
+  (* a command without insert runs its on() as the palette's do, without arguments *)
+  d = empty()
+  cmds = (trigger, query, at) -> [web.Command("Compter", on = () -> web.Set(ran, web.Get(ran) + 1))]
+  p = headless.Press("enter", headless.Type("/", headless.Click(70, 20, page(d, suggest = cmds))))
+  web.Get(ran) == 1
+end
+
+defn isComposeAcrossBlocks()
+  (* a composition over a selection from « Bonjour » to « monde » is drawn where the selection starts *)
+  d = two("Bonjour", "monde")
+  p = press(["right", "right", "right"], startOf("Bonjour", page(d)))
+  p = headless.Press("down", p, shift = true)
+  p = headless.Tell(["compose", area(web.Semantics(p)).Id, "x^", 1, 1, "x"], p)
+  has("\"Bon\"", drawn(p)) and has("\"monde\"", drawn(p))
+end
+
+defn isGripOnBlockGone()
+  (* a press on ⋮⋮ of « deux », the block taken out by another before the button comes up: nothing breaks *)
+  d = three()
+  h = hovered("deux", page(d))
+  p = web.Handle({Kind: "mouse", Action: "down", X: xOf(h.Grip) + 4, Y: yOf(h.Grip) + 4, Button: 1, Amount: 0}, h.Page)
+  web.Set(d, doc.Apply(web.Get(d), doc.Remove(["b2"])).Value)
+  p = web.Handle({Kind: "mouse", Action: "up", X: xOf(h.Grip) + 4, Y: yOf(h.Grip) + 4, Button: 1, Amount: 0}, p)
+  d2 = three()
+  h2 = hovered("deux", page(d2))
+  q = web.Handle({Kind: "mouse", Action: "down", X: xOf(h2.Grip) + 4, Y: yOf(h2.Grip) + 4, Button: 1, Amount: 0}, h2.Page)
+  q = headless.Move(300, 200, q)
+  web.Set(d2, doc.Apply(web.Get(d2), doc.Remove(["b2"])).Value)
+  q = headless.Move(300, 210, q)
+  q = web.Handle({Kind: "mouse", Action: "up", X: 300, Y: 210, Button: 1, Amount: 0}, q)
+  value.Equal(texts(d), ["un", "trois"]) and value.Equal(texts(d2), ["un", "trois"])
+end
+
+defn isCaretStaysNearClosedToggle()
+  (* the caret in the block under a toggle that another closes goes to the toggle's end, not to the first block *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("avant")]), doc.Block("t", "toggle", [run("T")], {Open: true}, kids = [doc.Block("k", "paragraph", [run("dedans")])])]))
+  p = startOf("dedans", page(d))
+  web.Set(d, doc.Apply(web.Get(d), doc.Set("t", attrs = {Open: false})).Value)
+  p = headless.Type("X", headless.Pass(0.01, p))
+  value.Equal(texts(d), ["avant", "TX"])
+end
+
+defn isTwoPeersOfOneName()
+  (* two peers named Ana (two tabs): each flag has its own clock, both gone 2 seconds after they last moved *)
+  ps = web.Signal([{Name: "Ana", Color: 0x7a4fd0, Selection: {Block: "b1", Offset: 1}}, {Name: "Ana", Color: 0x2f9e44, Selection: {Block: "b3", Offset: 1}}])
+  p = headless.Pass(2.5, page(three(), peers = ps, motion = true))
+  not has("\"Ana\"", drawn(p))
+end
+
+defn isEditorStateGoesWithIt()
+  (* what an editor keeps goes once its page is left *)
+  ed = web.Editor(three(), "Page", "me")
+  app = web.App([web.Route("/", _ -> web.Stack([ed])), web.Route("/b", _ -> web.Text("Autre"))], theme = look.Light)
+  p = headless.Click(70, 20, headless.Open(app, width = 1000, height = 700))
+  kept = not value.IsEmpty(dict.Keys(dict.GetOr("Editors", dict.Dict(), p.Plus)))
+  q = web.Handle({Kind: "nav", Path: "/b"}, p)
+  kept and value.IsEmpty(dict.Keys(dict.GetOr("Editors", dict.Dict(), q.Plus)))
+end

@@ -514,7 +514,8 @@
 - The editor's `suggest(trigger, query, at)` gives the options of a popup (suggest.ce's, as web.TextArea's) after
   `/` (at a block's start or after a space), `@` and `[[`, `query` what follows, `at` where the trigger is: a command's
   `insert` is runs put in place of what was typed (a mention, a link to a page), a text, `{Blocks}` added after the
-  block, or `{Kind, Attrs}` the block turned that kind; without one, `on(at)` runs. Escape shuts the popup, as do two
+  block, or `{Kind, Attrs}` the block turned that kind (its colours kept); without one, `on()` runs, as the
+  palette's does (the app has `at` from `suggest`). Escape shuts the popup, as do two
   words that find nothing; the trigger then stays as typed. A screen reader has the editor as a combobox of the
   popup's listbox. An atom is drawn as a chip with its icon (a mention a user in the mentions' tone, a page a file,
   a date a calendar), counts as one letter for the caret, and Backspace after it selects it before it goes.
@@ -556,8 +557,9 @@
   named by its label, holding its blocks: headings at their level, lists and items at theirs, to-dos as check boxes
   (a screen reader's click ticks them), toggles as buttons that open, tables, separators, an app's block by its
   widget; the block of the caret is the hidden text area in its place. `peers`, a signal of `[{Name, Color,
-  Selection}]`, draws the others' carets: a bar of 1.5 in their colour, their name in a flag (11, white, radius 2)
-  for 2 seconds after it moves and with the mouse over it, their selection tinted at 0.2. Steps that reach the
+  Selection, Id}]` (Id, optional, tells two of one name apart), draws the others' carets: a bar of 1.5 in their
+  colour, their name in a flag (11, white, radius 2) for 2 seconds after it moves and with the mouse over it, their
+  selection tinted at 0.2. Steps that reach the
   document from elsewhere move the caret, the range of a link's popover and a composition with the text
   (`doc.MapSince`) before it is drawn; the popover closes when its block went. The gallery has the editor's page,
   `/editor`, which axe-core checks. (`tests/know-editor.test.ce`.)
