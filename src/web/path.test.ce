@@ -1,0 +1,33 @@
+(* SVG path data parsed and flattened (path.ce): relative commands made absolute, an arc cut into points on its
+   circle, a quadratic curve through its ends and its top. *)
+use std/list
+use std/math
+use std/value
+
+defn isRelativeCommands()
+  value.Equal(pathOf("m2 2h10v5z"), [["M", 2, 2], ["L", 12, 2], ["L", 12, 7], ["Z"]])
+end
+
+defn isArcFlattened()
+  lines = flattened(pathOf("M0 0A10 10 0 0 1 20 0"))
+  ps = lines[1].Points
+  n = math.Div(value.Len(ps), 2)
+  n > 4 and list.All([math.Abs(math.Sqrt((ps[2 * j - 1] - 10) * (ps[2 * j - 1] - 10) + ps[2 * j] * ps[2 * j]) - 10) <= 0.25 for j in 1..n])
+end
+
+defn isQuadraticEnds()
+  ps = flattened(pathOf("M116 140Q146 186 176 140"))[1].Points
+  n = value.Len(ps)
+  ys = [ps[j] for j in 1..n if math.Mod(j, 2) == 0]
+  ps[1] == 116 and ps[2] == 140 and ps[n - 1] == 176 and ps[n] == 140 and math.Abs(list.Max(ys) - 163) < 0.001
+end
+
+defn isSmoothAndArcsRelative()
+  (* S reflects the last control point, numbers repeat without their letter, an arc's flags need no space *)
+  value.Equal(pathOf("M0 0C0 10 10 10 10 0S20-10 20 0"), [["M", 0, 0], ["C", 0, 10, 10, 10, 10, 0], ["C", 10, -10, 20, -10, 20, 0]]) and
+    value.Equal(pathOf("M0 0l1 1 2 2a5 5 0 014 0"), [["M", 0, 0], ["L", 1, 1], ["L", 3, 3], ["A", 5, 5, 0, 0, 1, 7, 3]])
+end
+
+defn isBadDataStops()
+  value.Equal(pathOf("M1 1L2 2L3"), [["M", 1, 1], ["L", 2, 2]]) and value.Equal(boundsOf(flattened(pathOf("M1 1L5 3"))), [1, 1, 5, 3])
+end

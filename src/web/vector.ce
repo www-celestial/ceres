@@ -1,0 +1,87 @@
+(* web.Vector: shapes of SVG path data, filled and stroked, in a box, as a browser draws an inline <svg>: its viewBox
+   fitted to the box, its paths painted in order, the fill of each before its stroke. *)
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn Vector(shapes, width, height, view = missing, fit = "meet", label = "")
+  (** A drawing of width by height pixels: shapes (web.Shape, web.Circle, web.Ellipse) painted in order, each its
+      fill then its stroke, as SVG paints them. view = [x, y, w, h] is the part of the drawing's own units shown in
+      the box, as SVG's viewBox ([0, 0, width, height] by default: a unit a pixel); fit says how it fills the box when
+      their proportions differ, as preserveAspectRatio does: "meet" (all of it, in the middle: xMidYMid meet),
+      "slice" (the box filled, the rest cut: xMidYMid slice) or "fill" (stretched: none). What falls outside the box is
+      cut, as a browser cuts an inline <svg>.
+
+      label = "" makes the drawing an adornment, which a screen reader leaves out (an <svg aria-hidden="true">); a
+      label makes it an image (role img) of that name, as a chart in a page.
+
+        Vector([Shape("M0 0H10V10Z", fill = "Ink")], 10, 10).Kind --> "vector"
+        Vector([], 1000, 200).View --> [0, 0, 1000, 200] *)
+  {Kind: "vector", Shapes: shapes, Width: width, Height: height, View: if value.IsSome(view) view else [0, 0, width, height] end, Fit: fit, Label: label}
+end
+
+defn Shape(d, fill = missing, stroke = missing, width = 1, cap = "butt", join = "miter", dash = missing, alpha = 1, rule = "nonzero")
+  (** A shape of SVG path data d (the d of a <path>: M L H V C S Q T A Z, upper case absolute, lower case relative):
+      filled in fill, stroked in stroke (each 0xRRGGBB or a role of the theme, as "Ink"; missing for none), as SVG's
+      fill and stroke. width is the stroke's, in the units of the drawing's view, so that it grows and shrinks with the
+      drawing as SVG's stroke-width; cap "butt", "round" or "square" and join "miter", "round" or "bevel" are the
+      stroke's ends and corners; dash = [on, off] dashes it (stroke-dasharray). alpha, from 0 to 1, is the shape's
+      fill-opacity and stroke-opacity; rule "nonzero" or "evenodd" its fill-rule, which says where a path that crosses
+      itself is filled.
+
+        Shape("M2 2H30V20Z", fill = 0xf5a524).Fill --> 0xf5a524
+        Shape("M587 8V150", stroke = "Ink", dash = [3, 3]).Dash --> [3, 3] *)
+  {Kind: "shape", D: d, Fill: fill, Stroke: stroke, Width: width, Cap: cap, Join: join, Dash: dash, Alpha: alpha, Rule: rule}
+end
+
+defn Circle(cx, cy, r, fill = missing, stroke = missing, width = 1, dash = missing, alpha = 1)
+  (** A circle of center cx, cy and radius r, a web.Shape of two arcs, as SVG's <circle>.
+
+        Circle(8, 8, 6, fill = 0x2f6be0).D --> "M2 8A6 6 0 1 0 14 8A6 6 0 1 0 2 8Z" *)
+  Ellipse(cx, cy, r, r, fill = fill, stroke = stroke, width = width, dash = dash, alpha = alpha)
+end
+
+defn Ellipse(cx, cy, rx, ry, fill = missing, stroke = missing, width = 1, dash = missing, alpha = 1)
+  (** An ellipse of center cx, cy and radii rx, ry, a web.Shape of two arcs, as SVG's <ellipse>.
+
+        Ellipse(560, 104, 470, 74, stroke = 0xffffff).D --> "M90 104A470 74 0 1 0 1030 104A470 74 0 1 0 90 104Z" *)
+  d = text.Str("M", unit(cx - rx), " ", unit(cy), "A", unit(rx), " ", unit(ry), " 0 1 0 ", unit(cx + rx), " ", unit(cy), "A", unit(rx), " ", unit(ry), " 0 1 0 ",
+    unit(cx - rx), " ", unit(cy), "Z")
+  Shape(d, fill = fill, stroke = stroke, width = width, dash = dash, alpha = alpha)
+end
+
+unit(x) = if math.Round(x) == x value.Text(math.Div(math.Round(x), 1)) else value.Text(x) end   (* A number of path data, a whole one without decimals. *)
+
+defn shapeItems(s, w, h, view, fit, t)
+  (** The draw items of a shape in a box w by h of the view and fit of its drawing: its fill, then its stroke, each
+      {Kind: "shape", X, Y, W, H, View, Fit, D, Mode, Width, Cap, Join, Dash, Color, Alpha, Lines}, Mode "fill",
+      "evenodd" or "stroke", Alpha from 0 to 255, and Lines, which gives its polylines in the view's units for a
+      back-end that has no path of its own. *)
+  a = math.Div(math.Round(list.Max(0, list.Min(1, s.Alpha)) * 255), 1)
+  d = s.D
+  lines = tol -> flattened(pathOf(d), tol)
+  base = {Kind: "shape", X: 0, Y: 0, W: w, H: h, View: view, Fit: fit, D: d, Width: s.Width, Cap: s.Cap, Join: s.Join, Dash: dashOf(s.Dash), Alpha: a, Lines: lines}
+  out = []
+  if value.IsSome(s.Fill)
+    out = list.Append(dict.Put("Mode", if s.Rule == "evenodd" "evenodd" else "fill" end, dict.Put("Color", tone(s.Fill, t), base)), out)
+  end
+  if value.IsSome(s.Stroke)
+    out = list.Append(dict.Put("Mode", "stroke", dict.Put("Color", tone(s.Stroke, t), base)), out)
+  end
+  out
+end
+
+(* A dash as [on, off]: a list of one or two numbers, or one number for both; missing for none. *)
+dashOf(x) = if value.IsNumber(x) [x, x] else if value.IsArray(x) and value.Len(x) >= 2 [x[1], x[2]] else if value.IsArray(x) and value.Len(x) == 1 [x[1], x[1]] else missing end
+
+defn layVector(id, maxW, ui)
+  (** A drawing's box: its width and height, its shapes' items, and its label kept for its node. *)
+  u = ui
+  n = u.Boxes[id].Node
+  t = u.Theme
+  items = list.FlatMap(s -> shapeItems(s, n.Width, n.Height, n.View, n.Fit, t), n.Shapes)
+  u.Boxes[id].Cache = {Text: n.Label}
+  sized(id, n.Width, n.Height, items, u)
+end

@@ -22,6 +22,7 @@ Rgba = 0x16762004   (** SDL's format of 4 bytes a pixel, red, green, blue and al
 Rgb24 = 0x17101803   (** SDL's format of 3 bytes a pixel, which a PNG without alpha takes. *)
 MaxTexts = 4096   (** How many shaped texts a window keeps before it forgets them all. *)
 maxShades = 32   (* How many masks of shadows a window keeps before it forgets them all. *)
+maxShapes = 64   (* How many shapes of drawings (web.Vector) a window keeps the vertices of before it forgets them all. *)
 
 (* A cell: a channel of size 1 that always holds one value, the window's caches, which every copy of it shares. *)
 defn cell(v)
@@ -177,7 +178,7 @@ defn opened(title, width, height, fonts, vsync, driver, hidden)
   paths = if value.IsMissing(fonts) defaultFonts() else fonts end
   engine = ttf.Engine(ren)
   w = {Sdl: api, Ttf: ttf, Win: win, Ren: ren, Engine: engine, Paths: paths, Fonts: cell(dict.Dict()), Texts: cell(dict.Dict()), Icons: cell("icon"),
-    Masks: cell(dict.Dict()), Shades: cell(dict.Dict()), Sizes: cell(dict.Dict()), Rect: c.Alloc(16), IRect: c.Alloc(16), Out: c.Alloc(8), Event: c.Alloc(128),
+    Masks: cell(dict.Dict()), Shades: cell(dict.Dict()), Shapes: cell(dict.Dict()), Sizes: cell(dict.Dict()), Rect: c.Alloc(16), IRect: c.Alloc(16), Out: c.Alloc(8), Event: c.Alloc(128),
     Buffer: cell({Block: c.Alloc(65536), Size: 65536}), Drops: cell(dict.Dict()), Width: width, Height: height}
   for face in ["body", "strong", "code"]
     _ = fontOf(14, face, w)?
@@ -513,6 +514,225 @@ defn tris(points, color, alpha)
   out
 end
 
+defn fitOf(one)
+  (** How a shape item's view goes into its box, as SVG's preserveAspectRatio (xMidYMid meet, slice or none): [sx, sy,
+      tx, ty], the point x, y of the view at x * sx + tx, y * sy + ty in the box. *)
+  v = one.View
+  vw = if v[3] == 0 1 else v[3] end
+  vh = if v[4] == 0 1 else v[4] end
+  sx = one.W / vw
+  sy = one.H / vh
+  if one.Fit == "meet"
+    sx = list.Min(sx, sy)
+    sy = sx
+  else if one.Fit == "slice"
+    sx = list.Max(sx, sy)
+    sy = sx
+  end
+  [sx, sy, (one.W - vw * sx) / 2.0 - v[1] * sx, (one.H - vh * sy) / 2.0 - v[2] * sy]
+end
+
+defn placed(points, f)
+  (** The points of a polyline of a view in its box, f being fitOf's. *)
+  [if math.Mod(k, 2) == 1 points[k] * f[1] + f[3] else points[k] * f[2] + f[4] end for k in 1..value.Len(points)]
+end
+
+defn dashed(points, on, off)
+  (** The pieces of a polyline that a dash of on, off leaves drawn, from its start, as SVG's stroke-dasharray. *)
+  if on <= 0 or off <= 0
+    return [points]
+  end
+  out = []
+  cur = [points[1], points[2]]
+  drawing = true
+  left = on
+  for k in 1..(math.Div(value.Len(points), 2) - 1)
+    x1 = points[2 * k - 1]
+    y1 = points[2 * k]
+    x2 = points[2 * k + 1]
+    y2 = points[2 * k + 2]
+    len = math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1))
+    at = 0.0
+    while len - at > left
+      at += left
+      px = x1 + (x2 - x1) * at / len
+      py = y1 + (y2 - y1) * at / len
+      if drawing
+        out = list.Append(list.Concat(cur, [px, py]), out)
+        cur = []
+      else
+        cur = [px, py]
+      end
+      drawing = not drawing
+      left = if drawing on else off end
+    end
+    left -= len - at
+    if drawing
+      cur = list.Concat(cur, [x2, y2])
+    end
+  end
+  if drawing and value.Len(cur) >= 4
+    out = list.Append(cur, out)
+  end
+  out
+end
+
+defn disc(x, y, r, color, alpha)
+  (** The vertices of a disc of center x, y and radius r, a fan of triangles, as SDL_Vertex. *)
+  n = list.Max(8, math.Div(math.Ceil(r * 4), 1))
+  ps = []
+  for j in 0..(n - 1)
+    a = 2 * math.Pi * j / n
+    b = 2 * math.Pi * (j + 1) / n
+    ps = list.Concat(ps, [x, y, x + r * math.Cos(a), y + r * math.Sin(a), x + r * math.Cos(b), y + r * math.Sin(b)])
+  end
+  tris(ps, color, alpha)
+end
+
+defn strokeOf(points, closed, width, cap, join, color, alpha)
+  (** The vertices of the stroke of a polyline in the box's pixels: a quad a segment (thick), its corners filled as
+      join says (round: a disc; miter and bevel: the bevel's triangles), its ends as cap says (round: a disc; square:
+      the line grown by half its width). *)
+  ps = if closed list.Concat(points, [points[1], points[2]]) else points end
+  n = math.Div(value.Len(ps), 2)
+  half = width / 2.0
+  if not closed and cap == "square" and n >= 2
+    ps = grownEnds(ps, half)
+  end
+  out = thick(ps, width, color, alpha)
+  (* a closed one's last point is its first, whose corner is drawn once *)
+  for j in 1..(if closed n - 1 else n end)
+    x = ps[2 * j - 1]
+    y = ps[2 * j]
+    corner = closed or (j > 1 and j < n)
+    if corner and join == "round" or not corner and cap == "round"
+      out = list.Concat(out, disc(x, y, half, color, alpha))
+    else if corner and n >= 3
+      (* the triangles between the ends of the two segments' quads at this point *)
+      p = if j == 1 n - 1 else j - 1 end
+      q = if j == n 2 else j + 1 end
+      out = list.Concat(out, tris(bevel(ps[2 * p - 1], ps[2 * p], x, y, ps[2 * q - 1], ps[2 * q], half), color, alpha))
+    end
+  end
+  out
+end
+
+defn grownEnds(ps, half)
+  (** A polyline whose two ends go on by half, a square cap. *)
+  n = value.Len(ps)
+  l1 = list.Max(0.000001, math.Sqrt((ps[3] - ps[1]) * (ps[3] - ps[1]) + (ps[4] - ps[2]) * (ps[4] - ps[2])))
+  l2 = list.Max(0.000001, math.Sqrt((ps[n - 1] - ps[n - 3]) * (ps[n - 1] - ps[n - 3]) + (ps[n] - ps[n - 2]) * (ps[n] - ps[n - 2])))
+  first = [ps[1] - (ps[3] - ps[1]) / l1 * half, ps[2] - (ps[4] - ps[2]) / l1 * half]
+  last = [ps[n - 1] + (ps[n - 1] - ps[n - 3]) / l2 * half, ps[n] + (ps[n] - ps[n - 2]) / l2 * half]
+  list.Concat(list.Concat(first, list.Take(n - 4, list.Skip(2, ps))), last)
+end
+
+defn bevel(ax, ay, x, y, bx, by, half)
+  (** The two triangles that fill the corner at x, y between a segment from ax, ay and one to bx, by, each half wide. *)
+  la = math.Sqrt((x - ax) * (x - ax) + (y - ay) * (y - ay))
+  lb = math.Sqrt((bx - x) * (bx - x) + (by - y) * (by - y))
+  if la == 0 or lb == 0
+    return []
+  end
+  nax = -(y - ay) / la * half
+  nay = (x - ax) / la * half
+  nbx = -(by - y) / lb * half
+  nby = (bx - x) / lb * half
+  [x, y, x + nax, y + nay, x + nbx, y + nby, x, y, x - nax, y - nay, x - nbx, y - nby]
+end
+
+defn spans(lines, evenodd, h, color, alpha)
+  (** The vertices of the fill of polylines in the box's pixels, each closed, by SVG's rule (nonzero, or evenodd): for
+      each row of pixels of the box, h rows, the spans whose pixels' centers the rule fills, two triangles each. *)
+  edges = []
+  y0 = h
+  y1 = 0
+  for l in lines
+    ps = l.Points
+    n = math.Div(value.Len(ps), 2)
+    for j in 1..n
+      k = if j == n 1 else j + 1 end
+      if ps[2 * j] != ps[2 * k]
+        edges = list.Append([ps[2 * j - 1], ps[2 * j], ps[2 * k - 1], ps[2 * k]], edges)
+        y0 = list.Min([y0, ps[2 * j], ps[2 * k]])
+        y1 = list.Max([y1, ps[2 * j], ps[2 * k]])
+      end
+    end
+  end
+  ps = []
+  for row in list.Max(0, math.Div(math.Floor(y0), 1))..list.Min(h - 1, math.Div(math.Ceil(y1), 1))
+    yc = row + 0.5
+    xs = []
+    ds = []
+    for e in edges
+      if e[2] <= yc and e[4] > yc or e[4] <= yc and e[2] > yc
+        xs = list.Append(e[1] + (yc - e[2]) * (e[3] - e[1]) / (e[4] - e[2]), xs)
+        ds = list.Append(if e[4] > e[2] 1 else -1 end, ds)
+      end
+    end
+    order = list.Order(xs)
+    wind = 0
+    for i in 1..(value.Len(order) - 1)
+      wind += if evenodd 1 else ds[order[i]] end
+      inside = if evenodd math.Mod(wind, 2) == 1 else wind != 0 end
+      if inside
+        a = math.Ceil(xs[order[i]] - 0.5)
+        b = math.Ceil(xs[order[i + 1]] - 0.5)
+        if b > a
+          ps = list.Concat(ps, [a, row, b, row, b, row + 1, a, row, b, row + 1, a, row + 1])
+        end
+      end
+    end
+  end
+  tris(ps, color, alpha)
+end
+
+defn shapeVertices(one, w)
+  (** The vertices of a shape item, its box at 0, 0: its fill's spans or its stroke's quads, its path flattened in
+      the view so that no point strays more than a quarter of a pixel; made once for its numbers and its path. *)
+  key = "$(one.W) $(one.H) $(one.View) $(one.Fit) $(one.Mode) $(one.Width) $(one.Cap) $(one.Join) $(one.Dash) $(one.Color) $(one.Alpha) $(one.D)"
+  shapes = peek(w.Shapes)
+  if key in shapes
+    return shapes[key]
+  end
+  if value.Len(dict.Keys(shapes)) >= maxShapes
+    shapes = dict.Dict()
+  end
+  f = fitOf(one)
+  flat = one.Lines
+  lines = flat(0.25 / list.Max(0.001, list.Max(f[1], f[2])))
+  a = alphaOf(one)
+  v = []
+  if one.Mode == "stroke"
+    width = one.Width * math.Sqrt(f[1] * f[2])
+    dash = dict.Get("Dash", one)
+    for l in lines
+      ps = placed(if l.Closed and value.IsSome(dash) list.Concat(l.Points, [l.Points[1], l.Points[2]]) else l.Points end, f)
+      pieces = if value.IsMissing(dash) [ps] else dashed(ps, dash[1] * f[1], dash[2] * f[1]) end
+      for p in pieces
+        v = list.Concat(v, strokeOf(p, l.Closed and value.IsMissing(dash), width, one.Cap, one.Join, one.Color, a))
+      end
+    end
+  else
+    v = spans([{Points: placed(l.Points, f), Closed: true} for l in lines], one.Mode == "evenodd", math.Div(math.Ceil(one.H), 1), one.Color, a)
+  end
+  shapes[key] = v
+  put(shapes, w.Shapes)
+  v
+end
+
+defn shapeAt(one, x, y, cl, w)
+  (** A shape item at x, y, cut to its box. *)
+  v = shapeVertices(one, w)
+  if value.IsEmpty(v)
+    return missing
+  end
+  moved = [if math.Mod(k, 8) == 1 v[k] + x else if math.Mod(k, 8) == 2 v[k] + y else v[k] end for k in 1..value.Len(v)]
+  clipTo(meet(cl, [x, y, one.W, one.H]), w)
+  _ = w.Sdl.Geometry(w.Ren, missing, buffer(text.FromNumbers("f32", moved), w), math.Div(value.Len(moved), 8), missing, 0)
+  clipTo(cl, w)
+end
+
 defn clipTo(cl, w)
   (** Cuts what is drawn next to the rectangle cl, [x, y, w, h], or to nothing for missing. *)
   if value.IsMissing(cl)
@@ -576,7 +796,14 @@ defn paint(items, dx, dy, cl, w)
         _ = w.Ttf.Draw(t, one.X + dx, one.Y + dy + dropOf(one.Size, face, w))
       else if k == "line"
         pts = shifted(one.Points, dx, dy)
-        if dict.GetOr("Width", 1, one) < 2
+        dash = dict.Get("Dash", one)
+        if value.IsSome(dash)
+          (* dashed, as the browser draws it: on, off, or one number for both *)
+          on = if value.IsNumber(dash) dash else dash[1] end
+          off = if value.IsNumber(dash) dash else dash[list.Min(2, value.Len(dash))] end
+          v = list.FlatMap(p -> thick(p, dict.GetOr("Width", 1, one), one.Color, alphaOf(one)), dashed(pts, on, off))
+          _ = w.Sdl.Geometry(w.Ren, missing, buffer(text.FromNumbers("f32", v), w), math.Div(value.Len(v), 8), missing, 0)
+        else if dict.GetOr("Width", 1, one) < 2
           setColor(one.Color, alphaOf(one), w)
           _ = w.Sdl.Lines(w.Ren, buffer(text.FromNumbers("f32", pts), w), math.Div(value.Len(pts), 2))
         else
@@ -588,6 +815,8 @@ defn paint(items, dx, dy, cl, w)
         _ = w.Sdl.Geometry(w.Ren, missing, buffer(text.FromNumbers("f32", v), w), math.Div(value.Len(v), 8), missing, 0)
       else if k == "shadow"
         shade(one, one.X + dx, one.Y + dy, w)
+      else if k == "shape"
+        shapeAt(one, one.X + dx, one.Y + dy, cl, w)
       end
     end
   end

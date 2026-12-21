@@ -1,0 +1,343 @@
+(* SVG path data (SVG 2, 9.3 « The grammar for path data »): its commands parsed into absolute ones, flattened into
+   polylines, and their bounds. Private: web.Vector's back-ends draw from them where they have no path of their own
+   (SDL), and charts and graphs hit-test their shapes on them. *)
+use std/list
+use std/math
+use std/text
+use std/value
+
+(* The letter of each command, upper case, by its byte; and how many numbers it takes. *)
+commandArgs = {M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0}
+
+isSpace(b) = b == 32 or b == 9 or b == 10 or b == 13 or b == 12 or b == 44   (* A space, a line's end or a comma. *)
+isDigit(b) = b >= 48 and b <= 57   (* A figure 0 to 9. *)
+
+defn gap(bs, i, n)
+  (** The place of the first byte at or after i that is no space nor comma. *)
+  j = i
+  while j <= n and isSpace(bs[j])
+    j += 1
+  end
+  j
+end
+
+defn numberAt(bs, i, n, d)
+  (** The number written at i in the bytes bs of d, spaces and a comma before it skipped: [its value, the place after
+      it], or missing when none is there. A sign, figures, a point and figures, an exponent: "-.5e2" is -50, and "0.5.5"
+      two numbers, 0.5 and 0.5, as SVG reads them. *)
+  a = gap(bs, i, n)
+  j = a
+  neg = false
+  if j <= n and (bs[j] == 43 or bs[j] == 45)
+    neg = bs[j] == 45
+    j += 1
+  end
+  from = j
+  figures = false
+  while j <= n and isDigit(bs[j])
+    j += 1
+    figures = true
+  end
+  whole = j
+  if j <= n and bs[j] == 46
+    j += 1
+    while j <= n and isDigit(bs[j])
+      j += 1
+      figures = true
+    end
+  end
+  if not figures
+    return missing
+  end
+  if j <= n and (bs[j] == 101 or bs[j] == 69)
+    k = j + 1
+    if k <= n and (bs[k] == 43 or bs[k] == 45)
+      k += 1
+    end
+    if k <= n and isDigit(bs[k])
+      while k <= n and isDigit(bs[k])
+        k += 1
+      end
+      j = k
+    end
+  end
+  (* a number without figures before its point, ".5", read as "0.5" *)
+  s = text.ByteSlice(from, j - 1, d)
+  v = text.Number(if whole == from text.Str("0", s) else s end)
+  if value.IsMissing(v)
+    return missing
+  end
+  [if neg (-v) else v end, j]
+end
+
+defn flagAt(bs, i, n)
+  (** An arc's flag at i, one figure 0 or 1 that needs no space after it ("a5 5 0 016 6"): [0 or 1, the place after it],
+      or missing. *)
+  a = gap(bs, i, n)
+  if a <= n and (bs[a] == 48 or bs[a] == 49) [bs[a] - 48, a + 1] else missing end
+end
+
+defn argsAt(bs, i, n, d, count, arc)
+  (** The count numbers of a command from i, an arc's fourth and fifth its flags: [their list, the place after them], or
+      missing when one is wrong or missing. *)
+  out = []
+  j = i
+  for k in 1..count
+    got = if arc and (k == 4 or k == 5) flagAt(bs, j, n) else numberAt(bs, j, n, d) end
+    if value.IsMissing(got)
+      return missing
+    end
+    out = list.Append(got[1], out)
+    j = got[2]
+  end
+  [out, j]
+end
+
+defn pathOf(d)
+  (** The commands of SVG path data d, each absolute: ["M", x, y], ["L", x, y], ["C", x1, y1, x2, y2, x, y],
+      ["Q", x1, y1, x, y], ["A", rx, ry, angle, large, sweep, x, y] or ["Z"]. Upper case letters are absolute, lower
+      case ones relative to the current point; a command's numbers may repeat without its letter, the pairs after an M
+      being lines. H and V are written as L, S as C and T as Q, with the control point that they reflect. Data that is
+      wrong stops the path there, as a browser stops drawing it.
+
+        pathOf("M1 2L3 4") --> [["M", 1, 2], ["L", 3, 4]]
+        pathOf("m2 2h10v5z") --> [["M", 2, 2], ["L", 12, 2], ["L", 12, 7], ["Z"]] *)
+  bs = text.Bytes(d)
+  n = value.Len(bs)
+  out = []
+  i = 1
+  cmd = ""
+  rel = false
+  x = 0
+  y = 0
+  sx = 0
+  sy = 0
+  (* the last control point, which S and T reflect, and the command that set it *)
+  px = 0
+  py = 0
+  last = ""
+  while true
+    i = gap(bs, i, n)
+    if i > n
+      break
+    end
+    b = bs[i]
+    up = if b >= 97 and b <= 122 b - 32 else b end
+    if up >= 65 and up <= 90
+      name = text.Char(up)
+      if not (name in commandArgs)
+        break
+      end
+      cmd = name
+      rel = b >= 97
+      i += 1
+      if cmd == "Z"
+        out = list.Append(["Z"], out)
+        x = sx
+        y = sy
+        last = "Z"
+      end
+    else if cmd == "" or cmd == "Z"
+      break
+    end
+    if cmd != "Z"
+      got = argsAt(bs, i, n, d, commandArgs[cmd], cmd == "A")
+      if value.IsMissing(got)
+        break
+      end
+      a = got[1]
+      i = got[2]
+      ox = if rel x else 0 end
+      oy = if rel y else 0 end
+      if cmd == "M"
+        x = a[1] + ox
+        y = a[2] + oy
+        sx = x
+        sy = y
+        out = list.Append(["M", x, y], out)
+        (* the pairs after it are lines *)
+        cmd = "L"
+      else if cmd == "L" or cmd == "H" or cmd == "V"
+        x = if cmd == "V" x else a[1] + ox end
+        y = if cmd == "H" y else if cmd == "V" a[1] + oy else a[2] + oy end
+        out = list.Append(["L", x, y], out)
+      else if cmd == "C" or cmd == "S"
+        c1 = if cmd == "C" [a[1] + ox, a[2] + oy] else if last == "C" [2 * x - px, 2 * y - py] else [x, y] end
+        (* the second control point and the end: the third to sixth numbers of a C, the first to fourth of an S *)
+        j = if cmd == "C" 2 else 0 end
+        px = a[j + 1] + ox
+        py = a[j + 2] + oy
+        x = a[j + 3] + ox
+        y = a[j + 4] + oy
+        out = list.Append(["C", c1[1], c1[2], px, py, x, y], out)
+      else if cmd == "Q" or cmd == "T"
+        c1 = if cmd == "Q" [a[1] + ox, a[2] + oy] else if last == "Q" [2 * x - px, 2 * y - py] else [x, y] end
+        px = c1[1]
+        py = c1[2]
+        x = if cmd == "Q" a[3] + ox else a[1] + ox end
+        y = if cmd == "Q" a[4] + oy else a[2] + oy end
+        out = list.Append(["Q", px, py, x, y], out)
+      else
+        x = a[6] + ox
+        y = a[7] + oy
+        out = list.Append(["A", math.Abs(a[1]), math.Abs(a[2]), a[3], a[4], a[5], x, y], out)
+      end
+      (* S reflects the control point of a C or an S, T that of a Q or a T *)
+      last = if cmd == "C" or cmd == "S" "C" else if cmd == "Q" or cmd == "T" "Q" else cmd end
+    end
+  end
+  out
+end
+
+defn cubicPoints(x0, y0, c, tolerance)
+  (** The points of the cubic Bézier from x0, y0 by the command c ["C", x1, y1, x2, y2, x, y], its start left out: n
+      segments, n by Wang's formula, so that none strays more than tolerance from the curve. *)
+  ddx = list.Max(math.Abs(x0 - 2 * c[2] + c[4]), math.Abs(c[2] - 2 * c[4] + c[6]))
+  ddy = list.Max(math.Abs(y0 - 2 * c[3] + c[5]), math.Abs(c[3] - 2 * c[5] + c[7]))
+  n = list.Max(1, math.Div(math.Ceil(math.Sqrt(0.75 * math.Sqrt(ddx * ddx + ddy * ddy) / tolerance)), 1))
+  out = []
+  for j in 1..n
+    t = j / n
+    s = 1 - t
+    a = s * s * s
+    b = 3 * s * s * t
+    e = 3 * s * t * t
+    f = t * t * t
+    out = list.Concat(out, [a * x0 + b * c[2] + e * c[4] + f * c[6], a * y0 + b * c[3] + e * c[5] + f * c[7]])
+  end
+  out
+end
+
+defn quadPoints(x0, y0, c, tolerance)
+  (** The points of the quadratic Bézier from x0, y0 by the command c ["Q", x1, y1, x, y], its start left out, n
+      segments by Wang's formula. *)
+  dx = x0 - 2 * c[2] + c[4]
+  dy = y0 - 2 * c[3] + c[5]
+  n = list.Max(1, math.Div(math.Ceil(math.Sqrt(0.25 * math.Sqrt(dx * dx + dy * dy) / tolerance)), 1))
+  out = []
+  for j in 1..n
+    t = j / n
+    s = 1 - t
+    out = list.Concat(out, [s * s * x0 + 2 * s * t * c[2] + t * t * c[4], s * s * y0 + 2 * s * t * c[3] + t * t * c[5]])
+  end
+  out
+end
+
+defn arcPoints(x1, y1, c, tolerance)
+  (** The points of the elliptical arc from x1, y1 by the command c ["A", rx, ry, angle, large, sweep, x, y], its start
+      left out: its center found as SVG 2's implementation notes find it (B.2.4, radii too small grown to fit), then
+      points on the ellipse close enough that no chord strays more than tolerance from it. *)
+  x2 = c[7]
+  y2 = c[8]
+  if x1 == x2 and y1 == y2
+    return []
+  end
+  rx = c[2]
+  ry = c[3]
+  if rx == 0 or ry == 0
+    return [x2, y2]
+  end
+  phi = c[4] * math.Pi / 180
+  cp = math.Cos(phi)
+  sp = math.Sin(phi)
+  hx = (x1 - x2) / 2
+  hy = (y1 - y2) / 2
+  xp = cp * hx + sp * hy
+  yp = -sp * hx + cp * hy
+  grow = xp * xp / (rx * rx) + yp * yp / (ry * ry)
+  if grow > 1
+    rx = rx * math.Sqrt(grow)
+    ry = ry * math.Sqrt(grow)
+  end
+  num = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp
+  den = rx * rx * yp * yp + ry * ry * xp * xp
+  k = math.Sqrt(list.Max(0, num / den)) * (if c[5] == c[6] (-1) else 1 end)
+  cxp = k * rx * yp / ry
+  cyp = -k * ry * xp / rx
+  cx = cp * cxp - sp * cyp + (x1 + x2) / 2
+  cy = sp * cxp + cp * cyp + (y1 + y2) / 2
+  ux = (xp - cxp) / rx
+  uy = (yp - cyp) / ry
+  vx = (-xp - cxp) / rx
+  vy = (-yp - cyp) / ry
+  start = turnOf(uy, ux)
+  sweep = turnOf(ux * vy - uy * vx, ux * vx + uy * vy)
+  if c[6] == 0 and sweep > 0
+    sweep -= 2 * math.Pi
+  else if c[6] == 1 and sweep < 0
+    sweep += 2 * math.Pi
+  end
+  r = list.Max(rx, ry)
+  step = 2 * math.Acos(list.Max(-1, 1 - tolerance / r))
+  n = list.Max(1, math.Div(math.Ceil(math.Abs(sweep) / list.Max(step, 0.001)), 1))
+  out = []
+  for j in 1..list.Max(1, n - 1)
+    if j == n
+      break
+    end
+    t = start + sweep * j / n
+    out = list.Concat(out, [cx + rx * math.Cos(t) * cp - ry * math.Sin(t) * sp, cy + rx * math.Cos(t) * sp + ry * math.Sin(t) * cp])
+  end
+  list.Concat(out, [x2, y2])
+end
+
+defn flattened(cmds, tolerance = 0.25)
+  (** The polylines of absolute commands (pathOf's), each {Points, Closed}: Points x1, y1, x2, y2..., one polyline for
+      each subpath of two points or more, Closed when a Z ends it; curves and arcs cut into segments that stray at
+      most tolerance from them.
+
+        flattened(pathOf("M0 0H10V10Z")) --> [{Points: [0, 0, 10, 0, 10, 10], Closed: true}] *)
+  out = []
+  cur = []
+  x = 0
+  y = 0
+  sx = 0
+  sy = 0
+  for c in cmds
+    k = c[1]
+    if k == "M"
+      if value.Len(cur) >= 4
+        out = list.Append({Points: cur, Closed: false}, out)
+      end
+      x = c[2]
+      y = c[3]
+      sx = x
+      sy = y
+      cur = [x, y]
+    else if k == "Z"
+      if value.Len(cur) >= 4
+        out = list.Append({Points: cur, Closed: true}, out)
+      end
+      x = sx
+      y = sy
+      cur = [x, y]
+    else
+      more = if k == "L" [c[2], c[3]] else if k == "C" cubicPoints(x, y, c, tolerance) else if k == "Q" quadPoints(x, y, c, tolerance) else arcPoints(x, y, c, tolerance) end
+      cur = list.Concat(cur, more)
+      n = value.Len(cur)
+      x = cur[n - 1]
+      y = cur[n]
+    end
+  end
+  if value.Len(cur) >= 4
+    out = list.Append({Points: cur, Closed: false}, out)
+  end
+  out
+end
+
+defn boundsOf(lines)
+  (** The bounds of polylines (flattened's): [x0, y0, x1, y1], or missing for none. *)
+  xs = list.FlatMap(l -> [l.Points[j] for j in 1..value.Len(l.Points) if math.Mod(j, 2) == 1], lines)
+  ys = list.FlatMap(l -> [l.Points[j] for j in 1..value.Len(l.Points) if math.Mod(j, 2) == 0], lines)
+  if value.IsEmpty(xs) missing else [list.Min(xs), list.Min(ys), list.Max(xs), list.Max(ys)] end
+end
+
+defn turnOf(y, x)
+  (** The angle of the point x, y from the x axis, from -π to π, as atan2 gives it (which WebAssembly lacks). *)
+  if x > 0
+    return math.Atan(y / x)
+  else if x < 0
+    return math.Atan(y / x) + (if y >= 0 math.Pi else -math.Pi end)
+  end
+  if y > 0 math.Pi / 2 else if y < 0 (-math.Pi / 2) else 0.0 end
+end

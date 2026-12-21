@@ -362,6 +362,16 @@
   the offset shades. In the browser a shadow is one quad of the same draw call (op 14); SDL makes its mask once for
   its numbers. The shadows of the boards match Chrome's CSS within the pixel tool's exact zones
   (`tests/know-draw.test.ce`; `tests/web/know.ce`, route `/shadows`).
+- `web.Vector(shapes, width, height, view, fit, label)` draws SVG path data as a browser draws an inline `<svg>`:
+  `web.Shape(d, fill, stroke, width, cap, join, dash, alpha, rule)` (M L H V C S Q T A Z, absolute and relative),
+  `web.Circle` and `web.Ellipse`, painted in order, the fill of each before its stroke; `view` is the viewBox, `fit`
+  `"meet"`, `"slice"` or `"fill"` as preserveAspectRatio, the stroke's width in the view's units. A drawing without
+  a label is an adornment that a screen reader skips; with one it is an image of that name. In the browser each shape
+  is a mask that the browser's own canvas draws once, over the part of the box it covers, kept in the atlas of the
+  texts and tinted (ops 15 and 17); SDL fills by scanlines and strokes by quads, without smoothing. A line item with a
+  `Dash` is now drawn dashed, in the browser and in SDL. The sky banner, the value chart and the import graph of the
+  boards match Chrome's SVG within the pixel tool's exact zones (`src/web/path.test.ce`, `tests/know-draw.test.ce`;
+  `tests/web/know.ce`, route `/vector`).
 
 ### Tools
 

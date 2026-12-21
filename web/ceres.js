@@ -267,7 +267,7 @@ export function painter(canvas) {
     if (s === undefined) { s = FONTS[f].replace(/^(italic )?(\d+ )?/, m => m + size + 'px '); css[f].set(size, s) }
     return s
   }
-  function restart() { runs = perFont(); shelfX = shelfY = shelfH = 0; due0 = ATLAS; due1 = dueH = 0; strip.clearRect(0, 0, ATLAS, strip.canvas.height) }
+  function restart() { runs = perFont(); shapes = new Map(); shelfX = shelfY = shelfH = 0; due0 = ATLAS; due1 = dueH = 0; strip.clearRect(0, 0, ATLAS, strip.canvas.height) }
 
   // The part of the strip drawn since the last upload, into the atlas at the shelf: how much the letters cover each
   // pixel, a byte. The fastest way differs by engine (20 words sent, n = 3, Intel HD 4600). Chromium's (the one engine
@@ -416,6 +416,173 @@ export function painter(canvas) {
     e = { u0: shelfX / ATLAS, v0: shelfY / ATLAS, u1: (shelfX + w) / ATLAS, v1: (shelfY + h) / ATLAS, w: w / dpr, h: h / dpr, y: (1 + above) / dpr }
     bySize.set(key, e)
     shelfX += w; shelfH = Math.max(shelfH, h)
+    return e
+  }
+
+  // The masks of the shapes of a drawing (web.Vector, ops 15 and 17): each drawn once by the browser's own 2D canvas,
+  // which draws SVG's paths, white on nothing, its view fitted to its box as SVG's preserveAspectRatio fits it, over
+  // the part of the box the shape may cover (its bounds, its stroke's width and miters around them, cut to the box),
+  // then kept, as a text run is, where its alpha is in the atlas: a quad tinted by its color and alpha. A mask too
+  // large for a shelf of the atlas (wider than it, taller than SHELF device pixels) is a texture of its own, a page,
+  // drawn by a draw call of its own; the last PAGES pages are kept. Each is kept by its numbers and its path.
+  const CAPS = ['butt', 'round', 'square'], JOINS = ['miter', 'round', 'bevel'], SHELF = 256, PAGES = 16
+  const NUM = /[\s,]*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/y, FLAG = /[\s,]*([01])/y, CMD = /[\s,]*([MmLlHhVvCcSsQqTtAaZz])/y
+  const ARGS = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 }
+  let shapes = new Map(), pages = new Map(), sheet = null
+  // The bounds of SVG path data in its own units, [x0, y0, x1, y1], or null for no point: wide enough, as a Bézier
+  // curve lies in the hull of its points and an arc on its whole ellipse. Data that is wrong ends it, as in a browser.
+  function pathBounds(d) {
+    let i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0, px = 0, py = 0, last = '', x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    const at = (u, v) => { if (u < x0) x0 = u; if (u > x1) x1 = u; if (v < y0) y0 = v; if (v > y1) y1 = v }
+    const a = []
+    for (;;) {
+      CMD.lastIndex = i
+      const m = CMD.exec(d)
+      if (m) { cmd = m[1]; i = CMD.lastIndex } else if (cmd === '' || cmd === 'z' || cmd === 'Z') break
+      const up = cmd.toUpperCase(), rel = cmd !== up, n = ARGS[up]
+      if (up === 'Z') { x = sx; y = sy; last = 'Z'; continue }
+      a.length = 0
+      for (let j = 0; j < n; j++) {
+        const re = up === 'A' && (j === 3 || j === 4) ? FLAG : NUM
+        re.lastIndex = i
+        const r = re.exec(d)
+        if (r === null) return x0 <= x1 ? [x0, y0, x1, y1] : null
+        a.push(+r[1]); i = re.lastIndex
+      }
+      const ox = rel ? x : 0, oy = rel ? y : 0
+      if (up === 'M') { x = a[0] + ox; y = a[1] + oy; sx = x; sy = y; at(x, y); cmd = rel ? 'l' : 'L' }
+      else if (up === 'L' || up === 'H' || up === 'V') { if (up !== 'V') x = a[0] + ox; if (up === 'V') y = a[0] + oy; else if (up === 'L') y = a[1] + oy; at(x, y) }
+      else if (up === 'A') { const ex = a[5] + ox, ey = a[6] + oy; arcBounds(x, y, a[0], a[1], a[2], a[3], a[4], ex, ey, at); x = ex; y = ey; at(x, y) }
+      else {
+        // S and T reflect the control point before theirs, which lies outside the points written
+        if (up === 'S' || up === 'T') { const c = (up === 'S' && last === 'C') || (up === 'T' && last === 'Q'); at(c ? 2 * x - px : x, c ? 2 * y - py : y); if (up === 'T') { px = c ? 2 * x - px : x; py = c ? 2 * y - py : y } }
+        for (let j = 0; j < n; j += 2) at(a[j] + ox, a[j + 1] + oy)
+        if (up !== 'T') { px = a[n - 4] + ox; py = a[n - 3] + oy }
+        x = a[n - 2] + ox; y = a[n - 1] + oy
+      }
+      last = up === 'S' ? 'C' : up === 'T' ? 'Q' : up
+    }
+    return x0 <= x1 ? [x0, y0, x1, y1] : null
+  }
+  // The bounds of the whole ellipse of an arc from x1, y1 to x2, y2, its center found as SVG 2's notes find it (B.2.4).
+  function arcBounds(x1, y1, rx, ry, angle, large, sweep, x2, y2, at) {
+    rx = Math.abs(rx); ry = Math.abs(ry)
+    if (rx === 0 || ry === 0) return
+    const p = angle * Math.PI / 180, c = Math.cos(p), s = Math.sin(p)
+    const hx = (x1 - x2) / 2, hy = (y1 - y2) / 2, xp = c * hx + s * hy, yp = -s * hx + c * hy
+    const g = xp * xp / (rx * rx) + yp * yp / (ry * ry)
+    if (g > 1) { rx *= Math.sqrt(g); ry *= Math.sqrt(g) }
+    const num = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp, den = rx * rx * yp * yp + ry * ry * xp * xp
+    const k = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, num / den || 0))
+    const cxp = k * rx * yp / ry, cyp = -k * ry * xp / rx
+    const cx = c * cxp - s * cyp + (x1 + x2) / 2, cy = s * cxp + c * cyp + (y1 + y2) / 2
+    const ex = Math.hypot(rx * c, ry * s), ey = Math.hypot(rx * s, ry * c)
+    at(cx - ex, cy - ey); at(cx + ex, cy + ey)
+  }
+  // How the view of the shape at k goes into its box: [sx, sy, tx, ty], in css pixels.
+  function fitted(f, k) {
+    const W = f[k + 3], H = f[k + 4], vx = f[k + 5], vy = f[k + 6], vw = f[k + 7] || 1, vh = f[k + 8] || 1, fit = f[k + 9]
+    let sx = W / vw, sy = H / vh
+    if (fit === 0) sx = sy = Math.min(sx, sy)
+    else if (fit === 1) sx = sy = Math.max(sx, sy)
+    return [sx, sy, (W - vw * sx) / 2 - vx * sx, (H - vh * sy) / 2 - vy * sy]
+  }
+  // The path of SVG path data; an ellipse as web.Circle and web.Ellipse write it, two arcs, as an ellipse of the canvas,
+  // which the browser draws as it draws SVG's <circle> and <ellipse>, a little apart from the same arcs at their edge.
+  const OVAL = /^M(-?[\d.]+) (-?[\d.]+)A([\d.]+) ([\d.]+) 0 1 0 (-?[\d.]+) \2A\3 \4 0 1 0 \1 \2Z$/
+  function ovalOf(d) {
+    const m = OVAL.exec(d)
+    if (m === null) return new Path2D(d)
+    const x0 = +m[1], y = +m[2], rx = +m[3], ry = +m[4], x1 = +m[5], p = new Path2D()
+    if (Math.abs(x1 - x0 - 2 * rx) > 1e-6 * rx) return new Path2D(d)
+    p.ellipse(x0 + rx, y, rx, ry, 0, 0, 2 * Math.PI)
+    return p
+  }
+  // The shape at k drawn into g with the box's corner at ox, oy (device pixels), cut to the part of w by h from cx, cy.
+  function shapeIn(g, ox, oy, cx, cy, w, h, f, k, d, t) {
+    const mode = f[k + 10]
+    g.save()
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.beginPath(); g.rect(cx, cy, w, h); g.clip()
+    g.setTransform(t[0] * dpr, 0, 0, t[1] * dpr, ox + t[2] * dpr, oy + t[3] * dpr)
+    const p = ovalOf(d)
+    g.fillStyle = '#fff'; g.strokeStyle = '#fff'
+    if (mode === 2) {
+      g.lineWidth = f[k + 11]; g.lineCap = CAPS[f[k + 12]] || 'butt'; g.lineJoin = JOINS[f[k + 13]] || 'miter'; g.miterLimit = 4 // SVG's
+      g.setLineDash(f[k + 14] > 0 ? [f[k + 14], f[k + 15]] : [])
+      g.stroke(p)
+    } else g.fill(p, mode === 1 ? 'evenodd' : 'nonzero')
+    g.restore()
+  }
+  // The mask of the shape at k: where it is in the atlas (u0 v0 u1 v1) or its page, its size w, h and its place x, y
+  // in the box, in css pixels; null when it covers nothing of the box.
+  function mask(f, k, d) {
+    const key = dpr + ' ' + Array.prototype.join.call(f.subarray(k + 3, k + 16), ' ') + '\u0001' + d
+    let e = shapes.get(key)
+    if (e === undefined) e = pages.get(key)
+    if (e !== undefined) return e
+    const b = pathBounds(d), t = fitted(f, k)
+    if (b === null) { shapes.set(key, null); return null }
+    // a stroke reaches half its width out, a miter up to SVG's limit of 4, a square cap a diagonal
+    const pad = f[k + 10] === 2 ? f[k + 11] / 2 * (f[k + 13] === 0 ? 4 : 1.5) : 0
+    const X0 = Math.max(0, Math.floor(((b[0] - pad) * t[0] + t[2]) * dpr) - 1), Y0 = Math.max(0, Math.floor(((b[1] - pad) * t[1] + t[3]) * dpr) - 1)
+    const X1 = Math.min(Math.ceil(f[k + 3] * dpr), Math.ceil(((b[2] + pad) * t[0] + t[2]) * dpr) + 1), Y1 = Math.min(Math.ceil(f[k + 4] * dpr), Math.ceil(((b[3] + pad) * t[1] + t[3]) * dpr) + 1)
+    if (X1 <= X0 || Y1 <= Y0) { shapes.set(key, null); return null }
+    return masked(key, f, k, d, t, X0, Y0, X1 - X0, Y1 - Y0)
+  }
+  // The mask on a shelf of the atlas: drawn on the sheet, a canvas the GPU draws on in Chromium (not the strip, which
+  // the CPU draws on), as it draws the SVG of a page, and sent where it goes, after the texts that the strip holds.
+  function masked(key, f, k, d, t, X0, Y0, mw, mh) {
+    const w = mw + 2, h = mh + 2
+    if (w > ATLAS || h > SHELF) return paged(key, f, k, d, t, X0, Y0, mw, mh)
+    if (shelfX + w > ATLAS) { upload(); strip.clearRect(0, 0, ATLAS, strip.canvas.height); shelfX = 0; shelfY += shelfH; shelfH = 0 }
+    if (shelfY + h > ATLAS) { flush(); restart(); return masked(key, f, k, d, t, X0, Y0, mw, mh) } // full: as for a text
+    upload() // what the strip holds, so that its next part sent starts after the mask
+    drawn(f, k, d, t, X0, Y0, mw, mh)
+    sent(shelfX, shelfY, w, h)
+    const e = { u0: shelfX / ATLAS, v0: shelfY / ATLAS, u1: (shelfX + w) / ATLAS, v1: (shelfY + h) / ATLAS, x: X0 / dpr, y: Y0 / dpr, w: w / dpr, h: h / dpr }
+    shapes.set(key, e)
+    shelfX += w; shelfH = Math.max(shelfH, h)
+    return e
+  }
+  // The mask of the part mw by mh from X0, Y0 of the box drawn on the sheet, from its corner, a pixel of nothing around.
+  function drawn(f, k, d, t, X0, Y0, mw, mh) {
+    const w = mw + 2, h = mh + 2
+    if (sheet === null) sheet = document.createElement('canvas').getContext('2d', { willReadFrequently: !straight })
+    if (sheet.canvas.width < w || sheet.canvas.height < h) { sheet.canvas.width = Math.max(sheet.canvas.width, w); sheet.canvas.height = Math.max(sheet.canvas.height, h) }
+    sheet.clearRect(0, 0, w, h)
+    shapeIn(sheet, 1 - X0, 1 - Y0, 1, 1, mw, mh, f, k, d, t)
+  }
+  // The sheet's w by h from its corner into the texture bound, at x, y: its alpha, a byte a pixel, sent as the strip is.
+  function sent(x, y, w, h) {
+    if (straight) {
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RED, gl.UNSIGNED_BYTE, sheet.canvas)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    } else {
+      const px = sheet.getImageData(0, 0, w, h).data, a = new Uint8Array(w * h)
+      for (let i = 0, j = 3; i < a.length; i++, j += 4) a[i] = px[j]
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RED, gl.UNSIGNED_BYTE, a, 0)
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
+    }
+  }
+  // A large mask, a page: a texture of its own, of a byte a pixel, as the atlas.
+  function paged(key, f, k, d, t, X0, Y0, mw, mh) {
+    const w = mw + 2, h = mh + 2
+    drawn(f, k, d, t, X0, Y0, mw, mh)
+    const p = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, p)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, null)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    sent(0, 0, w, h)
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    if (pages.size >= PAGES) { const [old, q] = pages.entries().next().value; gl.deleteTexture(q.page); pages.delete(old) }
+    const e = { page: p, x: X0 / dpr, y: Y0 / dpr, w: w / dpr, h: h / dpr }
+    pages.set(key, e)
     return e
   }
 
@@ -633,6 +800,21 @@ export function painter(canvas) {
           shade(x, y, w, h, f[k + 5], f[k + 6], f[k + 7], f[k + 8], f[k + 9], ins)
         }
         k += 13
+      } else if (op === 15 || op === 17) {
+        // a shape (web.Vector): X Y W H, its view, Fit Mode Width Cap Join DashOn DashOff Color Alpha, its path in the
+        // texts (Start Length, or after the text before for a 17); drawn as its mask, tinted
+        if (op === 15) kept = false // a path by its place in the texts, as a 3
+        const len = f[k + (op === 15 ? 19 : 18)], start = op === 15 ? f[k + 18] : next, x = f[k + 1] + dx, y = f[k + 2] + dy
+        if (x < sx1 && y < sy1 && x + f[k + 3] > sx0 && y + f[k + 4] > sy0) {
+          const d = whole ? all.substring(place[start], place[start + len]) : dec.decode(tb.subarray(start, start + len))
+          const e = mask(f, k, d)
+          color(f[k + 16], f[k + 17])
+          if (e === null) { } // it covers nothing of its box
+          else if (e.page === undefined) quad(x + e.x - 1 / dpr, y + e.y - 1 / dpr, e.w, e.h, -1, 0, e.u0, e.v0, e.u1, e.v1)
+          else { flush(); gl.bindTexture(gl.TEXTURE_2D, e.page); quad(x + e.x - 1 / dpr, y + e.y - 1 / dpr, e.w, e.h, -1, 0, 0, 0, 1, 1); flush(); gl.bindTexture(gl.TEXTURE_2D, tex) }
+        }
+        if (op === 17) next += len
+        k += op === 15 ? 20 : 19
       } else if (op === 12) {
         // a scroller: the page's canvas leaves a hole where it shows (on), its tiles paint what it holds (in its own
         // painter); drawn in place, as a group, where no one takes it (a tile of another scroller)
@@ -1110,6 +1292,14 @@ function scrollers(container, base, send, wheel, bar) {
         // a shadow: what it shades, its box grown by its blur, its spread and its offset
         const g = f[k + 12] > 0 ? 0 : 1.5 * f[k + 8] + Math.max(f[k + 9], 0) + 1 + Math.abs(f[k + 7])
         span(f[k + 2] + dy - g, f[k + 2] + dy + f[k + 4] + g, item(k, k + 13, dx, dy)); k += 13
+      } else if (op === 15 || op === 17) {
+        // a shape: its box, its numbers and its path
+        const len = f[k + (op === 15 ? 19 : 18)], start = op === 15 ? f[k + 18] : next
+        let h = item(k, k + (op === 15 ? 20 : 19), dx, dy)
+        for (let i = start; i < start + len; i++) h = mix(h, tb[i])
+        span(f[k + 2] + dy - 1, f[k + 2] + dy + f[k + 4] + 1, h)
+        if (op === 17) next += len
+        k += op === 15 ? 20 : 19
       } else if (op === 7) { d--; k += 1 }
       else k += op === 13 ? 8 : 1
     }
