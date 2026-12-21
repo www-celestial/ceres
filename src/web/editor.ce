@@ -48,7 +48,8 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
 end
 
 editorFns() = {Lay: layEditor, Sem: semEditor, Down: edDown, Drag: edDrag, Up: (d, e, ui) -> ui, Key: edKey, Typed: edTyped, Hover: edHover,
-  From: edFrom, Act: (id, ui) -> ui, Tab: edTab}   (* The functions of an editor. *)
+  From: edFrom, Act: (id, ui) -> ui, Tab: edTab, Open: openSuggest, SugOf: edSugOf, SugSet: edSugSet, SugTake: edTake, SugAt: edSugAt}   (* The functions of
+  an editor. *)
 
 (* ---- What an editor keeps *)
 
@@ -191,6 +192,18 @@ defn layEditor(id, maxW, ui)
   end
   if focused and not n.ReadOnly and not u.Less and value.IsMissing(dict.Get("blink$id", u.Plus.Timers))
     u = later("blink$id", blinkHalf, x -> blinked(id, x), u)
+  end
+  (* its completions on /, @ and [[ (suggest.ce), asked again when what is typed after the trigger changed; its
+     popup wanted while they show *)
+  if value.IsFunction(n.Suggest)
+    was = dict.Get("Sug", st)
+    sg = edSuggested(n, d0, st, focused and not n.ReadOnly and value.IsMissing(st.Comp), was)
+    st.Sug = sg
+    u.Plus.Want[id] = focused and sugShows(sg)
+    r = sugListOf(id, u)
+    if r != 0 and not value.Equal(sg, was)
+      u = touch(r, u)
+    end
   end
   u = withEd(id, st, u)
   h = list.Max(lineOf(paraSize, u), c.Y)
@@ -408,6 +421,9 @@ defn semEditor(b, x, y, ui, inner)
     one.Runs = true
   end
   one.Editor = true
+  if value.IsFunction(n.Suggest)
+    one = sugCombo(one, b.Id, dict.Get("Sug", st), ui)
+  end
   (* what a copy or a cut of the browser puts on the clipboard, in three forms *)
   forms = clipOf(b.Id, ui)
   if value.IsSome(forms)
@@ -726,4 +742,164 @@ defn editorDrop(m, ui)
     return {Ui: u, Took: false}
   end
   {Ui: edDropped(m, id, u), Took: true}
+end
+
+(* ---- Commands on /, mentions on @, pages on [[ (suggest.ce) *)
+
+defn edTriggerAt(s, c)
+  (** The trigger that what is typed before the offset c of the text s follows: {Trigger, From, Query}, "/" at the
+      start of the text or after a space, "@" the same, "[[" anywhere; From its offset, Query what follows it up to c.
+      missing when there is none on the line, or the query starts with a space or holds ]]. *)
+  cs = text.Chars(s)
+  k = list.Min(c, value.Len(cs))
+  while k >= 1 and c - k <= 60
+    ch = cs[k]
+    if ch == "\n"
+      return missing
+    end
+    open = k == 1 or cs[k - 1] == " " or cs[k - 1] == text.Char(160)
+    found = missing
+    if (ch == "/" or ch == "@") and open
+      found = {Trigger: ch, From: k - 1, Query: text.Join("", cs[k + 1..c])}
+    else if ch == "[" and k > 1 and cs[k - 1] == "["
+      found = {Trigger: "[[", From: k - 2, Query: text.Join("", cs[k + 1..c])}
+    end
+    if value.IsSome(found)
+      q = found.Query
+      return if text.StartsWith(" ", q) or text.Contains("]]", q) or text.Contains(doc.AtomSign, q) missing else found end
+    end
+    k -= 1
+  end
+  missing
+end
+
+defn edSuggested(n, d, st, mine, was)
+  (** The state of the completions of an editor (suggest.ce's, with Key, the block and the offset of its trigger, and
+      Seen, its query): asked again when the query changed; shut by Escape, or once two words found no option, until
+      that trigger goes; none without a trigger before the caret, or the focus. *)
+  none = {Got: missing, Active: 1, Top: 0, Shut: false}
+  if not mine or value.IsMissing(st.Head) or not value.Equal(st.Anchor, st.Head)
+    return none
+  end
+  b = doc.Find(d, st.Head.Block)
+  if value.IsMissing(b) or not doc.HoldsText(b) or b.Kind == "code"
+    return none
+  end
+  tr = edTriggerAt(doc.TextOf(b), st.Head.Offset)
+  if value.IsMissing(tr)
+    return none
+  end
+  key = [b.Id, tr.From, tr.Trigger]
+  same = value.IsDict(was) and value.Equal(dict.Get("Key", was), key)
+  if same and value.Equal(dict.Get("Seen", was), tr.Query)
+    return was
+  end
+  opts = n.Suggest(tr.Trigger, tr.Query, {Block: b.Id, Offset: tr.From})
+  got = suggestGot({From: tr.From, To: st.Head.Offset, Options: if value.IsArray(opts) opts else [] end})
+  out = suggestFresh(got, if same was else missing end)
+  out.Key = key
+  out.Seen = tr.Query
+  if same and dict.GetOr("Shut", false, was) or value.IsMissing(got) and text.Contains(" ", tr.Query)
+    out.Shut = true
+  end
+  out
+end
+
+edSugOf(id, ui) = dict.Get("Sug", edOf(id, ui))   (* The state of the completions of the editor id. *)
+
+defn edSugSet(id, sg, ui)
+  (** The editor id with the state sg of its completions, drawn again with its popup. *)
+  st = edOf(id, ui)
+  st.Sug = sg
+  u = touch(id, withEd(id, st, ui))
+  r = sugListOf(id, u)
+  if r != 0 touch(r, u) else u end
+end
+
+defn edTake(id, o, ui)
+  (** The option o of the completions of the editor id taken: the trigger and what was typed after it out, then its
+      insert put in: runs (a mention, a link to a page) or a text at their place, {Blocks} after the block, {Kind,
+      Attrs} the block turned that kind; or, without one, its on(at) run, at where the trigger was. *)
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  sg = dict.Get("Sug", st)
+  if n.ReadOnly or not sugShows(sg) or value.IsMissing(st.Head)
+    return ui
+  end
+  d = docOf(n)
+  b = doc.Find(d, st.Head.Block)
+  if value.IsMissing(b)
+    return ui
+  end
+  from = sg.Got.From
+  to = list.Min(doc.Length(b), sg.Got.To)
+  at1 = {Block: b.Id, Offset: from}
+  ins = dict.Get("Insert", o)
+  u = ui
+  steps = [doc.Replace(b.Id, from, to, [])]
+  caret = at1
+  if value.IsText(ins) or value.IsArray(ins)
+    runs = if value.IsText(ins) [doc.Run(ins, typingMarks(b, from, st))] else ins end
+    steps = [doc.Replace(b.Id, from, to, runs)]
+    caret = {Block: b.Id, Offset: from + list.Sum([if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end for r in runs])}
+  else if value.IsDict(ins) and value.IsArray(dict.Get("Blocks", ins))
+    got = freshIds(id, d, 1, u)
+    u = got.Ui
+    p = doc.Place(d, b.Id)
+    steps = list.Append(doc.Insert(renumbered(ins.Blocks, got.Ids[1]).Blocks, parent = p.Parent, after = b.Id), steps)
+  else if value.IsDict(ins) and value.IsText(dict.Get("Kind", ins))
+    steps = list.Append(doc.Set(b.Id, ins.Kind, dict.GetOr("Attrs", {}, ins)), steps)
+  end
+  sg.Shut = true
+  st.Sug = sg
+  u = edApply(id, steps, "other", withEd(id, st, u), sel = [caret, caret])
+  if value.IsMissing(ins) and value.IsFunction(dict.Get("On", o))
+    _ = o.On(at1)
+  end
+  u
+end
+
+defn renumbered(blocks, prefix, n = 0)
+  (** blocks with the ids prefix-(n + 1), prefix-(n + 2)... in their order, those under each after it: {Blocks, N}. *)
+  out = []
+  k = n
+  for b in blocks
+    k += 1
+    one = b
+    one.Id = "$prefix-$k"
+    got = renumbered(dict.GetOr("Kids", [], b), prefix, n = k)
+    one.Kids = got.Blocks
+    k = got.N
+    out = list.Append(one, out)
+  end
+  {Blocks: out, N: k}
+end
+
+defn edSugAt(id, ui)
+  (** Where the trigger of the completions of the editor id is, in the window: {X, Y, H}, its line's top and height. *)
+  st = edOf(id, ui)
+  sg = dict.Get("Sug", st)
+  p = at(id, ui)
+  spots = edSpots(id, ui)
+  k = if value.IsSome(st.Head) spotIndex(spots, st.Head.Block) else 0 end
+  if k == 0 or not sugShows(sg)
+    return {X: p.X, Y: p.Y, H: ui.Boxes[id].H}
+  end
+  cb = edCaretAt(spots[k], sg.Got.From, ui)
+  {X: p.X + cb.X, Y: p.Y + cb.Y, H: cb.H}
+end
+
+defn edSugKey(e, ui)
+  (** A key of the editor in focus for its completions while they show (Up, Down, Enter, Tab, Escape, alone): the page
+      after it, or missing for a key that goes on to the editor. *)
+  id = ui.Focus
+  sg = edSugOf(id, ui)
+  if not sugShows(sg) or dict.GetOr("Ctrl", false, e) or dict.GetOr("Alt", false, e) or dict.GetOr("Shift", false, e)
+    return missing
+  end
+  got = suggestKey(e.Key, sg)
+  if value.IsMissing(got)
+    return missing
+  end
+  if value.IsSome(got.Take) edTake(id, got.Take, ui) else edSugSet(id, got.State, ui) end
 end

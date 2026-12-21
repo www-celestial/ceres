@@ -35,9 +35,10 @@ defn indexOf(part, lines)
   0
 end
 
-defn page(d, render = missing, placeholder = missing, width = 708, onSteps = missing, readOnly = false, clip = missing, onFiles = missing)
+defn page(d, render = missing, placeholder = missing, width = 708, onSteps = missing, readOnly = false, clip = missing, onFiles = missing, suggest = missing)
   (** An editor of the signal d in a page of 1000 by 700, the clipboard clip. *)
-  ed = web.Editor(d, "Page", "me", render = render, placeholder = placeholder, width = width, onSteps = onSteps, readOnly = readOnly, onFiles = onFiles)
+  ed = web.Editor(d, "Page", "me", render = render, placeholder = placeholder, width = width, onSteps = onSteps, readOnly = readOnly, onFiles = onFiles,
+    suggest = suggest)
   headless.Open(web.App([web.Route("/", _ -> web.Stack([ed]))], theme = look.Light), width = 1000, height = 700, clip = clip)
 end
 
@@ -297,4 +298,85 @@ defn isFilesDropAt()
   p = headless.Tell(["dropped", 0, 200, y, [[1, "a.png", 10, "image/png"]]], p)
   f = web.Get(got)
   shown and value.IsSome(f) and f[1][1].Name == "a.png" and value.Equal(f[2], {After: "b2"}) and y2 < y
+end
+
+(* ---- Commands on /, mentions on @, pages on [[ *)
+
+asked = web.Signal([])   (* What the suggest of the tests was asked, [trigger, query, at]. *)
+
+defn offered(trigger, query, at)
+  (** The options of an app: its commands on /, its people on @, its pages on [[, those whose label starts as query. *)
+  web.Set(asked, list.Append([trigger, query, at], web.Get(asked)))
+  all = if trigger == "/"
+    [web.Command("Titre 3", insert = {Kind: "heading", Attrs: {Level: 3}}, group = "Blocs"), web.Command("Tableau", insert = {Blocks: [doc.Block("t", "divider")]}, group = "Blocs")]
+  else if trigger == "@"
+    [web.Command("Ana", insert = [doc.Atom("mention", {Label: "Ana", Id: "u1"})]), web.Command("Bo", insert = [doc.Atom("mention", {Label: "Bo", Id: "u2"})])]
+  else
+    [web.Command("Ordinateur", insert = [doc.Atom("page", {Label: "Ordinateur", Id: "p1"})])]
+  end
+  [o for o in all if text.StartsWith(text.Lower(query), text.Lower(o.Label))]
+end
+
+empty() = web.Signal(doc.New([doc.Block("b1", "paragraph")]))   (* A document of one empty paragraph. *)
+
+defn isSlashOpens()
+  d = empty()
+  p = headless.Type("/", headless.Click(70, 20, page(d, suggest = offered)))
+  tree = headless.Tree(p)
+  has("\"Titre 3\"", drawn(p)) and has("\"Tableau\"", drawn(p)) and text.Contains("combobox", tree) and text.Contains("expanded", tree) and texts(d)[1] == "/"
+end
+
+defn isSlashTurnsHeading()
+  d = empty()
+  p = headless.Type("ti", headless.Type("/", headless.Click(70, 20, page(d, suggest = offered))))
+  q = list.Last(web.Get(asked))
+  p = headless.Press("enter", p)
+  b = web.Get(d).Blocks[1]
+  shut = not has("\"Titre 3\"", drawn(p))
+  q[1] == "/" and q[2] == "ti" and value.Equal(q[3], {Block: "b1", Offset: 0}) and b.Kind == "heading" and b.Attrs.Level == 3 and texts(d)[1] == "" and shut
+end
+
+defn isMentionAtom()
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Voir")])]))
+  p = headless.Press("end", startOf("Voir", page(d, suggest = offered)))
+  p = headless.Type(" @an", p)
+  p = headless.Press("enter", p)
+  p = headless.Type("x", p)
+  r = web.Get(d).Blocks[1].Runs
+  value.Equal(r[2], doc.Atom("mention", {Label: "Ana", Id: "u1"})) and r[1].Text == "Voir " and r[3].Text == "x" and has("\"Ana\"", drawn(p))
+end
+
+defn isPageLink()
+  d = empty()
+  p = headless.Type("[[Ordi", headless.Click(70, 20, page(d, suggest = offered)))
+  p = headless.Press("enter", p)
+  r = web.Get(d).Blocks[1].Runs
+  value.Len(r) == 1 and r[1].Atom == "page" and r[1].Attrs.Id == "p1"
+end
+
+defn isBackspaceAtom()
+  (* after an atom, Backspace selects it, then takes it out *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("a"), doc.Atom("page", {Label: "P"}), run("b")])]))
+  p = headless.Press("end", startOf("a", page(d)))
+  p = headless.Press("left", p)
+  p = headless.Press("backspace", p)
+  one = value.Len(web.Get(d).Blocks[1].Runs) == 3
+  p = headless.Press("backspace", p)
+  one and texts(d)[1] == "ab"
+end
+
+defn isSlashEscape()
+  (* Escape shuts the popup, the slash stays as typed, and more letters don't open it again *)
+  d = empty()
+  p = headless.Press("escape", headless.Type("/", headless.Click(70, 20, page(d, suggest = offered))))
+  p = headless.Type("t", p)
+  texts(d)[1] == "/t" and not has("\"Titre 3\"", drawn(p))
+end
+
+defn isAtomChips()
+  (* a mention's chip in the mentions' tone with its user icon, a page's in a link's with its file *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [doc.Atom("mention", {Label: "Ana"}), run(" et "), doc.Atom("page", {Label: "Parc"})])]))
+  l = drawn(page(d))
+  icons = [x for x in l if text.StartsWith("icon ", text.Trim(x))]
+  has("user", icons) and has("file-text", icons) and has("\"Ana\"", l) and has("\"Parc\"", l)
 end

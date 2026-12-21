@@ -4,6 +4,7 @@ use src/doc
 use std/dict
 use std/list
 use std/result
+use std/text
 use std/value
 
 markKeys = {b: "bold", i: "italic", u: "underline", e: "code"}   (* The marks of Ctrl and a letter; Ctrl+Shift+S strikes. *)
@@ -202,6 +203,9 @@ defn edTab(back, ui)
   (** Tab and Shift+Tab in the editor in focus: the block of the caret under the one before it, after those under it,
       or out after the block it is under; in code, two spaces. A read-only editor lets the focus go on. *)
   id = ui.Focus
+  if not back and sugShows(edSugOf(id, ui))
+    return edSugKey({Kind: "key", Key: "tab"}, ui)
+  end
   n = ui.Boxes[id].Node
   st = edOf(id, ui)
   if n.ReadOnly or value.IsMissing(st.Head)
@@ -241,6 +245,10 @@ defn edKey(e, ui)
   spots = edSpots(id, ui)
   if value.IsMissing(st.Head) or value.IsEmpty(spots)
     return ui
+  end
+  took = edSugKey(e, ui)
+  if value.IsSome(took)
+    return took
   end
   ctrl = dict.GetOr("Ctrl", false, e)
   shift = dict.GetOr("Shift", false, e)
@@ -487,7 +495,11 @@ defn erased(id, back, ctrl, ui)
   t = treeOf(d)
   sibs = t.Kids[t.Parent[b.Id]]
   i = list.IndexOf(b.Id, sibs)
-  if back and c > 0
+  if back and c > 0 and text.Slice(c, c, txt) == doc.AtomSign and value.Equal(st.Anchor, st.Head)
+    (* an atom before the caret: selected first, taken out by the next Backspace *)
+    st.Anchor = {Block: b.Id, Offset: c - 1}
+    return touch(id, withEd(id, st, ui))
+  else if back and c > 0
     from = if ctrl wordLeft(txt, c) else clusterStart(txt, c) end
     at1 = {Block: b.Id, Offset: from}
     return edApply(id, [doc.Replace(b.Id, from, c, [])], "back", ui, sel = [at1, at1])

@@ -509,6 +509,14 @@
   and reach `onFiles(files, at)`, `at` `{After: block}` (or `{Before: block}` at the start of a list of blocks); files
   pasted, `at` the caret. Enter after a done to-do makes one not done. (`tests/know-editor.test.ce`,
   `tests/encode.test.ce`.)
+- The editor's `suggest(trigger, query, at)` gives the options of a popup (suggest.ce's, as web.TextArea's) after
+  `/` (at a block's start or after a space), `@` and `[[`, `query` what follows, `at` where the trigger is: a command's
+  `insert` is runs put in place of what was typed (a mention, a link to a page), a text, `{Blocks}` added after the
+  block, or `{Kind, Attrs}` the block turned that kind; without one, `on(at)` runs. Escape shuts the popup, as do two
+  words that find nothing; the trigger then stays as typed. A screen reader has the editor as a combobox of the
+  popup's listbox. An atom is drawn as a chip with its icon (a mention a user in the mentions' tone, a page a file,
+  a date a calendar), counts as one letter for the caret, and Backspace after it selects it before it goes.
+  (`tests/know-editor.test.ce`.)
 
 ### Drag and drop
 
