@@ -427,8 +427,10 @@
   letters inside it (a reference of a formula on its tint, a word found marked); `Underline`, the font's line under its
   letters, a wave 2 pixels high every 4 (`Style: "wavy"`), or a rule along the bottom of the run's box as CSS's
   `border-bottom` (`Place: "box"`, a link of a page); `Href`, a route or an https or mailto address: the run is a link,
-  a stop of Tab that Enter follows, a click on any of its lines goes there, Ctrl or the middle button opens a new tab,
-  and the hidden DOM has a `link` of its name after the text (any other address links nowhere); `Size`, its own size
+  a stop of Tab that Enter follows, a click on any of its lines goes there (an address outside the app in the
+  browser's tab, in the system's browser from a desktop window, kept by `headless.Opened` in a test), Ctrl or the
+  middle button opens a new tab from any of its lines, and the hidden DOM has a `link` of its name after the text (any
+  other address, `//host` too, links nowhere; a `web.Link` to a route that doesn't start with `/` still routes); `Size`, its own size
   on the line's baseline, the line as tall as its tallest run; `Atom`, a chip held whole on its line (`{Atom, Label,
   Icon, Tone, On}`), drawn on its tone's soft fill, `On()` on a click or Enter. Text without them draws as before. A
   formula, a paragraph of links and a marked snippet of the boards sit where Chrome draws them, a pixel aside at most

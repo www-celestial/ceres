@@ -1017,7 +1017,7 @@ export function painter(canvas) {
 // of kids is [Id, [Ids of its kids, in order]], and a kid that leaves it leaves the tree, with its own kids.
 export const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li', article: 'article', region: 'section', navigation: 'nav' }
 const NAMED = { text: true, heading: true, cell: true, columnheader: true } // roles whose element holds its name as text
-export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current', 'Disabled', 'Skip', 'Busy']
+export const EXTRAS = ['Href', 'Parts', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current', 'Disabled', 'Skip', 'Busy']
 const FOCUSED = { tree: true, tablist: true, table: true } // roles of widgets that take the focus, on a <div>
 // Where a node stands, by its role: a row among its table's rows (aria-rowindex) and a table's number of rows
 // (aria-rowcount); an item of a set (a radio, an option, a tab...) its place in it and the set's size (aria-posinset,
@@ -1101,6 +1101,8 @@ export function mirror(layer, host) {
       // glue too
       const busy = field(e, 'Busy')
       if (busy !== field(o, 'Busy')) { if (busy !== undefined && busy !== null) el.setAttribute('aria-busy', busy); else el.removeAttribute('aria-busy') }
+      // a link of a text cut across lines: where its later parts are from its box, where a press opens it too (linkAt)
+      if (tag === 'a') el._parts = field(e, 'Parts') || null
       if (tag === 'a' && href !== field(o, 'Href')) {
         // a link without an address it may follow (hrefOf) keeps no href: a screen reader still names it a link, and
         // following it does nothing
@@ -1712,9 +1714,13 @@ export function Start(events, form, net) {
     let best = null, least = Infinity
     for (const el of (over || box).querySelectorAll(CONTROLS)) {
       const r = el.getBoundingClientRect()
-      if (inside(ev, r) && r.width * r.height < least && scrolls.shows(el, ev.clientX, ev.clientY)) {
+      // the box of the control, or a later part of a link of a text cut across lines (its Parts, from its box)
+      const part = el._parts ? el._parts.map(([dx, dy, w, h]) => ({ left: r.left + dx, top: r.top + dy, right: r.left + dx + w, bottom: r.top + dy + h }))
+        .find(q => inside(ev, q)) : undefined
+      const at = inside(ev, r) ? r : part, area = at ? (at.right - at.left) * (at.bottom - at.top) : Infinity
+      if (at && area < least && scrolls.shows(el, ev.clientX, ev.clientY)) {
         best = el
-        least = r.width * r.height
+        least = area
       }
     }
     return best && best.matches('a[href]') ? best : null

@@ -34,7 +34,7 @@ end
 
 defn runKeys(d, r, t)
   (** The run r with the keys of the run d that draw more than letters: its own Size, a Back of a color or a role at
-      Radius, a Pad (a number for both, or [y, x]), an Underline (true, the text's own line in its color, or
+      Radius, a Pad (a number, or a list of one, for both, or [y, x]), an Underline (true, the text's own line in its color, or
       {Color, Width, Place, Style}), an Href, an Atom. *)
   out = r
   if value.IsNumber(dict.Get("Size", d))
@@ -46,7 +46,7 @@ defn runKeys(d, r, t)
   end
   p = dict.Get("Pad", d)
   if value.IsSome(p)
-    out.Pad = if value.IsNumber(p) [p, p] else [p[1], p[2]] end
+    out.Pad = if value.IsNumber(p) [p, p] else if value.IsArray(p) and value.Len(p) >= 2 [p[1], p[2]] else if value.IsArray(p) and value.Len(p) == 1 [p[1], p[1]] else [0, 0] end
   end
   u = dict.Get("Underline", d)
   if value.IsBool(u) and u or value.IsDict(u)
@@ -64,28 +64,37 @@ defn runKeys(d, r, t)
 end
 
 (* An address a run may link to: a route of the app, or one of the web or of mail; a link to any other (javascript:,
-   data:...), which a text made of what a person typed could hold, is drawn as its text alone. *)
-hrefOk(s) = text.StartsWith("/", s) or list.Any([text.StartsWith(p, text.Lower(s)) for p in ["https://", "http://", "mailto:"]])
+   data:..., or "//host" and "/\host", which a browser takes for another site), which a text made of what a person typed
+   could hold, is drawn as its text alone. *)
+hrefOk(s) = routeHref(s) or outsideHref(s)
+routeHref(s) = text.StartsWith("/", s) and not text.StartsWith("//", s) and not text.StartsWith("/\\", s)   (* Is s a route of the app? *)
+outsideHref(s) = list.Any([text.StartsWith(p, text.Lower(s)) for p in ["https://", "http://", "mailto:"]])   (* Is s an address of the web or of mail? *)
 
 runSize(r, size) = dict.GetOr("Size", size, r)   (* The size of the letters of the run r in a text of size. *)
 runPadX(r) = if "Pad" in r r.Pad[2] else 0 end   (* The room a run takes on each side of its letters (its Pad across). *)
 runPadY(r) = if "Pad" in r r.Pad[1] else 0 end   (* The room a run takes above and under its letters (its Pad down). *)
 
-defn runWidth(r, s, size, u)
-  (** The width of the text s of the run r on a line, in its face and its size: its letters, its Pad on each side, or
-      the whole chip of an atom. *)
+defn runWidth(r, s, size, lead, trail, u)
+  (** The width of the text s of the run r on a line, in its face and its size: its letters, its Pad before them when
+      they hold the run's first (lead) and after them when they hold its last (trail), as CSS's box-decoration-break:
+      slice cuts an inline box across lines; or the whole chip of an atom. *)
   if "Atom" in r
     return atomWidth(r, size, u)
   end
-  widthOf(s, runSize(r, size), r.Font, u) + 2 * runPadX(r)
+  widthOf(s, runSize(r, size), r.Font, u) + runPadX(r) * ((1 if lead else 0) + (1 if trail else 0))
 end
+
+(* Does the bit b, [run, text, first, last], hold its run's first letter (k 3) or its last (k 4)? A bit without, a space
+   between words, holds neither. *)
+ends(b, k) = value.Len(b) >= k and value.IsBool(b[k]) and b[k]
 
 (* The width of a chip (a run's Atom): its pad of 4, its icon of 14 and 4 after it when it has one, its label, its pad. *)
 atomWidth(r, size, u) = 8 + (18 if value.IsSome(r.Atom.Icon) else 0) + widthOf(r.Atom.Label, runSize(r, size), r.Font, u)
 
 defn runWords(runs, size, u)
   (** The words of the runs, in order, each {Gap, Pieces, W}: Gap the run of the space before it (0 for the first),
-      Pieces its parts {Run, Text, W}, one for each run it spans, and W their width. Two spaces in a row leave an empty
+      Pieces its parts {Run, Text, W, First, Last}, one for each run it spans (First and Last whether it holds the
+      run's first or last letter), and W their width. Two spaces in a row leave an empty
       word between them, as a plain text keeps them. *)
   out = []
   gap = 0
@@ -104,7 +113,7 @@ defn runWords(runs, size, u)
       end
       if parts[i] != ""
         pw = if "Atom" in r atomWidth(r, size, u) else widthOf(parts[i], runSize(r, size), r.Font, u) + (runPadX(r) if i == 1 else 0) + (runPadX(r) if i == value.Len(parts) else 0) end
-        pieces = list.Append({Run: k, Text: parts[i], W: pw}, pieces)
+        pieces = list.Append({Run: k, Text: parts[i], W: pw, First: i == 1 or "Atom" in r, Last: i == value.Len(parts) or "Atom" in r}, pieces)
         w += pw
       end
     end
@@ -147,15 +156,15 @@ defn runBreaks(ws, spaces, runs, maxW)
 end
 
 defn runBits(ws, a, b)
-  (** The bits of the line of the words a to b, [run, text] in order, the space before each word but the first in the
-      run of that space. *)
+  (** The bits of the line of the words a to b, [run, text, first, last] in order (first and last whether the piece holds
+      its run's first or last letter), the space before each word but the first in the run of that space, [run, " "]. *)
   bits = []
   for j in a..b
     if j > a
       bits = list.Append([ws[j].Gap, " "], bits)
     end
     for p in ws[j].Pieces
-      bits = list.Append([p.Run, p.Text], bits)
+      bits = list.Append([p.Run, p.Text, p.First, p.Last], bits)
     end
   end
   bits
@@ -177,7 +186,7 @@ defn ellipsized(bits, k)
   i = 1
   while left > 0 and i <= value.Len(bits)
     s = bits[i][2]
-    out = list.Append(if value.Len(s) <= left bits[i] else [bits[i][1], text.Slice(1, left, s)] end, out)
+    out = list.Append(if value.Len(s) <= left bits[i] else [bits[i][1], text.Slice(1, left, s), ends(bits[i], 3), false] end, out)
     left -= value.Len(s)
     i += 1
   end
@@ -202,8 +211,9 @@ defn runsClipped(rows, ws, starts, most, runs, size, maxW, u)
 end
 
 defn partsOf(bits, runs, size, u)
-  (** The parts of a line of bits, [run, text] in order: the texts of one run side by side joined, {Run, Text, X, W},
-      each measured once in the run's face, X from the line's start. *)
+  (** The parts of a line of bits, [run, text, first, last] in order: the texts of one run side by side joined,
+      {Run, Text, X, W, Lead, Trail}, each measured once in the run's face, X from the line's start, Lead and Trail
+      whether it holds its run's first and last letter, where its Pad is. *)
   out = []
   x = 0
   i = 1
@@ -215,8 +225,10 @@ defn partsOf(bits, runs, size, u)
       k += 1
     end
     s = text.Join("", [bits[m][2] for m in i..k])
-    w = runWidth(runs[r], s, size, u)
-    out = list.Append({Run: r, Text: s, X: x, W: w}, out)
+    lead = ends(bits[i], 3)
+    trail = ends(bits[k], 4)
+    w = runWidth(runs[r], s, size, lead, trail, u)
+    out = list.Append({Run: r, Text: s, X: x, W: w, Lead: lead, Trail: trail}, out)
     x += w
     i = k + 1
   end
@@ -316,33 +328,36 @@ defn runItems(r, x, y, p, size, through, u)
   if "Atom" in r
     return atomItems(r, x, y, p.W, s, lh, u)
   end
-  px = runPadX(r)
+  (* its pad before its letters where the part holds the run's first, after them where it holds its last *)
+  pl = runPadX(r) if dict.GetOr("Lead", true, p) else 0
+  pr = runPadX(r) if dict.GetOr("Trail", true, p) else 0
   py = runPadY(r)
   out = if "Back" in r [rect(x, y - py, p.W, lh + 2 * py, r.Back, r.Radius)] else [] end
   if text.Trim(p.Text) != ""
-    out = list.Append(words(x + px, y, p.Text, s, r.Color, r.Font), out)
+    out = list.Append(words(x + pl, y, p.Text, s, r.Color, r.Font), out)
   end
   if r.Strike and p.W > 0
-    out = list.Append(rect(x + px, y + (struckAt(s, r.Font, u) if "Size" in r else through), p.W - 2 * px, 1, r.Color), out)
+    out = list.Append(rect(x + pl, y + (struckAt(s, r.Font, u) if "Size" in r else through), p.W - pl - pr, 1, r.Color), out)
   end
   if "Underline" in r and p.W > 0
-    out = list.Concat(out, underItems(r.Underline, x, y, p.W, px, py, s, lh, r.Font, u))
+    out = list.Concat(out, underItems(r.Underline, x, y, p.W, [pl, pr], py, s, lh, r.Font, u))
   end
   out
 end
 
 defn underItems(e, x, y, w, px, py, s, lh, font, u)
-  (** The underline e of a part of a run at x, the top of its letters at y, w wide with its pad px across and py down:
-      under its letters (Place "text"), a line or a wave (Style "wavy"); or at the bottom of its box, its letters and
-      its pad, across all of it (Place "box"), as CSS's border-bottom on an inline box, a link of a page in its line. *)
+  (** The underline e of a part of a run at x, the top of its letters at y, w wide with its pad px, [before, after], and
+      py down: under its letters (Place "text"), a line or a wave (Style "wavy"); or at the bottom of its box, its
+      letters and its pad, across all of it (Place "box"), as CSS's border-bottom on an inline box, a link of a page in
+      its line. *)
   if e.Place == "box"
     return [rect(x, y + lh + py - e.Width, w, e.Width, e.Color)]
   end
   at = y + baseOf(s, font, u) + list.Max(1, math.Round(s / 10))
   if e.Style == "wavy"
-    return wavyItems(x + px, at, w - 2 * px, e.Width, e.Color, u.Theme)
+    return wavyItems(x + px[1], at, w - px[1] - px[2], e.Width, e.Color, u.Theme)
   end
-  [rect(x + px, at, w - 2 * px, e.Width, e.Color)]
+  [rect(x + px[1], at, w - px[1] - px[2], e.Width, e.Color)]
 end
 
 defn wavyItems(x, axis, w, width, color, t)
@@ -406,7 +421,9 @@ defn runSpots(id, spots, places, ui)
   for j in 1..value.Len(firsts)
     pl = firsts[j]
     want = spots[pl.Run]
-    want.Spot = {W: pl.W, H: pl.H, R: shape("RTag", u.Theme, 3) if want.Kind == "button" else 0}
+    (* its parts on later lines, from its first: where a browser also opens a link in a new tab (Parts of its node) *)
+    more = [[q.X - pl.X, q.Y - pl.Y, q.W, q.H] for q in places if q.Run == pl.Run and (q.X != pl.X or q.Y != pl.Y)]
+    want.Spot = {W: pl.W, H: pl.H, R: shape("RTag", u.Theme, 3) if want.Kind == "button" else 0, More: more}
     c = if j <= value.Len(old) old[j] else 0 end
     if c != 0 and sameSpot(u.Boxes[c].Node, want)
       if not value.Equal(u.Boxes[c].Node.Spot, want.Spot)

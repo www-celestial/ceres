@@ -5,6 +5,7 @@
 use examples/notes/look
 use src/web
 use src/headless
+use std/dict
 use std/list
 use std/text
 use std/value
@@ -94,4 +95,47 @@ defn isHrefNextLine()
   lines = drawn(web.Stack([web.Text(["abc ", {Text: "dd ee", Href: "/p/1"}])], width = 50))
   p = headless.Click(14, 40, p)
   has("text 12,33 \"ee\"", lines) and web.Path(p) == "/p/1"
+end
+
+defn isHrefOutsideOpens()
+  (* an address of the web asks the back-end to open it (headless keeps what it was asked, Opened); the page stays *)
+  p = headless.ClickOn("site", page(web.Text(["voir ", {Text: "site", Href: "https://example.org/x"}])))
+  value.Equal(headless.Opened(p), ["https://example.org/x"]) and web.Path(p) == "/"
+end
+
+defn isLinkRouteNotOutside()
+  (* a link whose address is no address of the web or of mail goes through the router, as it did *)
+  p = headless.ClickOn("Docs", page(web.Link("Docs", "docs")))
+  value.IsEmpty(headless.Opened(p)) and web.Path(p) == "docs"
+end
+
+defn isHrefTwoSlashes()
+  (* "//host" and "/\host" are addresses of another site for a browser, no route of the app: drawn as text alone *)
+  tree = headless.Tree(page(web.Text([{Text: "a", Href: "//evil.example/x"}, " ", {Text: "b", Href: "/\\evil.example"}, " ", {Text: "c", Href: "/p/1"}])))
+  not text.Contains("link \"a\"", tree) and not text.Contains("link \"b\"", tree) and text.Contains("link \"c\"", tree)
+end
+
+defn isPadOfOne()
+  (* a Pad of one number in a list is both ways, as a number is *)
+  has("rect 12,8 22x29 #e6eefc", drawn(web.Text([{Text: "ab", Back: 0xe6eefc, Pad: [4]}])))
+end
+
+defn isPadAtTheEnds()
+  (* a padded run cut across two lines has its pad before its first letter and after its last only, as CSS's
+     box-decoration-break: slice; its parts as wide as measured, within the line *)
+  lines = drawn(web.Stack([web.Text([{Text: "aaa bbb", Back: 0xe6eefc, Pad: [0, 4]}])], width = 40))
+  has("rect 12,12 25x21 #e6eefc", lines) and has("rect 12,33 25x21 #e6eefc", lines) and has("text 16,12 \"aaa", lines) and has("text 12,33 \"bbb\"", lines)
+end
+
+defn isHrefPartsSaid()
+  (* the hidden DOM's link of a link cut across two lines knows where its later parts are, so that a browser opens it
+     in a new tab from them too (Ctrl or the middle button) *)
+  p = page(web.Stack([web.Text(["abc ", {Text: "dd ee", Href: "/p/1"}])], width = 50))
+  links = [n for n in flatNodes(web.Semantics(p)) if n.Role == "link"]
+  value.Len(links) == 1 and value.Equal(dict.Get("Parts", links[1]), [[-28, 21, 14, 21]])
+end
+
+defn flatNodes(n)
+  (** The nodes of a semantics tree, n and all under it. *)
+  list.Concat([n], list.FlatMap(flatNodes, n.Kids))
 end
