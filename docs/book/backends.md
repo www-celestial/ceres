@@ -75,6 +75,11 @@ headless.Draw(s) -->
 (`page.Disk`) from disk and keeps what a page keeps in `headless.Store()`, in memory: see
 [What a page reads and keeps on the device](device.md).
 
+What a page says to a screen reader (`web.Announce`) goes to the back-end's `page.Notify(words, urgent)`. Headless
+keeps it in the signal `page.Said`, and `headless.Said(page)` reads it: `[{Words, Urgent}]`, in order, `[]` for a page
+that keeps none. An app's own test page made with `web.Start` gets the same by setting both fields, as `headless.Open`
+does. A page without `Notify` (a window of SDL3) drops what is said.
+
 ## SDL3, a window on the desktop
 
 `src/sdl` paints the draw list with SDL3's renderer and SDL3_ttf, found at run time, as Cemacs draws: on Linux, Windows
@@ -105,6 +110,10 @@ files from disk (`page.Disk`) and keeps nothing on the device (no `page.Store`):
 
 In a browser, `page.Disk` is missing (`ceres.js` fetches Ceres's files itself) and `page.Store` is the browser's local
 storage: see [What a page reads and keeps on the device](device.md).
+
+There `page.Notify` is `ceres.js`'s `Notify`: it calls `document.ariaNotify(words, {priority})`, `"high"` when urgent,
+or, in a browser without it, fills one of two live regions placed beside the page's layer, unseen and no part of the
+hidden DOM: a polite `status` and an `alert`.
 
 In the browser, the page's code, Ceres's and the app's, runs in WebAssembly, compiled by `cesia build --target wasm`:
 [Ceres in a web page](web.md) is the tutorial. `browser.Run(app, origin = ..., path = ...)` is the loop of a window,

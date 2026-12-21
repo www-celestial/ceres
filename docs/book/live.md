@@ -66,6 +66,29 @@ replace the rows. Its state is the signal `screen.Status`, `{State, Waiting, Ret
 `web.Connection` shows. The settings come from the app with the screen, and `Connect(url, settings = {...})` sets the
 page's own.
 
+## Saying what changed
+
+A change that happens away from where the person is (a message came, a row was saved, a send failed) is not seen by
+a person who listens to the page. `web.Announce(p, words)` says it to the screen reader without moving the focus; with
+`urgent = true` it is said at once, as an alert, over what the reader was saying. `p` is the page's `p`, the one a
+route's page gets: a screen holds only `p.Router`, and the words wait in it until the page's next update, which gives
+them to the back-end in the order they were said.
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+
+page = p -> web.Button("Save", () -> web.Announce(p, "Invoice 1027 saved"))
+s = headless.Settle(headless.ClickOn("Save", headless.Open(web.App([web.Route("/", page)]))))
+headless.Said(s) --> [{Words: "Invoice 1027 saved", Urgent: false}]
+```
+
+Empty words say nothing, and the same words said twice are said twice. In a browser the words go to
+`document.ariaNotify` (priority `"high"` when urgent, `"normal"` otherwise); a browser without it gets them in a live
+region beside the page, polite or an alert, emptied and then filled 100 ms later so that a reader says them again. A
+window of SDL3 has no screen reader to tell and drops them. Say a change once, in a few words, as a person would say
+it: an announcement is not a log.
+
 ## The server: live.Route and serve.Pages
 
 The server is the app's own, with `std/live`: `screen(s)` gives the shows of a screen, each a name and a channel of

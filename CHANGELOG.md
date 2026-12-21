@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Accessibility
+
+- `web.Announce(p, words, urgent = false)` says a change to a screen reader without moving the focus: in a browser
+  by `document.ariaNotify` (priority `"high"` when urgent), else by a polite region or an alert placed beside the
+  page, emptied then filled 100 ms later; headless keeps what was said, `headless.Said(page)`, through the back-end's
+  new `page.Notify` and `page.Said`; a window of SDL3 drops it (`tests/announce.test.ce`, `tests/web/announce.ce`).
+  `tests/web/check.js` follows the glue as merged (the layer beside the canvas, native scrollers, `aria-pressed` and
+  the other attributes, links' addresses, a text area) and checks a page of `tests/web` against its own glue.
+
 ### Notices and the device
 
 - `THIRD-PARTY-NOTICES.md` is the one list of every third-party work in Ceres: the ported code, and a section Data and

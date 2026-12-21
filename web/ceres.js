@@ -26,6 +26,8 @@
 //   Patch(json)              the hidden DOM changed as a patch of the tree says, the JSON text of web.Patch
 //   Check(json)              in a page whose address holds ceres-check: the whole tree, for a test (tests/web/check.js)
 //   Copy(route)              the address of a route, the page's with the route after its #, in the clipboard
+//   Notify(words, urgent)    words said to a screen reader (web.Announce): document.ariaNotify, high when urgent, or
+//                            the polite region (an alert when urgent) beside the layer
 //   Wake()                   sends "frame" on events at the browser's next frame: the page paints then
 //   Begin()                  a frame that the page paints at once, not at the browser's next frame (its first): its
 //                            time in Stats counts from here
@@ -1268,6 +1270,17 @@ export function Start(events, form, net) {
   // the canvas shows what the layer says, which a screen reader reads: the canvas itself is no part of the page for it
   canvas.setAttribute('aria-hidden', 'true')
   box.appendChild(layer)
+  // where a word the page says reaches a screen reader when the browser has no document.ariaNotify (Notify): a polite
+  // region and an alert, unseen, after the layer and no part of it
+  regions = {}
+  for (const role of ['status', 'alert']) {
+    const r = document.createElement('div')
+    r.setAttribute('role', role)
+    if (role === 'status') { r.setAttribute('aria-live', 'polite'); r.setAttribute('aria-atomic', 'true') }
+    r.style.cssText = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap'
+    box.appendChild(r)
+    regions[role] = r
+  }
   const send = form !== undefined && text(form) === 'lists' ? e => events.send(listed(e)) : e => events.send(JSON.stringify(e))
   more.tell = m => send({ Kind: 'told', Message: m }) // a message of the controls' glue (web/plus.js), when a page has them
   // what is under the canvas, but the scrollers: what the mouse presses there
@@ -1437,6 +1450,18 @@ export const Go = path => {
   if (location.hash !== h && !(h === '#/' && !location.hash)) history.pushState(null, '', h)
 }
 let unsaved = false
+// What the page says to a screen reader without moving the focus (web.Announce): by document.ariaNotify, high when
+// urgent; else in the live region of its kind, emptied and then filled 100 ms later, so that the same words twice are
+// said twice.
+let regions = null
+export const Notify = (words, urgent) => {
+  const w = text(words), high = urgent === true || urgent === 1
+  if (typeof document.ariaNotify === 'function') { document.ariaNotify(w, { priority: high ? 'high' : 'normal' }); return }
+  if (!regions) return
+  const r = high ? regions.alert : regions.status
+  r.textContent = ''
+  setTimeout(() => { r.textContent = w }, 100)
+}
 export const Unsaved = flag => { unsaved = flag === true || flag === 1 }
 
 export const Measure = (t, size, font) => glue.p.measure(text(t), size, text(font))

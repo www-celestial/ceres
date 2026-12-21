@@ -155,6 +155,10 @@ defn audited(chrome, at, route, keys, want, axe)
   result.Ok(if value.IsText(found) and found == "" "done axe /$route, no violation" else "done axe /$route, off: $found" end)
 end
 
+(* The pages of tests/web that check themselves, each opened with what its title must say once it is done: what a screen
+   reader hears (tests/web/announce.ce). *)
+selfChecks = [["announce.html?ceres-check", "done announced"]]
+
 (* The title of a page that must say want: itself, or want and what it said instead, off. *)
 wants(want, title) = title if title == want else "$want, off: $title"
 
@@ -166,8 +170,9 @@ defn main()
   chrome = sys.Env("CHROME")
   only = sys.Env("WEBSHOT_ONLY")
   if value.IsText(only) and only != ""
-    (* only the pages of the gallery whose route holds it, as while one element is made *)
-    return kitAudits(chrome, [one for one in kitPages if text.Contains(only, one[1])])
+    (* only the pages of tests/web that check themselves and of the gallery whose name holds it, as while one element
+       is made *)
+    return onlyThose(chrome, only)
   end
   store = server.Store()
   l = net.Listen(0)?
@@ -193,12 +198,33 @@ defn main()
   real = played(chrome, "$at/paths", "light", missing)?
   realDeep = played(chrome, "$at/paths/second", "light", missing)?
   realOld = played(chrome, "$at/paths#/second", "light", missing)?
+  own = []
+  for one in selfChecks
+    own = list.Append(wants(one[2], played(chrome, "$at/tests/$(one[1])", "light", missing)?), own)
+  end
   audits = kitAudits(chrome, kitPages)?
-  result.Ok(list.Concat([page, dark, light, emojiDark, emojiLight, pickerDark, pickerLight, fonts, bare, routes, deep, real, realDeep, realOld], audits))
+  result.Ok(list.Concat(list.Concat([page, dark, light, emojiDark, emojiLight, pickerDark, pickerLight, fonts, bare, routes, deep, real, realDeep, realOld], own), audits))
+end
+
+defn onlyThose(chrome, only)
+  (** The pages of tests/web that check themselves whose address holds only, then the pages of the gallery whose route
+      holds it: an Ok of their titles. *)
+  l = net.Listen(0)?
+  fiber.Spawn(() -> http.Serve(http.App() then http.Static("/tests", "tests/web"), listener = l))
+  own = []
+  for one in selfChecks
+    if text.Contains(only, one[1])
+      own = list.Append(wants(one[2], played(chrome, "http://127.0.0.1:$(net.Port(l))/tests/$(one[1])", "light", missing)?), own)
+    end
+  end
+  result.Ok(list.Concat(own, kitAudits(chrome, [one for one in kitPages if text.Contains(only, one[1])])?))
 end
 
 defn kitAudits(chrome, pages)
   (** Serves the gallery and checks each of its pages with axe-core: an Ok of their titles. *)
+  if value.IsEmpty(pages)
+    return result.Ok([])
+  end
   kit = net.Listen(0)?
   fiber.Spawn(() -> http.Serve(http.App() then http.Static("", "tools/docshots"), listener = kit))
   axe = sys.Read("$profile/axe-core.js")?
@@ -212,6 +238,6 @@ end
 got = main()
 io.Print(if result.IsOk(got) text.Join("\n", got.Value) else "webshot: $(got.Error.Message)" end)
 only = sys.Env("WEBSHOT_ONLY")
-wanted = if value.IsText(only) and only != "" value.Len([one for one in kitPages if text.Contains(only, one[1])]) else 14 + value.Len(kitPages) end
+wanted = if value.IsText(only) and only != "" value.Len([one for one in kitPages if text.Contains(only, one[1])]) + value.Len([one for one in selfChecks if text.Contains(only, one[1])]) else 14 + value.Len(selfChecks) + value.Len(kitPages) end
 good = result.IsOk(got) and value.Len([t for t in got.Value if text.StartsWith("done", t) and not text.Contains("off:", t)]) == wanted
 sys.Exit(if good 0 else 1 end)

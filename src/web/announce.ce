@@ -1,0 +1,44 @@
+(* What a page says to a screen reader without moving the focus: a change that happened away from where the person
+   is (a message came, a row was saved, a card moved). *)
+use std/dict
+use std/fiber
+use std/list
+use std/value
+
+defn Announce(p, words, urgent = false)
+  (** Says words to a screen reader, after what it is saying (urgent = true: at once, as an alert). p is a page's p,
+      which holds its Router. The words reach the back-end at the page's next update, in the order they were said:
+      the browser says them by document.ariaNotify, or by a live region beside the page where it has none; a test
+      page keeps them (headless.Said); a window without a screen reader drops them. Empty words say nothing; the same
+      words said twice are said twice.
+
+        Announce({Path: "/"}, "Saved") --> missing *)
+  r = dict.Get("Router", p)
+  if value.IsMissing(r) or not value.IsText(words) or words == "" or value.IsMissing(dict.Get("Said", r))
+    return missing
+  end
+  put(list.Append({Words: words, Urgent: urgent == true}, peek(r.Said)), r.Said)
+  if value.IsSome(r.Wake)
+    (* said from a fiber, away from an event: the back-end's loop turns once, and its update says it *)
+    fiber.Send("announce", r.Wake)
+  end
+  missing
+end
+
+defn announced(ui)
+  (** The page once what its screens announced went to its back-end's Notify, in order; a back-end without one drops
+      it. *)
+  r = ui.Router
+  if value.IsMissing(r) or value.IsMissing(dict.Get("Said", r)) or value.IsEmpty(peek(r.Said))
+    return ui
+  end
+  said = peek(r.Said)
+  put([], r.Said)
+  notify = dict.Get("Notify", ui)
+  if value.IsFunction(notify)
+    for s in said
+      notify(s.Words, s.Urgent)
+    end
+  end
+  ui
+end

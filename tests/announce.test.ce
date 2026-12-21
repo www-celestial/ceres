@@ -1,0 +1,53 @@
+(* web.Announce: what a screen says to a screen reader, kept by the headless page in headless.Said. *)
+use src/web
+use src/headless
+use std/dict
+use std/io
+use std/value
+
+defn saying(words, urgent = false, twice = false)
+  (** A page with a button that announces words (twice with twice), as a screen does after an act. *)
+  web.App([web.Route("/", p -> web.Button("Say", defn ()
+    web.Announce(p, words, urgent = urgent)
+    if twice
+      web.Announce(p, words, urgent = urgent)
+    end
+  end))])
+end
+
+defn heard(app)
+  (** What a headless page of app said once its button was pressed. *)
+  headless.Said(headless.Settle(headless.ClickOn("Say", headless.Open(app))))
+end
+
+defn isAnnounceSaid()
+  (** A word announced reaches the page's Notify, polite. *)
+  got = heard(saying("3 new messages"))
+  if not value.Equal(got, [{Words: "3 new messages", Urgent: false}])
+    io.Print(got)
+  end
+  value.Equal(got, [{Words: "3 new messages", Urgent: false}])
+end
+
+defn isUrgentAnnounce()
+  (** An urgent word is said at once, as an alert. *)
+  value.Equal(heard(saying("Not sent", urgent = true)), [{Words: "Not sent", Urgent: true}])
+end
+
+defn isEmptyAnnounceIgnored()
+  (** An empty text says nothing. *)
+  value.Equal(heard(saying("")), [])
+end
+
+defn isSameWordsTwiceSaidTwice()
+  (** The same words announced twice are said twice, in order. *)
+  value.Equal(heard(saying("Saved", twice = true)), [{Words: "Saved", Urgent: false}, {Words: "Saved", Urgent: false}])
+end
+
+defn isAnnounceWithoutNotifyHarmless()
+  (** A page whose back-end has no Notify (a window of SDL) drops what is announced, with no error. *)
+  p = web.Start(saying("Hello"), 600, 300, headless.Measure)
+  p = headless.ClickOn("Say", p)
+  p = web.Update(p)
+  value.IsMissing(dict.Get("Notify", p)) and value.Equal(headless.Said(p), [])
+end
