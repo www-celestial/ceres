@@ -880,3 +880,34 @@ defn isHoldLiftsBlock()
   p = web.Handle({Kind: "mouse", Action: "up", X: 300, Y: y3 + 30, Button: 1, Amount: 0}, p)
   held and value.Equal(texts(d), ["deux", "trois", "un"])
 end
+
+defn isLinkRangeFollowsOthers()
+  (* « monde » selected, Ctrl+K, an address typed; another inserts « très » at the start: Enter links « monde » *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Bonjour monde")])]))
+  p = headless.Press("end", startOf("Bonjour monde", page(d)))
+  p = press(["left", "left", "left", "left", "left"], p, shift = true)
+  p = headless.Type("https://x.fr", headless.Press("k", p, ctrl = true))
+  web.Set(d, doc.Apply(web.Get(d), doc.Replace("b1", 0, 0, [run("très ")])).Value)
+  p = headless.Press("enter", p)
+  value.Equal([r.Text for r in web.Get(d).Blocks[1].Runs if list.Any([m.Kind == "link" for m in r.Marks])], ["monde"])
+end
+
+defn isImeFollowsOthers()
+  (* a composition under way when another inserts « abc » at the start of its block: drawn where it was in the text *)
+  d = two("Bonjour", "monde")
+  p = press(["right", "right", "right"], startOf("Bonjour", page(d)))
+  sid = area(web.Semantics(p)).Id
+  p = headless.Tell(["compose", sid, "Bon^jour", 4, 4, "Bonjour"], p)
+  web.Set(d, doc.Apply(web.Get(d), doc.Replace(web.Get(d).Blocks[1].Id, 0, 0, [run("abc")])).Value)
+  p = headless.Pass(0.01, p)
+  has("\"abcBon\"", drawn(p)) and has("\"^\"", drawn(p))
+end
+
+defn isLinkGoesWithItsBlock()
+  (* the popover of a link open on « deux » when another takes that block out: it closes, Enter links nothing *)
+  d = three()
+  p = headless.Type("https://x.fr", headless.Press("k", whole("deux", page(d)), ctrl = true))
+  web.Set(d, doc.Apply(web.Get(d), doc.Remove(["b2"])).Value)
+  p = headless.Press("enter", p)
+  value.Equal(texts(d), ["un", "trois"]) and not has("https://x.fr", drawn(p))
+end

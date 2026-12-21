@@ -56,8 +56,8 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       block), Space or Enter to drop, Escape to put it back, each place said; Ctrl+Shift+Up and Down say it too.
       peers, a signal of [{Name, Color, Selection}], are the others who edit: each one's caret a bar of 1.5 in its
       colour, its name in a flag for 2 seconds after it moves and while the mouse is over it, its selection tinted.
-      Steps that reach d from elsewhere move the selection with the text and leave the history the person's own. A
-      screen reader has a text box of many lines: headings at their level, lists and their items, to-dos as check
+      Steps that reach d from elsewhere move the selection, a link's popover and a composition with the text and
+      leave the history the person's own. A screen reader has a text box of many lines: headings at their level, lists and their items, to-dos as check
       boxes, toggles as buttons, the block of the caret the text box it types in.
       readOnly: the text can be selected and copied, links followed, toggles opened for the reader alone; nothing
       changes.
@@ -345,7 +345,9 @@ end
 
 defn edCaughtUp(st, d)
   (** What an editor keeps once the document moved on without it (another's steps, applied by the app): its
-      selection mapped over them (doc.MapSince), its history rebased (doc.Others). *)
+      selection, the range of its link's popover and the text an IME composes mapped over them (doc.MapSince; the
+      popover closes when its block went, a composition split or gone is let go until the next), its history rebased
+      (doc.Others). *)
   out = st
   if value.IsMissing(st.Seen) or st.Seen == d.Version
     out.Seen = d.Version
@@ -359,6 +361,19 @@ defn edCaughtUp(st, d)
   end
   if value.IsSome(dict.Get("StoredAt", st))
     out.StoredAt = doc.MapSince(st.StoredAt, d, st.Seen)
+  end
+  lk = dict.Get("Link", st)
+  if value.IsSome(lk)
+    (* its block gone, the popover closes *)
+    lo = doc.MapSince(lk.Lo, d, st.Seen)
+    hi = doc.MapSince(lk.Hi, d, st.Seen)
+    out.Link = if value.IsSome(lo) and value.IsSome(hi) dict.Merge(lk, {Lo: lo, Hi: hi}) else missing end
+  end
+  c = dict.Get("Comp", st)
+  if value.IsSome(c)
+    from = doc.MapSince({Block: c.Block, Offset: c.From}, d, st.Seen)
+    to = doc.MapSince({Block: c.Block, Offset: c.To}, d, st.Seen)
+    out.Comp = if value.IsSome(from) and value.IsSome(to) and from.Block == to.Block {Block: from.Block, From: from.Offset, To: to.Offset, Text: c.Text} else missing end
   end
   others = [e.Step for e in d.Log if dict.GetOr("Version", 0, e) > st.Seen]
   out.History = doc.Others(st.History, others)
