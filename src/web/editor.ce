@@ -675,7 +675,7 @@ end
 defn clipOf(id, ui)
   (** What the editor id copies of its selection, in three forms: {Text, Html, Doc}, its plain text (doc.ToText), its
       HTML (doc.ToHtml) and the part of the document itself as JSON (doc.Slice), which a paste in an editor takes
-      whole; missing when nothing is selected. *)
+      whole once it is checked (formBlocks); missing when nothing is selected. *)
   st = edOf(id, ui)
   picked = dict.GetOr("Picked", [], st)
   if not value.IsEmpty(picked)
@@ -691,15 +691,17 @@ defn clipOf(id, ui)
   {Text: doc.ToText(one), Html: doc.ToHtml(one), Doc: json.Text(part)}
 end
 
-defn formsSlice(forms)
-  (** The part of a document that pasted forms give, {Blocks}, from the first there is: the editor's own JSON, HTML
+defn formsSlice(forms, render = missing)
+  (** The part of a document that pasted forms give, {Blocks}, from the first there is: the editor's own JSON, built
+      again and checked as outside input is (formBlocks; render, the editor's, for an app's kinds), HTML
       (doc.FromHtml), then text: Markdown (doc.FromMarkdown) when a line starts as Markdown's blocks do (#, - , * ,
       1. , > , three backquotes), else a paragraph for each line. missing when they give nothing. *)
   own = dict.Get("Doc", forms)
   if value.IsText(own) and own != ""
     got = json.Parse(own)
-    if result.IsOk(got) and value.IsDict(got.Value) and value.IsArray(dict.Get("Blocks", got.Value))
-      return {Blocks: got.Value.Blocks}
+    blocks = if result.IsOk(got) and value.IsDict(got.Value) formBlocks(dict.Get("Blocks", got.Value), render) else missing end
+    if value.IsSome(blocks)
+      return {Blocks: blocks}
     end
   end
   html = dict.Get("Html", forms)
@@ -719,6 +721,149 @@ defn formsSlice(forms)
     return {Blocks: doc.FromMarkdown(s, "x").Blocks}
   end
   {Blocks: [doc.Block("x-$k", "paragraph", if lines[k] == "" [] else [doc.Run(lines[k])] end) for k in 1..value.Len(lines)]}
+end
+
+(* ---- The editor's own form pasted, read as outside input: any page can put it on the clipboard *)
+
+formAttrKeys = [["heading", "Level", v -> value.IsNumber(v) and v >= 1 and v <= 3], ["number", "Start", v -> value.IsNumber(v) and v >= 1],
+  ["todo", "Done", value.IsBool], ["toggle", "Open", value.IsBool], ["callout", "Icon", value.IsText], ["callout", "Tone", value.IsText],
+  ["code", "Language", value.IsText], ["column", "Width", v -> value.IsNumber(v) and v > 0 and v <= 1]]   (* The attrs a kind of block takes, and
+  what each may be. *)
+
+formRoles = ["default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"]   (* The palette's roles a colour may name. *)
+
+defn formBlocks(raw, render)
+  (** The blocks of the editor's own form pasted ({Blocks} in JSON) built again as doc.Block, doc.Run, doc.Mark and
+      doc.Atom make them, each checked: its shape (columns of columns, a table of rows of cells, the rest in the
+      flow), the kinds a document has (an app's own kind only when the editor has render, with its plain attrs
+      alone), the attrs each kind takes (formAttrKeys; a text's Color and Back the palette's roles), the marks a run
+      may have, a link through linkHref (else the mark goes), an atom's plain attrs. missing when one doesn't fit:
+      the paste then reads its other forms. *)
+  if not value.IsArray(raw) or value.IsEmpty(raw)
+    return missing
+  end
+  out = []
+  for b in raw
+    got = formBlock(b, "flow", render)
+    if value.IsMissing(got)
+      return missing
+    end
+    out = list.Append(got, out)
+  end
+  out
+end
+
+defn formBlock(b, at, render)
+  (** One block of a pasted form where it is, at ("flow", or inside "columns", a "table", a "row"), built again, or
+      missing. *)
+  if not value.IsDict(b) or not value.IsText(dict.Get("Id", b)) or not value.IsText(dict.Get("Kind", b)) or b.Id == ""
+    return missing
+  end
+  k = b.Kind
+  inside = {columns: "column", table: "row", row: "cell"}
+  if (at != "flow" and k != inside[at]) or (at == "flow" and k in ["column", "row", "cell"])
+    return missing
+  end
+  attrs = dict.GetOr("Attrs", {}, b)
+  runs = dict.GetOr("Runs", [], b)
+  kids = dict.GetOr("Kids", [], b)
+  if not value.IsDict(attrs) or not value.IsArray(runs) or not value.IsArray(kids)
+    return missing
+  end
+  texty = doc.HoldsText(doc.Block("x", k))
+  known = texty or k in ["divider", "columns", "column", "table", "row"]
+  if not known
+    (* an app's block, whole, with its attrs alone *)
+    if not value.IsFunction(render) or not value.IsEmpty(runs) or not value.IsEmpty(kids)
+      return missing
+    end
+    return doc.Block(b.Id, k, attrs = plainAttrs(attrs))
+  end
+  if not texty and not value.IsEmpty(runs) or k in ["divider", "cell"] and not value.IsEmpty(kids) or k in ["columns", "table", "row"] and value.IsEmpty(kids)
+    return missing
+  end
+  under = if k in ["columns", "table", "row"] k else "flow" end
+  made = []
+  for one in kids
+    got = formBlock(one, under, render)
+    if value.IsMissing(got)
+      return missing
+    end
+    made = list.Append(got, made)
+  end
+  rs = []
+  for r in runs
+    got = formRun(r)
+    if value.IsMissing(got)
+      return missing
+    end
+    rs = list.Append(got, rs)
+  end
+  kept = {}
+  for one in formAttrKeys
+    v = dict.Get(one[2], attrs)
+    if one[1] == k and value.IsSome(v) and one[3](v)
+      kept = dict.Put(one[2], v, kept)
+    end
+  end
+  for key in ["Color", "Back"]
+    v = dict.Get(key, attrs)
+    if texty and value.IsText(v) and v in formRoles
+      kept = dict.Put(key, v, kept)
+    end
+  end
+  doc.Block(b.Id, k, rs, attrs = kept, kids = made)
+end
+
+defn formRun(r)
+  (** A run of a pasted form built again: text with the marks a document has, or an atom with its plain attrs;
+      missing when it is neither. *)
+  if not value.IsDict(r)
+    return missing
+  end
+  if value.IsText(dict.Get("Atom", r))
+    a = dict.GetOr("Attrs", {}, r)
+    return if value.IsDict(a) doc.Atom(r.Atom, plainAttrs(a)) else missing end
+  end
+  ms = dict.GetOr("Marks", [], r)
+  if not value.IsText(dict.Get("Text", r)) or not value.IsArray(ms)
+    return missing
+  end
+  doc.Run(r.Text, [m for m in [formMark(x) for x in ms] if value.IsSome(m)])
+end
+
+defn formMark(m)
+  (** A mark of a pasted run built again, or missing for one a document hasn't: a link through linkHref, a colour
+      or a highlight of the palette's roles, a comment by its id, bold, italic, underline, strike, code. *)
+  a = if value.IsDict(m) dict.GetOr("Attrs", {}, m) else missing end
+  if not value.IsDict(a) or not value.IsText(dict.Get("Kind", m))
+    return missing
+  end
+  k = m.Kind
+  if k == "link"
+    h = dict.Get("Href", a)
+    to = if value.IsText(h) linkHref(h) else missing end
+    return if value.IsSome(to) doc.Mark("link", {Href: to}) else missing end
+  else if k == "color" or k == "highlight"
+    return if value.IsText(dict.Get("Role", a)) and a.Role in formRoles doc.Mark(k, {Role: a.Role}) else missing end
+  else if k == "comment"
+    return if value.IsText(dict.Get("Id", a)) doc.Mark(k, {Id: a.Id}) else missing end
+  else if k in ["bold", "italic", "underline", "strike", "code"]
+    return doc.Mark(k)
+  end
+  missing
+end
+
+defn plainAttrs(a)
+  (** The attrs of a that are plain: texts, numbers, yes or no. *)
+  out = {}
+  for k in dict.Keys(a)
+    v = a[k]
+    if value.IsText(v) or value.IsNumber(v) or value.IsBool(v)
+      out = dict.Put(k, v, out)
+    end
+  end
+  out
 end
 
 defn markdownish(l)
@@ -768,7 +913,7 @@ defn pasted(id, forms, ui)
   if not value.IsEmpty(files) and value.IsFunction(n.OnFiles)
     n.OnFiles(files, s.Lo)
   end
-  part = formsSlice(forms)
+  part = formsSlice(forms, render = n.Render)
   if value.IsMissing(part) or value.IsEmpty(part.Blocks)
     return ui
   end

@@ -503,7 +503,8 @@
   committed (the glue tells it, `web/plus.js`). Each group of steps goes to `onSteps`. (`tests/know-editor.test.ce`.)
 - The editor copies and pastes: Ctrl+C and Ctrl+X put three forms on the clipboard, its plain text, its HTML and the
   part of the document itself (`application/x-ceres-doc`), and a paste takes the best there is: that part whole (its
-  marks kept), else the HTML (Notion's, Word's, Google Docs's), else the text, read as Markdown when a line starts as
+  marks kept; read as outside input, since any page can put it on the clipboard: each block built again and checked,
+  its shape, the kinds and attrs a document has, links to the web, a mail or a route of the app only), else the HTML (Notion's, Word's, Google Docs's), else the text, read as Markdown when a line starts as
   Markdown's blocks do, else a paragraph a line; pasted in an empty paragraph, the first block gives it its kind. In a
   browser the glue fills and reads the clipboard's events (`web/plus.js`); elsewhere the app's clipboard does
   (`clip`'s `Write` and `Read`, `headless.Open(clip = ...)`). Files dropped on the editor show a line where they go

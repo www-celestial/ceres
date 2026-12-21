@@ -7,6 +7,7 @@ use src/web
 use src/headless
 use std/dict
 use std/fiber
+use std/json
 use std/list
 use std/math
 use std/text
@@ -920,4 +921,32 @@ defn isFreshIdsAfterRemount()
   first = value.Len(web.Get(d).Blocks)
   q = headless.Press("d", startOf("deux", page(d)), ctrl = true)
   first == 4 and value.Len(web.Get(d).Blocks) == 5
+end
+
+defn isPastedFormChecked()
+  (* the editor's own form, which any page can put on the clipboard, is read as outside input: a link to javascript:
+     loses its link, a block without Runs or Kids is built again; columns of paragraphs, a shape the editor never
+     makes, drop the form for the text *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph"), doc.Block("b2", "paragraph", [run("fin")])]))
+  p = headless.Click(70, 20, page(d))
+  bad = json.Text({Blocks: [{Id: "x1", Kind: "paragraph", Runs: [{Text: "clic", Marks: [{Kind: "link", Attrs: {Href: "javascript:alert(1)"}}]}]},
+    {Id: "x2", Kind: "quote"}]})
+  p = headless.Tell(["paste", area(web.Semantics(p)).Id, "clic", "", bad, []], p)
+  b = web.Get(d).Blocks
+  checked = value.IsEmpty(b[1].Runs[1].Marks) and texts(d)[1] == "clic" and b[2].Kind == "quote" and value.IsEmpty(b[2].Kids)
+  d2 = web.Signal(doc.New([doc.Block("b1", "paragraph")]))
+  p2 = headless.Click(70, 20, page(d2))
+  cols = json.Text({Blocks: [{Id: "y1", Kind: "columns", Attrs: {}, Runs: [], Kids: [{Id: "y2", Kind: "paragraph", Attrs: {}, Runs: [{Text: "a", Marks: []}], Kids: []}]}]})
+  p2 = headless.Tell(["paste", area(web.Semantics(p2)).Id, "a seul", "", cols, []], p2)
+  checked and value.Equal([k.Kind for k in web.Get(d2).Blocks], ["paragraph"]) and texts(d2)[1] == "a seul"
+end
+
+defn isPastedFormKeepsRoutes()
+  (* a link to a page of the app (a route) and the attrs each kind takes come through; others go *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph")]))
+  p = headless.Click(70, 20, page(d))
+  form = json.Text({Blocks: [{Id: "x1", Kind: "heading", Attrs: {Level: 2, Evil: "x"}, Runs: [{Text: "Plan", Marks: [{Kind: "link", Attrs: {Href: "/pages/plan"}}]}], Kids: []}]})
+  p = headless.Tell(["paste", area(web.Semantics(p)).Id, "Plan", "", form, []], p)
+  b = web.Get(d).Blocks[1]
+  b.Kind == "heading" and value.Equal(b.Attrs, {Level: 2}) and b.Runs[1].Marks[1].Attrs.Href == "/pages/plan"
 end
