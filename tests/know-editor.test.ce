@@ -744,3 +744,43 @@ defn isLinesKept()
   c = countNow()
   b - a > 240 and c - b < 40
 end
+
+defn isCtrlEnterActs()
+  (* Ctrl+Enter ticks the to-do of the caret, and opens the toggle of the caret *)
+  d = web.Signal(doc.New([doc.Block("t1", "todo", [run("faire")], {Done: false}), doc.Block("g1", "toggle", [run("Plus")], {Open: false})]))
+  p = headless.Press("enter", startOf("faire", page(d)), ctrl = true)
+  p = headless.Press("enter", startOf("Plus", p), ctrl = true)
+  b = web.Get(d).Blocks
+  b[1].Attrs.Done and b[2].Attrs.Open and value.Equal(texts(d), ["faire", "Plus"])
+end
+
+defn isBlockMenuByKey()
+  (* Ctrl+/ opens the menu of the caret's block, the menu key that of the blocks selected whole *)
+  p = headless.Press("/", startOf("deux", page(three())), ctrl = true)
+  first = has("\"Duplicate\"", drawn(p))
+  p = headless.Press("escape", p)
+  p = headless.Press("menu", headless.Press("escape", startOf("un", p)))
+  first and has("\"Duplicate\"", drawn(p))
+end
+
+defn isTabLeavesWhenNothingNests()
+  (* Tab in the first block, which has nothing to go under, lets the focus go on to the button after the editor *)
+  d = three()
+  ed = web.Editor(d, "Page", "me", width = 708)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([ed, web.Button("Après", () -> missing)]))], theme = look.Light), width = 1000, height = 700)
+  p = headless.Press("tab", startOf("un", p))
+  named("button", "Après", web.Semantics(p)).Focused and value.Equal(texts(d), ["un", "deux", "trois"])
+end
+
+defn isEnterIntoAppBlock()
+  (* an app's block selected whole: Enter puts the focus in its widget, Escape back on the block *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("avant")]), doc.Block("b2", "chart"), doc.Block("b3", "paragraph", [run("après")])]))
+  p = page(d, render = b -> web.Button("Ouvrir", () -> missing))
+  p = headless.Press("down", headless.Press("escape", startOf("avant", p)))
+  p = headless.Press("enter", p)
+  inside = named("button", "Ouvrir", web.Semantics(p)).Focused
+  p = headless.Press("escape", p)
+  back = not named("button", "Ouvrir", web.Semantics(p)).Focused and has(" a110", drawn(p))
+  p = headless.Press("delete", p)
+  inside and back and value.Equal(texts(d), ["avant", "après"])
+end

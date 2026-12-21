@@ -320,10 +320,11 @@ defn topmost(d, ids)
 end
 
 defn edPickedKey(e, ui)
-  (** A key while blocks are selected whole: Escape lets them go back to the text, Enter too, at the end of the first;
-      Up and Down select the block before or after, with Shift one more; Delete and Backspace take them out; Ctrl+C,
-      Ctrl+X, Ctrl+D copy, cut, duplicate them; Ctrl+Shift+Up and Down move them; Ctrl+A selects every block. missing for
-      a key they don't take. *)
+  (** A key while blocks are selected whole: Escape lets them go back to the text, Enter too, at the end of the first
+      (in an app's block, Enter puts the focus in its widget); Up and Down select the block before or after, with Shift
+      one more; Delete and Backspace take them out; Ctrl+C, Ctrl+X, Ctrl+D copy, cut, duplicate them; Ctrl+Shift+Up and
+      Down move them; Ctrl+A selects every block; Ctrl+/, the menu key and Shift+F10 open their menu. missing for a key
+      they don't take. *)
   id = ui.Focus
   n = ui.Boxes[id].Node
   st = edOf(id, ui)
@@ -337,6 +338,14 @@ defn edPickedKey(e, ui)
   d = docOf(n)
   ids = topmost(d, picked)
   order = [p.Id for p in blockRows(dict.GetOr("Places", [], ui.Boxes[id].Cache))]
+  if k == "enter" and not value.IsEmpty(ids)
+    (* an app's block: the focus into its widget, Escape back (appLeft) *)
+    app = dict.Get(ids[1], dict.GetOr("Apps", dict.Dict(), ui.Boxes[id]))
+    inner = if value.IsSome(app) and app.Box in ui.Boxes focusables(app.Box, ui) else [] end
+    if not value.IsEmpty(inner)
+      return focus(inner[1], ui, ring = true)
+    end
+  end
   if k == "escape" or k == "enter"
     st.Picked = []
     if k == "enter" and not value.IsEmpty(ids)
@@ -363,6 +372,8 @@ defn edPickedKey(e, ui)
     return blocksCopied(id, ids, false, ui)
   else if n.ReadOnly
     return ui
+  else if (ctrl and k == "/") or k == "menu" or (k == "f10" and shift)
+    return menuByKey(id, ids, ui)
   else if k == "delete" or k == "backspace"
     return blocksRemoved(id, ids, ui)
   else if ctrl and k == "x"
@@ -512,6 +523,18 @@ defn blocksColoured(id, ids, key, r, ui)
 end
 
 (* ---- The block menu *)
+
+defn menuByKey(id, ids, ui)
+  (** Ctrl+/, the menu key or Shift+F10 in the editor id: the menu of the blocks ids (the caret's, or those selected
+      whole) opened under the grip of the first, the focus in it. *)
+  sp = list.FindFirst(q -> q.Id == ids[1], blockRows(dict.GetOr("Places", [], ui.Boxes[id].Cache)))
+  if value.IsMissing(sp)
+    return ui
+  end
+  p = at(id, ui)
+  r = handRects(sp, edSpots(id, ui))
+  openBlockMenu(id, ids, p.X + r.Grip[1], p.Y + r.Grip[2] + r.Grip[4] + 2, ui)
+end
 
 defn openBlockMenu(id, ids, x, y, ui)
   (** The menu of the blocks ids opened at x, y of the window, the focus in it. *)

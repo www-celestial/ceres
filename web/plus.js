@@ -32,12 +32,13 @@ function points(s, i) {
 // The keys a text area sends to the page, as web/ceres.js names them; the others type in it.
 const KEYS = { Enter: 'enter', Escape: 'escape', Backspace: 'backspace', Tab: 'tab', Delete: 'delete', Home: 'home', End: 'end', PageUp: 'pageup',
   PageDown: 'pagedown', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
-// An editor (web.Editor) takes more: Ctrl+U, E, K and D, and Ctrl+Shift+S.
+// An editor (web.Editor) takes more: Ctrl+U, E, K, D and /, Ctrl+Shift+S, and the menu key, which opens the menu of its
+// blocks.
 function keyOf(ev, editor) {
   if (ev.isComposing || ev.keyCode === 229) return null
-  let k = KEYS[ev.key] || (/^F\d\d?$/.test(ev.key) ? ev.key.toLowerCase() : null)
+  let k = KEYS[ev.key] || (/^F\d\d?$/.test(ev.key) ? ev.key.toLowerCase() : null) || (editor && ev.key === 'ContextMenu' ? 'menu' : null)
   const l = ev.key.length === 1 ? ev.key.toLowerCase() : ''
-  const more = editor && ('uekd'.includes(l) || l === 's' && ev.shiftKey)
+  const more = editor && ('uekd/'.includes(l) || l === 's' && ev.shiftKey)
   if (!k && l && (ev.ctrlKey || ev.metaKey) && !ev.altKey && ('azybi'.includes(l) || more)) k = l
   return k ? { Kind: 'key', Key: k, Ctrl: ev.ctrlKey || ev.metaKey, Alt: ev.altKey, Shift: ev.shiftKey } : null
 }

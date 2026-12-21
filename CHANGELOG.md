@@ -527,7 +527,9 @@
   a column left empty goes. Escape selects the block of the caret whole, as does a drag from the margin, or Shift and
   a click on a handle; the blocks selected are filled, and Up, Down (with Shift, one more), Delete, Ctrl+C, X, D, Tab
   and Ctrl+Shift+Up and Down act on them; typing goes back to the caret. Ctrl+Shift+Up and Down move the caret's
-  block too. (`tests/know-editor.test.ce`.)
+  block too. By keyboard alone: Ctrl+/, the menu key or Shift+F10 opens the block menu, Ctrl+Enter ticks a to-do or
+  opens a toggle, Enter on an app's block selected whole goes into its widget and Escape comes back, and Tab where
+  nothing nests lets the focus leave the editor. (`tests/know-editor.test.ce`, `tests/web/editing.html`.)
 - A selection of text in the editor shows the format bar over it (under it at the window's top): 32 high, a menu's
   lift and radius, Turn into ▾, Bold, Italic, Underline, Strikethrough, Code, Link, Colour ▾ and, with `comment`,
   Comment, which runs `comment({From, To})`; a mark the whole selection has is lit. Alt+F10 puts the keys on it (the

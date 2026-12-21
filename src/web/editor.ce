@@ -36,9 +36,11 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       its end joins the next; Tab and Shift+Tab put a block under the one before and out again. Ctrl+B, Ctrl+I,
       Ctrl+U, Ctrl+Shift+S and Ctrl+E mark the selection bold, italic, underlined, struck and code (on the letters typed
       next when it is empty); Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes, typing undone in groups (doc.Record);
-      Ctrl+A selects the block, then all. The shortcuts of Markdown turn as they are typed (doc.Rules). A text that
-      an IME composes is drawn underlined where it goes and makes one step once committed. onSteps(steps) runs once
-      for each group of steps applied, after d is set, the steps as doc.Apply logs them, to send to the others.
+      Ctrl+A selects the block, then all; Ctrl+Enter ticks a to-do or opens a toggle; Tab where there is nothing to
+      nest, and Shift+Tab at the top, let the focus go on. The shortcuts of Markdown turn as they are typed
+      (doc.Rules). A text that an IME composes is drawn underlined where it goes and makes one step once committed.
+      onSteps(steps) runs once for each group of steps applied, after d is set, the steps as doc.Apply logs them, to
+      send to the others.
       suggest(trigger, query, at) gives the options of the popup after /, @ and [[, and the pages Ctrl+K offers for a
       link (trigger "link", a page's address its to). onFiles(files, at) takes the files pasted or dropped. A selection
       of text shows the format bar over it: Turn into, bold, italic, underline, strikethrough, code, link, Colour (the
@@ -46,7 +48,8 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       comment({From, To}); Alt+F10 puts the keys on it. A link under the mouse shows a popover to open, copy, edit or
       take it away. Each block has handles at its left, + and ⋮⋮: a block under it with / typed, a drag that moves it
       (or makes columns at a block's side), its menu (delete, duplicate, turn into, colour, a link to it, then
-      blockMenu(block)'s items); Escape selects its block whole.
+      blockMenu(block)'s items), which Ctrl+/, the menu key or Shift+F10 opens too; Escape selects its block whole, and
+      Enter on an app's block selected whole puts the focus in its widget, Escape back.
       peers, a signal of [{Name, Color, Selection}], are the others who edit: each one's caret a bar of 1.5 in its
       colour, its name in a flag for 2 seconds after it moves and while the mouse is over it, its selection tinted.
       Steps that reach d from elsewhere move the selection with the text and leave the history the person's own. A
@@ -167,6 +170,45 @@ defn readerDoc(d, st, n)
     end
   end
   out
+end
+
+defn blockActed(id, block, ui)
+  (** The block of the editor id acted on (Ctrl+Enter, a press on its box or arrow, a screen reader's click): a to-do
+      ticked or not, a toggle opened or shut (toggled); nothing on another block, nor on a to-do read only. *)
+  n = ui.Boxes[id].Node
+  b = doc.Find(docOf(n), block)
+  if value.IsMissing(b)
+    return ui
+  else if b.Kind == "todo" and not n.ReadOnly
+    return edApply(id, [doc.Set(b.Id, attrs = dict.Put("Done", not dict.GetOr("Done", false, b.Attrs), b.Attrs))], "other", ui)
+  else if b.Kind == "toggle"
+    return toggled(id, b, ui)
+  end
+  ui
+end
+
+defn appLeft(ui)
+  (** Escape in the widget of an app's block of an editor: the focus back on the editor, that block selected whole;
+      missing anywhere else. *)
+  k = ui.Focus
+  prev = 0
+  while k != 0 and k in ui.Boxes
+    n = ui.Boxes[k].Node
+    if n.Kind == "control" and dict.GetOr("Is", "", n) == "editor"
+      apps = dict.GetOr("Apps", dict.Dict(), ui.Boxes[k])
+      for one in dict.Keys(apps)
+        if prev != 0 and apps[one].Box == prev
+          st = edOf(k, ui)
+          st.Picked = [one]
+          return focus(k, withEd(k, st, ui), ring = true)
+        end
+      end
+      return missing
+    end
+    prev = k
+    k = dict.GetOr("Parent", 0, ui.Boxes[k])
+  end
+  missing
 end
 
 defn toggled(id, b, ui)
@@ -438,11 +480,8 @@ defn edDown(h, e, ui)
   end
   (* the box of a to-do, the arrow of a toggle: the room at the left of the text's first line *)
   if h.X >= sp.Left and h.X < sp.X and h.Y >= sp.Y and h.Y < sp.Y + sp.Lines[1].H
-    b = doc.Find(docOf(n), sp.Id)
-    if sp.Kind == "todo" and not n.ReadOnly
-      return edApply(id, [doc.Set(sp.Id, attrs = dict.Put("Done", not dict.GetOr("Done", false, b.Attrs), b.Attrs))], "other", pressed(id, e, ui1))
-    else if sp.Kind == "toggle"
-      return toggled(id, b, pressed(id, e, ui1))
+    if sp.Kind == "todo" and not n.ReadOnly or sp.Kind == "toggle"
+      return blockActed(id, sp.Id, pressed(id, e, ui1))
     end
   end
   u = pressed(id, e, ui1)

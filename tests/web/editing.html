@@ -14,10 +14,10 @@ addEventListener("unhandledrejection", e => { document.title = "done off: " + e.
 // The editor of tests/web/editing.ce typed in by the browser itself, opened with ceres-check in its address: once the
 // title says "ready", tools/webshot.ce presses Tab (the caret in « Bonjour »), Escape (the block selected whole), x,
 // which the browser types in the editor's hidden textarea, Backspace, then Escape, Shift+Down and Ctrl+X, which the
-// browser cuts. The x lets the block go and lands in its text, and Backspace takes the x away, not the block; the cut
-// takes out the two blocks selected whole. The texts are read after each key from the page's text doc[...]; the
-// hidden DOM checked after every frame (check.js) has no mistake. Writes in the title "done editing", or "done off: "
-// and what is off.
+// browser cuts, then Ctrl+/. The x lets the block go and lands in its text, and Backspace takes the x away, not the
+// block; the cut takes out the two blocks selected whole; Ctrl+/ opens the menu of the block of the caret. The texts
+// are read after each key from the page's text doc[...]; the hidden DOM checked after every frame (check.js) has no
+// mistake. Writes in the title "done editing", or "done off: " and what is off.
 import { Tree } from '/tests/ceres.js'
 await import('/tests/check.js?glue=/tests/ceres.js')
 const wait = ms => new Promise(r => setTimeout(r, ms))
@@ -27,14 +27,15 @@ const said = () => { const m = /doc\[[^\]]*\]/.exec(document.getElementById('pag
 await until(() => Tree() && said() !== '')
 await wait(200)
 if (said() !== 'doc[Bonjour|monde|trois]') bad.push('the page starts with ' + said())
-addEventListener('keyup', ev => setTimeout(() => seen.push(ev.key + ' ' + said()), 200), true)
+addEventListener('keyup', ev => setTimeout(() => seen.push(ev.key + ' ' + said() + (document.querySelector('[role=menu]') ? ' menu' : '')), 200), true)
 document.title = 'ready'
-await until(() => seen.length >= 7, 12000)
+await until(() => seen.length >= 8, 14000)
 const after = k => (seen.find(s => s.startsWith(k + ' ')) || '').slice(k.length + 1)
 const typed = after('x'), back = after('Backspace'), cut = seen.length >= 7 ? seen[6].slice(seen[6].indexOf(' ') + 1) : ''
 if (!/^doc\[x?Bonjourx?\|monde\|trois\]$/.test(typed) || !typed.includes('x')) bad.push('x typed on a block selected whole gave ' + typed)
 if (back !== 'doc[Bonjour|monde|trois]') bad.push('Backspace after it gave ' + back)
 if (cut !== 'doc[trois]') bad.push('Ctrl+X on two blocks selected whole gave ' + cut)
+if (!(seen[7] || '').endsWith(' menu')) bad.push('Ctrl+/ opened no menu of the block: ' + seen[7])
 await wait(300)
 const c = globalThis.ceresChecks
 if (!c || c.frames === 0) bad.push('no frame checked')
