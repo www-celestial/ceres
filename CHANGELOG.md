@@ -527,6 +527,17 @@
   a click on a handle; the blocks selected are filled, and Up, Down (with Shift, one more), Delete, Ctrl+C, X, D, Tab
   and Ctrl+Shift+Up and Down act on them; typing goes back to the caret. Ctrl+Shift+Up and Down move the caret's
   block too. (`tests/know-editor.test.ce`.)
+- A selection of text in the editor shows the format bar over it (under it at the window's top): 32 high, a menu's
+  lift and radius, Turn into ▾, Bold, Italic, Underline, Strikethrough, Code, Link, Colour ▾ and, with `comment`,
+  Comment, which runs `comment({From, To})`; a mark the whole selection has is lit. Alt+F10 puts the keys on it (the
+  arrows, Home, End, Enter, Escape back to the text); a screen reader has it as a toolbar. Ctrl+K, or Link, opens the
+  popover of a link: an address typed, or a page `suggest("link", query, at)` offers (its `to`), Enter sets it, an
+  emptied field takes the link away; with nothing selected the link goes in at the caret. A link under the mouse
+  shows a popover: its address, open, copy, edit, remove. Colours are the roles of the theme's `Palette` (default,
+  gray, brown, orange, yellow, green, blue, purple, pink, red, each `[text, background]`), never free ones: the marks
+  `color {Role}` and `highlight {Role}`. `web.PageLook(palette = ...)` gives a theme its own; without it, Notion's
+  light or dark ones; forced colours draw them in the system's text. `cesia do pixels shoot --hover X,Y` moves the
+  mouse without a button. (`tests/know-editor.test.ce`.)
 
 ### Drag and drop
 

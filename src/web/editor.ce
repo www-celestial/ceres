@@ -39,6 +39,14 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       Ctrl+A selects the block, then all. The shortcuts of Markdown turn as they are typed (doc.Rules). A text that
       an IME composes is drawn underlined where it goes and makes one step once committed. onSteps(steps) runs once
       for each group of steps applied, after d is set, the steps as doc.Apply logs them, to send to the others.
+      suggest(trigger, query, at) gives the options of the popup after /, @ and [[, and the pages Ctrl+K offers for a
+      link (trigger "link", a page's address its to). onFiles(files, at) takes the files pasted or dropped. A selection
+      of text shows the format bar over it: Turn into, bold, italic, underline, strikethrough, code, link, Colour (the
+      roles of the theme's Palette, marks color and highlight) and, when comment is given, Comment, which runs
+      comment({From, To}); Alt+F10 puts the keys on it. A link under the mouse shows a popover to open, copy, edit or
+      take it away. Each block has handles at its left, + and ⋮⋮: a block under it with / typed, a drag that moves it
+      (or makes columns at a block's side), its menu (delete, duplicate, turn into, colour, a link to it, then
+      blockMenu(block)'s items); Escape selects its block whole.
       readOnly: the text can be selected and copied, not changed.
 
         Editor(Signal(doc.New()), "Page", "me").Is --> "editor" *)
@@ -59,7 +67,7 @@ defn edOf(id, ui)
       version of the document it last saw, the text an IME composes ({Block, From, To, Text}), the marks Ctrl+B and
       the like keep for the letters typed next ({kind: on}), and whether the caret is in the off half of its blink. *)
   e = dict.Get(id, dict.GetOr("Editors", dict.Dict(), ui.Plus))
-  if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, Comp: missing, Stored: {}, Off: false, Drop: missing, Picked: [], Lift: missing, Sweep: missing} end
+  if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, Comp: missing, Stored: {}, Off: false, Drop: missing, Picked: [], Lift: missing, Sweep: missing, Bar: missing, BarMenu: false, Link: missing, Hov: missing} end
 end
 
 defn withEd(id, e, ui)
@@ -204,8 +212,8 @@ defn layEditor(id, maxW, ui)
     u = later("blink$id", blinkHalf, x -> blinked(id, x), u)
   end
   (* its completions on /, @ and [[ (suggest.ce), asked again when what is typed after the trigger changed; its
-     popup wanted while they show, unwanted once it closes; the editor's other layers (its block
-     menu) are none of its business *)
+     popup wanted while they show, unwanted once it closes; the editor's other layers (its block menu, its format
+     bar, the popovers of a link) are none of its business *)
   if value.IsFunction(n.Suggest)
     was = dict.Get("Sug", st)
     sg = edSuggested(n, d0, st, focused and not n.ReadOnly and value.IsMissing(st.Comp), was)
@@ -219,6 +227,10 @@ defn layEditor(id, maxW, ui)
       u = touch(r, u)
     end
   end
+  (* its format bar over a selection, the popover of a link that Ctrl+K edits, the one of a link under the mouse *)
+  got1 = edLayers(id, n, st, spots, focused, u)
+  st = got1.St
+  u = got1.Ui
   u = withEd(id, st, u)
   h = list.Max(lineOf(paraSize, u), c.Y)
   items = list.Concat(list.Concat(under, c.Items), list.Concat(kidGroups(u.Boxes[id], u), over))
@@ -425,8 +437,12 @@ end
 
 defn edHover(h, ui)
   (** The mouse over an editor: a text's I-beam, a pointer over a to-do's box and a toggle's arrow, the handles of the block under
-      it shown, a pointer over them. *)
+      it shown, a pointer over them; a link under it told, for its popover. *)
   part = edHoverPart(h.Id, h.X, h.Y, ui)
+  over = edLinkOver(h.Id, h.X, h.Y, ui)
+  if value.IsSome(over)
+    part = "$(if value.IsSome(part) text.Split("|", part)[1] else "" end)|$(over.Block)|$(over.From)|$(over.To)"
+  end
   if value.IsSome(edHandleAt(h.Id, h.X, h.Y, ui))
     return {Id: h.Id, Part: part, Cursor: "pointer"}
   end
@@ -490,6 +506,9 @@ defn edFrom(m, ui)
   if not (id in ui.Boxes)
     return ui
   else if m[1] == "paste"
+    if value.IsSome(dict.Get("Link", edOf(id, ui))) and value.IsText(m[3]) and m[3] != ""
+      return linkTyped(id, m[3], ui)
+    end
     return if value.Len(m) >= 6 pasted(id, {Text: m[3], Html: m[4], Doc: m[5], Files: m[6]}, ui) else ui end
   else if m[1] == "cut"
     return cutOut(id, ui)
@@ -510,6 +529,10 @@ defn edFrom(m, ui)
   ch = changeOf(was, now)
   s = selOf(st, edSpots(id, ui))
   span = was == doc.TextOf(b) and s.Lo.Block == s.Hi.Block
+  if value.IsSome(dict.Get("Link", st)) or value.IsSome(dict.Get("Bar", st))
+    (* the keys are on the popover of a link, where what was typed goes, or on the format bar, where it goes nowhere *)
+    return if m[1] == "edit" and value.IsSome(dict.Get("Link", st)) and ch.Text != "" linkTyped(id, ch.Text, ui) else touch(id, ui) end
+  end
   if m[1] == "compose"
     st.Comp = if span {Block: b.Id, From: ch.From, To: ch.To, Text: ch.Text} else {Block: b.Id, From: s.Lo.Offset, To: s.Lo.Offset, Text: ch.Text} end
     return touch(id, withEd(id, st, ui))
@@ -695,12 +718,16 @@ defn cutOut(id, ui)
 end
 
 defn fromClip(id, ui)
-  (** Ctrl+V where the page has a clipboard of its own: the forms it reads, pasted. *)
+  (** Ctrl+V where the page has a clipboard of its own: the forms it reads, pasted; their text in the field of the popover of a link
+      while one is open. *)
   clip = if value.IsSome(ui.Router) dict.Get("Clip", ui.Router) else missing end
   if not value.IsDict(clip) or not value.IsFunction(dict.Get("Read", clip))
     return ui
   end
   forms = clip.Read()
+  if value.IsDict(forms) and value.IsSome(dict.Get("Link", edOf(id, ui)))
+    return if value.IsText(dict.Get("Text", forms)) and forms.Text != "" linkTyped(id, forms.Text, ui) else ui end
+  end
   if value.IsDict(forms) pasted(id, forms, ui) else ui end
 end
 

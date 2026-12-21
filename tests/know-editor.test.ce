@@ -273,6 +273,8 @@ defn isPasteJsonKeepsMarks()
   clip = {Put: r -> missing, Write: f -> web.Set(got, f), Read: () -> web.Get(got)}
   p = press(["right", "right", "right"], startOf("Bon", page(d, clip = clip)), shift = true)
   p = headless.Press("c", p, ctrl = true)
+  (* the selection let go, so that the format bar, under the first line, is gone *)
+  p = headless.Press("end", p)
   p = headless.Press("end", startOf("monde", p))
   p = headless.Press("v", p, ctrl = true)
   value.Equal(web.Get(d).Blocks[2].Runs, [run("monde"), run("Bon", [doc.Mark("bold")])]) and value.IsText(web.Get(got).Doc)
@@ -479,4 +481,82 @@ defn isSweepSelects()
   p = headless.Press("tab", p)
   b = web.Get(d).Blocks
   value.Len(b) == 1 and value.Equal([k.Id for k in b[1].Kids], ["b2", "b3"])
+end
+
+(* ---- The format bar, links, colours *)
+
+whole(word, p) = headless.Press("end", startOf(word, p), shift = true)   (* The page with the block that starts with word selected to its end. *)
+
+linked(d, i) = web.Get(d).Blocks[i].Runs[1].Marks   (* The marks of the first run of the block i. *)
+
+defn isBarOnSelection()
+  d = three()
+  p = page(d)
+  none = not has("\"bold\"", drawn(startOf("deux", p)))
+  q = whole("deux", p)
+  b = lineOf("\"bold\"", drawn(q))
+  none and yOf(b) < yOf(lineOf("\"deux\"", drawn(q))) and has("\"Text\"", drawn(q)) and has("\"strikethrough\"", drawn(q)) and has("\"link\"", drawn(q))
+end
+
+defn isBarBold()
+  d = three()
+  q = whole("deux", page(d))
+  b = lineOf("\"bold\"", drawn(q))
+  q = headless.Click(xOf(b) + 4, yOf(b) + 4, q)
+  m = linked(d, 2)
+  value.Len(m) == 1 and m[1].Kind == "bold" and texts(d)[2] == "deux" and has("\"bold\"", drawn(q))
+end
+
+defn isLinkCtrlK()
+  d = three()
+  q = headless.Press("k", whole("deux", page(d)), ctrl = true)
+  q = headless.Type("https://exemple.fr", q)
+  shown = has("\"https://exemple.fr\"", drawn(q))
+  q = headless.Press("enter", q)
+  m = linked(d, 2)
+  shown and texts(d)[2] == "deux" and m[1].Kind == "link" and m[1].Attrs.Href == "https://exemple.fr" and not has("\"https://exemple.fr\"", drawn(q))
+end
+
+pagesOf(trigger, query, at) = [web.Command(n, to = "/pages/$(text.Lower(n))", icon = "file-text") for n in ["Ordinateurs", "Orchestre"] if trigger == "link" and text.StartsWith(text.Lower(query), text.Lower(n))]   (* The pages an app offers for a link. *)
+
+defn isLinkToPage()
+  (* Ctrl+K with nothing selected: a page found by its name goes in, linked, at the caret *)
+  d = three()
+  q = headless.Press("k", headless.Press("end", startOf("deux", page(d, suggest = pagesOf))), ctrl = true)
+  q = headless.Type("orc", q)
+  q = headless.Press("enter", q)
+  r = web.Get(d).Blocks[2].Runs
+  texts(d)[2] == "deuxOrchestre" and r[2].Text == "Orchestre" and r[2].Marks[1].Attrs.Href == "/pages/orchestre"
+end
+
+defn isColourRole()
+  d = three()
+  q = whole("deux", page(d))
+  a = lineOf("\"A\"", drawn(q))
+  q = headless.ClickOn("Red text", headless.Click(xOf(a) + 2, yOf(a) + 4, q))
+  m = linked(d, 2)
+  m[1].Kind == "color" and m[1].Attrs.Role == "red" and has("#d44c47", drawn(q))
+end
+
+defn isBarKeyboard()
+  d = three()
+  q = headless.Press("f10", whole("deux", page(d)), alt = true)
+  q = headless.Press("enter", headless.Press("right", headless.Press("right", q)))
+  italic = linked(d, 2)[1].Kind == "italic"
+  q = headless.Press("end", headless.Press("escape", q))
+  q = headless.Type("!", q)
+  italic and texts(d)[2] == "deux!"
+end
+
+defn isLinkHover()
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("voir "), doc.Run("ici", [doc.Mark("link", {Href: "https://exemple.fr"})])])]))
+  p = page(d)
+  l = lineOf("\"ici\"", drawn(p))
+  q = headless.Move(xOf(l) + 6, yOf(l) + 4, p)
+  shown = has("\"https://exemple.fr\"", drawn(q))
+  tr = lineOf("\"trash\"", drawn(q))
+  q = headless.Move(xOf(tr) + 4, yOf(tr) + 4, q)
+  stays = has("\"https://exemple.fr\"", drawn(q))
+  q = headless.Click(xOf(tr) + 4, yOf(tr) + 4, q)
+  shown and stays and list.All([value.IsEmpty(r.Marks) for r in web.Get(d).Blocks[1].Runs]) and not has("\"https://exemple.fr\"", drawn(q))
 end

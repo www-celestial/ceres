@@ -53,7 +53,17 @@ defn edApply(id, steps, kind, ui, sel = missing)
   u
 end
 
-edTyped(words, ui) = typedAt(ui.Focus, words, unpicked(ui.Focus, ui))   (* A text typed in the editor in focus, at its caret: blocks selected whole let go. *)
+defn edTyped(words, ui)
+  (** A text typed in the editor in focus: in the field of the popover of a link while one is open, nowhere while the
+      keys are on its format bar, else at its caret, blocks selected whole let go. *)
+  st = edOf(ui.Focus, ui)
+  if value.IsSome(dict.Get("Link", st))
+    return linkTyped(ui.Focus, words, ui)
+  else if value.IsSome(dict.Get("Bar", st))
+    return ui
+  end
+  typedAt(ui.Focus, words, unpicked(ui.Focus, ui))
+end
 
 defn typedAt(id, words, ui)
   (** words typed in the editor id over its selection, the caret after them, in the marks of the letter before (or
@@ -250,6 +260,14 @@ defn edKey(e, ui)
   if value.IsMissing(st.Head) or value.IsEmpty(spots)
     return ui
   end
+  took = edLinkKey(e, ui)
+  if value.IsSome(took)
+    return took
+  end
+  took = edBarKey(e, ui)
+  if value.IsSome(took)
+    return took
+  end
   took = edSugKey(e, ui)
   if value.IsSome(took)
     return took
@@ -276,6 +294,8 @@ defn edKey(e, ui)
     return blocksShifted(id, here, k == "up", ui)
   else if ctrl and k == "d" and not n.ReadOnly
     return blocksDuplicated(id, here, ui)
+  else if ctrl and k == "k" and not n.ReadOnly
+    return linkOpened(id, ui)
   end
   if k in ["left", "right", "up", "down", "home", "end", "pageup", "pagedown"]
     return edMoved(id, k, ctrl, shift, ui)

@@ -1,0 +1,844 @@
+(* What web.Editor shows over its text, as Notion does: the format bar over a selection (Turn into, the marks, a link,
+   the palette's colours, a comment), which Alt+F10 reaches by the keyboard; the popover of a link that Ctrl+K opens
+   (an address typed, or a page the app's suggest("link", query, at) offers); the popover of a link under the mouse
+   (open it, copy it, edit it, take it away). Each is a layer over the page that the editor asks for as it is laid
+   out (askLayer), the focus staying in the editor: the keys reach them through it. *)
+use src/doc
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+barH = 32   (* The height of the format bar and of the popover of a link under the mouse. *)
+barIn = 2   (* The room around their tools. *)
+toolH = 28   (* The height of a tool, and the width of one drawn by an icon. *)
+sepW = 9   (* The room of the line between two groups of tools. *)
+linkW = 360   (* The width of the popover of a link. *)
+linkRow = 32   (* The height of its field, and of each row under it. *)
+linkMost = 6   (* The most pages it offers. *)
+hrefMost = 260   (* The widest an address shows in the popover of a link under the mouse. *)
+
+(* ---- What the editor asks for *)
+
+defn edLayers(id, n, st, spots, focused, ui)
+  (** The layers of the editor id as it is laid out: the format bar over a selection of its text, the popover of a link
+      while one is edited, the popover of a link under the mouse; each asked for (askLayer) and drawn again. {St, Ui}. *)
+  u = ui
+  out = st
+  s = selOf(out, spots)
+  dragging = value.IsSome(u.Drag) and dict.Get("Box", u.Drag) == id
+  menu = value.IsSome(layerOf("m$id", u))
+  if not menu
+    out.BarMenu = false
+  end
+  link = dict.Get("Link", out)
+  bar = value.IsSome(s) and not value.Equal(s.Lo, s.Hi) and not n.ReadOnly and value.IsMissing(out.Comp) and value.IsEmpty(dict.GetOr("Picked", [], out))
+  bar = bar and value.IsMissing(link) and not dragging and not sugShows(dict.Get("Sug", out)) and (focused or menu and dict.GetOr("BarMenu", false, out))
+  if not bar
+    out.Bar = missing
+  end
+  hl = hoverLinkOf(id, n, out, u)
+  hl = if dragging or value.IsSome(link) missing else hl end
+  out.Hov = hl
+  u = askLayer("f$id", id, bar, v -> layer("f$id", "formatbar", id, {Kind: "layer", Is: "formatbar", Owner: id, Kids: [], Pack: "plus", Kit: plus, Fns: barFns}, false, v), u)
+  u = askLayer("k$id", id, value.IsSome(link) and focused, v -> layer("k$id", "linkpop", id, {Kind: "layer", Is: "linkpop", Owner: id, Kids: [], Pack: "plus", Kit: plus, Fns: linkFns}, false, v), u)
+  u = askLayer("h$id", id, value.IsSome(hl), v -> layer("h$id", "linkhover", id, {Kind: "layer", Is: "linkhover", Owner: id, Kids: [], Pack: "plus", Kit: plus, Fns: hovFns}, false, v), u)
+  for key in ["f$id", "k$id", "h$id"]
+    l = layerOf(key, u)
+    if value.IsSome(l) and l.Root in u.Boxes
+      u = touch(l.Root, u)
+    end
+  end
+  {St: out, Ui: u}
+end
+
+defn hoverLinkOf(id, n, st, ui)
+  (** The link under the mouse in the editor id, as its hover gave it, {Block, From, To, Href}; the one shown while the
+      mouse is over its popover; or missing. *)
+  l = layerOf("h$id", ui)
+  if value.IsSome(l) and ui.Hover == l.Root
+    return dict.Get("Hov", st)
+  end
+  if ui.Hover != id or not value.IsText(dict.Get("HoverPart", ui))
+    return missing
+  end
+  bits = text.Split("|", ui.HoverPart)
+  if value.Len(bits) < 4
+    return missing
+  end
+  b = doc.Find(docOf(n), bits[2])
+  if value.IsMissing(b)
+    return missing
+  end
+  span = linkSpan(b, text.Number(bits[3]))
+  if value.IsMissing(span) missing else {Block: b.Id, From: span.From, To: span.To, Href: span.Href} end
+end
+
+(* ---- Marks and links in a block *)
+
+defn markAt(b, offset, kind)
+  (** The mark of kind on the letter after offset in the block b (the one before, at its end), or missing. *)
+  k = 0
+  last = missing
+  for r in b.Runs
+    m = if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end
+    one = if value.IsSome(dict.Get("Atom", r)) missing else list.FindFirst(x -> x.Kind == kind, r.Marks) end
+    if offset >= k and offset < k + m
+      return one
+    end
+    last = one
+    k += m
+  end
+  if offset == k last else missing end
+end
+
+defn linkSpan(b, offset)
+  (** The link around the offset in the block b, its runs of the same address one after the other: {From, To, Href},
+      or missing. *)
+  spans = []
+  k = 0
+  for r in b.Runs
+    m = if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end
+    l = if value.IsSome(dict.Get("Atom", r)) missing else list.FindFirst(x -> x.Kind == "link", r.Marks) end
+    href = if value.IsSome(l) dict.GetOr("Href", "", l.Attrs) else missing end
+    if value.IsSome(href) and not value.IsEmpty(spans) and list.Last(spans).Href == href and list.Last(spans).To == k
+      one = list.Last(spans)
+      one.To = k + m
+      spans = list.Append(one, list.Take(value.Len(spans) - 1, spans))
+    else if value.IsSome(href)
+      spans = list.Append({From: k, To: k + m, Href: href}, spans)
+    end
+    k += m
+  end
+  list.FindFirst(s -> offset >= s.From and offset <= s.To, spans)
+end
+
+defn selParts(spots, s)
+  (** The parts of the blocks of text the selection s covers: {Block, From, To} each, none empty. *)
+  out = []
+  for k in spotIndex(spots, s.Lo.Block)..spotIndex(spots, s.Hi.Block)
+    sp = spots[k]
+    from = if sp.Id == s.Lo.Block s.Lo.Offset else 0 end
+    to = if sp.Id == s.Hi.Block s.Hi.Offset else value.Len(sp.Text) end
+    if to > from
+      out = list.Append({Block: sp.Id, From: from, To: to}, out)
+    end
+  end
+  out
+end
+
+defn selRoom(a, ui)
+  (** Where the selection of the editor a is in the window: {X, Top, Bottom}, the left of its start, the top of its
+      first line, the bottom of its last. *)
+  st = edOf(a, ui)
+  spots = edSpots(a, ui)
+  s = selOf(st, spots)
+  p = at(a, ui)
+  if value.IsMissing(s)
+    return {X: p.X, Top: p.Y, Bottom: p.Y}
+  end
+  lo = edCaretAt(spots[spotIndex(spots, s.Lo.Block)], s.Lo.Offset, ui)
+  hi = edCaretAt(spots[spotIndex(spots, s.Hi.Block)], s.Hi.Offset, ui)
+  {X: p.X + lo.X, Top: p.Y + lo.Y, Bottom: p.Y + hi.Y + hi.H}
+end
+
+defn placedNear(l, ui, below = false)
+  (** The layer l placed by the selection of its editor: over its first line, 8 pixels up (under its last when there is
+      no room, or when below), inside the window. *)
+  a = l.Anchor
+  if not (a in ui.Boxes)
+    return ui
+  end
+  b = ui.Boxes[l.Root]
+  r = selRoom(a, ui)
+  up = r.Top - 8 - b.H
+  y = if not below and up >= 0 up else if r.Bottom + 4 + b.H <= seenHeight(ui) or up < 0 r.Bottom + 4 else up end
+  x = list.Max(4, list.Min(r.X - 4, ui.Width - b.W - 4))
+  place(l.Root, x, y + ui.ScrollY, ui)
+end
+
+(* ---- The format bar *)
+
+barFns() = {Lay: layBar, Sem: semBar, Place: (l, ui) -> placedNear(l, ui), Down: toolDown, Up: barUp, Hover: toolHover, Act: barAct}   (* The functions of the format bar. *)
+
+defn kindLabel(b)
+  (** The name of the kind of the block b, as Turn into gives it. *)
+  for k in turnKinds
+    if k[2] == b.Kind and (b.Kind != "heading" or dict.GetOr("Level", 1, b.Attrs) == k[3].Level)
+      return k[1]
+    end
+  end
+  "Text"
+end
+
+defn barTools(n, d, s)
+  (** The tools of the format bar of the editor n over the selection s of d, in their order, a line ("sep") between
+      their groups: Turn into, Bold, Italic, Underline, Strikethrough, Code, Link, Colour, and Comment when the editor
+      has comment. *)
+  b = doc.Find(d, s.Lo.Block)
+  out = [{Is: "turn", Label: if value.IsSome(b) kindLabel(b) else "Text" end, Name: "Turn into"}, {Is: "sep"},
+    {Is: "mark", Kind: "bold", Icon: "bold", Name: "Bold"}, {Is: "mark", Kind: "italic", Icon: "italic", Name: "Italic"},
+    {Is: "mark", Kind: "underline", Glyph: "U", Name: "Underline"}, {Is: "mark", Kind: "strike", Icon: "strikethrough", Name: "Strikethrough"},
+    {Is: "mark", Kind: "code", Icon: "code", Name: "Code"}, {Is: "sep"}, {Is: "link", Icon: "link", Name: "Link"}, {Is: "sep"},
+    {Is: "colour", Glyph: "A", Name: "Colour"}]
+  if value.IsFunction(n.Comment)
+    out = list.Concat(out, [{Is: "sep"}, {Is: "comment", Icon: "message-square", Name: "Comment"}])
+  end
+  out
+end
+
+defn toolWidth(o, say, ui)
+  (** The width of the tool o of a bar: a line between groups 9, an icon 28, a name and its arrow as wide as they are. *)
+  if o.Is == "sep"
+    return sepW
+  else if o.Is == "turn"
+    return 8 + widthOf(said(say, o.Label), 14, "body", ui) + 4 + 12 + 6
+  else if o.Is == "colour"
+    return 8 + widthOf("A", 14, "strong", ui) + 4 + 12 + 6
+  end
+  toolH
+end
+
+defn toolItems(o, x, w, ink, say, ui)
+  (** The drawing of the tool o of a bar at x, w wide: its icon, its letter, or its name, and an arrow for a menu. *)
+  t = ui.Theme
+  ty = barIn + math.Div(toolH - lineOf(14, ui), 2)
+  if o.Is == "turn" or o.Is == "colour"
+    label = if o.Is == "turn" said(say, o.Label) else "A" end
+    out = [words(x + 8, ty, label, 14, ink, if o.Is == "turn" "body" else "strong" end), iconItem(x + w - 18, barIn + 8, "chevron-down", 12, t.Muted)]
+    if o.Is == "colour"
+      out = list.Append(rect(x + 7, barIn + toolH - 7, widthOf("A", 14, "strong", ui) + 2, 2, ink, 1), out)
+    end
+    return out
+  else if value.IsText(dict.Get("Glyph", o))
+    gw = widthOf(o.Glyph, 15, "body", ui)
+    gx = x + math.Div(w - gw, 2)
+    return [words(gx, barIn + math.Div(toolH - lineOf(15, ui), 2), o.Glyph, 15, ink), rect(gx, barIn + toolH - 8, gw, 1, ink)]
+  end
+  [iconItem(x + math.Div(w - 16, 2), barIn + math.Div(toolH - 16, 2), o.Icon, 16, ink)]
+end
+
+defn barToolsLaid(tools, lit, keyed, ons, say, ui)
+  (** The tools of a bar laid out from its left: {Items, Spots, W}, each spot {I, X, W}; the tool lit by the mouse and
+      the one the keys are on filled, the latter framed; those on (ons) in the colour of a link. *)
+  t = ui.Theme
+  out = []
+  spots = []
+  x = barIn
+  for i in 1..value.Len(tools)
+    o = tools[i]
+    w = toolWidth(o, say, ui)
+    if o.Is == "sep"
+      out = list.Append(rect(x + 4, barIn + 6, 1, toolH - 12, role("Edge", t)), out)
+    else
+      if lit == i or keyed == i
+        out = list.Append(rect(x, barIn, w, toolH, role("Hover", t), 3), out)
+      end
+      if keyed == i
+        out = list.Append(frame(x, barIn, w, toolH, role("Link", t), 3), out)
+      end
+      out = list.Concat(out, toolItems(o, x, w, if i in ons role("Link", t) else t.Ink end, say, ui))
+      spots = list.Append({I: i, X: x, W: w}, spots)
+    end
+    x += w
+  end
+  {Items: out, Spots: spots, W: x + barIn}
+end
+
+defn carded(items, w, h, ui)
+  (** items on a card over the page, w by h: its fill, its lift (a menu's), its frame. *)
+  t = ui.Theme
+  card = shape("RMenu", t, dict.GetOr("Radius", 4, t))
+  under = lifted("Menu", w, h, card, t, [{Kind: "rect", X: 1, Y: 3, W: w, H: h, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}])
+  list.Append(frame(0, 0, w, h, liftEdge(t), card), list.Concat(list.Append(rect(0, 0, w, h, role("Raised", t), card), under), items))
+end
+
+defn layBar(id, maxW, ui)
+  (** The format bar over the selection of its editor: its tools, those whose mark all the selection has in the colour
+      of a link; nothing while the editor shows none. *)
+  a = ui.Boxes[id].Node.Owner
+  none = cached(id, 0, 0, [], {Spots: [], Tools: [], Ons: [], Label: ""}, ui)
+  if not (a in ui.Boxes)
+    return none
+  end
+  n = ui.Boxes[a].Node
+  st = edOf(a, ui)
+  spots = edSpots(a, ui)
+  s = selOf(st, spots)
+  if value.IsMissing(s) or value.Equal(s.Lo, s.Hi)
+    return none
+  end
+  say = dict.Get("Say", ui)
+  d = docOf(n)
+  tools = barTools(n, d, s)
+  parts = selParts(spots, s)
+  ons = [i for i in 1..value.Len(tools) if tools[i].Is == "mark" and not value.IsEmpty(parts) and list.All([hasMark(doc.Find(d, p.Block), p.From, p.To, tools[i].Kind) for p in parts])]
+  lit = if ui.Hover == id dict.Get("HoverPart", ui) else missing end
+  got = barToolsLaid(tools, lit, dict.Get("Bar", st), ons, say, ui)
+  cached(id, got.W, barH, carded(got.Items, got.W, barH, ui), {Spots: got.Spots, Tools: tools, Ons: ons, Label: said(say, "Format")}, ui)
+end
+
+defn semBar(b, x, y, ui, inner)
+  (** The format bar for a screen reader: a toolbar of buttons, those of a mark pressed or not, those of a menu saying
+      they open one. *)
+  c = b.Cache
+  if value.IsEmpty(c.Spots)
+    return inner
+  end
+  say = dict.Get("Say", ui)
+  kids = []
+  for s in c.Spots
+    o = c.Tools[s.I]
+    k = {Id: "$(b.Id)t$(s.I)", Role: "button", Name: said(say, o.Name), Value: missing, X: x + s.X, Y: y + barIn, W: s.W, H: toolH, Focused: false, Kids: []}
+    if o.Is == "mark"
+      k.Pressed = s.I in c.Ons
+    else if o.Is == "turn" or o.Is == "colour"
+      k.Popup = "menu"
+    end
+    kids = list.Append(k, kids)
+  end
+  one = node("toolbar", c.Label, b, x, y, ui)
+  one.Focused = false
+  one.Kids = kids
+  list.Prepend(one, inner)
+end
+
+toolAt(c, x) = list.FindFirst(s -> x >= s.X and x < s.X + s.W, dict.GetOr("Spots", [], c))   (* The tool at x in a bar, or missing. *)
+
+defn toolDown(h, e, ui)
+  (** A press on a tool of a bar is held until the button comes up; the focus stays in the editor. *)
+  s = toolAt(ui.Boxes[h.Id].Cache, h.X)
+  u = ui
+  u.Drag = {Kind: "plus", Box: h.Id, Part: if value.IsSome(s) s.I else missing end, X: e.X, Y: e.Y, Clicks: 1}
+  u
+end
+
+defn toolHover(h, ui)
+  (** The mouse over a bar: the tool under it lit, a pointer. *)
+  s = toolAt(ui.Boxes[h.Id].Cache, h.X)
+  {Id: h.Id, Part: if value.IsSome(s) s.I else missing end, Cursor: if value.IsSome(s) "pointer" else "default" end}
+end
+
+defn upOn(d, e, ui)
+  (** The tool of a bar the button came up on, the one it went down on: its number, or missing. *)
+  if value.IsMissing(d.Part) or not isOver(d.Box, e, ui)
+    return missing
+  end
+  p = at(d.Box, ui)
+  s = toolAt(ui.Boxes[d.Box].Cache, e.X - p.X)
+  if value.IsSome(s) and s.I == d.Part s.I else missing end
+end
+
+defn barUp(d, e, ui)
+  (** The button comes up on the tool it went down on: the tool runs. *)
+  i = upOn(d, e, ui)
+  if value.IsMissing(i) ui else barRun(ui.Boxes[d.Box].Node.Owner, i, ui) end
+end
+
+defn barAct(id, ui, part = missing)
+  (** A screen reader's click on a tool of a bar, "12t3": it runs. *)
+  i = if value.IsText(part) text.Number(text.Slice(text.Find("t", part) + 1, value.Len(part), part)) else part end
+  if value.IsNumber(i) barRun(ui.Boxes[id].Node.Owner, i, ui) else ui end
+end
+
+defn barRun(a, i, ui)
+  (** The tool i of the format bar of the editor a run: a mark on the selection or off it, the popover of a link, the
+      menu of Turn into or of Colour, the app's comment on the selection. *)
+  if not (a in ui.Boxes)
+    return ui
+  end
+  n = ui.Boxes[a].Node
+  st = edOf(a, ui)
+  spots = edSpots(a, ui)
+  s = selOf(st, spots)
+  if value.IsMissing(s)
+    return ui
+  end
+  tools = barTools(n, docOf(n), s)
+  if i < 1 or i > value.Len(tools)
+    return ui
+  end
+  o = tools[i]
+  if o.Is == "mark"
+    return edMarked(a, o.Kind, ui)
+  else if o.Is == "link"
+    return linkOpened(a, ui)
+  else if o.Is == "comment"
+    n.Comment({From: s.Lo, To: s.Hi})
+    return ui
+  end
+  items = if o.Is == "turn" turnItems(a, [p.Block for p in selParts(spots, s)], ui) else colourItems(a, ui) end
+  l = layerOf("f$a", ui)
+  if value.IsMissing(l)
+    return ui
+  end
+  c = ui.Boxes[l.Root].Cache
+  q = at(l.Root, ui)
+  sp = list.FindFirst(x -> x.I == i, c.Spots)
+  st.BarMenu = true
+  u = closeMenus(withEd(a, st, ui))
+  u = layer("m$a", "menu", a, menuLayer(items, a, 1), false, u, data = {X: q.X + sp.X, Y: q.Y + barH + 4 + u.ScrollY})
+  menuFocused(a, 1, u)
+end
+
+defn turnItems(a, ids, ui)
+  (** The items of Turn into for the blocks ids of the editor a, the kind of the first checked. *)
+  say = dict.Get("Say", ui)
+  d = docOf(ui.Boxes[a].Node)
+  ids1 = [k for k in ids if value.IsSome(doc.Find(d, k))]
+  first = if value.IsEmpty(ids1) missing else doc.Find(d, ids1[1]) end
+  [did(said(say, k[1]), u -> blocksTurned(a, ids1, k[2], k[3], u), checked = () -> value.IsSome(first) and kindLabel(first) == k[1]) for k in turnKinds]
+end
+
+defn colourItems(a, ui)
+  (** The items of Colour for the selection of the editor a: the palette's roles for its letters (the mark color), a
+      line, then for their background (highlight); the role of its first letter checked. *)
+  say = dict.Get("Say", ui)
+  pal = paletteOf(ui.Theme)
+  st = edOf(a, ui)
+  s = selOf(st, edSpots(a, ui))
+  b = doc.Find(docOf(ui.Boxes[a].Node), s.Lo.Block)
+  fore = [did(said(say, "$(r[2]) text"), u -> marksColoured(a, "color", r[1], u), checked = () -> roleNow(b, s.Lo.Offset, "color") == r[1]) for r in roleNames if r[1] in pal]
+  back = [did(said(say, "$(r[2]) background"), u -> marksColoured(a, "highlight", r[1], u), checked = () -> roleNow(b, s.Lo.Offset, "highlight") == r[1]) for r in roleNames if r[1] in pal]
+  list.Concat(list.Append(Divider(), fore), back)
+end
+
+defn roleNow(b, offset, kind)
+  (** The role of the mark kind (color, highlight) on the letter after offset in the block b: "default" without one. *)
+  m = if value.IsSome(b) markAt(b, offset, kind) else missing end
+  if value.IsSome(m) dict.GetOr("Role", "default", m.Attrs) else "default" end
+end
+
+defn marksColoured(a, kind, r, ui)
+  (** The selection of the editor a in the role r of the palette, the mark kind ("color" its letters, "highlight" their
+      background) on it; "default" takes the mark away. *)
+  st = edOf(a, ui)
+  s = selOf(st, edSpots(a, ui))
+  if value.IsMissing(s)
+    return ui
+  end
+  steps = [if r == "default" doc.RemoveMark(p.Block, p.From, p.To, kind) else doc.AddMark(p.Block, p.From, p.To, doc.Mark(kind, {Role: r})) end for p in selParts(edSpots(a, ui), s)]
+  edApply(a, steps, "other", ui, sel = [st.Anchor, st.Head])
+end
+
+defn barShown(a, ui)
+  (** Is the format bar of the editor a there, its tools laid out? *)
+  l = layerOf("f$a", ui)
+  value.IsSome(l) and l.Root in ui.Boxes and not value.IsEmpty(dict.GetOr("Spots", [], ui.Boxes[l.Root].Cache))
+end
+
+defn edBarKey(e, ui)
+  (** A key of the editor in focus for its format bar: Alt+F10 puts the keys on its first tool; then Left and Right go
+      from tool to tool (around), Home and End to the first and the last, Enter and Space run the tool, Escape and Tab
+      go back to the text. The keys go nowhere else meanwhile. missing for a key the bar doesn't take. *)
+  id = ui.Focus
+  st = edOf(id, ui)
+  k = e.Key
+  if dict.GetOr("Alt", false, e) and k == "f10"
+    if not barShown(id, ui)
+      return missing
+    end
+    st.Bar = ui.Boxes[layerOf("f$id", ui).Root].Cache.Spots[1].I
+    return touch(id, withEd(id, st, ui))
+  end
+  at1 = dict.Get("Bar", st)
+  if value.IsMissing(at1)
+    return missing
+  end
+  if not barShown(id, ui)
+    st.Bar = missing
+    return touch(id, withEd(id, st, ui))
+  end
+  ids = [s.I for s in ui.Boxes[layerOf("f$id", ui).Root].Cache.Spots]
+  j = list.IndexOf(at1, ids)
+  j = if value.IsMissing(j) 1 else j end
+  m = value.Len(ids)
+  if k == "escape" or k == "tab"
+    st.Bar = missing
+  else if k == "right" or k == "left"
+    st.Bar = ids[math.Mod(j - 1 + (if k == "right" 1 else m - 1 end), m) + 1]
+  else if k == "home" or k == "end"
+    st.Bar = if k == "home" ids[1] else ids[m] end
+  else if k == "enter" or k == "space"
+    return barRun(id, at1, ui)
+  end
+  touch(id, withEd(id, st, ui))
+end
+
+(* ---- The popover of a link: Ctrl+K *)
+
+linkFns() = {Lay: layLinkPop, Sem: semLink, Place: (l, ui) -> placedNear(l, ui, below = true), Down: linkDown, Up: linkUp, Hover: linkHover, Act: linkAct}   (* The functions of the popover of a link. *)
+
+isAddress(s) = text.Contains("://", s) or text.StartsWith("www.", s) or text.StartsWith("mailto:", s) or text.StartsWith("/", s) or text.StartsWith("#", s)   (* Is what was typed an address rather than words to find a page by? *)
+
+defn linkFresh(n, lk)
+  (** The popover lk with the pages the editor n's suggest("link", query, at) offers for what is typed, the first
+      active, or the address typed when it is one. *)
+  out = lk
+  got = []
+  if value.IsFunction(n.Suggest) and not isAddress(lk.Text)
+    opts = n.Suggest("link", lk.Text, lk.Lo)
+    got = list.Take(linkMost, [o for o in (if value.IsArray(opts) opts else [] end) if value.IsDict(o) and value.IsText(dict.Get("Label", o))])
+  end
+  out.Got = got
+  out.Active = if not value.IsEmpty(got) and (lk.Text == "" or not isAddress(lk.Text)) 1 else 0 end
+  out
+end
+
+defn linkOpened(id, ui)
+  (** Ctrl+K in the editor id, or Link in its bar: the popover of a link opened for the selection, the address of the
+      link it is in filled; with nothing selected in a link, its letters selected; with nothing selected elsewhere, the
+      link goes in at the caret, its address or the page's name as its text. *)
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  s = selOf(st, edSpots(id, ui))
+  if n.ReadOnly or value.IsMissing(s)
+    return ui
+  end
+  d = docOf(n)
+  lo = s.Lo
+  hi = s.Hi
+  b = doc.Find(d, lo.Block)
+  href = ""
+  if value.Equal(lo, hi) and value.IsSome(b)
+    span = linkSpan(b, lo.Offset)
+    if value.IsSome(span)
+      lo = {Block: b.Id, Offset: span.From}
+      hi = {Block: b.Id, Offset: span.To}
+      href = span.Href
+    end
+  else if value.IsSome(b)
+    m = markAt(b, lo.Offset, "link")
+    href = if value.IsSome(m) dict.GetOr("Href", "", m.Attrs) else "" end
+  end
+  st.Link = linkFresh(n, {Text: href, Caret: value.Len(href), Lo: lo, Hi: hi, Got: [], Active: 0, Edit: href != ""})
+  st.Anchor = lo
+  st.Head = hi
+  st.Bar = missing
+  touch(id, withEd(id, st, ui))
+end
+
+defn linkRows(lk)
+  (** The rows of the popover lk under its field: what was typed (0) when it is an address or finds no page, then the
+      pages offered. *)
+  out = if text.Trim(lk.Text) != "" and (isAddress(lk.Text) or value.IsEmpty(lk.Got)) [0] else [] end
+  list.Concat(out, 1..value.Len(lk.Got))
+end
+
+defn edLinkKey(e, ui)
+  (** A key of the editor in focus while the popover of a link is open: Escape shuts it, Enter sets the link (or takes
+      it away when the field was emptied), Up and Down go from row to row, the others edit the field. missing when
+      none is open. *)
+  id = ui.Focus
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  lk = dict.Get("Link", st)
+  if value.IsMissing(lk)
+    return missing
+  end
+  k = e.Key
+  ctrl = dict.GetOr("Ctrl", false, e)
+  s = lk.Text
+  c = lk.Caret
+  if k == "escape"
+    st.Link = missing
+    return touch(id, withEd(id, st, ui))
+  else if k == "enter"
+    return linkSet(id, ui)
+  else if k == "up" or k == "down"
+    rows = linkRows(lk)
+    if not value.IsEmpty(rows)
+      j = list.IndexOf(lk.Active, rows)
+      j = if value.IsMissing(j) 0 else j end
+      m = value.Len(rows)
+      lk.Active = rows[if k == "down" math.Mod(j, m) + 1 else math.Mod(j - 2 + m, m) + 1 end]
+    end
+  else if k == "left"
+    lk.Caret = list.Max(0, c - 1)
+  else if k == "right"
+    lk.Caret = list.Min(value.Len(s), c + 1)
+  else if k == "home"
+    lk.Caret = 0
+  else if k == "end"
+    lk.Caret = value.Len(s)
+  else if k == "backspace" and c > 0
+    lk.Text = text.Str(text.Slice(1, c - 1, s), text.Slice(c + 1, value.Len(s), s))
+    lk.Caret = c - 1
+    lk = linkFresh(n, lk)
+  else if k == "delete" and c < value.Len(s)
+    lk.Text = text.Str(text.Slice(1, c, s), text.Slice(c + 2, value.Len(s), s))
+    lk = linkFresh(n, lk)
+  else if ctrl and k == "v"
+    return fromClip(id, ui)
+  end
+  st.Link = lk
+  touch(id, withEd(id, st, ui))
+end
+
+defn linkTyped(id, words, ui)
+  (** words typed, or pasted (its first line), in the field of the popover of a link of the editor id, at its caret. *)
+  st = edOf(id, ui)
+  lk = st.Link
+  w = text.Split("\n", text.Replace("\r", "", words))[1]
+  s = lk.Text
+  lk.Text = text.Str(text.Slice(1, lk.Caret, s), w, text.Slice(lk.Caret + 1, value.Len(s), s))
+  lk.Caret += value.Len(w)
+  st.Link = linkFresh(ui.Boxes[id].Node, lk)
+  touch(id, withEd(id, st, ui))
+end
+
+defn linkSet(id, ui, row = missing)
+  (** The popover of a link of the editor id taken: its row active (or row) gives the address, a page's (its To, else
+      its Insert, else its name) or the one typed; the selection gets a link to it, or the link goes in at the caret
+      with the page's name or the address as its text. An emptied field takes the link away. *)
+  st = edOf(id, ui)
+  lk = st.Link
+  st.Link = missing
+  u = touch(id, withEd(id, st, ui))
+  pick = if value.IsSome(row) row else lk.Active end
+  o = if pick >= 1 and pick <= value.Len(lk.Got) lk.Got[pick] else missing end
+  href = if value.IsSome(o) (if value.IsText(dict.Get("To", o)) o.To else if value.IsText(dict.Get("Insert", o)) o.Insert else o.Label end) else text.Trim(lk.Text) end
+  spots = edSpots(id, u)
+  sel = {Lo: lk.Lo, Hi: lk.Hi}
+  if href == ""
+    if not lk.Edit
+      return u
+    end
+    return edApply(id, [doc.RemoveMark(p.Block, p.From, p.To, "link") for p in selParts(spots, sel)], "other", u, sel = [lk.Lo, lk.Hi])
+  end
+  mark = doc.Mark("link", {Href: href})
+  if value.Equal(lk.Lo, lk.Hi)
+    label = if value.IsSome(o) o.Label else href end
+    end1 = {Block: lk.Lo.Block, Offset: lk.Lo.Offset + value.Len(label)}
+    return edApply(id, [doc.Replace(lk.Lo.Block, lk.Lo.Offset, lk.Lo.Offset, [doc.Run(label, [mark])])], "other", u, sel = [end1, end1])
+  end
+  edApply(id, [doc.AddMark(p.Block, p.From, p.To, mark) for p in selParts(spots, sel)], "other", u, sel = [lk.Lo, lk.Hi])
+end
+
+defn layLinkPop(id, maxW, ui)
+  (** The popover of a link: its field (what is typed, its caret; a hint while empty), then its rows, the address typed
+      and the pages offered, the active one lit. *)
+  a = ui.Boxes[id].Node.Owner
+  lk = if a in ui.Boxes dict.Get("Link", edOf(a, ui)) else missing end
+  if value.IsMissing(lk)
+    return cached(id, 0, 0, [], {Rows: [], Label: "", Text: "", Names: dict.Dict(), Active: 0}, ui)
+  end
+  t = ui.Theme
+  say = dict.Get("Say", ui)
+  size = t.Size
+  lh = lineOf(size, ui)
+  fx = 8
+  fw = linkW - 16
+  out = [rect(fx, 8, fw, linkRow, role("Well", t), shape("RControl", t, 4)), frame(fx, 8, fw, linkRow, role("Link", t), shape("RControl", t, 4))]
+  ty = 8 + math.Div(linkRow - lh, 2)
+  if lk.Text == ""
+    out = list.Append(words(fx + 10, ty, said(say, "Paste a link, or search pages"), size, role("Faint", t)), out)
+  else
+    out = list.Append(group(fx + 10, ty, fw - 20, lh, true, [words(0, 0, lk.Text, size, t.Ink)]), out)
+  end
+  cx = fx + 10 + widthOf(text.Slice(1, lk.Caret, lk.Text), size, "body", ui)
+  out = list.Append(rect(list.Min(cx, fx + fw - 8), ty, 1.5, lh, t.Ink), out)
+  rows = []
+  names = dict.Dict()
+  y = 8 + linkRow + 6
+  for r in linkRows(lk)
+    o = if r == 0 missing else lk.Got[r] end
+    name = if r == 0 lk.Text else o.Label end
+    names["$r"] = name
+    if r == lk.Active
+      out = list.Append(rect(4, y, linkW - 8, linkRow, pickFill(t), shape("RRow", t, 4)), out)
+    end
+    icon = if r == 0 "link" else if value.IsText(dict.Get("Icon", o)) o.Icon else "file-text" end
+    out = list.Append(iconItem(16, y + math.Div(linkRow - 16, 2), icon, 16, role("Faint", t)), out)
+    out = list.Append(group(40, y + math.Div(linkRow - lh, 2), linkW - 56, lh, true, [words(0, 0, name, size, if r == lk.Active role("Link", t) else t.Ink end)]), out)
+    rows = list.Append({R: r, Y: y, H: linkRow}, rows)
+    y += linkRow
+  end
+  h = y + (if value.IsEmpty(rows) 2 else 6 end)
+  cached(id, linkW, h, carded(out, linkW, h, ui), {Rows: rows, Label: said(say, "Link"), Text: lk.Text, Names: names, Active: lk.Active}, ui)
+end
+
+defn semLink(b, x, y, ui, inner)
+  (** The popover of a link for a screen reader: a dialog named Link, its field a text box, its rows a listbox, the
+      active one selected. *)
+  c = b.Cache
+  if c.Label == ""
+    return inner
+  end
+  box = {Id: "$(b.Id)f", Role: "textbox", Name: c.Label, Value: c.Text, X: x + 8, Y: y + 8, W: linkW - 16, H: linkRow, Focused: false, Kids: []}
+  opts = [linkOption(b, c, r, x, y) for r in c.Rows]
+  kids = [box]
+  if not value.IsEmpty(opts)
+    lb = {Id: "$(b.Id)l", Role: "listbox", Name: c.Label, Value: missing, X: x, Y: y + 8 + linkRow, W: linkW, H: b.H - 8 - linkRow, Focused: false, Kids: opts}
+    kids = list.Append(lb, kids)
+  end
+  one = node("dialog", c.Label, b, x, y, ui)
+  one.Focused = false
+  one.Kids = kids
+  list.Prepend(one, inner)
+end
+
+linkOption(b, c, r, x, y) = {Id: "$(b.Id)r$(r.R)", Role: "option", Name: c.Names["$(r.R)"], Value: missing, X: x, Y: y + r.Y, W: linkW, H: r.H, Focused: false, Kids: [], Selected: r.R == c.Active}   (* A row of the popover of a link for a screen reader. *)
+
+linkRowAt(c, y) = list.FindFirst(r -> y >= r.Y and y < r.Y + r.H, dict.GetOr("Rows", [], c))   (* The row at y in the popover of a link, or missing. *)
+
+defn linkDown(h, e, ui)
+  (** A press in the popover of a link: on a row, held until the button comes up; the focus stays in the editor. *)
+  r = linkRowAt(ui.Boxes[h.Id].Cache, h.Y)
+  u = ui
+  u.Drag = {Kind: "plus", Box: h.Id, Part: if value.IsSome(r) r.R else missing end, X: e.X, Y: e.Y, Clicks: 1}
+  u
+end
+
+defn linkUp(d, e, ui)
+  (** The button comes up on the row it went down on: the link is set to it. *)
+  if value.IsMissing(d.Part) or not isOver(d.Box, e, ui)
+    return ui
+  end
+  p = at(d.Box, ui)
+  r = linkRowAt(ui.Boxes[d.Box].Cache, e.Y - p.Y)
+  if value.IsMissing(r) or r.R != d.Part
+    return ui
+  end
+  linkSet(ui.Boxes[d.Box].Node.Owner, ui, row = r.R)
+end
+
+defn linkHover(h, ui)
+  (** The mouse over the popover of a link: a pointer over a row. *)
+  r = linkRowAt(ui.Boxes[h.Id].Cache, h.Y)
+  {Id: h.Id, Part: missing, Cursor: if value.IsSome(r) "pointer" else "default" end}
+end
+
+defn linkAct(id, ui, part = missing)
+  (** A screen reader's click on a row of the popover of a link, "12r3": the link is set to it. *)
+  if not value.IsText(part) or not text.Contains("r", part)
+    return ui
+  end
+  linkSet(ui.Boxes[id].Node.Owner, ui, row = text.Number(text.Slice(text.Find("r", part) + 1, value.Len(part), part)))
+end
+
+(* ---- The popover of a link under the mouse *)
+
+hovFns() = {Lay: layHov, Sem: semHov, Place: placeHov, Down: toolDown, Up: hovUp, Hover: toolHover, Act: hovAct}   (* The functions of the popover of a link under the mouse. *)
+
+hovTools = [{Is: "open", Icon: "external-link", Name: "Open link"}, {Is: "copy", Icon: "copy", Name: "Copy link"}, {Is: "edit", Icon: "pencil", Name: "Edit link"},
+  {Is: "remove", Icon: "trash", Name: "Remove link"}]   (* The tools of the popover of a link under the mouse. *)
+
+defn layHov(id, maxW, ui)
+  (** The popover of a link under the mouse: its address, then open, copy, edit and remove. Once neither the link nor it
+      is under the mouse, its editor is told, to let it go. *)
+  a = ui.Boxes[id].Node.Owner
+  hl = if a in ui.Boxes dict.Get("Hov", edOf(a, ui)) else missing end
+  if value.IsMissing(hl)
+    return cached(id, 0, 0, [], {Spots: [], Tools: [], Href: "", HrefW: 0, Label: ""}, ui)
+  end
+  u = ui
+  if u.Hover != id and u.Hover != a
+    u = touch(a, u)
+  end
+  t = u.Theme
+  say = dict.Get("Say", u)
+  size = t.Size - 1
+  hw = list.Min(hrefMost, widthOf(hl.Href, size, "body", u))
+  out = [group(10, barIn + math.Div(toolH - lineOf(size, u), 2), hw, lineOf(size, u), true, [words(0, 0, hl.Href, size, role("Link", t))]),
+    rect(10 + hw + 8, barIn + 6, 1, toolH - 12, role("Edge", t))]
+  lit = if u.Hover == id dict.Get("HoverPart", u) else missing end
+  got = barToolsLaid(hovTools, lit, missing, [], say, u)
+  shift = 10 + hw + 8 + 1 + 2
+  tools = [group(shift, 0, got.W, barH, false, got.Items)]
+  w = shift + got.W
+  cached(id, w, barH, carded(list.Concat(out, tools), w, barH, u), {Spots: [{I: s.I, X: s.X + shift, W: s.W} for s in got.Spots], Tools: hovTools, Href: hl.Href, HrefW: hw, Label: said(say, "Link")}, u)
+end
+
+defn placeHov(l, ui)
+  (** The popover of a link under the mouse placed under its line, touching it, at the link's left. *)
+  a = l.Anchor
+  if not (a in ui.Boxes)
+    return ui
+  end
+  hl = dict.Get("Hov", edOf(a, ui))
+  spots = edSpots(a, ui)
+  k = if value.IsSome(hl) spotIndex(spots, hl.Block) else 0 end
+  if k == 0
+    return ui
+  end
+  p = at(a, ui)
+  c = edCaretAt(spots[k], hl.From, ui)
+  b = ui.Boxes[l.Root]
+  y = p.Y + c.Y + c.H
+  y = if y + b.H > seenHeight(ui) p.Y + c.Y - b.H else y end
+  place(l.Root, list.Max(4, list.Min(p.X + c.X - 10, ui.Width - b.W - 4)), y + ui.ScrollY, ui)
+end
+
+defn semHov(b, x, y, ui, inner)
+  (** The popover of a link under the mouse for a screen reader: a toolbar named by the address, its four buttons. *)
+  c = b.Cache
+  if value.IsEmpty(c.Spots)
+    return inner
+  end
+  say = dict.Get("Say", ui)
+  kids = [{Id: "$(b.Id)t$(s.I)", Role: "button", Name: said(say, c.Tools[s.I].Name), Value: missing, X: x + s.X, Y: y + barIn, W: s.W, H: toolH, Focused: false, Kids: []} for s in c.Spots]
+  one = node("toolbar", "$(c.Label) $(c.Href)", b, x, y, ui)
+  one.Focused = false
+  one.Kids = kids
+  list.Prepend(one, inner)
+end
+
+defn hovUp(d, e, ui)
+  (** The button comes up on the tool it went down on: it runs. *)
+  i = upOn(d, e, ui)
+  if value.IsMissing(i) ui else hovRun(ui.Boxes[d.Box].Node.Owner, i, ui) end
+end
+
+defn hovAct(id, ui, part = missing)
+  (** A screen reader's click on a tool of the popover, "12t3": it runs. *)
+  i = if value.IsText(part) text.Number(text.Slice(text.Find("t", part) + 1, value.Len(part), part)) else part end
+  if value.IsNumber(i) hovRun(ui.Boxes[id].Node.Owner, i, ui) else ui end
+end
+
+defn hovRun(a, i, ui)
+  (** The tool i of the popover of the link under the mouse in the editor a: the link opened in a new tab, its address
+      copied, the link edited (its letters selected, the popover of Ctrl+K on them), or taken away. *)
+  st = edOf(a, ui)
+  hl = dict.Get("Hov", st)
+  if value.IsMissing(hl) or i < 1 or i > value.Len(hovTools)
+    return ui
+  end
+  is = hovTools[i].Is
+  if is == "open"
+    return inNewTab(hl.Href, ui)
+  else if is == "copy"
+    r = ui.Router
+    if value.IsSome(r) and value.IsDict(dict.Get("Clip", r)) and value.IsFunction(dict.Get("Put", r.Clip))
+      r.Clip.Put(hl.Href)
+    end
+    return ui
+  end
+  lo = {Block: hl.Block, Offset: hl.From}
+  hi = {Block: hl.Block, Offset: hl.To}
+  st.Hov = missing
+  st.Anchor = lo
+  st.Head = hi
+  u = focus(a, withEd(a, st, ui))
+  if is == "edit"
+    return linkOpened(a, u)
+  end
+  edApply(a, [doc.RemoveMark(hl.Block, hl.From, hl.To, "link")], "other", u, sel = [lo, hi])
+end
+
+defn edLinkOver(id, x, y, ui)
+  (** The link under x, y of the editor id: {Block, From, To}, or missing. *)
+  pos = hitAt(id, x, y, ui)
+  if value.IsMissing(pos)
+    return missing
+  end
+  spots = edSpots(id, ui)
+  k = spotIndex(spots, pos.Block)
+  if k == 0 or value.IsMissing(linkAt(spots[k], x, y, ui))
+    return missing
+  end
+  b = doc.Find(docOf(ui.Boxes[id].Node), pos.Block)
+  span = if value.IsSome(b) linkSpan(b, pos.Offset) else missing end
+  if value.IsMissing(span) missing else {Block: pos.Block, From: span.From, To: span.To} end
+end

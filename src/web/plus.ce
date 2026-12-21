@@ -12,9 +12,9 @@
    parent is 0: a dialog with its content, a menu, a tip. Its X and Y are those of the page (the window's plus the
    page's scroll), as for any box, so web.at gives its place in the window.
 
-   ui.Plus keeps what the kit needs in a page: {Fns, Layers, Want, Timers, Anim, Clicks, Link, Tip}: the
+   ui.Plus keeps what the kit needs in a page: {Fns, Layers, Want, Asks, Timers, Anim, Clicks, Link, Tip}: the
    functions of each kind laid out so far, the layers from the bottom up, what the dialogs in the page want (open or
-   not), the timers by name ({At, Fn}), the boxes that move (a spinner), the last presses of the mouse (a double
+   not), the layers a widget asks for by their key (askLayer), the timers by name ({At, Fn}), the boxes that move (a spinner), the last presses of the mouse (a double
    click), the link to web/plus.js in a browser, and the state of the tip; ui.Less says whether the spinners stand
    (less motion, the person's or the system's). *)
 use std/bug
@@ -77,7 +77,7 @@ defn plusOf(ui)
     _ = js.Call("../../web/plus.js", "Link", [])
     link = {On: true}
   end
-  u.Plus = {Fns: dict.Dict(), Layers: [], Want: dict.Dict(), Timers: dict.Dict(), Anim: dict.Dict(), Clicks: {At: -10, X: -100, Y: -100, N: 0, Box: 0},
+  u.Plus = {Fns: dict.Dict(), Layers: [], Want: dict.Dict(), Asks: dict.Dict(), Timers: dict.Dict(), Anim: dict.Dict(), Clicks: {At: -10, X: -100, Y: -100, N: 0, Box: 0},
     Link: link, Tip: missing, Seq: 0}
   u
 end
@@ -681,6 +681,29 @@ defn wanted(ui)
       u = f(a, u)
     end
   end
+  (* the layers asked for by their key: opened, or closed once their widget no longer wants them or left the page *)
+  asks = dict.GetOr("Asks", dict.Dict(), u.Plus)
+  for key in dict.Keys(asks)
+    a = asks[key]
+    l = layerOf(key, u)
+    keep = a.Want and a.Anchor in u.Boxes
+    if keep and value.IsMissing(l)
+      u = a.Open(u)
+    else if not keep and value.IsSome(l)
+      u = closeLayer(key, u, back = false)
+    end
+    if not keep
+      u.Plus.Asks = dict.Drop(key, u.Plus.Asks)
+    end
+  end
+  u
+end
+
+defn askLayer(key, anchor, want, open, ui)
+  (** The page once the widget anchor asked, as it is laid out, for its layer of key open (want, open(ui) opening it)
+      or closed: the page opens or closes it once its widgets are laid out (wanted), and closes it when anchor leaves. *)
+  u = ui
+  u.Plus.Asks = dict.Put(key, {Anchor: anchor, Want: want, Open: open}, dict.GetOr("Asks", dict.Dict(), u.Plus))
   u
 end
 

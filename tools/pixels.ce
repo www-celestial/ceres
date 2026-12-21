@@ -1,7 +1,7 @@
 (* cesia do pixels: a page shot in Chrome without a window, and two pictures compared zone by zone.
 
      cesia do pixels shoot <file.html[#route]> <width> <height> <out.png> [--dark] [--click NAME]... [--key KEYS]...
-       [--type TEXT]... [--drag X,Y,X2,Y2]... [--lift X,Y,X2,Y2] [--eval JS] [--work DIR]
+       [--type TEXT]... [--drag X,Y,X2,Y2]... [--lift X,Y,X2,Y2] [--hover X,Y]... [--eval JS] [--work DIR]
      cesia do pixels compare <ref> <ours> <width> <height> <prefix> [--zones zones.json] [--work DIR] and the options of shoot
 
    shoot serves the folder of the html file on a free port of 127.0.0.1, opens it at width by height css pixels, one
@@ -11,9 +11,9 @@
    hidden DOM, as headless.ClickOn finds it, else an element whose text it is); --key presses keys, one after the other,
    split at spaces ("Tab", "Shift+Tab", "Ctrl+K", "a", "Space"); --type types a text in the widget in focus; --drag presses
    at X,Y, moves in 10 steps to X2,Y2 and lets go; --lift does the same without letting go, so the picture shows the
-   drag under way. --eval prints the value of a JavaScript expression once the person played. It prints each request of
-   the page with its time from the start of the page and its status, the first frame of a page of Ceres, and every
-   error of the page.
+   drag under way; --hover moves the mouse to X,Y, no button pressed, as over a link. --eval prints the value of a
+   JavaScript expression once the person played. It prints each request of the page with its time from the start of
+   the page and its status, the first frame of a page of Ceres, and every error of the page.
 
    compare takes a reference and ours, each an html page (shot as shoot does, with the same options) or a png, and writes
    <prefix>-ref.png, <prefix>-ours.png, <prefix>-diff.png (ours in grey, every pixel off in red), <prefix>-side.png (the
@@ -41,7 +41,7 @@ use std/sys
 use std/text
 use std/value
 
-usage = text.Str("usage: cesia do pixels shoot <file.html[#route]> <width> <height> <out.png> [--dark] [--click NAME]... [--key KEYS]... [--type TEXT]... [--drag X,Y,X2,Y2]... [--lift X,Y,X2,Y2] [--eval JS] [--work DIR]\n",
+usage = text.Str("usage: cesia do pixels shoot <file.html[#route]> <width> <height> <out.png> [--dark] [--click NAME]... [--key KEYS]... [--type TEXT]... [--drag X,Y,X2,Y2]... [--lift X,Y,X2,Y2] [--hover X,Y]... [--eval JS] [--work DIR]\n",
   "       cesia do pixels compare <ref.html[#route]|ref.png> <ours.html[#route]|ours.png> <width> <height> <prefix> [--zones zones.json] [--work DIR] [the options of shoot]")
 
 failed(message) = result.Err({Kind: "pixels", Message: message})
@@ -56,7 +56,7 @@ defn parsed(args)
     a = args[k]
     if a == "--dark"
       out.Dark = true
-    else if a in ["--click", "--key", "--type", "--drag", "--lift", "--eval", "--zones", "--work"]
+    else if a in ["--click", "--key", "--type", "--drag", "--lift", "--hover", "--eval", "--zones", "--work"]
       if k == n
         return failed("$a needs a value.\n$usage")
       end
@@ -68,10 +68,10 @@ defn parsed(args)
         out.Zones = v
       else if a == "--work"
         out.Work = v
-      else if a in ["--drag", "--lift"]
+      else if a in ["--drag", "--lift", "--hover"]
         xy = [text.Number(t) for t in text.Split(",", v)]
-        if value.Len(xy) != 4 or list.Any([value.IsMissing(t) for t in xy])
-          return failed("$a takes X,Y,X2,Y2, not $v.")
+        if value.Len(xy) != (if a == "--hover" 2 else 4 end) or list.Any([value.IsMissing(t) for t in xy])
+          return failed(if a == "--hover" "$a takes X,Y, not $v." else "$a takes X,Y,X2,Y2, not $v." end)
         end
         out.Acts = list.Append([text.Slice(3, value.Len(a), a), xy], out.Acts)
       else
@@ -206,6 +206,10 @@ defn played(conn, n, act, heard)
   end
   if kind == "type"
     _ = chrome.Typed(conn, n + 1, v, heard = heard)?
+    return result.Ok(n + 1)
+  end
+  if kind == "hover"
+    _ = chrome.Ask(conn, n + 1, "Input.dispatchMouseEvent", {type: "mouseMoved", x: v[1], y: v[2], button: "none", buttons: 0}, heard = heard)?
     return result.Ok(n + 1)
   end
   chrome.Dragged(conn, n, [v[1], v[2]], [v[3], v[4]], release = kind == "drag", heard = heard)
