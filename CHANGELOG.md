@@ -1,12 +1,3 @@
-- `doc.FromMarkdown(text, prefix)` and `doc.ToMarkdown(d, other)` read and write CommonMark with GitHub's task lists
-  and tables (headings, paragraphs with their marks and links, nested lists, to-dos, quotes, fenced code, rules,
-  tables; an app's block written by `other`). `doc.FromHtml(html, prefix)` reads what Notion, Word and Google Docs
-  copy or export, tolerantly: tags left open close as HTML closes them, unknown tags give their text, scripts,
-  styles, comments and every attribute go, a link leads only to http, https or mailto; Notion's callouts, toggles and
-  to-dos, Google Docs's bold and italic in spans. `doc.ToHtml(d, other)` writes it back, escaped, and `doc.ToText(d)`
-  gives its plain text. `doc.Slice(d, from, to)` takes the part between two positions, and `doc.PasteSteps(d, at,
-  slice, prefix)` the steps that paste one: its first block joins the text before the caret, its last the text after
-  it. (`tests/doc.test.ce`.)
 # Changelog
 
 ## Unreleased
@@ -484,6 +475,15 @@
   dropped. `doc.Rules(d, pos)` gives the steps of the Markdown shortcut that ends at the caret: `# ` to `### `,
   `- `, `* `, `1. `, `[] `, `> `, three backquotes and `---` at a block's start, `**bold**`, `*italic*`, `_italic_`,
   `` `code` `` and `~~strike~~` in the text, none in code. (`tests/doc.test.ce`.)
+- `doc.FromMarkdown(text, prefix)` and `doc.ToMarkdown(d, other)` read and write CommonMark with GitHub's task lists
+  and tables (headings, paragraphs with their marks and links, nested lists, to-dos, quotes, fenced code, rules,
+  tables; an app's block written by `other`). `doc.FromHtml(html, prefix)` reads what Notion, Word and Google Docs
+  copy or export, tolerantly: tags left open close as HTML closes them, unknown tags give their text, scripts,
+  styles, comments and every attribute go, a link leads only to http, https or mailto; Notion's callouts, toggles and
+  to-dos, Google Docs's bold and italic in spans. `doc.ToHtml(d, other)` writes it back, escaped, and `doc.ToText(d)`
+  gives its plain text. `doc.Slice(d, from, to)` takes the part between two positions, and `doc.PasteSteps(d, at,
+  slice, prefix)` the steps that paste one: its first block joins the text before the caret, its last the text after
+  it. (`tests/doc.test.ce`.)
 
 ### Drag and drop
 
