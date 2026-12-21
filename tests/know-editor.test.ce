@@ -816,3 +816,66 @@ defn isBarAndLinkTakeFocus()
   value.Len(one) == 1 and one[1].Role == "button" and value.Len(two) == 1 and two[1].Role == "button" and two[1].Id != one[1].Id and
     value.Len(three1) == 1 and three1[1].Role == "textbox"
 end
+
+heard(p) = [s.Words for s in headless.Said(p)]   (* What the page p said to a screen reader. *)
+
+count(part, lines) = value.Len([l for l in lines if text.Contains(part, l)])   (* How many lines hold part. *)
+
+defn isBlockLiftedByKeys()
+  (* Escape selects the block whole, Space lifts it, Down moves where it would go, Space drops it there: each step said
+     as web.DropZone says it (src/web/dnd.ce's one lift) *)
+  d = three()
+  p = headless.Press("space", headless.Press("escape", startOf("un", page(d))))
+  lifted = has("un lifted, position 1 of 3 in Page", heard(p))
+  p = headless.Press("down", p)
+  moved = has("position 2 of 3 in Page", heard(p))
+  p = headless.Press("space", p)
+  lifted and moved and has("un dropped, position 2 of 3 in Page", heard(p)) and value.Equal(texts(d), ["deux", "un", "trois"])
+end
+
+defn isBlockKeysEscapeBack()
+  d = three()
+  p = headless.Press("escape", headless.Press("down", headless.Press("space", headless.Press("escape", startOf("un", page(d))))))
+  has("un back in its place", heard(p)) and value.Equal(texts(d), ["un", "deux", "trois"])
+end
+
+defn isBlockKeysIntoColumn()
+  (* lifted by the keys, Right takes the block into the next level of the page: the first column *)
+  d = web.Signal(doc.New([doc.Block("k", "columns", kids = [doc.Block("c1", "column", kids = [doc.Block("a", "paragraph", [run("aa")])]),
+    doc.Block("c2", "column", kids = [doc.Block("b", "paragraph", [run("bb")])])]), doc.Block("c", "paragraph", [run("cc")])]))
+  p = headless.Press("right", headless.Press("space", headless.Press("escape", startOf("cc", page(d)))))
+  into = has("position 2 of 2 in column 1", heard(p))
+  p = headless.Press("space", p)
+  b = web.Get(d).Blocks
+  into and value.Len(b) == 1 and value.Equal([k.Id for k in b[1].Kids[1].Kids], ["a", "c"])
+end
+
+defn isCtrlShiftDownSaid()
+  p = headless.Press("down", startOf("un", page(three())), shift = true, ctrl = true)
+  has("un moved, position 2 of 3 in Page", heard(p))
+end
+
+defn isBlockDragScrollsAtEdge()
+  (* sixty paragraphs, taller than the window: a block held by ⋮⋮ near the window's bottom scrolls the page, and its
+     ghost follows the pointer over it *)
+  d = web.Signal(doc.New([doc.Block("b$i", "paragraph", [run("ligne$i")]) for i in 1..60]))
+  h = hovered("ligne1", page(d))
+  p = web.Handle({Kind: "mouse", Action: "down", X: xOf(h.Grip) + 4, Y: yOf(h.Grip) + 4, Button: 1, Amount: 0}, h.Page)
+  p = headless.Move(300, 665, p)
+  ghost = count("\"ligne1\"", drawn(p)) == 2
+  p = headless.Pass(0.2, p)
+  ghost and p.ScrollY > 0
+end
+
+defn isHoldLiftsBlock()
+  (* a finger held still on ⋮⋮ lifts the block at once; let go lower, it moves there *)
+  d = three()
+  p = page(d)
+  y3 = yOf(lineOf("\"trois\"", drawn(p)))
+  h = hovered("un", p)
+  p = web.Handle({Kind: "mouse", Action: "down", X: xOf(h.Grip) + 4, Y: yOf(h.Grip) + 4, Button: 1, Amount: 0, Touch: true, Hold: true}, h.Page)
+  held = dict.GetOr("Held", false, p) and has("un lifted, position 1 of 3 in Page", heard(p))
+  p = headless.Move(300, y3 + 30, p)
+  p = web.Handle({Kind: "mouse", Action: "up", X: 300, Y: y3 + 30, Button: 1, Amount: 0}, p)
+  held and value.Equal(texts(d), ["deux", "trois", "un"])
+end

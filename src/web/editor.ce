@@ -50,7 +50,10 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       block has handles at its left, + and ⋮⋮: a block under it with / typed, a drag that moves it (or makes columns at
       a block's side), its menu (delete, duplicate, turn into, colour, a link to it, then
       blockMenu(block)'s items), which Ctrl+/, the menu key or Shift+F10 opens too; Escape selects its block whole, and
-      Enter on an app's block selected whole puts the focus in its widget, Escape back.
+      Enter on an app's block selected whole puts the focus in its widget, Escape back. A block moves as a
+      web.Draggable does (one lift): by ⋮⋮, a finger held on it, or Space on it selected whole, then the arrows (Up
+      and Down in its level, Left and Right to the level before or after: the top, a column, the blocks under a
+      block), Space or Enter to drop, Escape to put it back, each place said; Ctrl+Shift+Up and Down say it too.
       peers, a signal of [{Name, Color, Selection}], are the others who edit: each one's caret a bar of 1.5 in its
       colour, its name in a flag for 2 seconds after it moves and while the mouse is over it, its selection tinted.
       Steps that reach d from elsewhere move the selection with the text and leave the history the person's own. A
@@ -66,8 +69,8 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
 end
 
 editorFns() = {Lay: layEditor, Sem: semEditor, Down: edDown, Drag: edDrag, Up: edUp, Key: edKey, Typed: edTyped, Hover: edHover, Act: edAct,
-  From: edFrom, Tab: edTab, Open: openSuggest, SugOf: edSugOf, SugSet: edSugSet, SugTake: edTake, SugAt: edSugAt}   (* The functions of
-  an editor. *)
+  From: edFrom, Tab: edTab, Open: openSuggest, SugOf: edSugOf, SugSet: edSugSet, SugTake: edTake, SugAt: edSugAt, Lift: edLiftFns()}   (* The
+  functions of an editor. *)
 
 (* ---- What an editor keeps *)
 
@@ -83,7 +86,7 @@ defn edOf(id, ui)
     d = docOf(ui.Boxes[id].Node)
     return if d.Version == e.Seen e else edCaughtUp(e, d) end
   end
-  if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, Comp: missing, Stored: {}, StoredAt: missing, Off: false, Drop: missing, Picked: [], Lift: missing, Sweep: missing, Bar: missing, BarMenu: false, Link: missing, Hov: missing} end
+  if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, Comp: missing, Stored: {}, StoredAt: missing, Off: false, Drop: missing, Picked: [], Grip: missing, Sweep: missing, Bar: missing, BarMenu: false, Link: missing, Hov: missing} end
 end
 
 defn withEd(id, e, ui)
@@ -289,14 +292,14 @@ defn layEditor(id, maxW, ui)
     over = list.Append(rect(st.Drop.X, st.Drop.Y - 1, st.Drop.W, 2, role("Accent", t), 1), over)
   end
   (* the handles of the block under the mouse; while one is lifted, where it would go *)
-  lift = dict.Get("Lift", st)
-  if not n.ReadOnly and (value.IsMissing(lift) or not lift.Moved)
+  l0 = liftOf(u)
+  if not n.ReadOnly and not (value.IsSome(l0) and l0.Src == id)
     part = if u.Hover == id and value.IsText(dict.Get("HoverPart", u)) u.HoverPart else if focused and not value.IsEmpty(picked) "|$(picked[1])" else missing end
     if value.IsSome(part)
       over = list.Concat(handItems(part, c.Places, spots, u), over)
     end
   end
-  over = list.Concat(over, liftItems(st, spots, u))
+  over = list.Concat(over, liftItems(id, u))
   (* the others who edit: their selections under the letters, their carets and names over them *)
   pe = peerItems(id, got.Value.Peers, st, spots, u)
   st = pe.St
@@ -457,7 +460,7 @@ defn edDown(h, e, ui)
   end
   st0 = edOf(id, ui)
   st0.Picked = []
-  st0.Lift = missing
+  st0.Grip = missing
   st0.Sweep = missing
   ui1 = withEd(id, st0, ui)
   cache = ui.Boxes[id].Cache
@@ -522,7 +525,7 @@ end
 defn edDrag(d, e, ui)
   (** The mouse drags the caret's end of the selection, across blocks. *)
   s0 = edOf(d.Box, ui)
-  if value.IsSome(dict.Get("Lift", s0))
+  if value.IsSome(dict.Get("Grip", s0))
     return edLiftDrag(d, e, ui)
   else if value.IsSome(dict.Get("Sweep", s0))
     return edSweepDrag(d, e, ui)
@@ -1065,7 +1068,7 @@ defn edUp(d, e, ui)
   (** The button comes up: a block lifted by its handle goes where it shows, or its menu opens; a drag from the margin
       ends, its blocks selected. *)
   st = edOf(d.Box, ui)
-  if value.IsSome(dict.Get("Lift", st))
+  if value.IsSome(dict.Get("Grip", st))
     return edLiftUp(d, e, ui)
   else if value.IsSome(dict.Get("Sweep", st))
     (* a press in the margin that didn't move puts the caret at the nearest letter *)

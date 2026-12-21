@@ -14,11 +14,13 @@ addEventListener("unhandledrejection", e => { document.title = "done off: " + e.
 // The editor of tests/web/editing.ce typed in by the browser itself, opened with ceres-check in its address: once the
 // title says "ready", tools/webshot.ce presses Tab (the caret in « Bonjour »), Escape (the block selected whole), x,
 // which the browser types in the editor's hidden textarea, Backspace, then Escape, Shift+Down and Ctrl+X, which the
-// browser cuts, then Ctrl+/, Escape, Shift+End and Ctrl+K. The x lets the block go and lands in its text, and
-// Backspace takes the x away, not the block; the cut takes out the two blocks selected whole; Ctrl+/ opens the menu
-// of the block of the caret; Ctrl+K puts the browser's focus in the field of the link. The texts are read after each
-// key from the page's text doc[...]; the hidden DOM checked after every frame (check.js) has no mistake. Writes in the
-// title "done editing", or "done off: " and what is off.
+// browser cuts, then Ctrl+/, Escape, Shift+End and Ctrl+K, then Escape, Ctrl+Z, Escape, Space, Up and Space. The x
+// lets the block go and lands in its text, and Backspace takes the x away, not the block; the cut takes out the two
+// blocks selected whole; Ctrl+/ opens the menu of the block of the caret; Ctrl+K puts the browser's focus in the
+// field of the link; once the cut is undone, Space lifts the block selected whole, Up moves it and Space drops it,
+// Space a key there, not a letter. The texts are read after each key from the page's text doc[...]; the hidden DOM
+// checked after every frame (check.js) has no mistake. Writes in the title "done editing", or "done off: " and what
+// is off.
 import { Tree } from '/tests/ceres.js'
 await import('/tests/check.js?glue=/tests/ceres.js')
 const wait = ms => new Promise(r => setTimeout(r, ms))
@@ -31,7 +33,7 @@ if (said() !== 'doc[Bonjour|monde|trois]') bad.push('the page starts with ' + sa
 // after each key: its name, the texts, whether a menu shows, the tag of the element that has the browser's focus
 addEventListener('keyup', ev => setTimeout(() => { const a = document.activeElement; seen.push({ key: ev.key, doc: said(), menu: !!document.querySelector('[role=menu]'), tag: a ? a.tagName : '' }) }, 200), true)
 document.title = 'ready'
-await until(() => seen.length >= 11, 16000)
+await until(() => seen.length >= 17, 20000)
 const at = i => seen[i] || {}
 const typed = at(2).doc || '', back = at(3).doc, cut = at(6).doc
 if (!/^doc\[x?Bonjourx?\|monde\|trois\]$/.test(typed) || !typed.includes('x')) bad.push('x typed on a block selected whole gave ' + typed)
@@ -39,6 +41,11 @@ if (back !== 'doc[Bonjour|monde|trois]') bad.push('Backspace after it gave ' + b
 if (cut !== 'doc[trois]') bad.push('Ctrl+X on two blocks selected whole gave ' + cut)
 if (!at(7).menu) bad.push('Ctrl+/ opened no menu of the block')
 if (at(10).tag !== 'INPUT') bad.push('Ctrl+K left the browser\'s focus on ' + at(10).tag + ', not the field of the link')
+// Space on the block selected whole (« trois », where the caret came back) lifts it, Up moves it, Space drops it: the
+// blocks change places, no space typed
+const before = at(13).doc, moved = at(16).doc
+const sorted = s => s.replace(/^doc\[|\]$/g, '').split('|').sort().join('|')
+if (moved === before || sorted(moved) !== sorted(before) || / /.test(moved)) bad.push('Space, Up, Space on a block selected whole gave ' + moved + ' from ' + before)
 await wait(300)
 const c = globalThis.ceresChecks
 if (!c || c.frames === 0) bad.push('no frame checked')

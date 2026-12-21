@@ -1,9 +1,12 @@
 (* The blocks of web.Editor as blocks, as Notion's are: the handles at the left of the block under the mouse (+ adds a
    block under it and opens /, ⋮⋮ drags it, or opens its menu with a click), the block menu (delete, duplicate, turn
    into, colour, copy a link to it, the app's own items), the blocks selected whole (Escape from the text, a drag from
-   the margin, Shift and a click on a handle) and what the keys do to them, a block moved by the mouse between others
-   or at a block's side, which makes columns. The drag follows Task 11's drag and drop (src/web/dnd.ce): it lifts once
-   the press moved 4 pixels, a line of 2 in the colour of the choice shows where it goes, Escape puts it back. *)
+   the margin, Shift and a click on a handle) and what the keys do to them, a block moved between others or at a
+   block's side, which makes columns. A block is lifted by src/web/dnd.ce's one lift: by ⋮⋮ once the press moved 4
+   pixels, by a finger held still on it, or by Space on the block selected whole; a line of 2 in the colour of the
+   choice shows where it goes, the ghost of its name follows the pointer, the page scrolls at its edges, the arrows
+   move it (Up and Down among the blocks of its level, Left and Right to the level before or after: the top, a
+   column, the blocks under a block), each place said, Escape puts it back. *)
 use src/doc
 use std/dict
 use std/json
@@ -126,60 +129,223 @@ defn edPlusBlock(id, block, ui)
   edApply(id, [doc.Insert([doc.Block(fresh, "paragraph", [doc.Run("/")])], parent = p.Parent, after = block)], "other", withEd(id, st, got.Ui), sel = [caret, caret])
 end
 
-(* ---- Lifting a block by ⋮⋮ *)
+(* ---- Lifting a block: by ⋮⋮, a finger held on it, or Space on the block selected whole, through src/web/dnd.ce's
+   lift (its ghost, its scroll at the edges, its keys, what it says); the editor says where a block can go *)
+
+edLiftFns() = {Home: edLiftHome, Aim: edLiftAim, Step: edLiftStep, Drop: (id, l, ui) -> blockDropped(id, l.Data, l.To, ui), Ghost: edLiftGhost}   (* What
+  an editor tells dnd.ce of its blocks lifted. *)
 
 defn edLiftDown(id, hd, e, ui)
-  (** A press on the handle ⋮⋮ of a block: held, to lift the block once it moves, or to open its menu once the button
-      comes up where it was pressed; with Shift, the block joins the blocks selected, or leaves them. *)
+  (** A press on the handle ⋮⋮ of a block: held, to lift the block once it moves (at once for a finger held still,
+      Hold), or to open its menu once the button comes up where it was pressed; with Shift, the block joins the blocks
+      selected, or leaves them. *)
   u = pressed(id, e, ui, part = "grip")
   st = edOf(id, u)
   picked = dict.GetOr("Picked", [], st)
   if dict.GetOr("Shift", false, e)
     st.Picked = if hd.Block in picked [k for k in picked if k != hd.Block] else list.Append(hd.Block, picked) end
-    st.Lift = missing
+    st.Grip = missing
     return touch(id, withEd(id, st, u))
   end
-  st.Lift = {Block: hd.Block, X: e.X, Y: e.Y, Moved: false, Target: missing}
-  touch(id, withEd(id, st, u))
+  st.Grip = {Block: hd.Block, X: e.X, Y: e.Y}
+  u = touch(id, withEd(id, st, u))
+  if dict.GetOr("Hold", false, e)
+    u.Drag.Lifted = true
+    return retarget(blockLifted(id, hd.Block, e.X, e.Y, false, u))
+  end
+  u
+end
+
+defn blockLifted(id, block, x, y, keys, ui)
+  (** The page with the block lifted from the editor id, the pointer at x, y of the window, by the keys or not. *)
+  partLifted(id, block, blockSaid(doc.Find(docOf(ui.Boxes[id].Node), block)), x, y, -12, -8, keys, ui)
+end
+
+defn blockSaid(b)
+  (** The block b as a screen reader names it: its text, 40 letters at most, or its kind. *)
+  s = if value.IsMissing(b) "" else if doc.HoldsText(b) readOf(b) else "" end
+  if s == "" and value.IsSome(b)
+    s = b.Kind
+  end
+  if value.Len(s) > 40 "$(text.Slice(1, 40, s))…" else s end
 end
 
 defn edLiftDrag(d, e, ui)
-  (** The lifted block follows the mouse: where it would go, between two blocks or at a block's side. *)
+  (** The mouse moves with the button held on ⋮⋮: past 4 pixels the block lifts, then where it would go follows the
+      pointer (dnd.ce). *)
   id = d.Box
-  st = edOf(id, ui)
-  l = st.Lift
-  if not l.Moved and math.Abs(e.X - l.X) <= liftAfter and math.Abs(e.Y - l.Y) <= liftAfter
+  if dict.GetOr("Done", false, d)
     return ui
   end
-  p = at(id, ui)
-  l.Moved = true
-  l.At = [e.X - p.X, e.Y - p.Y]
-  l.Target = blockDrop(id, e.X - p.X, e.Y - p.Y, l.Block, ui)
-  st.Lift = l
-  u = withEd(id, st, ui)
+  u = ui
+  if not dict.GetOr("Lifted", false, d)
+    g = edOf(id, u).Grip
+    if math.Abs(e.X - g.X) <= liftAfter and math.Abs(e.Y - g.Y) <= liftAfter
+      return u
+    end
+    u = blockLifted(id, g.Block, g.X, g.Y, false, u)
+    u.Drag.Lifted = true
+  end
   u.Cursor = "grabbing"
-  touch(id, u)
+  liftFollowed(e, u)
 end
 
 defn edLiftUp(d, e, ui)
-  (** The button comes up: the lifted block goes where it shows; a press that didn't move opens the block menu. *)
+  (** The button comes up on what ⋮⋮ held: a block lifted is dropped where it shows (nothing once Escape put it back);
+      a press that didn't move opens the block menu. *)
   id = d.Box
   st = edOf(id, ui)
-  l = st.Lift
-  st.Lift = missing
+  g = st.Grip
+  st.Grip = missing
   u = touch(id, withEd(id, st, ui))
-  if not l.Moved
-    picked = dict.GetOr("Picked", [], st)
-    ids = if l.Block in picked picked else [l.Block] end
-    p = at(id, u)
-    sp = list.FindFirst(q -> q.Id == l.Block, blockRows(dict.GetOr("Places", [], u.Boxes[id].Cache)))
-    r = handRects(sp, edSpots(id, u))
-    return openBlockMenu(id, ids, p.X + r.Grip[1], p.Y + r.Grip[2] + r.Grip[4] + 2, u)
-  end
-  if value.IsMissing(l.Target)
+  if dict.GetOr("Done", false, d)
     return u
   end
-  blockDropped(id, l.Block, l.Target, u)
+  if dict.GetOr("Lifted", false, d)
+    l = liftOf(u)
+    return if value.IsSome(l) and not l.Keys and l.Src == id liftEnded(true, u) else u end
+  end
+  picked = dict.GetOr("Picked", [], st)
+  ids = if g.Block in picked picked else [g.Block] end
+  p = at(id, u)
+  sp = list.FindFirst(q -> q.Id == g.Block, blockRows(dict.GetOr("Places", [], u.Boxes[id].Cache)))
+  r = handRects(sp, edSpots(id, u))
+  openBlockMenu(id, ids, p.X + r.Grip[1], p.Y + r.Grip[2] + r.Grip[4] + 2, u)
+end
+
+defn spotWords(id, up, i, n, ui)
+  (** "position i of n in <level>": up the block the level is under ("" the top, named by the editor's label). *)
+  say = dict.Get("Say", ui)
+  "$(said(say, "position")) $i $(said(say, "of")) $n $(said(say, "in")) $(levelSaid(id, up, ui))"
+end
+
+defn levelSaid(id, up, ui)
+  (** The level under the block up of the editor id, as said: the editor's label at the top, "column j" in columns,
+      else the block's name. *)
+  n = ui.Boxes[id].Node
+  say = dict.Get("Say", ui)
+  if up == ""
+    return if shown(n.Label) != "" shown(n.Label) else said(say, "the document") end
+  end
+  d = docOf(n)
+  b = doc.Find(d, up)
+  if value.IsSome(b) and b.Kind == "column"
+    t = treeOf(d)
+    return "$(said(say, "column")) $(list.IndexOf(up, t.Kids[t.Parent[up]]))"
+  end
+  blockSaid(b)
+end
+
+defn edLiftHome(id, l, ui)
+  (** Where the block lifted l is: {To: missing, Words}. *)
+  t = treeOf(docOf(ui.Boxes[id].Node))
+  up = t.Parent[l.Data]
+  sibs = t.Kids[up]
+  {To: missing, Words: spotWords(id, up, list.IndexOf(l.Data, sibs), value.Len(sibs), ui)}
+end
+
+defn edLiftAim(id, l, ui)
+  (** Where the pointer puts the block lifted l: between blocks or at a block's side (blockDrop). *)
+  p = at(id, ui)
+  placeSaid(id, l, blockDrop(id, l.X - p.X, l.Y - p.Y, l.Data, ui), ui)
+end
+
+defn placeSaid(id, l, g, ui)
+  (** {To, Words} for the block lifted l going to g, blockDrop's: To missing when g is missing or its own place. *)
+  if value.IsMissing(g)
+    return edLiftHome(id, l, ui)
+  end
+  d = docOf(ui.Boxes[id].Node)
+  if g.Kind == "side"
+    return {To: g, Words: "$(said(dict.Get("Say", ui), "beside")) $(blockSaid(doc.Find(d, g.Block)))"}
+  end
+  if g.After == l.Data
+    return edLiftHome(id, l, ui)
+  end
+  t = treeOf(d)
+  up = if value.IsMissing(g.Parent) "" else g.Parent end
+  sibs = [k for k in dict.GetOr(up, [], t.Kids) if k != l.Data]
+  k = if value.IsMissing(g.After) 0 else list.IndexOf(g.After, sibs) end
+  if value.IsMissing(k)
+    return edLiftHome(id, l, ui)
+  end
+  if up == t.Parent[l.Data] and list.IndexOf(l.Data, t.Kids[up]) == k + 1
+    return edLiftHome(id, l, ui)
+  end
+  {To: g, Words: spotWords(id, up, k + 1, value.Len(sibs) + 1, ui)}
+end
+
+defn edLiftStep(id, l, key, ui)
+  (** Where an arrow puts the block lifted l by the keys: Up and Down a place among the blocks of its level; Left and
+      Right into the level before or after in the page (liftLevels), at the same place or the last there. missing for
+      no move. *)
+  t = treeOf(docOf(ui.Boxes[id].Node))
+  block = l.Data
+  up = t.Parent[block]
+  sibs = [k for k in t.Kids[up] if k != block]
+  i = list.IndexOf(block, t.Kids[up])
+  if value.IsSome(l.To) and l.To.Kind == "between"
+    up = if value.IsMissing(l.To.Parent) "" else l.To.Parent end
+    sibs = [k for k in t.Kids[up] if k != block]
+    i = if value.IsMissing(l.To.After) 1 else list.IndexOf(l.To.After, sibs) + 1 end
+  end
+  j = i
+  if key == "up" or key == "down"
+    j = if key == "down" list.Min(value.Len(sibs) + 1, i + 1) else list.Max(1, i - 1) end
+    if j == i
+      return missing
+    end
+  else
+    zs = liftLevels(id, t, block, ui)
+    k = list.IndexOf(up, zs)
+    k2 = if value.IsMissing(k) 1 else if key == "right" k + 1 else k - 1 end
+    if k2 < 1 or k2 > value.Len(zs)
+      return missing
+    end
+    up = zs[k2]
+    sibs = [k1 for k1 in t.Kids[up] if k1 != block]
+    j = list.Min(i, value.Len(sibs) + 1)
+  end
+  placeSaid(id, l, gapAt(id, t, up, if j == 1 missing else sibs[j - 1] end, block, ui), ui)
+end
+
+defn liftLevels(id, t, block, ui)
+  (** The levels a block lifted by the keys can go to, in the order of the page: the top (""), then each block whose
+      blocks under it show (a column, an open toggle, an item with items under it), neither the block nor one under it;
+      not columns, a table or its rows. *)
+  seen = dict.Dict()
+  for p in dict.GetOr("Places", [], ui.Boxes[id].Cache)
+    seen[p.Id] = true
+  end
+  own = list.Prepend(block, beneath(t, block))
+  d = docOf(ui.Boxes[id].Node)
+  list.Prepend("", [k for k in t.Order if not (k in own) and not value.IsEmpty(t.Kids[k]) and t.Kids[k][1] in seen and not (doc.Find(d, k).Kind in ["columns", "table", "row"])])
+end
+
+defn gapAt(id, t, up, after, block, ui)
+  (** The place between the blocks under up ("" the top) after the block after (missing: first), as blockDrop gives
+      it: its line under after and the blocks under it, or over the first block there. *)
+  rows = dict.Dict()
+  for p in dict.GetOr("Places", [], ui.Boxes[id].Cache)
+    rows[p.Id] = p
+  end
+  par = if up == "" missing else up end
+  if value.IsSome(after)
+    p = dict.GetOr(after, {X: 0, Y: 0, W: 0, H: 0}, rows)
+    return {Kind: "between", Parent: par, After: after, X: p.X, Y: p.Y + p.H, W: p.W}
+  end
+  first = list.FindFirst(k -> k != block, t.Kids[up])
+  p = dict.GetOr(if value.IsSome(first) first else block end, {X: 0, Y: 0, W: 0, H: 0}, rows)
+  {Kind: "between", Parent: par, After: missing, X: p.X, Y: p.Y, W: p.W}
+end
+
+defn edLiftGhost(id, l, ui)
+  (** What follows the pointer while a block is lifted: its name (blockSaid) on one line. *)
+  t = ui.Theme
+  fs = grownBy(14, t)
+  h = if grown(t) lineOf(fs, ui) + 10 else 28 end
+  w = list.Max(120, list.Min(320, widthOf(l.Label, fs, "body", ui) + 24))
+  {W: w, H: h, Items: [words(12, math.Div(h - lineOf(fs, ui), 2), l.Label, fs, t.Ink)]}
 end
 
 defn blockDrop(id, x, y, block, ui)
@@ -223,25 +389,16 @@ end
 
 beneath(t, id) = list.FlatMap(k -> list.Prepend(k, beneath(t, k)), dict.GetOr(id, [], t.Kids))   (* The blocks under id, at every depth. *)
 
-defn liftItems(st, spots, u)
-  (** While a block is lifted: where it would go (a line of 2 in the colour of the choice), and a ghost of its text at
-      the mouse. *)
-  l = dict.Get("Lift", st)
-  if value.IsMissing(l) or not l.Moved
+defn liftItems(id, u)
+  (** While a block of the editor id is lifted (dnd.ce's lift), where it would go: a line of 2 in the colour of the
+      choice, between blocks, or upright at a block's side. *)
+  l = liftOf(u)
+  if value.IsMissing(l) or not dict.GetOr("Own", false, l) or l.Src != id or value.IsMissing(l.To)
     return []
   end
+  g = l.To
   t = u.Theme
-  out = []
-  g = l.Target
-  if value.IsSome(g)
-    out = if g.Kind == "side" [rect(g.X, g.Y, 2, g.H, role("Chosen", t), 1)] else [rect(g.X, g.Y - 1, g.W, 2, role("Chosen", t), 1)] end
-  end
-  k = spotIndex(spots, l.Block)
-  words1 = if k > 0 spots[k].Text else "" end
-  shown1 = if value.Len(words1) > 40 "$(text.Slice(1, 40, words1))…" else words1 end
-  gw = list.Max(120, list.Min(320, widthOf(shown1, 14, "body", u) + 24))
-  list.Concat(out, [{Kind: "rect", X: l.At[1] + 12, Y: l.At[2] + 8, W: gw, H: 28, Color: role("Paper", t), Radius: 4, Alpha: 230},
-    frame(l.At[1] + 12, l.At[2] + 8, gw, 28, role("Line", t), 4), words(l.At[1] + 24, l.At[2] + 8 + math.Div(28 - lineOf(14, u), 2), shown1, 14, t.Ink)])
+  if g.Kind == "side" [rect(g.X, g.Y, 2, g.H, role("Chosen", t), 1)] else [rect(g.X, g.Y - 1, g.W, 2, role("Chosen", t), 1)] end
 end
 
 defn blockDropped(id, block, g, ui)
@@ -323,8 +480,9 @@ defn edPickedKey(e, ui)
   (** A key while blocks are selected whole: Escape lets them go back to the text, Enter too, at the end of the first
       (in an app's block, Enter puts the focus in its widget); Up and Down select the block before or after, with Shift
       one more; Delete and Backspace take them out; Ctrl+C, Ctrl+X, Ctrl+D copy, cut, duplicate them; Ctrl+Shift+Up and
-      Down move them; Ctrl+A selects every block; Ctrl+/, the menu key and Shift+F10 open their menu. missing for a key
-      they don't take. *)
+      Down move them; Space lifts the one selected (src/web/dnd.ce's keys then: the arrows move it, Space or Enter
+      drop it, Escape puts it back); Ctrl+A selects every block; Ctrl+/, the menu key and Shift+F10 open their menu.
+      missing for a key they don't take. *)
   id = ui.Focus
   n = ui.Boxes[id].Node
   st = edOf(id, ui)
@@ -374,6 +532,9 @@ defn edPickedKey(e, ui)
     return ui
   else if (ctrl and k == "/") or k == "menu" or (k == "f10" and shift)
     return menuByKey(id, ids, ui)
+  else if k == "space" and not ctrl and value.Len(ids) == 1
+    p = at(id, ui)
+    return blockLifted(id, ids[1], p.X, p.Y, true, ui)
   else if k == "delete" or k == "backspace"
     return blocksRemoved(id, ids, ui)
   else if ctrl and k == "x"
@@ -446,7 +607,7 @@ end
 
 defn blocksShifted(id, ids, up, ui)
   (** Ctrl+Shift+Up or Down: the blocks ids, one beside the other under the same block, past the block before them or
-      after them: one step that moves that block to their other side. *)
+      after them: one step that moves that block to their other side; where they went is said (movedSaid). *)
   d = docOf(ui.Boxes[id].Node)
   t = treeOf(d)
   sibs = t.Kids[t.Parent[ids[1]]]
@@ -454,10 +615,23 @@ defn blocksShifted(id, ids, up, ui)
   i = list.IndexOf(mine[1], sibs)
   j = list.IndexOf(list.Last(mine), sibs)
   if up and i > 1
-    return edApply(id, [doc.Move(sibs[i - 1], parent = parentId(t, mine[1]), after = list.Last(mine))], "other", ui)
+    return movedSaid(id, mine, edApply(id, [doc.Move(sibs[i - 1], parent = parentId(t, mine[1]), after = list.Last(mine))], "other", ui))
   else if not up and j < value.Len(sibs)
-    return edApply(id, [doc.Move(sibs[j + 1], parent = parentId(t, mine[1]), after = if i > 1 sibs[i - 1] else missing end)], "other", ui)
+    return movedSaid(id, mine, edApply(id, [doc.Move(sibs[j + 1], parent = parentId(t, mine[1]), after = if i > 1 sibs[i - 1] else missing end)], "other", ui))
   end
+  ui
+end
+
+defn movedSaid(id, ids, ui)
+  (** The page once it said where the blocks ids of the editor id went: "<name> moved, position i of n in <level>",
+      by the first of them (blockSaid; "<k> blocks" for several). *)
+  say = dict.Get("Say", ui)
+  d = docOf(ui.Boxes[id].Node)
+  t = treeOf(d)
+  up = t.Parent[ids[1]]
+  sibs = t.Kids[up]
+  name = if value.Len(ids) == 1 blockSaid(doc.Find(d, ids[1])) else "$(value.Len(ids)) $(said(say, "blocks"))" end
+  _ = Announce(ui, "$name $(said(say, "moved")), $(spotWords(id, up, list.IndexOf(ids[1], sibs), value.Len(sibs), ui))")
   ui
 end
 

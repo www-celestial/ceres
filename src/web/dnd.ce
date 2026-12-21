@@ -21,7 +21,13 @@
    ui.Plus.Lift keeps what is lifted: {Src, Data, Label, Home: {Zone, I}, Zone, I, Ok, X, Y, Ox, Oy, Keys}, the box of
    the widget, what it carries, its label, its zone and its place there (0 for none), the zone where it would go and
    the index it would take there, whether that zone takes it, the pointer in the window, where it was pressed in the
-   widget, and whether the keys lifted it. A tree's rows use the same lift (src/web/dock.ce). *)
+   widget, and whether the keys lifted it.
+
+   A widget that draws parts of its own (the blocks of a web.Editor) lifts one of them through the same lift
+   (partLifted): the ghost, the scroll at the edges, the keys and what is said are this file's; the widget's Fns.Lift
+   only says where the part can go. Its lift has Own true, its part in Data, To where it would go (missing: its own
+   place, or nowhere) and Words, that place as said. A tree's rows say their moves in the same words and scroll at
+   the edges the same way (src/web/treemove.ce). *)
 use std/dict
 use std/list
 use std/math
@@ -145,12 +151,57 @@ defn liftedAt(id, x, y, keys, ui)
   if z != 0
     u = touch(z, u)
   end
-  if not keys
-    u = layer("lift", "ghost", id, {Kind: "layer", Is: "ghost", Owner: id, Kids: [], Pack: "plus", Kit: plus, Fns: ghostFns}, false, u)
-  end
+  u = ghosted(id, keys, u)
   words = if z != 0 "$(n.Label) $(said(dict.Get("Say", u), "lifted")), $(spoken(l, u))" else "$(n.Label) $(said(dict.Get("Say", u), "lifted"))" end
   _ = Announce(u, words)
   u
+end
+
+ghosted(id, keys, u) = if keys u else layer("lift", "ghost", id, {Kind: "layer", Is: "ghost", Owner: id, Kids: [], Pack: "plus", Kit: plus, Fns: ghostFns}, false, u) end   (* The page with the ghost of what the mouse lifted from id over it (none for the keys). *)
+
+defn partLifted(id, part, label, x, y, ox, oy, keys, ui)
+  (** The page with a part of the widget id lifted (a block of an editor), named label, the pointer at x, y of the
+      window, the ghost ox, oy from it, by the keys or not; said "<label> lifted, <where it is>". The widget's
+      Fns.Lift says where the part can go: Home(id, l, ui), Aim(id, l, ui) and Step(id, l, key, ui) give {To, Words},
+      where it is, where the pointer or an arrow key puts it (To missing: its own place or nowhere; Step missing:
+      no move), Drop(id, l, ui) the page once it is dropped at l.To, Ghost(id, l, ui) {W, H, Items}, what follows the
+      pointer. *)
+  u = ui
+  l = {Src: id, Own: true, Data: part, Label: label, Home: {Zone: 0, I: 0}, Zone: 0, I: 0, Ok: true, To: missing, Words: "", X: x, Y: y, Ox: ox, Oy: oy,
+    Keys: keys}
+  got = hook(u.Boxes[id].Node, "Lift", u).Home(id, l, u)
+  l.Words = got.Words
+  u.Plus.Lift = l
+  u = ghosted(id, keys, touch(id, u))
+  _ = Announce(u, "$label $(said(dict.Get("Say", u), "lifted")), $(got.Words)")
+  u
+end
+
+defn partAimed(l, got, ui)
+  (** The page with the part lifted l going where got ({To, Words}) says. *)
+  u = ui
+  l.To = got.To
+  l.Words = got.Words
+  u.Plus.Lift = l
+  touch(l.Src, u)
+end
+
+defn liftFollowed(e, ui)
+  (** The page with the pointer of what the mouse lifted at the event e: the ghost and where it would go follow it,
+      and the scroll under it moves near its edge. *)
+  u = ui
+  l = liftOf(u)
+  if value.IsMissing(l)
+    return u
+  end
+  l.X = e.X
+  l.Y = e.Y
+  u.Plus.Lift = l
+  g = layerOf("lift", u)
+  if value.IsSome(g) and g.Root in u.Boxes
+    u = touch(g.Root, u)
+  end
+  edgeScrolled(retarget(u))
 end
 
 defn liftEnded(dropped, ui)
@@ -169,7 +220,14 @@ defn liftEnded(dropped, ui)
     end
   end
   say = dict.Get("Say", u)
-  if dropped and l.Ok and l.Zone in u.Boxes and l.I > 0 and not ownPlace(l)
+  if dict.GetOr("Own", false, l)
+    if dropped and value.IsSome(l.To) and l.Src in u.Boxes
+      words = "$(l.Label) $(said(say, "dropped")), $(l.Words)"
+      u = hook(u.Boxes[l.Src].Node, "Lift", u).Drop(l.Src, l, u)
+      _ = Announce(u, words)
+      return u
+    end
+  else if dropped and l.Ok and l.Zone in u.Boxes and l.I > 0 and not ownPlace(l)
     words = "$(l.Label) $(said(say, "dropped")), $(spoken(l, u))"
     f = u.Boxes[l.Zone].Node.OnDrop
     if value.IsFunction(f)
@@ -186,6 +244,9 @@ defn retarget(ui)
   (** The page with the lift's zone and index where its pointer is: the zone under it, in the page under its layers. *)
   u = ui
   l = liftOf(u)
+  if dict.GetOr("Own", false, l)
+    return if l.Src in u.Boxes partAimed(l, hook(u.Boxes[l.Src].Node, "Lift", u).Aim(l.Src, l, u), u) else u end
+  end
   root = u.Boxes[u.Root]
   k = if l.Y < seenHeight(u) hitIn(u.Root, l.X - root.X, l.Y + u.ScrollY - root.Y, u) else 0 end
   z = if k != 0 upTo(k, "area", "dropzone", u) else 0 end
@@ -248,18 +309,7 @@ defn dragMoved(d, e, ui)
     u = liftedAt(d.Box, d.X, d.Y, false, u)
     u.Drag.Lifted = true
   end
-  l = liftOf(u)
-  if value.IsMissing(l)
-    return u
-  end
-  l.X = e.X
-  l.Y = e.Y
-  u.Plus.Lift = l
-  g = layerOf("lift", u)
-  if value.IsSome(g) and g.Root in u.Boxes
-    u = touch(g.Root, u)
-  end
-  edgeScrolled(retarget(u))
+  liftFollowed(e, u)
 end
 
 defn dragUp(d, e, ui)
@@ -292,20 +342,28 @@ defn edgeBy(y, h)
 end
 
 defn edgeScrolled(ui)
-  (** The page once the scroll under the lift's pointer moved, when it is near its edge, and a frame later again while
-      it stays there: the nearest web.Scroll that has more than it shows, or else the page. *)
-  u = ui
-  l = liftOf(u)
+  (** The page once the scroll under the lift's pointer moved, when it is near its edge, and again while it stays
+      there (edgeScroll). *)
+  l = liftOf(ui)
   if value.IsMissing(l) or l.Keys
-    return cancel("lift-scroll", u)
+    return cancel("lift-scroll", ui)
   end
+  edgeScroll("lift-scroll", l.X, l.Y, x -> edgeScrolled(retarget(x)), ui)
+end
+
+defn edgeScroll(key, x, y, again, ui)
+  (** The page once the scroll under the pointer at x, y of the window moved, when it is near its edge: the nearest
+      web.Scroll that has more than it shows, or else the page; again(ui), the same once more with where the pointer
+      is over found again, a frame later while it moves (the timer key). *)
+  u = ui
   root = u.Boxes[u.Root]
-  k = if l.Y < seenHeight(u) hitIn(u.Root, l.X - root.X, l.Y + u.ScrollY - root.Y, u) else 0 end
+  k = if y < seenHeight(u) hitIn(u.Root, x - root.X, y + u.ScrollY - root.Y, u) else 0 end
   s = if k != 0 scrollAbove(k, u) else 0 end
   moved = false
   if s != 0
     p = at(s, u)
-    by = edgeBy(l.Y - p.Y, u.Boxes[s].H)
+    h = u.Boxes[s].H
+    by = edgeBy(y - p.Y, h)
     n = u.Boxes[s].Node
     was = Get(n.Offset)
     now = list.Max(0, list.Min(u.Boxes[s].Cache.Most, was + by))
@@ -314,12 +372,12 @@ defn edgeScrolled(ui)
       moved = true
     end
   else
-    by = edgeBy(l.Y, seenHeight(u))
+    by = edgeBy(y, seenHeight(u))
     was = u.ScrollY
     u = if by != 0 scrolled(u.ScrollY + by, u) else u end
     moved = u.ScrollY != was
   end
-  if moved later("lift-scroll", 1 / 60, x -> edgeScrolled(retarget(x)), u) else cancel("lift-scroll", u) end
+  if moved later(key, 1 / 60, again, u) else cancel(key, u) end
 end
 
 (* ---- The keys *)
@@ -359,6 +417,19 @@ defn liftKey(e, ui)
   end
   if e.Key == "tab"
     return liftEnded(false, u)
+  end
+  if dict.GetOr("Own", false, l)
+    (* a part of a widget: the widget says where the arrow puts it *)
+    if not (e.Key in ["up", "down", "left", "right"]) or not (l.Src in u.Boxes)
+      return u
+    end
+    got = hook(u.Boxes[l.Src].Node, "Lift", u).Step(l.Src, l, e.Key, u)
+    if value.IsMissing(got)
+      return u
+    end
+    u = partAimed(l, got, u)
+    _ = Announce(u, got.Words)
+    return u
   end
   if not (e.Key in ["up", "down", "left", "right"]) or l.Zone == 0
     return u
@@ -481,10 +552,11 @@ defn layGhost(id, maxW, ui)
   end
   src = u.Boxes[l.Src]
   t = u.Theme
-  w = src.W
-  h = src.H
+  (* a part of a widget: its face as the widget draws it *)
+  face = if dict.GetOr("Own", false, l) hook(src.Node, "Lift", u).Ghost(l.Src, l, u) else {W: src.W, H: src.H, Items: u.Boxes[src.Kids[1]].Items} end
+  w = face.W
+  h = face.H
   r = shape("RMenu", t, dict.GetOr("Radius", 4, t))
-  face = u.Boxes[src.Kids[1]]
   card = list.Concat(lifted("Menu", w, h, r, t, [{Kind: "rect", X: 1, Y: 3, W: w, H: h, Color: 0x000000, Radius: r, Alpha: liftShade(60, t)}]),
     [rect(0, 0, w, h, role("Raised", t), r), group(0, 0, w, h, false, face.Items)])
   cached(id, w, h, faded(card, 0.9), {}, u)

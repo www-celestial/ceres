@@ -529,7 +529,12 @@
   and Ctrl+Shift+Up and Down act on them; typing goes back to the caret. Ctrl+Shift+Up and Down move the caret's
   block too. By keyboard alone: Ctrl+/, the menu key or Shift+F10 opens the block menu, Ctrl+Enter ticks a to-do or
   opens a toggle, Enter on an app's block selected whole goes into its widget and Escape comes back, and Tab where
-  nothing nests lets the focus leave the editor. (`tests/know-editor.test.ce`, `tests/web/editing.html`.)
+  nothing nests lets the focus leave the editor. A block moves through web.Draggable's one lift (`src/web/dnd.ce`):
+  by `⋮⋮`, by a finger held still on it, or by Space on the block selected whole, then Up and Down among the blocks
+  of its level, Left and Right to the level before or after in the page (the top, a column, the blocks under a
+  block), Space or Enter to drop, Escape to put it back; each place is said (« un lifted, position 1 of 3 in Page »),
+  the ghost of its name follows the pointer, and the page scrolls when the pointer nears its edge. Ctrl+Shift+Up and
+  Down say where the block went. (`tests/know-editor.test.ce`, `tests/web/editing.html`.)
 - A selection of text in the editor shows the format bar over it (under it at the window's top): 32 high, a menu's
   lift and radius, Turn into ▾, Bold, Italic, Underline, Strikethrough, Code, Link, Colour ▾ and, with `comment`,
   Comment, which runs `comment({From, To})`; a mark the whole selection has is lit. Alt+F10 puts the keys on it (the

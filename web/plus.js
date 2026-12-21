@@ -33,10 +33,12 @@ function points(s, i) {
 const KEYS = { Enter: 'enter', Escape: 'escape', Backspace: 'backspace', Tab: 'tab', Delete: 'delete', Home: 'home', End: 'end', PageUp: 'pageup',
   PageDown: 'pagedown', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
 // An editor (web.Editor) takes more: Ctrl+U, E, K, D and /, Ctrl+Shift+S, and the menu key, which opens the menu of its
-// blocks.
-function keyOf(ev, editor) {
+// blocks; while its node says SpaceKey (blocks selected whole, or one lifted by the keys), Space too, which lifts and
+// drops.
+function keyOf(ev, editor, space) {
   if (ev.isComposing || ev.keyCode === 229) return null
   let k = KEYS[ev.key] || (/^F\d\d?$/.test(ev.key) ? ev.key.toLowerCase() : null) || (editor && ev.key === 'ContextMenu' ? 'menu' : null)
+  if (!k && space && ev.key === ' ' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) k = 'space'
   const l = ev.key.length === 1 ? ev.key.toLowerCase() : ''
   const more = editor && ('uekd/'.includes(l) || l === 's' && ev.shiftKey)
   if (!k && l && (ev.ctrlKey || ev.metaKey) && !ev.altKey && ('azybi'.includes(l) || more)) k = l
@@ -101,7 +103,7 @@ function area(el, e, host) {
     el.addEventListener('compositionend', () => { el._composing = false; sent() })
     el.addEventListener('keydown', ev => {
       ev.stopPropagation()
-      const k = keyOf(ev, el._editor)
+      const k = keyOf(ev, el._editor, el._space)
       if (k) { ev.preventDefault(); host.event(k) }
     })
     // the focus that the page gives (a click on the area, its focus option) comes after the frame that says where its
@@ -109,6 +111,7 @@ function area(el, e, host) {
     el.addEventListener('focus', () => selected(el))
   }
   el._editor = field(e, 'Editor') === true
+  el._space = field(e, 'SpaceKey') === true
   el._clip = field(e, 'Clip')
   const v = e[3] === null || e[3] === undefined ? '' : String(e[3])
   const font = field(e, 'Font')
