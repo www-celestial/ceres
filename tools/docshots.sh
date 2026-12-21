@@ -12,13 +12,13 @@
 # - the drawings of a mechanism, as SVG (tools/docshots/figures.ce).
 # ImageMagick, when here, puts the steps of a widget side by side and makes each picture a PNG of 64 colors without its
 # metadata. CHROME names the browser, a Chrome or a chrome-headless-shell (chrome by default); PROFILE the folder of
-# its profile.
+# its profile (.cesia/docshots by default, which git ignores).
 #   CHROME=chrome-headless-shell tools/docshots.sh
 set -e
 cd "$(dirname "$0")/.."
 chrome=${CHROME:-chrome}
 command -v "$chrome" > /dev/null || { echo "docshots: no browser $chrome; set CHROME to a Chrome or a chrome-headless-shell" >&2; exit 1; }
-profile=${PROFILE:-${TMPDIR:-/tmp}/ceres-docshots}
+profile=${PROFILE:-.cesia/docshots}
 out=docs/book/images
 mkdir -p "$profile"
 cesia build --target wasm tools/docshots/page.ce

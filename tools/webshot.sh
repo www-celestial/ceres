@@ -8,7 +8,7 @@
 # fonts of the page look, loaded and missing; then the page of each element of the gallery (tools/docshots/kit.ce),
 # checked by axe-core: no violation. Writes shots/invoices-webgl.png and prints the title of each page, which says what
 # it showed. CHROME names the browser, chrome by default. axe-core (MPL-2.0, Deque Systems) is no part of Ceres: it is
-# fetched from npm once, its sum checked, into the browser's folder /tmp/ceres-webshot.
+# fetched from npm once, its sum checked, into the browser's folder .cesia/webshot, which git ignores.
 set -e
 cd "$(dirname "$0")/.."
 chrome=${CHROME:-chrome}
@@ -28,14 +28,14 @@ cesia build --target wasm tests/web/roving.ce
 cesia build --target wasm tests/web/contrast.ce
 cesia build --target wasm tests/web/bidi.ce
 cesia build --target wasm tools/docshots/kit.ce
-axe=/tmp/ceres-webshot/axe-core.js
+axe=.cesia/webshot/axe-core.js
 version=4.14.1
 sum=FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==
 if [ "$(head -n 1 "$axe" 2>/dev/null)" != "/*! axe v$version" ]; then
-  mkdir -p /tmp/ceres-webshot
-  curl -fsSL --max-time 60 "https://registry.npmjs.org/axe-core/-/axe-core-$version.tgz" -o /tmp/ceres-webshot/axe-core.tgz
-  [ "$(openssl dgst -sha512 -binary /tmp/ceres-webshot/axe-core.tgz | base64 -w0)" = "$sum" ] || { echo "webshot: axe-core $version from npm has not its sum" >&2; exit 1; }
-  tar -xzOf /tmp/ceres-webshot/axe-core.tgz package/axe.min.js > "$axe"
-  rm /tmp/ceres-webshot/axe-core.tgz
+  mkdir -p .cesia/webshot
+  curl -fsSL --max-time 60 "https://registry.npmjs.org/axe-core/-/axe-core-$version.tgz" -o .cesia/webshot/axe-core.tgz
+  [ "$(openssl dgst -sha512 -binary .cesia/webshot/axe-core.tgz | base64 -w0)" = "$sum" ] || { echo "webshot: axe-core $version from npm has not its sum" >&2; exit 1; }
+  tar -xzOf .cesia/webshot/axe-core.tgz package/axe.min.js > "$axe"
+  rm .cesia/webshot/axe-core.tgz
 fi
 CHROME="$chrome" cesia do webshot

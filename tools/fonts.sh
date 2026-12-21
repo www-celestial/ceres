@@ -20,7 +20,8 @@ cd "$(dirname "$0")/.."
 FIGTREE=v2.0.3
 PLEX=2.5.0
 PYTHON=${PYTHON:-python3}
-tmp=$(mktemp -d)
+mkdir -p .cesia/tmp
+tmp=$(mktemp -d .cesia/tmp/fonts.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 
 fetch() { # url sha256 file

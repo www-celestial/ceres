@@ -1,0 +1,27 @@
+(* Where the tools keep their work: in the checkout's .cesia folder, which git ignores, never in /tmp. The webshot task
+   keeps its browser's profile and axe-core in .cesia/webshot, docshots its browser's profile in .cesia/docshots, and
+   fonts.sh its downloads in .cesia/tmp, as pixels keeps its work in .cesia/pixels. *)
+use std/list
+use std/result
+use std/sys
+use std/text
+use std/value
+
+(* The files of the tools that make a work folder, and the tasks that allow one. *)
+tools = ["cesia.toml", "tools/webshot.ce", "tools/webshot.sh", "tools/docshots.sh", "tools/docshots/shoot.ce", "tools/fonts.sh", "tools/pixels.ce"]
+
+read(file) = if result.IsOk(sys.Read(file)) sys.Read(file).Value else "" end   (* The text of file, "" when it can't be read. *)
+
+defn isNoTmpInTheTools()
+  (* none of them names /tmp (.cesia/tmp, the checkout's, aside), and each is read *)
+  list.All([value.Len(read(f)) > 0 and not text.Contains("/tmp", text.Replace(".cesia/tmp", ".cesia", read(f))) for f in tools])
+end
+
+defn isWorkInTheCheckout()
+  (* the webshot task reads and writes .cesia/webshot; webshot puts its profile there, webshot.sh axe-core; docshots
+     its profile in .cesia/docshots; fonts.sh makes its folder under .cesia/tmp *)
+  toml = read("cesia.toml")
+  list.All([text.Contains("\"read=.cesia/webshot\", \"write=.cesia/webshot\"", toml), text.Contains("profile = \".cesia/webshot\"", read("tools/webshot.ce")),
+    text.Contains("axe=.cesia/webshot/axe-core.js", read("tools/webshot.sh")), text.Contains("profile=${PROFILE:-.cesia/docshots}", read("tools/docshots.sh")),
+    text.Contains("env(\"PROFILE\", \".cesia/docshots\")", read("tools/docshots/shoot.ce")), text.Contains("mktemp -d .cesia/tmp/fonts.XXXXXX", read("tools/fonts.sh"))])
+end

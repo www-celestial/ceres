@@ -457,6 +457,10 @@
   relative output of `shoot` or `compare` goes under it (`marks.png` is `.cesia/pixels/marks.png`), an absolute one
   where it says; the task may read a sibling checkout (`read=..`), as the app of a project that uses Ceres, and names
   no `/tmp` (`tools/pixel/compare.test.ce`).
+- The other tools keep their work in the checkout too, in `.cesia`, which git ignores, never in `/tmp`: `cesia do
+  webshot` its browser's profile and axe-core in `.cesia/webshot`, `tools/docshots.sh` its browser's profile in
+  `.cesia/docshots` (`PROFILE` still names another), `tools/fonts.sh` its downloads in `.cesia/tmp`
+  (`tests/work.test.ce`).
 
 ## 0.1.0 (2026-12-10)
 
