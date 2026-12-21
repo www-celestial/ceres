@@ -4,6 +4,8 @@
 
 ### Accessibility
 
+- `web.Menu(…, face = widget)` draws a menu's button as any widget (a round face), its label still its name. A menu
+  opened by a click gives the focus back to its button on Escape, as one opened by the keyboard does.
 - `web.Zone(item, label, role = "region")` names a part of a page, a region or a navigation (`<section>`, `<nav>`), and F6
   and Shift+F6 go from zone to zone after a dock's own areas, the focus landing where it was last in the zone, else on
   its current item, else on its first widget; an empty zone is skipped. A `web.TabBar`'s navigation is now a `<nav>`

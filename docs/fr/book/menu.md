@@ -33,6 +33,24 @@ Fin est allé à Export, le dernier élément, Droite a ouvert son sous-menu sur
 
 ![Le menu File ouvert sous son bouton : Open avec son icône et sa touche Ctrl O, Bold coché, Export avec une flèche, son sous-menu ouvert à sa droite avec PDF et CSV, un trait, puis Delete grisé.](../../book/images/elements-menu-dark.png)
 
+## Un menu dessiné comme n'importe quel widget
+
+`web.Menu(label, items, face = widget)` dessine le bouton comme ce widget seul, à la place de son libellé, de son icône
+et de son chevron : le menu du compte d'une app dessiné comme le visage rond de la personne. `label` reste le nom du
+bouton pour un lecteur d'écran ; le bouton est un seul arrêt de Tab, un appui, Entrée, Espace ou Bas ouvre le menu, et
+Échap rend le focus au bouton, comme pour tout menu. Quand le clavier y amène le focus, un anneau entoure le visage, à son
+rayon.
+
+```cesia
+use std/text
+
+face = web.Stack([web.Text("AD")], width = 32, height = 32, radius = 16, fill = "Accent", align = "center")
+page = one(web.Menu("Ana · Atelier Dubois", [web.MenuItem("Display", () -> missing), web.MenuItem("Sign out", () -> missing)], face = face))
+text.Contains("button \"Ana · Atelier Dubois\"", headless.Tree(page)) --> true
+page = headless.Press("enter", headless.Press("tab", page))
+text.Contains("menuitem \"Display\" focused", headless.Tree(page)) --> true
+```
+
 ## Touches
 
 Comme le dit le [menu button des ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) :

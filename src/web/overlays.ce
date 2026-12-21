@@ -335,15 +335,22 @@ end
 
 (* ---- Menus *)
 
-defn Menu(label, items, icon = missing, style = missing, bare = false)
+defn Menu(label, items, icon = missing, style = missing, bare = false, face = missing)
   (** A button that opens a menu of items under it: web.MenuItem, web.Submenu and web.Divider. A press, Enter, Space or
       Down opens it, the focus on its first item; label and icon are the button's, as web.Button's, and style too. With
       bare = true and an icon, the button shows only its icon, in an icon button's square (as web.IconButton), label
       being what a screen reader says of it: in a page theme it draws no chevron, in another one its chevron follows.
+      With face, a widget (a person's round face), the button is drawn as that widget alone, in place of
+      its label, its icon and its chevron, and a ring of the focus around it when the keyboard brings the focus there:
+      label stays its name for a screen reader, and it opens, closes and gives the focus back as any menu's button.
 
         Menu("File", [MenuItem("Open", () -> missing, key = "C-o")]).Is --> "menubutton"
+        Menu("Me", [MenuItem("Sign out", () -> missing)], face = Stack([], width = 32, height = 32, radius = 16)).Face.Kind --> "stack"
         Menu("More", [MenuItem("Edit", () -> missing)], icon = "ellipsis", bare = true).Bare --> true *)
   out = {Kind: "control", Is: "menubutton", Label: label, Items: items, Icon: icon, Style: style, Key: missing, Pack: "plus", Kit: plus, Fns: menuFns}
+  if value.IsSome(face)
+    out.Face = kid(face)
+  end
   if bare and value.IsSome(icon)
     out.Bare = true
   end
@@ -460,8 +467,11 @@ end
 
 defn layMenuButton(id, maxW, ui)
   (** A menu's button: a web.Button's look with room for a chevron after its label; one of its icon only (bare) in a
-      page theme, an icon button's square without a chevron. *)
+      page theme, an icon button's square without a chevron; one drawn as a widget (its face), that widget alone. *)
   n = ui.Boxes[id].Node
+  if value.IsSome(dict.Get("Face", n))
+    return layFace(id, maxW, ui)
+  end
   quiet = paged(ui.Theme) and dict.GetOr("Bare", false, n) and value.IsSome(dict.Get("Icon", n))
   u = layButton(id, maxW - (0 if quiet else 18), ui)
   b = u.Boxes[id]
@@ -476,6 +486,22 @@ defn layMenuButton(id, maxW, ui)
   b.Cache = {Text: b.Cache.Text, Open: open}
   u.Boxes[id] = b
   u
+end
+
+defn layFace(id, maxW, ui)
+  (** A control drawn as a widget, its face (web.Menu's face), its one kid: the control as big as it, with the ring of
+      the focus around it, at its radius, when the keyboard brought the focus there; the control's name its label. *)
+  u = ui
+  f = u.Boxes[id].Kids[1]
+  u = layout(f, maxW, true, u)
+  u = place(f, 0, 0, u)
+  fb = u.Boxes[f]
+  items = kidGroups(u.Boxes[id], u)
+  if u.Focus == id and u.Ring
+    r = dict.GetOr("Radius", 4, fb.Node)
+    items = list.Concat(items, ringItems(fb.W, fb.H, u.Theme, r = if value.IsNumber(r) r else 4 end))
+  end
+  cached(id, fb.W, fb.H, items, {Text: shown(u.Boxes[id].Node.Label), Open: value.IsSome(layerOf("m$id", u))}, u)
 end
 
 defn semMenu(b, x, y, ui, inner)
@@ -629,13 +655,14 @@ end
 
 defn menuDown(h, e, ui)
   (** A press on a menu's button opens its menu, or closes it when it is open; on an item, it is held until the button
-      comes up. *)
+      comes up. The button takes the focus first, as a browser's button pressed does, so that Escape gives it back to
+      the button. *)
   b = ui.Boxes[h.Id]
   if b.Node.Kind == "control"
     if value.IsSome(layerOf("m$(h.Id)", ui))
       return touch(h.Id, closeMenus(ui))
     end
-    return openMenu(h.Id, ui)
+    return openMenu(h.Id, if dict.Get("Is", b.Node) == "menubutton" focus(h.Id, ui) else ui end)
   end
   i = rowAtY(b.Cache, h.Y)
   u = ui

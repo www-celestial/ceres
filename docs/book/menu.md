@@ -33,6 +33,23 @@ went to Export, the last item, Right opened its submenu at PDF.
 
 ![The menu File open under its button: Open with its icon and its key Ctrl O, Bold checked, Export with an arrow, its submenu open at its right with PDF and CSV, a line, then Delete greyed out.](images/elements-menu-dark.png)
 
+## A menu drawn as any widget
+
+`web.Menu(label, items, face = widget)` draws the button as that widget alone, in place of its label, its icon and its
+chevron: the account menu of an app drawn as the person's round face. `label` stays the button's name for a screen
+reader; the button is one stop of Tab, a press, Enter, Space or Down opens the menu, and Escape gives the focus back to
+the button, as any menu's. When the keyboard brings the focus there, a ring goes round the face, at its radius.
+
+```cesia
+use std/text
+
+face = web.Stack([web.Text("AD")], width = 32, height = 32, radius = 16, fill = "Accent", align = "center")
+page = one(web.Menu("Ana · Atelier Dubois", [web.MenuItem("Display", () -> missing), web.MenuItem("Sign out", () -> missing)], face = face))
+text.Contains("button \"Ana · Atelier Dubois\"", headless.Tree(page)) --> true
+page = headless.Press("enter", headless.Press("tab", page))
+text.Contains("menuitem \"Display\" focused", headless.Tree(page)) --> true
+```
+
 ## Keys
 
 As the [ARIA Authoring Practices' menu button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) says:
