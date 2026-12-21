@@ -1,0 +1,517 @@
+(* The keys and the edits of web.Editor: each change made of steps of package doc, applied to the document's signal
+   at once (all or none), kept in the editor's history, the caret put where it goes, and told to the app (onSteps). *)
+use src/doc
+use std/dict
+use std/list
+use std/result
+use std/value
+
+markKeys = {b: "bold", i: "italic", u: "underline", e: "code"}   (* The marks of Ctrl and a letter; Ctrl+Shift+S strikes. *)
+carriedMarks = ["bold", "italic", "underline", "strike", "code", "color", "highlight"]   (* The marks a letter typed takes from the one before it. *)
+plainKinds = ["heading", "bullet", "number", "todo", "toggle", "quote", "callout"]   (* The kinds Backspace at their start turns a paragraph. *)
+
+defn edApply(id, steps, kind, ui, sel = missing)
+  (** The page once steps are applied to the document of the editor id, all of them or none (one that doesn't apply
+      leaves it as it was): the document set, the steps recorded in its history as a group of kind (doc.Record), the
+      selection sel ([anchor, head]) or, without it, mapped over the steps; then onSteps given them as doc.Apply logged
+      them. *)
+  if value.IsEmpty(steps)
+    return ui
+  end
+  n = ui.Boxes[id].Node
+  d0 = docOf(n)
+  d = d0
+  done = []
+  for s in steps
+    got = doc.Apply(d, s)
+    if result.IsErr(got)
+      return ui
+    end
+    d = got.Value
+    done = list.Append(d.Log[value.Len(d.Log)].Step, done)
+  end
+  st = edOf(id, ui)
+  st.History = doc.Record(st.History, steps, d0, clock(ui), kind)
+  if value.IsSome(sel)
+    st.Anchor = sel[1]
+    st.Head = sel[2]
+  else
+    for s in done
+      st.Head = if value.IsSome(st.Head) doc.MapPos(st.Head, s) else missing end
+      st.Anchor = if value.IsSome(st.Anchor) doc.MapPos(st.Anchor, s) else missing end
+    end
+  end
+  st.Seen = d.Version
+  st.Goal = missing
+  st.Off = false
+  Set(n.Doc, d)
+  u = touch(id, withEd(id, st, ui))
+  if value.IsFunction(n.OnSteps)
+    n.OnSteps(done)
+  end
+  u
+end
+
+edTyped(words, ui) = typedAt(ui.Focus, words, ui)   (* A text typed in the editor in focus. *)
+
+defn typedAt(id, words, ui)
+  (** words typed in the editor id over its selection, the caret after them, in the marks of the letter before (or
+      those Ctrl+B and the like keep); then the shortcut of Markdown they end, if any. *)
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  if n.ReadOnly or value.IsMissing(st.Head) or words == ""
+    return ui
+  end
+  d = docOf(n)
+  u = ui
+  steps = []
+  s = selOf(st, edSpots(id, u))
+  lo = s.Lo
+  if value.IsEmpty(d.Blocks)
+    (* the document's first block *)
+    got = freshIds(id, d, 1, u)
+    u = got.Ui
+    steps = [doc.Insert([doc.Block(got.Ids[1], "paragraph")])]
+    lo = {Block: got.Ids[1], Offset: 0}
+    b = doc.Block(got.Ids[1], "paragraph")
+  else
+    steps = deleteSteps(d, s.Lo, s.Hi)
+    b = doc.Find(d, lo.Block)
+  end
+  steps = list.Append(doc.Replace(lo.Block, lo.Offset, lo.Offset, [doc.Run(words, typingMarks(b, lo.Offset, st))]), steps)
+  caret = {Block: lo.Block, Offset: lo.Offset + value.Len(words)}
+  st1 = edOf(id, u)
+  st1.Stored = {}
+  ruled(id, edApply(id, steps, "type", withEd(id, st1, u), sel = [caret, caret]))
+end
+
+defn typingMarks(b, at, st)
+  (** The marks of a letter typed at the offset at of the block b: those of the letter before it that carry on (not a
+      link nor a comment), the first letter of a block those of the one after it; turned on or off by those the editor
+      keeps (Ctrl+B with nothing selected). *)
+  marks = []
+  k = 0
+  for r in b.Runs
+    m = if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end
+    if at > k and at <= k + m or at == 0 and k == 0 and m > 0
+      marks = if value.IsSome(dict.Get("Atom", r)) [] else [x for x in r.Marks if x.Kind in carriedMarks] end
+      break
+    end
+    k += m
+  end
+  for kind in dict.Keys(st.Stored)
+    marks = [x for x in marks if x.Kind != kind]
+    if st.Stored[kind]
+      marks = list.Append(doc.Mark(kind), marks)
+    end
+  end
+  marks
+end
+
+defn ruled(id, ui)
+  (** The page once the shortcut of Markdown that ends at the caret of the editor id turned (doc.Rules), as a group of
+      its own that Ctrl+Z undoes back to what was typed. *)
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  if value.IsMissing(st.Head)
+    return ui
+  end
+  steps = doc.Rules(docOf(n), st.Head)
+  if value.IsEmpty(steps) ui else edApply(id, steps, "rule", ui) end
+end
+
+(* ---- Ranges *)
+
+defn treeOf(d)
+  (** The document d as a tree to walk: {Order, Index, Parent, Kids}, its ids in their order (each block before those
+      under it), the place of each in it, the block each is under ("" at the top), the ids under each. *)
+  walked(d.Blocks, "", {Order: [], Index: dict.Dict(), Parent: dict.Dict(), Kids: dict.Dict()})
+end
+
+defn walked(blocks, up, t)
+  (** t with blocks under up walked. *)
+  out = t
+  out.Kids[up] = [b.Id for b in blocks]
+  for b in blocks
+    out.Order = list.Append(b.Id, out.Order)
+    out.Index[b.Id] = value.Len(out.Order)
+    out.Parent[b.Id] = up
+    out = walked(b.Kids, b.Id, out)
+  end
+  out
+end
+
+parentId(t, id) = if t.Parent[id] == "" missing else t.Parent[id] end   (* The block id is under, missing at the top. *)
+
+defn ancestors(t, id)
+  (** The blocks id is under, the nearest first. *)
+  out = []
+  k = t.Parent[id]
+  while k != ""
+    out = list.Append(k, out)
+    k = t.Parent[k]
+  end
+  out
+end
+
+defn deleteSteps(d, lo, hi)
+  (** The steps that take out what is between the positions lo and hi of d, lo first: the end of lo's text and the
+      start of hi's, the blocks between them (those under hi's blocks that come after it kept, moved out), hi's block
+      then joined to lo's. *)
+  if lo.Block == hi.Block
+    return if lo.Offset == hi.Offset [] else [doc.Replace(lo.Block, lo.Offset, hi.Offset, [])] end
+  end
+  t = treeOf(d)
+  a = doc.Find(d, lo.Block)
+  z = doc.Find(d, hi.Block)
+  ia = t.Index[lo.Block]
+  iz = t.Index[hi.Block]
+  between = dict.Dict()
+  for k in (ia + 1)..(iz - 1)
+    between[t.Order[k]] = true
+  end
+  steps = [doc.Replace(lo.Block, lo.Offset, doc.Length(a), []), doc.Replace(hi.Block, 0, hi.Offset, [])]
+  (* a block above hi that goes: the blocks under it after hi stay, moved out after it *)
+  for up in ancestors(t, hi.Block)
+    if up in between
+      after = up
+      for k in t.Kids[up]
+        if t.Index[k] > iz and not (hi.Block in ancestorsOr(t, k))
+          steps = list.Append(doc.Move(k, parent = parentId(t, up), after = after), steps)
+          after = k
+        end
+      end
+    end
+  end
+  steps = list.Append(doc.Move(hi.Block, parent = parentId(t, lo.Block), after = lo.Block), steps)
+  gone = [k for k in dict.Keys(between) if not (t.Parent[k] in between)]
+  if not value.IsEmpty(gone)
+    steps = list.Append(doc.Remove(gone), steps)
+  end
+  if doc.HoldsText(a) and doc.HoldsText(z)
+    steps = list.Append(doc.Join(hi.Block), steps)
+  end
+  steps
+end
+
+ancestorsOr(t, id) = list.Prepend(id, ancestors(t, id))   (* id and the blocks it is under. *)
+
+(* ---- Keys *)
+
+defn edTab(back, ui)
+  (** Tab and Shift+Tab in the editor in focus: the block of the caret under the one before it, after those under it,
+      or out after the block it is under; in code, two spaces. A read-only editor lets the focus go on. *)
+  id = ui.Focus
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  if n.ReadOnly or value.IsMissing(st.Head)
+    return missing
+  end
+  d = docOf(n)
+  b = doc.Find(d, st.Head.Block)
+  if value.IsMissing(b)
+    return ui
+  end
+  if b.Kind == "code" and not back
+    return typedAt(id, "  ", ui)
+  end
+  t = treeOf(d)
+  up = parentId(t, b.Id)
+  sibs = t.Kids[t.Parent[b.Id]]
+  i = list.IndexOf(b.Id, sibs)
+  if not back
+    if i <= 1
+      return ui
+    end
+    prev = sibs[i - 1]
+    under = t.Kids[prev]
+    return edApply(id, [doc.Move(b.Id, parent = prev, after = if value.IsEmpty(under) missing else list.Last(under) end)], "other", ui)
+  end
+  if value.IsMissing(up)
+    return ui
+  end
+  edApply(id, [doc.Move(b.Id, parent = parentId(t, up), after = up)], "other", ui)
+end
+
+defn edKey(e, ui)
+  (** The keys of the editor in focus. *)
+  id = ui.Focus
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  spots = edSpots(id, ui)
+  if value.IsMissing(st.Head) or value.IsEmpty(spots)
+    return ui
+  end
+  ctrl = dict.GetOr("Ctrl", false, e)
+  shift = dict.GetOr("Shift", false, e)
+  k = e.Key
+  if k in ["left", "right", "up", "down", "home", "end", "pageup", "pagedown"]
+    return edMoved(id, k, ctrl, shift, ui)
+  else if ctrl and k == "a"
+    return allSelected(id, ui)
+  end
+  if n.ReadOnly
+    return ui
+  end
+  if ctrl and k == "z" and not shift
+    return undone(id, "Undo", ui)
+  else if ctrl and (k == "y" or k == "z" and shift)
+    return undone(id, "Redo", ui)
+  else if ctrl and (k in markKeys or k == "s" and shift)
+    return edMarked(id, if k == "s" "strike" else markKeys[k] end, ui)
+  else if k == "enter"
+    return if shift typedAt(id, "\n", ui) else entered(id, ui) end
+  else if k == "backspace" or k == "delete"
+    return erased(id, k == "backspace", ctrl, ui)
+  end
+  ui
+end
+
+defn caretSet(id, pos, shift, ui, goal = missing)
+  (** The caret of the editor id at pos; shift keeps the other end of the selection. *)
+  st = edOf(id, ui)
+  st.Head = pos
+  if not shift
+    st.Anchor = pos
+  end
+  st.Goal = goal
+  st.Off = false
+  touch(id, withEd(id, st, ui))
+end
+
+defn edMoved(id, k, ctrl, shift, ui)
+  (** The arrows, Home, End, Page Up and Page Down: by letter and word across blocks, by line with the column kept. *)
+  st = edOf(id, ui)
+  spots = edSpots(id, ui)
+  s = selOf(st, spots)
+  i = spotIndex(spots, st.Head.Block)
+  sp = spots[i]
+  c = list.Min(st.Head.Offset, value.Len(sp.Text))
+  m = value.Len(sp.Text)
+  if k == "left" or k == "right"
+    if not shift and not value.Equal(s.Lo, s.Hi)
+      return caretSet(id, if k == "left" s.Lo else s.Hi end, false, ui)
+    end
+    if k == "left"
+      if c == 0
+        return if i > 1 caretSet(id, {Block: spots[i - 1].Id, Offset: value.Len(spots[i - 1].Text)}, shift, ui) else ui end
+      end
+      return caretSet(id, {Block: sp.Id, Offset: if ctrl wordLeft(sp.Text, c) else clusterStart(sp.Text, c) end}, shift, ui)
+    end
+    if c == m
+      return if i < value.Len(spots) caretSet(id, {Block: spots[i + 1].Id, Offset: 0}, shift, ui) else ui end
+    end
+    return caretSet(id, {Block: sp.Id, Offset: if ctrl wordRight(sp.Text, c) else clusterEnd(sp.Text, c) end}, shift, ui)
+  else if k == "home" or k == "end"
+    if ctrl
+      return caretSet(id, if k == "home" {Block: spots[1].Id, Offset: 0} else {Block: list.Last(spots).Id, Offset: value.Len(list.Last(spots).Text)} end, shift, ui)
+    end
+    l = sp.Lines[lineAt(sp.Lines, c)]
+    return caretSet(id, {Block: sp.Id, Offset: wholeAt(sp.Text, if k == "home" l.S else l.S + value.Len(l.T) end)}, shift, ui)
+  end
+  (* up and down: the line above or under, in this block or the next, at the column kept *)
+  goal = if value.IsSome(st.Goal) st.Goal else edCaretAt(sp, c, ui).X end
+  li = lineAt(sp.Lines, c)
+  up = k == "up" or k == "pageup"
+  if up and li > 1 or not up and li < value.Len(sp.Lines)
+    l = sp.Lines[if up li - 1 else li + 1 end]
+    return caretSet(id, {Block: sp.Id, Offset: caretNear(l, intoOf(sp, goal), sp.Text, sp.Size, ui)}, shift, ui, goal = goal)
+  end
+  j = if up i - 1 else i + 1 end
+  if j < 1 or j > value.Len(spots)
+    return caretSet(id, {Block: sp.Id, Offset: if up 0 else m end}, shift, ui, goal = goal)
+  end
+  to = spots[j]
+  l = if up list.Last(to.Lines) else to.Lines[1] end
+  caretSet(id, {Block: to.Id, Offset: caretNear(l, intoOf(to, goal), to.Text, to.Size, ui)}, shift, ui, goal = goal)
+end
+
+intoOf(sp, x) = if sp.Rtl sp.X + sp.W - x else x - sp.X end   (* How far x is into the lines of spot. *)
+
+defn allSelected(id, ui)
+  (** Ctrl+A: the block of the caret, then, when it is already, the whole document. *)
+  st = edOf(id, ui)
+  spots = edSpots(id, ui)
+  s = selOf(st, spots)
+  sp = spots[spotIndex(spots, st.Head.Block)]
+  whole = {Lo: {Block: sp.Id, Offset: 0}, Hi: {Block: sp.Id, Offset: value.Len(sp.Text)}}
+  if value.Equal(s, whole)
+    st.Anchor = {Block: spots[1].Id, Offset: 0}
+    st.Head = {Block: list.Last(spots).Id, Offset: value.Len(list.Last(spots).Text)}
+  else
+    st.Anchor = whole.Lo
+    st.Head = whole.Hi
+  end
+  touch(id, withEd(id, st, ui))
+end
+
+defn undone(id, way, ui)
+  (** Ctrl+Z (way "Undo") or Ctrl+Y (way "Redo"): the last group undone or done again, the caret where its last step
+      changed the text. *)
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  got = if way == "Undo" doc.Undo(st.History, docOf(n)) else doc.Redo(st.History, docOf(n)) end
+  if value.IsMissing(got)
+    return ui
+  end
+  st.History = got.History
+  for s in got.Steps
+    if s.Step == "replace"
+      st.Head = {Block: s.Block, Offset: s.From + list.Sum([if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end for r in s.Runs])}
+      st.Anchor = st.Head
+    else if value.IsSome(st.Head)
+      st.Head = doc.MapPos(st.Head, s)
+      st.Anchor = st.Head
+    end
+  end
+  st.Seen = got.Doc.Version
+  st.Goal = missing
+  Set(n.Doc, got.Doc)
+  u = touch(id, withEd(id, st, ui))
+  if value.IsFunction(n.OnSteps) and not value.IsEmpty(got.Steps)
+    n.OnSteps(got.Steps)
+  end
+  u
+end
+
+defn edMarked(id, kind, ui)
+  (** Ctrl+B and the like: the mark kind on the selection, or off it when all of it has it; with nothing selected, on
+      or off for the letters typed next. *)
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  spots = edSpots(id, ui)
+  s = selOf(st, spots)
+  if value.Equal(s.Lo, s.Hi)
+    b = doc.Find(docOf(n), s.Lo.Block)
+    on = kind in [x.Kind for x in typingMarks(b, s.Lo.Offset, st)]
+    st.Stored = dict.Put(kind, not on, st.Stored)
+    return touch(id, withEd(id, st, ui))
+  end
+  d = docOf(n)
+  parts = []
+  for k in spotIndex(spots, s.Lo.Block)..spotIndex(spots, s.Hi.Block)
+    sp = spots[k]
+    from = if sp.Id == s.Lo.Block s.Lo.Offset else 0 end
+    to = if sp.Id == s.Hi.Block s.Hi.Offset else value.Len(sp.Text) end
+    if to > from
+      parts = list.Append({Block: sp.Id, From: from, To: to}, parts)
+    end
+  end
+  all = list.All([hasMark(doc.Find(d, p.Block), p.From, p.To, kind) for p in parts])
+  steps = [if all doc.RemoveMark(p.Block, p.From, p.To, kind) else doc.AddMark(p.Block, p.From, p.To, doc.Mark(kind)) end for p in parts]
+  edApply(id, steps, "other", ui, sel = [st.Anchor, st.Head])
+end
+
+defn hasMark(b, from, to, kind)
+  (** Does every letter of the block b from from to to have a mark of kind? *)
+  k = 0
+  for r in b.Runs
+    m = if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end
+    if k + m > from and k < to and value.IsMissing(dict.Get("Atom", r)) and not (kind in [x.Kind for x in r.Marks])
+      return false
+    end
+    k += m
+  end
+  true
+end
+
+defn entered(id, ui)
+  (** Enter: the selection out, then the block cut at the caret, what follows a new block after it (the next item of
+      a list, else a paragraph), the caret at its start; in an empty item, the item a paragraph; in code, a line. *)
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  d = docOf(n)
+  s = selOf(st, edSpots(id, ui))
+  if value.IsEmpty(d.Blocks)
+    got = freshIds(id, d, 2, ui)
+    first = {Block: got.Ids[2], Offset: 0}
+    return edApply(id, [doc.Insert([doc.Block(got.Ids[1], "paragraph"), doc.Block(got.Ids[2], "paragraph")])], "other", got.Ui, sel = [first, first])
+  end
+  b = doc.Find(d, s.Lo.Block)
+  if b.Kind == "code"
+    return typedAt(id, "\n", ui)
+  end
+  steps = deleteSteps(d, s.Lo, s.Hi)
+  at1 = s.Lo.Offset
+  left = if s.Lo.Block == s.Hi.Block doc.Length(b) - (s.Hi.Offset - s.Lo.Offset) else at1 end
+  listy = b.Kind in ["bullet", "number", "todo", "toggle"]
+  if listy and left == 0
+    return edApply(id, list.Append(doc.Set(b.Id, "paragraph", {}), steps), "other", ui, sel = [s.Lo, s.Lo])
+  end
+  got = freshIds(id, d, 1, ui)
+  fresh = got.Ids[1]
+  kind = if listy b.Kind else "paragraph" end
+  if at1 == 0 and left > 0
+    (* at the start of a text: an empty block before it, the caret staying with the text *)
+    t = treeOf(d)
+    sibs = t.Kids[t.Parent[b.Id]]
+    i = list.IndexOf(b.Id, sibs)
+    one = doc.Block(fresh, kind)
+    steps = list.Append(doc.Insert([one], parent = parentId(t, b.Id), after = if i > 1 sibs[i - 1] else missing end), steps)
+    return edApply(id, steps, "other", got.Ui, sel = [s.Lo, s.Lo])
+  end
+  steps = list.Append(doc.Split(b.Id, at1, fresh, kind), steps)
+  caret = {Block: fresh, Offset: 0}
+  edApply(id, steps, "other", got.Ui, sel = [caret, caret])
+end
+
+defn erased(id, back, ctrl, ui)
+  (** Backspace (back) and Delete: the selection out; else the letter (Ctrl: the word) before or after the caret; at
+      a block's start, a heading or an item turned a paragraph, a paragraph under another taken out of it, else joined
+      to the block before (a divider before it goes); at its end, the next block joined to it. *)
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  d = docOf(n)
+  spots = edSpots(id, ui)
+  s = selOf(st, spots)
+  if not value.Equal(s.Lo, s.Hi)
+    return edApply(id, deleteSteps(d, s.Lo, s.Hi), "cut", ui, sel = [s.Lo, s.Lo])
+  end
+  b = doc.Find(d, s.Lo.Block)
+  if value.IsMissing(b)
+    return ui
+  end
+  txt = doc.TextOf(b)
+  c = s.Lo.Offset
+  m = value.Len(txt)
+  t = treeOf(d)
+  sibs = t.Kids[t.Parent[b.Id]]
+  i = list.IndexOf(b.Id, sibs)
+  if back and c > 0
+    from = if ctrl wordLeft(txt, c) else clusterStart(txt, c) end
+    at1 = {Block: b.Id, Offset: from}
+    return edApply(id, [doc.Replace(b.Id, from, c, [])], "back", ui, sel = [at1, at1])
+  else if not back and c < m
+    to = if ctrl wordRight(txt, c) else clusterEnd(txt, c) end
+    return edApply(id, [doc.Replace(b.Id, c, to, [])], "delete", ui, sel = [s.Lo, s.Lo])
+  end
+  if back
+    if b.Kind in plainKinds
+      return edApply(id, [doc.Set(b.Id, "paragraph", {})], "other", ui, sel = [s.Lo, s.Lo])
+    end
+    up = parentId(t, b.Id)
+    if i == 1 and value.IsSome(up)
+      return edApply(id, [doc.Move(b.Id, parent = parentId(t, up), after = up)], "other", ui, sel = [s.Lo, s.Lo])
+    end
+    if i <= 1
+      return ui
+    end
+    prev = doc.Find(d, sibs[i - 1])
+    if prev.Kind == "divider"
+      return edApply(id, [doc.Remove([prev.Id])], "other", ui, sel = [s.Lo, s.Lo])
+    end
+    if not doc.HoldsText(prev) or not doc.HoldsText(b)
+      return ui
+    end
+    at1 = {Block: prev.Id, Offset: doc.Length(prev)}
+    return edApply(id, [doc.Join(b.Id)], "other", ui, sel = [at1, at1])
+  end
+  if i >= value.Len(sibs)
+    return ui
+  end
+  next = doc.Find(d, sibs[i + 1])
+  if next.Kind == "divider"
+    return edApply(id, [doc.Remove([next.Id])], "other", ui, sel = [s.Lo, s.Lo])
+  end
+  if doc.HoldsText(next) and doc.HoldsText(b) edApply(id, [doc.Join(next.Id)], "other", ui, sel = [s.Lo, s.Lo]) else ui end
+end

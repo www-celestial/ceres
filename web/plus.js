@@ -32,10 +32,13 @@ function points(s, i) {
 // The keys a text area sends to the page, as web/ceres.js names them; the others type in it.
 const KEYS = { Enter: 'enter', Escape: 'escape', Backspace: 'backspace', Tab: 'tab', Delete: 'delete', Home: 'home', End: 'end', PageUp: 'pageup',
   PageDown: 'pagedown', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
-function keyOf(ev) {
+// An editor (web.Editor) takes more: Ctrl+U, E, K and D, and Ctrl+Shift+S.
+function keyOf(ev, editor) {
   if (ev.isComposing || ev.keyCode === 229) return null
   let k = KEYS[ev.key] || (/^F\d\d?$/.test(ev.key) ? ev.key.toLowerCase() : null)
-  if (!k && ev.key.length === 1 && (ev.ctrlKey || ev.metaKey) && !ev.altKey && 'azybi'.includes(ev.key.toLowerCase())) k = ev.key.toLowerCase()
+  const l = ev.key.length === 1 ? ev.key.toLowerCase() : ''
+  const more = editor && ('uekd'.includes(l) || l === 's' && ev.shiftKey)
+  if (!k && l && (ev.ctrlKey || ev.metaKey) && !ev.altKey && ('azybi'.includes(l) || more)) k = l
   return k ? { Kind: 'key', Key: k, Ctrl: ev.ctrlKey || ev.metaKey, Alt: ev.altKey, Shift: ev.shiftKey } : null
 }
 
@@ -76,23 +79,32 @@ function area(el, e, host) {
     el.spellcheck = true
     // with the text the page last gave it, or that went to the page: a page that changed it since sees what was typed
     const sent = () => { tell('edit', el._id, el.value, points(el.value, el.selectionStart), points(el.value, el.selectionEnd), el._base); el._base = el.value }
-    el.addEventListener('input', ev => { if (!ev.isComposing) sent() })
-    el.addEventListener('compositionend', sent)
+    // an editor draws what an IME composes where it goes, underlined, before it is committed: it is told each change
+    el.addEventListener('input', ev => {
+      if (!ev.isComposing) sent()
+      else if (el._editor) tell('compose', el._id, el.value, points(el.value, el.selectionStart), points(el.value, el.selectionEnd), el._base)
+    })
+    // while an IME composes, the frames that come (an editor draws the composition) leave its text and selection alone
+    el.addEventListener('compositionstart', () => { el._composing = true })
+    el.addEventListener('compositionend', () => { el._composing = false; sent() })
     el.addEventListener('keydown', ev => {
       ev.stopPropagation()
-      const k = keyOf(ev)
+      const k = keyOf(ev, el._editor)
       if (k) { ev.preventDefault(); host.event(k) }
     })
     // the focus that the page gives (a click on the area, its focus option) comes after the frame that says where its
     // caret is: the element takes that selection with it, so that what is typed next goes there
     el.addEventListener('focus', () => selected(el))
   }
+  el._editor = field(e, 'Editor') === true
   const v = e[3] === null || e[3] === undefined ? '' : String(e[3])
-  if (el.value !== v) el.value = v
-  el._base = v
   const font = field(e, 'Font')
-  el._sel = field(e, 'Sel')
-  if (document.activeElement === el) selected(el)
+  if (!el._composing) {
+    if (el.value !== v) el.value = v
+    el._base = v
+    el._sel = field(e, 'Sel')
+    if (document.activeElement === el) selected(el)
+  }
   if (font && el._font !== font.join()) {
     el._font = font.join()
     // its padding inside its box, which is the area's own: the letters where the page draws them

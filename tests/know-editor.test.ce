@@ -35,9 +35,9 @@ defn indexOf(part, lines)
   0
 end
 
-defn page(d, render = missing, placeholder = missing, width = 708)
+defn page(d, render = missing, placeholder = missing, width = 708, onSteps = missing, readOnly = false)
   (** An editor of the signal d in a page of 1000 by 700. *)
-  ed = web.Editor(d, "Page", "me", render = render, placeholder = placeholder, width = width)
+  ed = web.Editor(d, "Page", "me", render = render, placeholder = placeholder, width = width, onSteps = onSteps, readOnly = readOnly)
   headless.Open(web.App([web.Route("/", _ -> web.Stack([ed]))], theme = look.Light), width = 1000, height = 700)
 end
 
@@ -87,4 +87,136 @@ defn isColumns()
     doc.Block("c2", "column", kids = [doc.Block("p2", "paragraph", [run("droite")])])])]))
   lines = drawn(page(d))
   xOf(lineOf("\"droite\"", lines)) == xOf(lineOf("\"gauche\"", lines)) + 366
+end
+
+(* ---- The caret, the selection, typing, keys, undo *)
+
+defn two(a, b, kind = "paragraph")
+  (** A document of two blocks b1 and b2 of kind holding a and b. *)
+  web.Signal(doc.New([doc.Block("b1", kind, [run(a)]), doc.Block("b2", kind, [run(b)])]))
+end
+
+texts(d) = [doc.TextOf(b) for b in web.Get(d).Blocks]   (* The texts of the blocks at the top of the document in d. *)
+
+defn startOf(word, p)
+  (** A click at the start of the text word: the caret before its first letter. *)
+  l = lineOf("\"$word\"", drawn(p))
+  headless.Click(xOf(l) + 1, yOf(l) + 8, p)
+end
+
+defn press(keys, p, shift = false, ctrl = false)
+  (** The keys pressed one after the other. *)
+  q = p
+  for k in keys
+    q = headless.Press(k, q, shift = shift, ctrl = ctrl)
+  end
+  q
+end
+
+defn kept(log)
+  (** A function onSteps keeps its steps with, in the signal log. *)
+  steps -> web.Set(log, list.Append(steps, web.Get(log)))
+end
+
+defn isTypeInserts()
+  d = two("Bonjour", "Titre")
+  log = web.Signal([])
+  p = press(["right", "right", "right"], startOf("Bonjour", page(d, onSteps = kept(log))))
+  p = headless.Type("s", p)
+  got = web.Get(log)
+  texts(d)[1] == "Bonsjour" and value.Len(got) == 1 and value.Len(got[1]) == 1 and got[1][1].Step == "replace"
+end
+
+defn isEnterSplits()
+  d = two("Bonjour", "Titre")
+  p = press(["right", "right", "right", "enter"], startOf("Bonjour", page(d)))
+  p = headless.Type("X", p)
+  value.Equal(texts(d), ["Bon", "Xjour", "Titre"]) and web.Get(d).Blocks[2].Id == "me-1"
+end
+
+defn isBackspaceJoins()
+  d = two("Bonjour", "monde")
+  p = headless.Press("backspace", startOf("monde", page(d)))
+  p = headless.Type("X", p)
+  value.Equal(texts(d), ["BonjourXmonde"])
+end
+
+defn isArrowAcrossBlocks()
+  (* Down from b1's only line: b2 at the nearest x, after "Bon" as in b1 *)
+  d = two("Bonjour", "Bonsoir")
+  p = press(["right", "right", "right", "down"], startOf("Bonjour", page(d)))
+  p = headless.Type("X", p)
+  value.Equal(texts(d), ["Bonjour", "BonXsoir"])
+end
+
+defn isShiftSelectDelete()
+  d = two("Bonjour", "monde")
+  p = press(["right", "right", "right"], startOf("Bonjour", page(d)))
+  p = press(["right", "right", "right", "right", "right", "right", "right"], p, shift = true)
+  p = headless.Press("delete", p)
+  value.Equal(texts(d), ["Bonnde"])
+end
+
+defn isBoldKey()
+  d = two("Bonjour", "monde")
+  p = press(["right", "right", "right"], startOf("Bonjour", page(d)), shift = true)
+  p = headless.Press("b", p, ctrl = true)
+  value.Equal(web.Get(d).Blocks[1].Runs, [doc.Run("Bon", [doc.Mark("bold")]), doc.Run("jour")])
+end
+
+defn isUndoRedo()
+  d = two("Bonjour", "monde")
+  p = press(["end"], startOf("Bonjour", page(d)))
+  for c in ["a", "b", "c"]
+    p = headless.Type(c, p)
+  end
+  typed = texts(d)[1] == "Bonjourabc"
+  p = headless.Press("z", p, ctrl = true)
+  undone = texts(d)[1] == "Bonjour"
+  p = headless.Press("z", p, shift = true, ctrl = true)
+  typed and undone and texts(d)[1] == "Bonjourabc"
+end
+
+defn area(n)
+  (** The node of the editor's hidden text area in the semantics tree n, or missing. *)
+  if n.Role == "textarea"
+    return n
+  end
+  for c in n.Kids
+    got = area(c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+defn isImeOneStep()
+  (* a dead key ^ then e, as the glue tells it: two compositions, then the text committed once *)
+  d = two("Bonjour", "monde")
+  log = web.Signal([])
+  p = press(["right", "right", "right"], startOf("Bonjour", page(d, onSteps = kept(log))))
+  sid = area(web.Semantics(p)).Id
+  p = headless.Tell(["compose", sid, "Bon^jour", 4, 4, "Bonjour"], p)
+  p = headless.Tell(["compose", sid, "Bonêjour", 4, 4, "Bonjour"], p)
+  quiet = texts(d)[1] == "Bonjour" and value.IsEmpty(web.Get(log)) and has("\"ê\"", drawn(p))
+  p = headless.Tell(["edit", sid, "Bonêjour", 4, 4, "Bonjour"], p)
+  one = texts(d)[1] == "Bonêjour" and value.Len(web.Get(log)) == 1 and value.Len(web.Get(log)[1]) == 1
+  p = headless.Press("z", p, ctrl = true)
+  quiet and one and texts(d)[1] == "Bonjour"
+end
+
+defn isRuleBullet()
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph")]))
+  p = headless.Click(70, 20, page(d))
+  p = headless.Type("-", p)
+  p = headless.Type(" ", p)
+  b = web.Get(d).Blocks[1]
+  b.Kind == "bullet" and doc.TextOf(b) == ""
+end
+
+defn isTabNests()
+  d = two("un", "deux", kind = "bullet")
+  p = headless.Press("tab", startOf("deux", page(d)))
+  nested = value.Len(web.Get(d).Blocks) == 1 and web.Get(d).Blocks[1].Kids[1].Id == "b2"
+  p = headless.Press("tab", p, shift = true)
+  nested and value.Equal(texts(d), ["un", "deux"])
 end

@@ -1,13 +1,18 @@
 (* web.Editor: a document of blocks (package doc) drawn on the canvas and edited there, as a page of a knowledge tool
-   or a block editor (Notion, Google Docs) is. Its blocks are laid out by blocks.ce; its input goes through the hidden
-   textarea of the block that holds the caret (as a text area's: there the browser types, an IME composes, a screen
-   reader reads); every change is a step of package doc, applied to the document's signal and kept in its history. *)
+   or a block editor (Notion, Google Docs) is. Its blocks are laid out by blocks.ce, its keys and its edits are
+   edkeys.ce's; its input goes through the hidden textarea of the block that holds the caret (as a text area's: there
+   the browser types, an IME composes, a screen reader reads); every change is a step of package doc, applied to the
+   document's signal and kept in its history. *)
 use src/doc
 use std/dict
 use std/list
+use std/math
+use std/result
+use std/text
 use std/value
 
 gutter = 48   (* The room at the left of the blocks, where a block's handles show (44 to its left). *)
+blinkHalf = 0.53   (* The caret blinks 530 ms on and 530 off, as the systems' carets do. *)
 
 defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
   readOnly = false, width = missing, blockMenu = missing, comment = missing)
@@ -21,43 +26,129 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       default), with 48 pixels at its left for their handles. placeholder shows, faint, in the empty paragraph that
       holds the caret, and in a document that is one empty paragraph.
 
+      The caret is a bar of 1.5 as tall as its letters, blinking unless the system asks for less motion. A click puts
+      it, a drag selects across blocks, a double click a word, a triple click the block, Shift and a click extends the
+      selection. The arrows move by letter (a cluster, never inside an emoji) and by line, Up and Down keeping their
+      column across blocks; Ctrl by word; Home and End the line; Ctrl+Home and Ctrl+End the document; Shift extends.
+      Enter cuts the block (the next item of a list; an empty item turns a paragraph), Shift+Enter a line in it;
+      Backspace at a block's start turns a heading or an item a paragraph, else joins it to the one before; Delete at
+      its end joins the next; Tab and Shift+Tab put a block under the one before and out again. Ctrl+B, Ctrl+I,
+      Ctrl+U, Ctrl+Shift+S and Ctrl+E mark the selection bold, italic, underlined, struck and code (on the letters typed
+      next when it is empty); Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes, typing undone in groups (doc.Record);
+      Ctrl+A selects the block, then all. The shortcuts of Markdown turn as they are typed (doc.Rules). A text that
+      an IME composes is drawn underlined where it goes and makes one step once committed. onSteps(steps) runs once
+      for each group of steps applied, after d is set, the steps as doc.Apply logs them, to send to the others.
+      readOnly: the text can be selected and copied, not changed.
+
         Editor(Signal(doc.New()), "Page", "me").Is --> "editor" *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
     Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, Pack: "plus", Kit: plus,
     Fns: editorFns}
 end
 
-editorFns() = {Lay: layEditor, Sem: semEditor, Down: (h, e, ui) -> pressed(h.Id, e, ui), Drag: (d, e, ui) -> ui, Up: (d, e, ui) -> ui,
-  Key: (e, ui) -> ui, Typed: (words, ui) -> ui, Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "text"}, Act: (id, ui) -> ui}   (* The functions of an editor. *)
+editorFns() = {Lay: layEditor, Sem: semEditor, Down: edDown, Drag: edDrag, Up: (d, e, ui) -> ui, Key: edKey, Typed: edTyped, Hover: edHover,
+  From: edFrom, Act: (id, ui) -> ui, Tab: edTab}   (* The functions of an editor. *)
+
+(* ---- What an editor keeps *)
 
 defn edOf(id, ui)
-  (** What an editor keeps between frames: {Anchor, Head}, the ends of its selection ({Block, Offset}, Head at the
-      caret), and its history and the like that the tasks after add. *)
+  (** What an editor keeps between frames: {Anchor, Head, Goal, History, Seen, Comp, Stored, Off}, the ends of its
+      selection ({Block, Offset}, Head at the caret), the x that Up and Down keep, its history (doc.History), the
+      version of the document it last saw, the text an IME composes ({Block, From, To, Text}), the marks Ctrl+B and
+      the like keep for the letters typed next ({kind: on}), and whether the caret is in the off half of its blink. *)
   e = dict.Get(id, dict.GetOr("Editors", dict.Dict(), ui.Plus))
-  if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), N: 0} end
+  if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, Comp: missing, Stored: {}, Off: false} end
 end
 
+defn withEd(id, e, ui)
+  (** The page with what the editor id keeps. *)
+  u = ui
+  all = dict.GetOr("Editors", dict.Dict(), u.Plus)
+  all[id] = e
+  u.Plus.Editors = all
+  u
+end
+
+docOf(n) = if value.IsMissing(nowOf1(n.Doc)) doc.New() else nowOf1(n.Doc) end   (* The document of an editor, read without being followed. *)
 shownBlocks(d) = if value.IsEmpty(d.Blocks) [doc.Block("", "paragraph")] else d.Blocks end   (* The blocks drawn: an empty document one empty paragraph. *)
+edSpots(id, ui) = dict.GetOr("Spots", [], ui.Boxes[id].Cache)   (* The texts of an editor's blocks as last laid out, in their order. *)
+
+defn spotIndex(spots, block)
+  (** The place of the spot of block among spots, from 1, or 0. *)
+  for k in 1..value.Len(spots)
+    if spots[k].Id == block
+      return k
+    end
+  end
+  0
+end
+
+defn edBefore(a, b, spots)
+  (** Does the position a come before b in the document's order (the order of its texts)? *)
+  i = spotIndex(spots, a.Block)
+  j = spotIndex(spots, b.Block)
+  i < j or i == j and a.Offset < b.Offset
+end
+
+defn selOf(st, spots)
+  (** The selection of an editor in order, {Lo, Hi}, or missing without a caret. *)
+  if value.IsMissing(st.Head)
+    return missing
+  end
+  a = if value.IsSome(st.Anchor) st.Anchor else st.Head end
+  if edBefore(st.Head, a, spots) {Lo: st.Head, Hi: a} else {Lo: a, Hi: st.Head} end
+end
+
+defn freshIds(id, d, count, ui)
+  (** count new ids for the blocks the editor id makes, its client's: the first client-n not in the document, and the
+      page that knows they are taken: {Ids, Ui}. *)
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  k = dict.GetOr("N", 0, st)
+  out = []
+  for _ in 1..count
+    k += 1
+    while value.IsSome(doc.Find(d, "$(n.Client)-$k"))
+      k += 1
+    end
+    out = list.Append("$(n.Client)-$k", out)
+  end
+  st.N = k
+  {Ids: out, Ui: withEd(id, st, ui)}
+end
+
+(* ---- Layout and drawing *)
+
+defn shownDoc(d, st)
+  (** The document as it is drawn: with the text an IME composes put in its place, underlined, not yet a step. *)
+  c = st.Comp
+  if value.IsMissing(c) or value.IsMissing(doc.Find(d, c.Block))
+    return d
+  end
+  got = doc.Apply(d, doc.Replace(c.Block, c.From, c.To, [doc.Run(c.Text, [doc.Mark("underline")])]))
+  if result.IsOk(got) got.Value else d end
+end
 
 defn layEditor(id, maxW, ui)
   (** An editor: its blocks laid out in its column (blocks.ce), the widgets of the app's blocks mounted as its
-      children, again when their block changes. Cache keeps the spots of the texts and the places of the blocks, for
-      the caret, the keys and the mouse. *)
+      children, again when their block changes; the selection behind its letters, the caret. Cache keeps the spots of
+      the texts and the places of the blocks, for the caret, the keys and the mouse. *)
   n = ui.Boxes[id].Node
   got = watched(id, () -> {Doc: valueOf(n.Doc)}, ui)
   u = got.Ui
   t = u.Theme
-  d = if value.IsMissing(got.Value.Doc) doc.New() else got.Value.Doc end
-  st = edOf(id, u)
+  d0 = if value.IsMissing(got.Value.Doc) doc.New() else got.Value.Doc end
+  st = edCaughtUp(edOf(id, u), d0)
+  d = shownDoc(d0, st)
   phone = dict.GetOr("Phone", false, t)
   left = if phone 0 else gutter end
   w = list.Max(40, list.Min(maxW - left, if value.IsNumber(n.Width) n.Width else maxW - left end))
   blocks = shownBlocks(d)
-  head = dict.Get("Head", st)
+  focused = u.Focus == id
   ph = missing
   if shown(n.Placeholder) != ""
     only = value.Len(blocks) == 1 and blocks[1].Kind == "paragraph" and doc.Length(blocks[1]) == 0
-    at = if u.Focus == id and value.IsSome(head) doc.Find(d, head.Block) else missing end
+    at = if focused and value.IsSome(st.Head) doc.Find(d, st.Head.Block) else missing end
     ph = if value.IsSome(at) and at.Kind == "paragraph" and doc.Length(at) == 0 at.Id else if only blocks[1].Id else missing end
   end
   apps = dict.GetOr("Apps", dict.Dict(), u.Boxes[id])
@@ -71,13 +162,308 @@ defn layEditor(id, maxW, ui)
   end
   u.Boxes[id].Kids = [c.Kids[k].Box for k in dict.Keys(c.Kids)]
   u.Boxes[id].Apps = c.Kids
+  spots = c.Spots
+  (* a caret in a block that went (another's step, an undo) is let go; the focus without one takes the first text *)
+  if value.IsSome(st.Head) and spotIndex(spots, st.Head.Block) == 0
+    st.Head = missing
+  end
+  if value.IsSome(st.Anchor) and (value.IsMissing(st.Head) or spotIndex(spots, st.Anchor.Block) == 0)
+    st.Anchor = st.Head
+  end
+  if focused and value.IsMissing(st.Head) and not value.IsEmpty(spots)
+    st.Head = {Block: spots[1].Id, Offset: 0}
+    st.Anchor = st.Head
+  end
+  under = selItems(st, spots, focused, u)
+  over = []
+  if focused and not n.ReadOnly and value.IsSome(st.Head) and not st.Off
+    k = spotIndex(spots, st.Head.Block)
+    if k > 0
+      grown = if value.IsSome(st.Comp) and st.Comp.Block == st.Head.Block value.Len(st.Comp.Text) - (st.Comp.To - st.Comp.From) else 0 end
+      cb = edCaretAt(spots[k], list.Min(value.Len(spots[k].Text), st.Head.Offset + grown), u)
+      over = [rect(cb.X, cb.Y, 1.5, cb.H, t.Ink)]
+    end
+  end
+  if focused and not n.ReadOnly and not u.Less and value.IsMissing(dict.Get("blink$id", u.Plus.Timers))
+    u = later("blink$id", blinkHalf, x -> blinked(id, x), u)
+  end
+  u = withEd(id, st, u)
   h = list.Max(lineOf(paraSize, u), c.Y)
-  cached(id, left + w, h, list.Concat(c.Items, kidGroups(u.Boxes[id], u)), {Spots: c.Spots, Places: c.Places, W: w, Left: left, Text: shown(n.Label), Value: ""}, u)
+  items = list.Concat(list.Concat(under, c.Items), list.Concat(kidGroups(u.Boxes[id], u), over))
+  cached(id, left + w, h, items, {Spots: spots, Places: c.Places, W: w, Left: left, Text: shown(n.Label), Value: ""}, u)
 end
 
+defn edCaughtUp(st, d)
+  (** What an editor keeps once the document moved on without it (another's steps, applied by the app): its
+      selection mapped over them (doc.MapSince), its history rebased (doc.Others). *)
+  out = st
+  if value.IsMissing(st.Seen) or st.Seen == d.Version
+    out.Seen = d.Version
+    return out
+  end
+  if value.IsSome(st.Head)
+    out.Head = doc.MapSince(st.Head, d, st.Seen)
+  end
+  if value.IsSome(st.Anchor)
+    out.Anchor = doc.MapSince(st.Anchor, d, st.Seen)
+  end
+  others = [e.Step for e in d.Log if dict.GetOr("Version", 0, e) > st.Seen]
+  out.History = doc.Others(st.History, others)
+  out.Seen = d.Version
+  out
+end
+
+defn blinked(id, ui)
+  (** The caret of the editor id in its other half: drawn again, and the next half asked for while it has the focus. *)
+  if not (id in ui.Boxes) or ui.Focus != id
+    return ui
+  end
+  st = edOf(id, ui)
+  st.Off = not st.Off
+  later("blink$id", blinkHalf, x -> blinked(id, x), touch(id, withEd(id, st, ui)))
+end
+
+defn edCaretAt(spot, off, u)
+  (** Where the caret off letters into the text of spot is: {X, Y, H}, its top and its height, as tall as the
+      letters before it. *)
+  lines = spot.Lines
+  l = lines[lineAt(lines, off)]
+  into = xIn(l, off - l.S, spot.Size, u)
+  x = if spot.Rtl spot.X + spot.W - into else spot.X + into end
+  base = lineOf(spot.Size, u)
+  box = caretBox(l, off - l.S, (spot.Line - base) / 2, base, spot.Size, u)
+  {X: math.Round(x), Y: math.Round(spot.Y + l.Y + box[1]), H: box[2]}
+end
+
+defn selItems(st, spots, focused, u)
+  (** The selection behind the letters: on each line it covers, from its first letter to its last, a little more at
+      the end of a line it goes on past. *)
+  s = selOf(st, spots)
+  if value.IsMissing(s) or value.Equal(s.Lo, s.Hi)
+    return []
+  end
+  t = u.Theme
+  color = if focused role("Chosen", t) else role("Soft", t) end
+  alpha = if focused 110 else 255 end
+  i = spotIndex(spots, s.Lo.Block)
+  j = spotIndex(spots, s.Hi.Block)
+  out = []
+  for k in i..j
+    sp = spots[k]
+    lo = if k == i s.Lo.Offset else 0 end
+    hi = if k == j s.Hi.Offset else value.Len(sp.Text) end
+    for l in sp.Lines
+      e = l.S + value.Len(l.T)
+      if lo <= e and hi >= l.S and (hi > lo or k < j)
+        a0 = xIn(l, list.Max(0, lo - l.S), sp.Size, u)
+        a1 = if hi > e or k < j and hi >= e xIn(l, value.Len(l.T), sp.Size, u) + 6 else xIn(l, hi - l.S, sp.Size, u) end
+        x0 = if sp.Rtl sp.X + sp.W - a1 else sp.X + a0 end
+        x1 = if sp.Rtl sp.X + sp.W - a0 else sp.X + a1 end
+        if x1 > x0
+          out = list.Append({Kind: "rect", X: x0, Y: sp.Y + l.Y, W: x1 - x0, H: l.H, Color: color, Radius: 0, Alpha: alpha}, out)
+        end
+      end
+    end
+  end
+  out
+end
+
+(* ---- The mouse *)
+
+defn hitAt(id, x, y, ui)
+  (** The position nearest x, y in the box of the editor id: in the text whose block is nearest (above or under it,
+      in its column), on its line at that height, between two clusters. *)
+  spots = edSpots(id, ui)
+  if value.IsEmpty(spots)
+    return missing
+  end
+  best = spots[1]
+  cost = -1
+  for s in spots
+    dy = if y < s.Top s.Top - y else if y > s.Y + s.H y - s.Y - s.H else 0 end
+    dx = if x < s.Left s.Left - x else if x > s.X + s.W x - s.X - s.W else 0 end
+    if cost < 0 or dx + dy < cost
+      cost = dx + dy
+      best = s
+    end
+  end
+  l = best.Lines[lineAtY(best.Lines, y - best.Y)]
+  into = if best.Rtl best.X + best.W - x else x - best.X end
+  {Block: best.Id, Offset: caretNear(l, into, best.Text, best.Size, ui)}
+end
+
+defn edDown(h, e, ui)
+  (** A press puts the caret there (Shift keeps the other end of the selection); a second selects the word, a third
+      the block. On a to-do's box it checks or unchecks it, on a toggle's arrow it opens or closes it; with Ctrl (Cmd)
+      or the middle button, a link opens in a new tab. *)
+  id = h.Id
+  n = ui.Boxes[id].Node
+  pos = hitAt(id, h.X, h.Y, ui)
+  if value.IsMissing(pos)
+    return pressed(id, e, ui)
+  end
+  spots = edSpots(id, ui)
+  sp = spots[spotIndex(spots, pos.Block)]
+  if dict.GetOr("Ctrl", false, e) or dict.GetOr("Button", 1, e) == 2
+    to = linkAt(sp, h.X, h.Y, ui)
+    if value.IsSome(to)
+      return inNewTab(to, ui)
+    end
+  end
+  (* the box of a to-do, the arrow of a toggle: the room at the left of the text's first line *)
+  if h.X >= sp.Left and h.X < sp.X and h.Y >= sp.Y and h.Y < sp.Y + sp.Lines[1].H
+    b = doc.Find(docOf(n), sp.Id)
+    if sp.Kind == "todo" and not n.ReadOnly
+      return edApply(id, [doc.Set(sp.Id, attrs = dict.Put("Done", not dict.GetOr("Done", false, b.Attrs), b.Attrs))], "other", pressed(id, e, ui))
+    else if sp.Kind == "toggle"
+      return edApply(id, [doc.Set(sp.Id, attrs = dict.Put("Open", not dict.GetOr("Open", false, b.Attrs), b.Attrs))], "other", pressed(id, e, ui))
+    end
+  end
+  u = pressed(id, e, ui)
+  st = edOf(id, u)
+  clicks = u.Drag.Clicks
+  s = sp.Text
+  if clicks == 2
+    st.Anchor = {Block: pos.Block, Offset: wordLeft(s, list.Min(value.Len(s), pos.Offset + 1))}
+    st.Head = {Block: pos.Block, Offset: wordRight(s, pos.Offset)}
+  else if clicks >= 3
+    st.Anchor = {Block: pos.Block, Offset: 0}
+    st.Head = {Block: pos.Block, Offset: value.Len(s)}
+  else
+    if not dict.GetOr("Shift", false, e) or value.IsMissing(st.Head)
+      st.Anchor = pos
+    end
+    st.Head = pos
+  end
+  st.Goal = missing
+  st.Comp = missing
+  st.Off = false
+  touch(id, withEd(id, st, u))
+end
+
+defn linkAt(sp, x, y, ui)
+  (** The address of the link under x, y in the text of spot, or missing. *)
+  l = sp.Lines[lineAtY(sp.Lines, y - sp.Y)]
+  at1 = if sp.Rtl sp.X + sp.W - x else x - sp.X end
+  for p in l.P
+    if at1 >= p.X and at1 < p.X + p.W and "Href" in p.Run
+      return p.Run.Href
+    end
+  end
+  missing
+end
+
+defn edDrag(d, e, ui)
+  (** The mouse drags the caret's end of the selection, across blocks. *)
+  p = at(d.Box, ui)
+  pos = hitAt(d.Box, e.X - p.X, e.Y - p.Y, ui)
+  if value.IsMissing(pos)
+    return ui
+  end
+  st = edOf(d.Box, ui)
+  st.Head = pos
+  st.Goal = missing
+  touch(d.Box, withEd(d.Box, st, ui))
+end
+
+defn edHover(h, ui)
+  (** The mouse over an editor: a text's I-beam, a pointer over a to-do's box and a toggle's arrow. *)
+  for sp in edSpots(h.Id, ui)
+    if (sp.Kind == "todo" or sp.Kind == "toggle") and h.X >= sp.Left and h.X < sp.X and h.Y >= sp.Y and h.Y < sp.Y + sp.Lines[1].H
+      return {Id: h.Id, Part: missing, Cursor: "pointer"}
+    end
+  end
+  {Id: h.Id, Part: missing, Cursor: "text"}
+end
+
+(* ---- The hidden textarea *)
+
 defn semEditor(b, x, y, ui, inner)
-  (** An editor's node: a text area of many lines named by its label, the widgets of the app's blocks inside it. *)
+  (** An editor's node: the hidden text area of the block that holds the caret, over its text, holding it and the
+      selection in it, its letters' size and line for the browser's IME; Editor tells the glue that its keys of Ctrl
+      are the page's. *)
+  n = b.Node
+  st = edOf(b.Id, ui)
+  spots = dict.GetOr("Spots", [], b.Cache)
   one = semNode("textarea", b.Cache.Text, b, x, y, ui, v = "")
+  k = if value.IsSome(st.Head) spotIndex(spots, st.Head.Block) else 0 end
+  if k > 0
+    sp = spots[k]
+    s = selOf(st, spots)
+    lo = if s.Lo.Block == sp.Id s.Lo.Offset else 0 end
+    hi = if s.Hi.Block == sp.Id s.Hi.Offset else value.Len(sp.Text) end
+    blk = doc.Find(docOf(n), sp.Id)
+    one.Value = if value.IsSome(blk) doc.TextOf(blk) else "" end
+    one.Sel = [lo, hi]
+    one.Font = [sp.Size, sp.Line, 0, 0]
+    one.X = x + sp.X
+    one.Y = y + sp.Y
+    one.W = sp.W
+    one.H = sp.H
+    one.Runs = true
+  end
+  one.Editor = true
+  if n.ReadOnly
+    one.ReadOnly = true
+  end
   one.Kids = list.Concat(dict.GetOr("Kids", [], one), inner)
   [one]
+end
+
+defn edFrom(m, ui)
+  (** What the browser's textarea did: ["compose", id, text, start, end, before] while an IME composes, drawn where it
+      goes, no step; ["edit", id, text, start, end, before] once typed or committed: what changed from before to text,
+      one step in the block of the caret. When the page changed the block's text meanwhile, only what was typed goes
+      in, at the caret. *)
+  id = boxOfNode(m[2])[1]
+  if not (id in ui.Boxes) or m[1] != "edit" and m[1] != "compose"
+    return ui
+  end
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  if n.ReadOnly or value.IsMissing(st.Head)
+    return ui
+  end
+  b = doc.Find(docOf(n), st.Head.Block)
+  if value.IsMissing(b)
+    return ui
+  end
+  now = value.Text(m[3])
+  was = if value.Len(m) >= 6 and value.IsText(m[6]) m[6] else doc.TextOf(b) end
+  ch = changeOf(was, now)
+  s = selOf(st, edSpots(id, ui))
+  span = was == doc.TextOf(b) and s.Lo.Block == s.Hi.Block
+  if m[1] == "compose"
+    st.Comp = if span {Block: b.Id, From: ch.From, To: ch.To, Text: ch.Text} else {Block: b.Id, From: s.Lo.Offset, To: s.Lo.Offset, Text: ch.Text} end
+    return touch(id, withEd(id, st, ui))
+  end
+  st.Comp = missing
+  u = withEd(id, st, ui)
+  if not span
+    return typedAt(id, ch.Text, u)
+  end
+  if ch.Text == "" and ch.From == ch.To
+    return touch(id, u)
+  end
+  runs = if ch.Text == "" [] else [doc.Run(ch.Text, typingMarks(b, ch.From, st))] end
+  caret = {Block: b.Id, Offset: ch.From + value.Len(ch.Text)}
+  ruled(id, edApply(id, [doc.Replace(b.Id, ch.From, ch.To, runs)], "type", u, sel = [caret, caret]))
+end
+
+defn changeOf(was, now)
+  (** What turned the text was into now: {From, To, Text}, the letters From to To of was replaced by Text, between
+      what both start with and what both end with. *)
+  a = text.Chars(was)
+  b = text.Chars(now)
+  most = list.Min(value.Len(a), value.Len(b))
+  p = 0
+  while p < most and a[p + 1] == b[p + 1]
+    p += 1
+  end
+  q = 0
+  while q < most - p and a[value.Len(a) - q] == b[value.Len(b) - q]
+    q += 1
+  end
+  put = if p + 1 > value.Len(b) - q "" else text.Join("", b[p + 1..value.Len(b) - q]) end
+  {From: p, To: value.Len(a) - q, Text: put}
 end
