@@ -465,6 +465,10 @@
   webshot` its browser's profile and axe-core in `.cesia/webshot`, `tools/docshots.sh` its browser's profile in
   `.cesia/docshots` (`PROFILE` still names another), `tools/fonts.sh` its downloads in `.cesia/tmp`
   (`tests/work.test.ce`).
+- The Chrome that `cesia do pixels` and `cesia do webshot` start never outlives them: it runs under a guard of POSIX sh
+  that ends it when the tool's end of its input closes, the tool closing it (`chrome.Closed`, which asks Chrome to close
+  by its DevTools protocol and waits until it is gone) or ending in any way, even killed; Chrome's output goes to
+  `/dev/null`, where an unread pipe could hold it (`tools/chrome/chrome.test.ce`).
 
 ## 0.1.0 (2026-12-10)
 

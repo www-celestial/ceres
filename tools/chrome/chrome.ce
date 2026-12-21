@@ -29,12 +29,33 @@ defn Ask(conn, id, method, params, heard = missing)
   end
 end
 
+(* The guard a Chrome of its own runs under, in POSIX sh: Chrome in the background, its output to /dev/null (a pipe
+   that nobody reads would fill and hold it); then the guard reads its input to its end, which comes when the tool
+   closes it (Closed) or ends in any way, even killed; then it stops Chrome (TERM, KILL 5 seconds later) and waits for
+   it. TERM, INT or HUP to the guard stop Chrome too, once its input ends. *)
+guard = text.Str("\"$$@\" >/dev/null 2>&1 & c=$$!\n", "trap 'kill $$c 2>/dev/null' TERM INT HUP\n", "cat >/dev/null\n", "kill $$c 2>/dev/null\n",
+  "i=0; while kill -0 $$c 2>/dev/null && [ $$i -lt 5 ]; do sleep 1; i=$$((i + 1)); done\n", "kill -9 $$c 2>/dev/null\n", "wait $$c\n")
+
+guarded(exe, args) = {Cmd: "sh", Args: list.Concat(["-c", guard, "chrome-guard", exe], args)}   (* The command that runs the Chrome exe with args under the guard: {Cmd, Args}. *)
+
 defn Opened(chrome, profile, size = [1100, 860])
   (** A Chrome of its own without a window, of size [width, height], its profile in the folder profile, and the
-      WebSocket of its page: an Ok of {Proc, Conn}. chrome is its program, "chrome" when missing. *)
+      WebSocket of its page: an Ok of {Proc, Conn}. chrome is its program, "chrome" when missing. It runs under a
+      guard (guarded) that ends it when this program ends, however it ends; Closed ends it before. *)
   _ = sys.Remove("$profile/DevToolsActivePort")
-  proc = sys.Start(if value.IsMissing(chrome) "chrome" else chrome end, args = ["--headless=new", "--no-sandbox", "--use-angle=swiftshader",
-    "--enable-unsafe-swiftshader", "--window-size=$(size[1]),$(size[2])", "--remote-debugging-port=0", "--user-data-dir=$profile", "about:blank"])?
+  g = guarded(if value.IsMissing(chrome) "chrome" else chrome end, ["--headless=new", "--no-sandbox", "--use-angle=swiftshader",
+    "--enable-unsafe-swiftshader", "--window-size=$(size[1]),$(size[2])", "--remote-debugging-port=0", "--user-data-dir=$profile", "about:blank"])
+  proc = sys.Start(g.Cmd, args = g.Args)?
+  conn = connected(profile)
+  if result.IsErr(conn)
+    ended(proc)
+    return conn
+  end
+  result.Ok({Proc: proc, Conn: conn.Value})
+end
+
+defn connected(profile)
+  (** The WebSocket of the page of the Chrome whose profile is the folder profile, once it says its port: an Ok. *)
   start = sys.Now()
   while not sys.Exists("$profile/DevToolsActivePort") and sys.Now() - start < 10
     sys.Sleep(0.05)
@@ -42,7 +63,20 @@ defn Opened(chrome, profile, size = [1100, 860])
   port = text.Split("\n", sys.Read("$profile/DevToolsActivePort")?)[1]
   targets = json.Parse(http.Fetch("http://127.0.0.1:$port/json")?.Body)?
   page = [t for t in targets if t["type"] == "page"][1]
-  result.Ok({Proc: proc, Conn: websocket.Dial(page["webSocketDebuggerUrl"])?})
+  websocket.Dial(page["webSocketDebuggerUrl"])
+end
+
+defn ended(proc)
+  (** The guard of a Chrome told to end it (its input closed), and waited for until Chrome is gone. *)
+  sys.CloseInput(proc)
+  _ = sys.WaitExit(proc)
+end
+
+defn Closed(b)
+  (** Ends the Chrome b, {Proc, Conn}, as Opened made it, and waits until it is gone: closed by its DevTools protocol
+      (Browser.close, every process of it), then its guard told. A tool calls it before it ends, whatever happened. *)
+  _ = websocket.Send(json.Text({id: 999999, method: "Browser.close", params: {}}), b.Conn)
+  ended(b.Proc)
 end
 
 defn Sized(conn, id, width, height)
