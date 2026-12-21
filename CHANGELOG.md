@@ -456,6 +456,17 @@
   and a click takes it. The focus stays in the area; for a screen reader it controls the popup's listbox
   (`aria-autocomplete`, `aria-controls`, `aria-activedescendant`). (`tests/know-suggest.test.ce`; `tests/web/know.ce`,
   route `/suggest`, the formula line of the Formules board.)
+- A new package, `doc` (`use src/doc`): a document of rich text without any UI, which the editor, a server and the
+  readers of Markdown and HTML share. `doc.New(blocks)` holds blocks (`doc.Block(id, kind, runs, attrs, kids)`:
+  paragraphs, headings, lists, to-dos, toggles, quotes, callouts, code, columns, tables, dividers, or an app's own
+  block), whose runs are text with marks (`doc.Run`, `doc.Mark`: link, bold, italic, underline, strike, code, color,
+  highlight, comment, in that order, code keeping only link and comment) or atoms (`doc.Atom`, one character). Steps
+  change it, naming blocks by id and characters by offset: `doc.Replace`, `doc.AddMark`, `doc.RemoveMark`,
+  `doc.Insert`, `doc.Remove`, `doc.Move`, `doc.Set`, `doc.Split`, `doc.Join`. `doc.Apply(d, step)` gives `Ok` of the
+  next version, the step in its log (the last 256), or `Err` of why not; `doc.Invert(step, before)` the step that
+  undoes it; `doc.MapPos(pos, step, bias)` and `doc.MapSince(pos, d, version)` carry a position `{Block, Offset}`
+  through steps. Its design follows ProseMirror's (MIT); the code is our own. (`tests/doc.test.ce`,
+  `src/doc/steps.test.ce`.)
 
 ### Drag and drop
 

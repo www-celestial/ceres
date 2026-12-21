@@ -1,0 +1,444 @@
+(* The steps that change a document: each a value {Step, ...} that doc.Apply applies, that doc.Invert undoes, and
+   through which doc.MapPos maps a position. A step names blocks by id and characters by offset, so two people's steps
+   are ordered by a server and replayed over each other (doc.Rebase).
+
+   Apply logs a step with what it found: a Remove gains Gone, the ids of every block it took away, those under them
+   included; a Join gains Into and At, the block it joined into and its length before. MapPos reads them, so a
+   position is mapped through the step as the Log holds it. An undo may be a step of several, {Step: "steps", Steps},
+   applied, mapped and undone in order as one. *)
+use std/dict
+use std/list
+use std/result
+use std/value
+
+defn Replace(block, from, to, runs)
+  (** The step that puts runs (doc.Run, doc.Atom) in place of the characters of block from the offset from to to:
+      typing when from = to, deleting when runs is empty.
+
+        Replace("b1", 7, 7, [Run("!")]).Step --> "replace" *)
+  {Step: "replace", Block: block, From: from, To: to, Runs: runs}
+end
+
+defn AddMark(block, from, to, mark)
+  (** The step that gives the characters of block from from to to the mark (doc.Mark), in place of a mark of its kind.
+
+        AddMark("b1", 0, 3, Mark("bold")).Mark.Kind --> "bold" *)
+  {Step: "addMark", Block: block, From: from, To: to, Mark: mark}
+end
+
+defn RemoveMark(block, from, to, kind)
+  (** The step that takes the marks of kind away from the characters of block from from to to.
+
+        RemoveMark("b1", 0, 3, "bold").Kind --> "bold" *)
+  {Step: "removeMark", Block: block, From: from, To: to, Kind: kind}
+end
+
+defn Insert(blocks, parent = missing, after = missing)
+  (** The step that puts blocks under the block parent (missing: at the top), after its kid of id after (missing:
+      first). Their ids, and those under them, must be new.
+
+        Insert([Block("n", "divider")], after = "b1").After --> "b1" *)
+  {Step: "insert", Blocks: blocks, Parent: parent, After: after}
+end
+
+defn Remove(ids)
+  (** The step that takes away the blocks of ids, with the blocks under them.
+
+        Remove(["b1"]).Ids --> ["b1"] *)
+  {Step: "remove", Ids: ids}
+end
+
+defn Move(id, parent = missing, after = missing)
+  (** The step that moves the block of id, with what is under it, under parent (missing: the top), after its kid of id
+      after (missing: first). Its id and its runs stay.
+
+        Move("b2").Step --> "move" *)
+  {Step: "move", Id: id, Parent: parent, After: after}
+end
+
+defn Set(id, kind = missing, attrs = missing)
+  (** The step that makes the block of id of kind, its attrs those given (all of them); missing keeps each.
+
+        Set("b2", kind = "paragraph").Kind --> "paragraph" *)
+  {Step: "set", Id: id, Kind: kind, Attrs: attrs}
+end
+
+defn Split(block, at, newId, kind = missing)
+  (** The step that cuts block at the offset at: what follows goes to a new block of id newId just after it, of kind
+      (block's own kind and attrs by default; with another kind, no attrs). The blocks under block stay under it.
+
+        Split("b1", 3, "b3").Id --> "b3" *)
+  {Step: "split", Block: block, At: at, Id: newId, Kind: kind}
+end
+
+defn Join(block)
+  (** The step that joins block to the end of the block before it, both holding text: its runs follow that one's,
+      the blocks under it go under that one, last, and it goes.
+
+        Join("b3").Block --> "b3" *)
+  {Step: "join", Block: block}
+end
+
+(* ---- Applying *)
+
+defn Apply(d, step)
+  (** The document d changed by step: Ok of it at the next version, the step in its Log (with what it found, as the
+      head of this file says), or Err of a text that says why it can't apply, d unchanged.
+
+        Apply(New([Block("b1", "paragraph", [Run("Bon")])]), Replace("b1", 3, 3, [Run("jour")])).Value.Version --> 1
+        result.IsErr(Apply(New(), Replace("zz", 0, 0, []))) --> true *)
+  got = applied(d.Blocks, step)
+  if result.IsErr(got)
+    return got
+  end
+  v = d.Version + 1
+  log = list.Append({Version: v, Step: got.Value.Step}, d.Log)
+  result.Ok({Blocks: got.Value.Blocks, Version: v, Log: if value.Len(log) > logMost list.Skip(value.Len(log) - logMost, log) else log end})
+end
+
+no(words) = result.Err(words)   (* A step that can't apply. *)
+
+defn textBlock(id, blocks)
+  (** The block of id that holds text, or the text of why not. *)
+  b = findIn(id, blocks)
+  if value.IsMissing(b)
+    return "no block $id"
+  end
+  if not isText(b)
+    return "block $id holds no text"
+  end
+  b
+end
+
+defn inRange(b, from, to)
+  (** missing when from to to are offsets of the block b, else the text of why not. *)
+  n = Length(b)
+  if not value.IsNumber(from) or not value.IsNumber(to) or from < 0 or to < from or to > n
+    return "offsets $from to $to out of block $(b.Id) ($n characters)"
+  end
+  missing
+end
+
+defn marked(runs, f)
+  (** runs, each text run's marks made f(its marks). *)
+  [if isAtom(r) r else {Text: r.Text, Marks: f(r.Marks)} end for r in runs]
+end
+
+defn spliced(b, from, to, mid)
+  (** The runs of b with mid in place of its runs from from to to, in their normal form. *)
+  n = Length(b)
+  mergedRuns(list.Concat(list.Concat(slicedRuns(b.Runs, 0, from), mid), slicedRuns(b.Runs, to, n)))
+end
+
+defn applied(blocks, step)
+  (** blocks changed by step: Ok of {Blocks, Step}, the step as it is logged, or Err of why it can't apply. *)
+  k = dict.Get("Step", step)
+  if k == "replace" or k == "addMark" or k == "removeMark" or k == "marks"
+    b = textBlock(step.Block, blocks)
+    if value.IsText(b)
+      return no(b)
+    end
+    bad = inRange(b, step.From, step.To)
+    if value.IsSome(bad)
+      return no(bad)
+    end
+    mid = slicedRuns(b.Runs, step.From, step.To)
+    if k == "replace"
+      mid = step.Runs
+    else if k == "addMark"
+      mid = marked(mid, ms -> list.Append(step.Mark, [m for m in ms if m.Kind != step.Mark.Kind]))
+    else if k == "removeMark"
+      mid = marked(mid, ms -> [m for m in ms if m.Kind != step.Kind])
+    else
+      mid = step.Runs
+      if runsLength(mid) != step.To - step.From
+        return no("the runs of block $(step.Block) from $(step.From) to $(step.To) are not as long")
+      end
+    end
+    runs = spliced(b, step.From, step.To, mid)
+    return result.Ok({Blocks: updated(step.Block, x -> dict.Put("Runs", runs, x), blocks), Step: step})
+  else if k == "insert"
+    return insertApplied(blocks, step)
+  else if k == "remove"
+    gone = dict.Dict()
+    for id in step.Ids
+      b = findIn(id, blocks)
+      if value.IsMissing(b)
+        return no("no block $id")
+      end
+      for i in idsIn([b])
+        gone[i] = true
+      end
+    end
+    return result.Ok({Blocks: without(gone, blocks), Step: dict.Put("Gone", dict.Keys(gone), step)})
+  else if k == "move"
+    return moveApplied(blocks, step)
+  else if k == "set"
+    b = findIn(step.Id, blocks)
+    if value.IsMissing(b)
+      return no("no block $(step.Id)")
+    end
+    one = b
+    one.Kind = if value.IsSome(step.Kind) step.Kind else b.Kind end
+    one.Attrs = if value.IsSome(step.Attrs) step.Attrs else b.Attrs end
+    return result.Ok({Blocks: updated(step.Id, x -> one, blocks), Step: step})
+  else if k == "split"
+    return splitApplied(blocks, step)
+  else if k == "join"
+    return joinApplied(blocks, step)
+  else if k == "steps"
+    done = []
+    now = blocks
+    for s in step.Steps
+      got = applied(now, s)
+      if result.IsErr(got)
+        return got
+      end
+      now = got.Value.Blocks
+      done = list.Append(got.Value.Step, done)
+    end
+    return result.Ok({Blocks: now, Step: dict.Put("Steps", done, step)})
+  end
+  no("no step $k")
+end
+
+defn insertApplied(blocks, step)
+  (** blocks with the blocks of the step Insert put in, or Err. *)
+  if value.IsSome(step.Parent) and value.IsMissing(findIn(step.Parent, blocks))
+    return no("no block $(step.Parent)")
+  end
+  have = dict.Dict()
+  for id in idsIn(blocks)
+    have[id] = true
+  end
+  for id in idsIn(step.Blocks)
+    if id in have
+      return no("block $id is already in the document")
+    end
+    have[id] = true
+  end
+  kids = putAfter(step.Blocks, step.After, kidsOf(step.Parent, blocks))
+  if value.IsMissing(kids)
+    return no("no block $(step.After) under $(step.Parent)")
+  end
+  result.Ok({Blocks: withKids(step.Parent, kids, blocks), Step: step})
+end
+
+defn moveApplied(blocks, step)
+  (** blocks with the block of the step Move moved, or Err. *)
+  b = findIn(step.Id, blocks)
+  if value.IsMissing(b)
+    return no("no block $(step.Id)")
+  end
+  if value.IsSome(step.Parent)
+    if value.IsMissing(findIn(step.Parent, blocks))
+      return no("no block $(step.Parent)")
+    end
+    if value.IsSome(findIn(step.Parent, [b]))
+      return no("block $(step.Id) can't go under itself")
+    end
+  end
+  if step.After == step.Id
+    return no("block $(step.Id) can't go after itself")
+  end
+  gone = dict.Dict()
+  gone[step.Id] = true
+  rest = without(gone, blocks)
+  kids = putAfter([b], step.After, kidsOf(step.Parent, rest))
+  if value.IsMissing(kids)
+    return no("no block $(step.After) under $(step.Parent)")
+  end
+  result.Ok({Blocks: withKids(step.Parent, kids, rest), Step: step})
+end
+
+defn splitApplied(blocks, step)
+  (** blocks with the block of the step Split cut in two, or Err. *)
+  b = textBlock(step.Block, blocks)
+  if value.IsText(b)
+    return no(b)
+  end
+  bad = inRange(b, step.At, step.At)
+  if value.IsSome(bad)
+    return no(bad)
+  end
+  if value.IsSome(findIn(step.Id, blocks))
+    return no("block $(step.Id) is already in the document")
+  end
+  n = Length(b)
+  take = dict.GetOr("Take", 0, step)
+  keep = value.Len(b.Kids) - take
+  kind = if value.IsSome(step.Kind) step.Kind else b.Kind end
+  attrs = dict.Get("Attrs", step)
+  if value.IsMissing(attrs)
+    attrs = if kind == b.Kind b.Attrs else {} end
+  end
+  one = {Id: step.Id, Kind: kind, Attrs: attrs, Runs: slicedRuns(b.Runs, step.At, n), Kids: list.Skip(keep, b.Kids)}
+  left = b
+  left.Runs = slicedRuns(b.Runs, 0, step.At)
+  left.Kids = list.Take(keep, b.Kids)
+  p = placeOf(step.Block, blocks)
+  now = updated(step.Block, x -> left, blocks)
+  result.Ok({Blocks: withKids(p.Parent, putAfter([one], step.Block, kidsOf(p.Parent, now)), now), Step: step})
+end
+
+defn joinApplied(blocks, step)
+  (** blocks with the block of the step Join joined to the one before it, or Err. *)
+  b = textBlock(step.Block, blocks)
+  if value.IsText(b)
+    return no(b)
+  end
+  p = placeOf(step.Block, blocks)
+  if p.Index == 1
+    return no("nothing before block $(step.Block) to join it to")
+  end
+  prev = kidsOf(p.Parent, blocks)[p.Index - 1]
+  if not isText(prev)
+    return no("block $(prev.Id) holds no text")
+  end
+  one = prev
+  one.Runs = mergedRuns(list.Concat(prev.Runs, b.Runs))
+  one.Kids = list.Concat(prev.Kids, b.Kids)
+  gone = dict.Dict()
+  gone[step.Block] = true
+  now = without(gone, updated(prev.Id, x -> one, blocks))
+  result.Ok({Blocks: now, Step: dict.Merge(step, {Into: prev.Id, At: Length(prev)})})
+end
+
+(* ---- Undoing *)
+
+defn Invert(step, before)
+  (** The step that undoes step, applied to the document before: applied after it, the blocks are those of before.
+
+        Invert(Split("b1", 3, "b3"), New([Block("b1", "paragraph", [Run("Bonjour")])])).Step --> "join" *)
+  blocks = before.Blocks
+  k = step.Step
+  if k == "replace"
+    b = findIn(step.Block, blocks)
+    return Replace(step.Block, step.From, step.From + runsLength(step.Runs), slicedRuns(b.Runs, step.From, step.To))
+  else if k == "addMark" or k == "removeMark" or k == "marks"
+    b = findIn(step.Block, blocks)
+    return {Step: "marks", Block: step.Block, From: step.From, To: step.To, Runs: slicedRuns(b.Runs, step.From, step.To)}
+  else if k == "insert"
+    return Remove([b.Id for b in step.Blocks])
+  else if k == "remove"
+    gone = dict.Dict()
+    for id in step.Ids
+      gone[id] = true
+    end
+    back = putBack(gone, blocks, missing)
+    return if value.Len(back) == 1 back[1] else {Step: "steps", Steps: back} end
+  else if k == "move"
+    p = placeOf(step.Id, blocks)
+    return Move(step.Id, parent = p.Parent, after = afterOf(p, blocks))
+  else if k == "set"
+    b = findIn(step.Id, blocks)
+    return Set(step.Id, kind = b.Kind, attrs = b.Attrs)
+  else if k == "split"
+    return Join(step.Id)
+  else if k == "join"
+    b = findIn(step.Block, blocks)
+    p = placeOf(step.Block, blocks)
+    prev = kidsOf(p.Parent, blocks)[p.Index - 1]
+    return {Step: "split", Block: prev.Id, At: Length(prev), Id: b.Id, Kind: b.Kind, Attrs: b.Attrs, Take: value.Len(b.Kids)}
+  else if k == "steps"
+    now = before
+    back = []
+    for s in step.Steps
+      back = list.Prepend(Invert(s, now), back)
+      now = result.Unwrap(Apply(now, s))
+    end
+    return {Step: "steps", Steps: back}
+  end
+  missing
+end
+
+afterOf(p, blocks) = if p.Index == 1 missing else kidsOf(p.Parent, blocks)[p.Index - 1].Id end   (* The id of the block before the place p, or missing. *)
+
+defn putBack(gone, kids, parent)
+  (** The Inserts that put back the blocks of kids (under parent) whose id gone holds, and those under the others:
+      each run of them side by side, after the block before it, in the order of the document. *)
+  out = []
+  k = 1
+  n = value.Len(kids)
+  while k <= n
+    if kids[k].Id in gone
+      j = k
+      while j < n and kids[j + 1].Id in gone
+        j += 1
+      end
+      out = list.Append(Insert(list.Skip(k - 1, list.Take(j, kids)), parent = parent, after = if k == 1 missing else kids[k - 1].Id end), out)
+      k = j + 1
+    else
+      out = list.Concat(out, putBack(gone, kids[k].Kids, kids[k].Id))
+      k += 1
+    end
+  end
+  out
+end
+
+(* ---- Mapping *)
+
+defn MapPos(pos, step, bias = 1)
+  (** The position pos ({Block, Offset}) once step applied, or missing when its block went. Text put in at pos itself
+      leaves it after that text with bias 1, before it with -1; a position inside text taken away goes where it was.
+
+        MapPos({Block: "b1", Offset: 5}, Replace("b1", 2, 2, [Run("xyz")])).Offset --> 8
+        MapPos({Block: "b1", Offset: 2}, Replace("b1", 2, 2, [Run("xyz")]), bias = -1).Offset --> 2 *)
+  if value.IsMissing(pos)
+    return missing
+  end
+  k = step.Step
+  if k == "replace"
+    if pos.Block != step.Block
+      return pos
+    end
+    o = pos.Offset
+    if o < step.From
+      return pos
+    end
+    n = runsLength(step.Runs)
+    if o > step.To
+      return {Block: pos.Block, Offset: o + n - (step.To - step.From)}
+    end
+    side = if step.From == step.To bias else if o == step.From (0 - 1) else if o == step.To 1 else bias end
+    return {Block: pos.Block, Offset: if side < 0 step.From else step.From + n end}
+  else if k == "remove"
+    return if pos.Block in dict.GetOr("Gone", step.Ids, step) missing else pos end
+  else if k == "split"
+    if pos.Block != step.Block or pos.Offset < step.At or pos.Offset == step.At and bias < 0
+      return pos
+    end
+    return {Block: step.Id, Offset: pos.Offset - step.At}
+  else if k == "join"
+    if pos.Block != step.Block
+      return pos
+    end
+    return if value.IsSome(dict.Get("Into", step)) {Block: step.Into, Offset: step.At + pos.Offset} else missing end
+  else if k == "steps"
+    p = pos
+    for s in step.Steps
+      p = MapPos(p, s, bias = bias)
+    end
+    return p
+  end
+  pos
+end
+
+defn MapSince(pos, d, version)
+  (** The position pos, taken at version of the document d, mapped through the steps of d's Log since; missing when
+      the Log no longer reaches back so far, or when its block went.
+
+        MapSince({Block: "b1", Offset: 0}, New(), 0) --> {Block: "b1", Offset: 0} *)
+  if version == d.Version
+    return pos
+  end
+  since = [e.Step for e in d.Log if e.Version > version]
+  if version > d.Version or value.Len(since) != d.Version - version
+    return missing
+  end
+  p = pos
+  for s in since
+    p = MapPos(p, s)
+  end
+  p
+end

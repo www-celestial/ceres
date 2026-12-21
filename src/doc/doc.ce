@@ -1,0 +1,246 @@
+(* A document of rich text, without any UI: blocks of runs of text with their marks, atoms among them, blocks inside
+   blocks. The editor (web.Editor) draws one, a server keeps one and orders the steps that change it (steps.ce), and
+   Markdown and HTML go in and out of one. Its design follows ProseMirror's (MIT), its code is our own.
+
+   A document is {Blocks, Version, Log}: its blocks, the number of steps applied to it, and the last 256 of them, each
+   {Version, Step}, Version the one it made. A block is {Id, Kind, Attrs, Runs, Kids}:
+   - text blocks: "paragraph", "heading" (Attrs.Level 1 to 3), "bullet", "number", "todo" (Attrs.Done), "toggle"
+     (Attrs.Open), "quote", "callout" (Attrs.Icon, Attrs.Tone), "code" (Attrs.Language), and "cell", a cell of a table;
+   - containers: "columns", whose Kids are "column" blocks (Attrs.Width, a fraction), and "table", whose Kids are "row"
+     blocks of "cell" blocks;
+   - "divider";
+   - any other kind is an app's own block, whole, with Attrs only.
+   A run is {Text, Marks}, or an atom {Atom, Attrs} that counts as one character. A mark is {Kind, Attrs}: "link"
+   {Href}, "bold", "italic", "underline", "strike", "code", "color" {Role}, "highlight" {Role}, "comment" {Id}, in that
+   order in a run, one of each kind; "code" keeps only "link" and "comment" beside it. Runs side by side with the same
+   marks are one, and an empty run is none.
+
+   A position is {Block, Offset}: the block's id and the characters (code points) before it, from 0. *)
+use std/dict
+use std/list
+use std/text
+use std/value
+
+textKinds = ["paragraph", "heading", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "cell"]   (* The kinds of block that hold runs. *)
+markOrder = ["link", "bold", "italic", "underline", "strike", "code", "color", "highlight", "comment"]   (* The kinds of mark, in a run's order. *)
+logMost = 256   (* The steps a document keeps in its Log. *)
+
+defn New(blocks = [], version = 0)
+  (** A document of blocks (doc.Block), at version, with an empty log.
+
+        New().Version --> 0
+        value.Len(New([Block("a", "paragraph")]).Blocks) --> 1 *)
+  {Blocks: blocks, Version: version, Log: []}
+end
+
+defn Block(id, kind, runs = [], attrs = {}, kids = [])
+  (** A block: id, unique in its document, a text, kind as the head of this file lists them, its runs (doc.Run,
+      doc.Atom) in their normal form, its attrs and the blocks under it (an open toggle's, a list's nested items, the
+      columns of "columns").
+
+        Block("b1", "heading", [Run("Ti"), Run("tre")], {Level: 2}).Runs --> [{Text: "Titre", Marks: []}]
+        Block("d", "divider").Kids --> [] *)
+  {Id: id, Kind: kind, Attrs: attrs, Runs: mergedRuns(runs), Kids: kids}
+end
+
+defn Run(words, marks = [])
+  (** A run of text with its marks (doc.Mark), in their order, one of each kind, the last given kept.
+
+        Run("Bon", [Mark("italic"), Mark("bold")]).Marks --> [{Kind: "bold", Attrs: {}}, {Kind: "italic", Attrs: {}}] *)
+  {Text: words, Marks: sortedMarks(marks)}
+end
+
+defn Atom(kind, attrs = {})
+  (** A thing set whole in the text, which counts as one character: a mention, a link to a page, a date, a formula.
+
+        Atom("mention", {Label: "Ana"}).Atom --> "mention" *)
+  {Atom: kind, Attrs: attrs}
+end
+
+defn Mark(kind, attrs = {})
+  (** A mark of a run: "link" {Href}, "bold", "italic", "underline", "strike", "code", "color" {Role}, "highlight"
+      {Role} or "comment" {Id}.
+
+        Mark("link", {Href: "https://x.fr"}).Attrs.Href --> "https://x.fr" *)
+  {Kind: kind, Attrs: attrs}
+end
+
+defn Find(d, id)
+  (** The block of id in the document d, wherever it is, or missing.
+
+        Find(New([Block("a", "toggle", kids = [Block("b", "paragraph")])]), "b").Kind --> "paragraph"
+        Find(New(), "a") --> missing *)
+  findIn(id, d.Blocks)
+end
+
+defn Length(block)
+  (** The characters of a block's runs, an atom counting one.
+
+        Length(Block("a", "paragraph", [Run("été"), Atom("mention")])) --> 4 *)
+  n = 0
+  for r in block.Runs
+    n += runLength(r)
+  end
+  n
+end
+
+(* ---- Runs and marks *)
+
+isAtom(r) = value.IsSome(dict.Get("Atom", r))   (* Is the run r an atom? *)
+runLength(r) = if isAtom(r) 1 else value.Len(r.Text) end   (* The characters of a run. *)
+isText(b) = b.Kind in textKinds   (* Does the block b hold runs? *)
+markRank(kind) = text.Str(if kind in markOrder 9 + indexOf(kind, markOrder) else 50 end, kind)   (* A run's order of a mark's kind. *)
+
+defn indexOf(x, xs)
+  (** The place of x in xs, from 1, or 0. *)
+  for k in 1..value.Len(xs)
+    if xs[k] == x
+      return k
+    end
+  end
+  0
+end
+
+defn sortedMarks(marks)
+  (** The marks in their order, one of each kind (the last given), only link and comment beside code. *)
+  kinds = dict.Dict()
+  for m in marks
+    kinds[m.Kind] = m
+  end
+  code = "code" in kinds
+  kept = [kinds[k] for k in dict.Keys(kinds) if not code or k in ["link", "code", "comment"]]
+  list.SortBy(m -> markRank(m.Kind), kept)
+end
+
+defn mergedRuns(runs)
+  (** The runs in their normal form: an empty text gone, texts side by side with the same marks one, marks sorted. *)
+  out = []
+  for r in runs
+    if isAtom(r)
+      out = list.Append(r, out)
+    else if r.Text != ""
+      one = {Text: r.Text, Marks: sortedMarks(r.Marks)}
+      n = value.Len(out)
+      if n > 0 and not isAtom(out[n]) and value.Equal(out[n].Marks, one.Marks)
+        out = list.Append({Text: text.Str(out[n].Text, one.Text), Marks: one.Marks}, list.Take(n - 1, out))
+      else
+        out = list.Append(one, out)
+      end
+    end
+  end
+  out
+end
+
+defn slicedRuns(runs, from, to)
+  (** The runs between the offsets from and to, a run cut where they fall. *)
+  out = []
+  p = 0
+  for r in runs
+    n = runLength(r)
+    a = list.Max(from, p)
+    b = list.Min(to, p + n)
+    if a < b
+      out = list.Append(if a == p and b == p + n r else {Text: text.Slice(a - p + 1, b - p, r.Text), Marks: r.Marks} end, out)
+    end
+    p += n
+    if p >= to
+      break
+    end
+  end
+  out
+end
+
+runsLength(runs) = list.Reduce((n, r) -> n + runLength(r), 0, runs)   (* The characters of runs. *)
+
+(* ---- The tree of blocks *)
+
+defn findIn(id, blocks)
+  (** The block of id in blocks or under them, or missing. *)
+  for b in blocks
+    if b.Id == id
+      return b
+    end
+    if not value.IsEmpty(b.Kids)
+      got = findIn(id, b.Kids)
+      if value.IsSome(got)
+        return got
+      end
+    end
+  end
+  missing
+end
+
+defn placeOf(id, blocks, parent = missing)
+  (** Where the block of id is: {Parent, Index}, the id of the block it is under (missing at the top) and its place
+      among that one's kids, from 1; or missing. *)
+  for k in 1..value.Len(blocks)
+    b = blocks[k]
+    if b.Id == id
+      return {Parent: parent, Index: k}
+    end
+    if not value.IsEmpty(b.Kids)
+      got = placeOf(id, b.Kids, parent = b.Id)
+      if value.IsSome(got)
+        return got
+      end
+    end
+  end
+  missing
+end
+
+kidsOf(parent, blocks) = if value.IsMissing(parent) blocks else findIn(parent, blocks).Kids end   (* The blocks under parent (missing: the top). *)
+
+defn withKids(parent, kids, blocks)
+  (** blocks with kids under parent (missing: kids are the top). *)
+  if value.IsMissing(parent)
+    return kids
+  end
+  updated(parent, b -> dict.Put("Kids", kids, b), blocks)
+end
+
+defn updated(id, f, blocks)
+  (** blocks with the block of id made f(it). *)
+  out = []
+  for b in blocks
+    if b.Id == id
+      out = list.Append(f(b), out)
+    else if not value.IsEmpty(b.Kids) and value.IsSome(findIn(id, b.Kids))
+      out = list.Append(dict.Put("Kids", updated(id, f, b.Kids), b), out)
+    else
+      out = list.Append(b, out)
+    end
+  end
+  out
+end
+
+defn idsIn(blocks)
+  (** The ids of blocks and of every block under them. *)
+  out = []
+  for b in blocks
+    out = list.Concat(list.Append(b.Id, out), idsIn(b.Kids))
+  end
+  out
+end
+
+defn without(gone, blocks)
+  (** blocks without those whose id gone holds (a dict), nor what is under them. *)
+  out = []
+  for b in blocks
+    if not (b.Id in gone)
+      out = list.Append(if value.IsEmpty(b.Kids) b else dict.Put("Kids", without(gone, b.Kids), b) end, out)
+    end
+  end
+  out
+end
+
+defn putAfter(news, after, kids)
+  (** kids with news put after the kid of id after (missing: first), or missing when after isn't among them. *)
+  i = 0
+  if value.IsSome(after)
+    i = indexOf(after, [k.Id for k in kids])
+    if i == 0
+      return missing
+    end
+  end
+  list.Concat(list.Concat(list.Take(i, kids), news), list.Skip(i, kids))
+end

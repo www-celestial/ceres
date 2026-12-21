@@ -1,0 +1,140 @@
+(* The document model (src/doc): blocks of runs, marks and atoms, changed by steps that are applied, undone by their
+   inverse, and through which a position in the text is mapped. *)
+use src/doc
+use std/dict
+use std/list
+use std/result
+use std/text
+use std/value
+
+d = doc.New([doc.Block("b1", "paragraph", [doc.Run("Bonjour")]), doc.Block("b2", "heading", [doc.Run("Titre")], {Level: 3})])   (* The example. *)
+
+ok(r) = result.Unwrap(r)   (* The document of an Ok. *)
+textOf(b) = text.Join("", [r.Text for r in b.Runs if value.IsSome(dict.Get("Text", r))])   (* The text of a block's runs. *)
+
+defn isTypeAndInvert()
+  s = doc.Replace("b1", 7, 7, [doc.Run(" à tous")])
+  d2 = ok(doc.Apply(d, s))
+  back = ok(doc.Apply(d2, doc.Invert(s, d)))
+  textOf(doc.Find(d2, "b1")) == "Bonjour à tous" and value.Equal(back.Blocks, d.Blocks) and d2.Version == 1 and back.Version == 2
+end
+
+defn isMarkSplitsAndMerges()
+  d2 = ok(doc.Apply(d, doc.AddMark("b1", 0, 3, doc.Mark("bold"))))
+  runs = doc.Find(d2, "b1").Runs
+  d3 = ok(doc.Apply(d2, doc.RemoveMark("b1", 0, 3, "bold")))
+  value.Equal(runs, [doc.Run("Bon", [doc.Mark("bold")]), doc.Run("jour")]) and value.Equal(doc.Find(d3, "b1").Runs, [doc.Run("Bonjour")])
+end
+
+defn isMarkInverted()
+  (* the inverse of a mark puts the runs back as they were, the marks that were there kept *)
+  d1 = ok(doc.Apply(d, doc.AddMark("b1", 0, 7, doc.Mark("italic"))))
+  s = doc.AddMark("b1", 2, 5, doc.Mark("bold"))
+  d2 = ok(doc.Apply(d1, s))
+  back = ok(doc.Apply(d2, doc.Invert(s, d1)))
+  value.Equal(back.Blocks, d1.Blocks) and value.Equal(doc.MapPos({Block: "b1", Offset: 4}, doc.Invert(s, d1)), {Block: "b1", Offset: 4})
+end
+
+defn isSplitJoin()
+  d2 = ok(doc.Apply(d, doc.Split("b1", 3, "b3")))
+  d3 = ok(doc.Apply(d2, doc.Join("b3")))
+  ids = [b.Id for b in d2.Blocks]
+  value.Equal(ids, ["b1", "b3", "b2"]) and textOf(doc.Find(d2, "b1")) == "Bon" and textOf(doc.Find(d2, "b3")) == "jour" and
+    textOf(doc.Find(d3, "b1")) == "Bonjour" and value.IsMissing(doc.Find(d3, "b3"))
+end
+
+defn isJoinInverted()
+  (* a block joined into the one before, its kind and its rows under it given back by the inverse *)
+  e = doc.New([doc.Block("t", "toggle", [doc.Run("Plus")], {Open: true}), doc.Block("q", "quote", [doc.Run("Cité")], kids = [doc.Block("k", "paragraph", [doc.Run("dessous")])])])
+  s = doc.Join("q")
+  e2 = ok(doc.Apply(e, s))
+  back = ok(doc.Apply(e2, doc.Invert(s, e)))
+  textOf(doc.Find(e2, "t")) == "PlusCité" and value.Equal([k.Id for k in doc.Find(e2, "t").Kids], ["k"]) and value.Equal(back.Blocks, e.Blocks)
+end
+
+defn isMapInsert()
+  s = doc.Replace("b1", 2, 2, [doc.Run("xyz")])
+  doc.MapPos({Block: "b1", Offset: 5}, s).Offset == 8 and doc.MapPos({Block: "b1", Offset: 2}, s).Offset == 5 and
+    doc.MapPos({Block: "b1", Offset: 2}, s, bias = -1).Offset == 2 and doc.MapPos({Block: "b2", Offset: 2}, s).Offset == 2
+end
+
+defn isMapDelete()
+  (* a position inside text taken away goes to where it was taken *)
+  s = doc.Replace("b1", 1, 5, [])
+  doc.MapPos({Block: "b1", Offset: 3}, s).Offset == 1 and doc.MapPos({Block: "b1", Offset: 6}, s).Offset == 2
+end
+
+defn isRemoveMapsMissing()
+  e = ok(doc.Apply(doc.New([doc.Block("t", "toggle", [doc.Run("T")], kids = [doc.Block("in", "paragraph", [doc.Run("x")])])]), doc.Remove(["t"])))
+  value.IsMissing(doc.MapPos({Block: "b1", Offset: 1}, doc.Remove(["b1"]))) and value.IsMissing(doc.MapPos({Block: "in", Offset: 0}, e.Log[1].Step)) and
+    value.IsEmpty(e.Blocks)
+end
+
+defn isRemoveInverted()
+  e = doc.New([doc.Block("a", "paragraph", [doc.Run("a")]), doc.Block("b", "paragraph", [doc.Run("b")]), doc.Block("c", "paragraph", [doc.Run("c")]),
+    doc.Block("x", "paragraph", [doc.Run("x")])])
+  s = doc.Remove(["a", "c", "x"])
+  e2 = ok(doc.Apply(e, s))
+  back = ok(doc.Apply(e2, doc.Invert(s, e)))
+  value.Equal([b.Id for b in e2.Blocks], ["b"]) and value.Equal(back.Blocks, e.Blocks)
+end
+
+defn isMoveKeepsIds()
+  s = doc.Move("b2", after = missing)
+  d2 = ok(doc.Apply(d, s))
+  back = ok(doc.Apply(d2, doc.Invert(s, d)))
+  value.Equal([b.Id for b in d2.Blocks], ["b2", "b1"]) and value.Equal(doc.Find(d2, "b2"), doc.Find(d, "b2")) and value.Equal(back.Blocks, d.Blocks)
+end
+
+defn isMoveIntoItselfRefused()
+  e = doc.New([doc.Block("t", "toggle", [doc.Run("T")], kids = [doc.Block("in", "paragraph", [doc.Run("x")])])])
+  result.IsErr(doc.Apply(e, doc.Move("t", parent = "in"))) and result.IsErr(doc.Apply(e, doc.Move("t", parent = "t")))
+end
+
+defn isSetInverted()
+  s = doc.Set("b2", kind = "paragraph", attrs = {})
+  d2 = ok(doc.Apply(d, s))
+  back = ok(doc.Apply(d2, doc.Invert(s, d)))
+  doc.Find(d2, "b2").Kind == "paragraph" and value.Equal(back.Blocks, d.Blocks)
+end
+
+defn isInsertInverted()
+  s = doc.Insert([doc.Block("n", "divider")], after = "b1")
+  d2 = ok(doc.Apply(d, s))
+  back = ok(doc.Apply(d2, doc.Invert(s, d)))
+  value.Equal([b.Id for b in d2.Blocks], ["b1", "n", "b2"]) and value.Equal(back.Blocks, d.Blocks) and result.IsErr(doc.Apply(d2, s))
+end
+
+defn isBadStep()
+  r = doc.Apply(d, doc.Replace("zz", 0, 0, []))
+  far = doc.Apply(d, doc.Replace("b1", 3, 9, []))
+  result.IsErr(r) and text.Contains("zz", r.Error) and result.IsErr(far)
+end
+
+defn isAtomCountsOne()
+  b = doc.Block("a", "paragraph", [doc.Run("a"), doc.Atom("mention", {Label: "Ana"}), doc.Run("b")])
+  doc.Length(b) == 3 and doc.Length(doc.Block("e", "paragraph", [doc.Run("été")])) == 3
+end
+
+defn isLogBounded()
+  e = d
+  for i in 1..300
+    e = ok(doc.Apply(e, doc.Replace("b1", 0, 0, [doc.Run("x")])))
+  end
+  p = doc.MapSince({Block: "b1", Offset: 0}, e, 290)
+  value.Len(e.Log) == 256 and e.Version == 300 and value.IsMissing(doc.MapSince({Block: "b1", Offset: 0}, e, 10)) and p.Offset == 10
+end
+
+defn isCodeExcludesBold()
+  e = ok(doc.Apply(d, doc.AddMark("b1", 0, 7, doc.Mark("code"))))
+  e2 = ok(doc.Apply(e, doc.AddMark("b1", 0, 7, doc.Mark("bold"))))
+  e3 = ok(doc.Apply(e, doc.AddMark("b1", 0, 7, doc.Mark("link", {Href: "https://x.fr"}))))
+  value.Equal(doc.Find(e2, "b1").Runs, [doc.Run("Bonjour", [doc.Mark("code")])]) and
+    value.Equal([m.Kind for m in doc.Find(e3, "b1").Runs[1].Marks], ["link", "code"])
+end
+
+defn isMarksSorted()
+  (* marks in the canonical order, one of a kind: a color given again takes the place of the first *)
+  r = doc.Run("a", [doc.Mark("italic"), doc.Mark("color", {Role: "red"}), doc.Mark("bold"), doc.Mark("color", {Role: "blue"})])
+  value.Equal([m.Kind for m in r.Marks], ["bold", "italic", "color"]) and r.Marks[3].Attrs.Role == "blue"
+end
