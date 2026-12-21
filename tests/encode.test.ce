@@ -1,6 +1,7 @@
 (* web.Encoded, the bytes of a frame kept box by box, paints what web.Encode(web.Frame(page)) paints: both read as a
    painter reads them (each group's offset, a 3's text at its place, a 9's after the 9 before) give the same items at
    the same places with the same texts, on a page of each kind of box, after each step that changes a part of it. *)
+use src/doc
 use src/web
 use src/headless
 use std/bug
@@ -136,6 +137,36 @@ defn isEncodedPaintsAChatsTools()
   end
   value.IsEmpty(bad)
 end
+
+defn isEncodedPaintsAnEditor()
+  (** An editor (web.Editor) in a page: a letter typed, a paste that adds blocks under the one of the caret, a block
+      taken back out by Ctrl+Z: each frame's bytes paint what its draw list does. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [doc.Run("Un")]), doc.Block("b2", "paragraph", [doc.Run("Deux")])]))
+  ed = p -> web.Stack([web.Title("Page"), web.Editor(d, "Page", "me"), web.Text("Fin")])
+  ui = headless.Open(web.App([web.Route("/", ed)]), width = 640, height = 480)
+  sid = 0
+  steps = [u -> u, u -> headless.Press("end", headless.ClickOn("Page", u)), u -> headless.Type("s", u),
+    defn (u)
+      n = list.FindFirst(x -> x.Role == "textarea", flatOf(web.Semantics(u)))
+      headless.Tell(["paste", n.Id, "", "<p>a</p><ul><li>b</li><li>c</li></ul>", "", []], u)
+    end,
+    u -> headless.Press("z", u, ctrl = true)]
+  bad = []
+  for k in 1..value.Len(steps)
+    ui = steps[k](ui)
+    got = web.Encoded(ui)
+    if not value.Equal(painted(got.Bytes), painted(web.Encode(web.Frame(got.Ui))))
+      bad = list.Append(k, bad)
+    end
+    ui = web.Painted(got.Ui)
+  end
+  if not value.IsEmpty(bad)
+    io.Print("")
+  end
+  value.IsEmpty(bad) and value.Len(web.Get(d).Blocks) == 2
+end
+
+flatOf(n) = list.Prepend(n, list.FlatMap(flatOf, n.Kids))   (* The node n of a semantics tree and all those under it. *)
 
 defn isIconOfTheThemesStroke()
   (** An icon is painted in the set of its theme's stroke: on a page desk (IconStroke 1.5) the font 8, on a phone's

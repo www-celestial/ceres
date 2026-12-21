@@ -8,6 +8,7 @@ use std/dict
 use std/list
 use std/math
 use std/result
+use std/json
 use std/text
 use std/value
 
@@ -57,7 +58,7 @@ defn edOf(id, ui)
       version of the document it last saw, the text an IME composes ({Block, From, To, Text}), the marks Ctrl+B and
       the like keep for the letters typed next ({kind: on}), and whether the caret is in the off half of its blink. *)
   e = dict.Get(id, dict.GetOr("Editors", dict.Dict(), ui.Plus))
-  if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, Comp: missing, Stored: {}, Off: false} end
+  if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, Comp: missing, Stored: {}, Off: false, Drop: missing} end
 end
 
 defn withEd(id, e, ui)
@@ -183,6 +184,10 @@ defn layEditor(id, maxW, ui)
       cb = edCaretAt(spots[k], list.Min(value.Len(spots[k].Text), st.Head.Offset + grown), u)
       over = [rect(cb.X, cb.Y, 1.5, cb.H, t.Ink)]
     end
+  end
+  if value.IsSome(st.Drop)
+    (* where files dragged over it would go: a line between two blocks *)
+    over = list.Append(rect(st.Drop.X, st.Drop.Y - 1, st.Drop.W, 2, role("Accent", t), 1), over)
   end
   if focused and not n.ReadOnly and not u.Less and value.IsMissing(dict.Get("blink$id", u.Plus.Timers))
     u = later("blink$id", blinkHalf, x -> blinked(id, x), u)
@@ -403,6 +408,11 @@ defn semEditor(b, x, y, ui, inner)
     one.Runs = true
   end
   one.Editor = true
+  (* what a copy or a cut of the browser puts on the clipboard, in three forms *)
+  forms = clipOf(b.Id, ui)
+  if value.IsSome(forms)
+    one.Clip = [forms.Text, forms.Html, forms.Doc]
+  end
   if n.ReadOnly
     one.ReadOnly = true
   end
@@ -411,12 +421,19 @@ defn semEditor(b, x, y, ui, inner)
 end
 
 defn edFrom(m, ui)
-  (** What the browser's textarea did: ["compose", id, text, start, end, before] while an IME composes, drawn where it
-      goes, no step; ["edit", id, text, start, end, before] once typed or committed: what changed from before to text,
+  (** What the browser's textarea did: ["paste", id, text, html, doc, files] what was pasted; ["cut", id] once the
+      browser copied the selection to cut it; ["compose", id, text, start, end, before] while an IME composes, drawn
+      where it goes, no step; ["edit", id, text, start, end, before] once typed or committed: what changed from before to text,
       one step in the block of the caret. When the page changed the block's text meanwhile, only what was typed goes
       in, at the caret. *)
   id = boxOfNode(m[2])[1]
-  if not (id in ui.Boxes) or m[1] != "edit" and m[1] != "compose"
+  if not (id in ui.Boxes)
+    return ui
+  else if m[1] == "paste"
+    return if value.Len(m) >= 6 pasted(id, {Text: m[3], Html: m[4], Doc: m[5], Files: m[6]}, ui) else ui end
+  else if m[1] == "cut"
+    return cutOut(id, ui)
+  else if m[1] != "edit" and m[1] != "compose"
     return ui
   end
   n = ui.Boxes[id].Node
@@ -466,4 +483,247 @@ defn changeOf(was, now)
   end
   put = if p + 1 > value.Len(b) - q "" else text.Join("", b[p + 1..value.Len(b) - q]) end
   {From: p, To: value.Len(a) - q, Text: put}
+end
+
+(* ---- The clipboard and files *)
+
+defn clipOf(id, ui)
+  (** What the editor id copies of its selection, in three forms: {Text, Html, Doc}, its plain text (doc.ToText), its
+      HTML (doc.ToHtml) and the part of the document itself as JSON (doc.Slice), which a paste in an editor takes
+      whole; missing when nothing is selected. *)
+  st = edOf(id, ui)
+  s = selOf(st, edSpots(id, ui))
+  if value.IsMissing(s) or value.Equal(s.Lo, s.Hi)
+    return missing
+  end
+  part = doc.Slice(docOf(ui.Boxes[id].Node), s.Lo, s.Hi)
+  one = doc.New(part.Blocks)
+  {Text: doc.ToText(one), Html: doc.ToHtml(one), Doc: json.Text(part)}
+end
+
+defn formsSlice(forms)
+  (** The part of a document that pasted forms give, {Blocks}, from the first there is: the editor's own JSON, HTML
+      (doc.FromHtml), then text: Markdown (doc.FromMarkdown) when a line starts as Markdown's blocks do (#, - , * ,
+      1. , > , three backquotes), else a paragraph for each line. missing when they give nothing. *)
+  own = dict.Get("Doc", forms)
+  if value.IsText(own) and own != ""
+    got = json.Parse(own)
+    if result.IsOk(got) and value.IsDict(got.Value) and value.IsArray(dict.Get("Blocks", got.Value))
+      return {Blocks: got.Value.Blocks}
+    end
+  end
+  html = dict.Get("Html", forms)
+  if value.IsText(html) and html != ""
+    blocks = doc.FromHtml(html, "x").Blocks
+    if not value.IsEmpty(blocks)
+      return {Blocks: blocks}
+    end
+  end
+  words = dict.Get("Text", forms)
+  if not value.IsText(words) or words == ""
+    return missing
+  end
+  s = text.Replace("\r\n", "\n", words)
+  lines = text.Split("\n", if text.EndsWith("\n", s) text.Slice(1, value.Len(s) - 1, s) else s end)
+  if list.Any([markdownish(l) for l in lines])
+    return {Blocks: doc.FromMarkdown(s, "x").Blocks}
+  end
+  {Blocks: [doc.Block("x-$k", "paragraph", if lines[k] == "" [] else [doc.Run(lines[k])] end) for k in 1..value.Len(lines)]}
+end
+
+defn markdownish(l)
+  (** Does the line l start as a block of Markdown does: a heading, an item, a quote, a fence of code? *)
+  if list.Any([text.StartsWith(p, l) for p in ["#", "- ", "* ", "> ", "```"]])
+    return true
+  end
+  k = 1
+  while k <= value.Len(l) and text.Contains(text.Slice(k, k, l), "0123456789")
+    k += 1
+  end
+  k > 1 and text.StartsWith(". ", text.Slice(k, value.Len(l), l))
+end
+
+defn applied(d, steps)
+  (** The document d once steps are applied, or missing when one doesn't apply. *)
+  now = d
+  for s in steps
+    got = doc.Apply(now, s)
+    if result.IsErr(got)
+      return missing
+    end
+    now = got.Value
+  end
+  now
+end
+
+defn filesOf(xs)
+  (** Files as web/plus.js lists them, [n, name, size, type], as the app gets them: {N, Name, Size, Type}. *)
+  if not value.IsArray(xs)
+    return []
+  end
+  [if value.IsArray(f) {N: f[1], Name: f[2], Size: f[3], Type: f[4]} else f end for f in xs]
+end
+
+defn pasted(id, forms, ui)
+  (** The forms of a paste put at the caret of the editor id, over its selection (doc.PasteSteps): an empty paragraph
+      takes the kind of the first block pasted; the caret after what came. Files pasted go to onFiles(files, at), at
+      the caret {Block, Offset}. *)
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  s = selOf(st, edSpots(id, ui))
+  if n.ReadOnly or value.IsMissing(s)
+    return ui
+  end
+  files = filesOf(dict.Get("Files", forms))
+  if not value.IsEmpty(files) and value.IsFunction(n.OnFiles)
+    n.OnFiles(files, s.Lo)
+  end
+  part = formsSlice(forms)
+  if value.IsMissing(part) or value.IsEmpty(part.Blocks)
+    return ui
+  end
+  d = docOf(n)
+  steps = deleteSteps(d, s.Lo, s.Hi)
+  d1 = applied(d, steps)
+  if value.IsMissing(d1)
+    return ui
+  end
+  got = freshIds(id, d, 1, ui)
+  more = doc.PasteSteps(d1, s.Lo, part, got.Ids[1])
+  b = doc.Find(d1, s.Lo.Block)
+  first = part.Blocks[1]
+  if b.Kind == "paragraph" and doc.Length(b) == 0 and doc.HoldsText(first) and first.Kind != "paragraph"
+    more = list.Append(doc.Set(b.Id, first.Kind, dict.GetOr("Attrs", {}, first)), more)
+  end
+  caret = s.Lo
+  for one in more
+    if one.Step == "replace"
+      caret = {Block: one.Block, Offset: one.From + list.Sum([if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end for r in one.Runs])}
+    end
+  end
+  edApply(id, list.Concat(steps, more), "other", got.Ui, sel = [caret, caret])
+end
+
+defn edCopied(id, cut, ui)
+  (** Ctrl+C and Ctrl+X where the page has a clipboard of its own (a test's, a desktop's): the three forms written
+      there; a cut then takes the selection out. In a browser the copy and the cut are the browser's, filled by the
+      glue from the forms the editor's node holds. *)
+  forms = clipOf(id, ui)
+  clip = if value.IsSome(ui.Router) dict.Get("Clip", ui.Router) else missing end
+  if value.IsMissing(forms)
+    return ui
+  end
+  if value.IsDict(clip) and value.IsFunction(dict.Get("Write", clip))
+    clip.Write(forms)
+  end
+  if cut cutOut(id, ui) else ui end
+end
+
+defn cutOut(id, ui)
+  (** The selection of the editor id taken out, as a cut does once it is copied. *)
+  n = ui.Boxes[id].Node
+  s = selOf(edOf(id, ui), edSpots(id, ui))
+  if n.ReadOnly or value.IsMissing(s)
+    return ui
+  end
+  edApply(id, deleteSteps(docOf(n), s.Lo, s.Hi), "cut", ui, sel = [s.Lo, s.Lo])
+end
+
+defn fromClip(id, ui)
+  (** Ctrl+V where the page has a clipboard of its own: the forms it reads, pasted. *)
+  clip = if value.IsSome(ui.Router) dict.Get("Clip", ui.Router) else missing end
+  if not value.IsDict(clip) or not value.IsFunction(dict.Get("Read", clip))
+    return ui
+  end
+  forms = clip.Read()
+  if value.IsDict(forms) pasted(id, forms, ui) else ui end
+end
+
+defn editorAbove(id, ui)
+  (** The editor that holds the box id, or is it; missing when none does. *)
+  k = id
+  while value.IsInt(k) and k != 0 and k in ui.Boxes
+    if dict.Get("Is", ui.Boxes[k].Node) == "editor"
+      return k
+    end
+    k = ui.Boxes[k].Parent
+  end
+  missing
+end
+
+defn edDropAt(id, y, ui)
+  (** Where files dropped at y in the editor id go: {At, X, Y, W}, At {Before: block} or {After: block}, the block
+      under y (the half it is in), or after the nearest one above it; X, Y, W the line that shows it. *)
+  places = [p for p in dict.GetOr("Places", [], ui.Boxes[id].Cache) if p.Id != "" and not (p.Kind in ["column", "row", "cell"])]
+  if value.IsEmpty(places)
+    return missing
+  end
+  under = [p for p in places if y >= p.Y and y < p.Y + p.H]
+  if not value.IsEmpty(under)
+    p = list.SortBy(q -> q.H, under)[1]
+    return if y < p.Y + p.H / 2 {At: beforeOf(docOf(ui.Boxes[id].Node), p.Id), X: p.X, Y: p.Y, W: p.W} else {At: {After: p.Id}, X: p.X, Y: p.Y + p.H, W: p.W} end
+  end
+  above = [p for p in places if p.Y + p.H <= y]
+  if value.IsEmpty(above)
+    p = list.SortBy(q -> q.Y, places)[1]
+    return {At: beforeOf(docOf(ui.Boxes[id].Node), p.Id), X: p.X, Y: p.Y, W: p.W}
+  end
+  p = list.SortBy(q -> 0 - (q.Y + q.H) * 10000 - q.H, above)[1]
+  {At: {After: p.Id}, X: p.X, Y: p.Y + p.H, W: p.W}
+end
+
+defn beforeOf(d, id)
+  (** Where a block goes to be just before the block id of d: {After: the one before it}, or {Before: id} when it is
+      the first of those it is with. *)
+  p = doc.Place(d, id)
+  if value.IsMissing(p) or p.Index == 1
+    return {Before: id}
+  end
+  sibs = if value.IsMissing(p.Parent) d.Blocks else doc.Find(d, p.Parent).Kids end
+  {After: sibs[p.Index - 1].Id}
+end
+
+defn edDropped(m, id, ui)
+  (** Files dragged over the editor id ("over"), a line of 2 between the blocks where they would go, or dropped there
+      ("dropped"): onFiles(files, at), at {After: block} or {Before: block}. *)
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  p = at(id, ui)
+  spot = edDropAt(id, m[4] - p.Y, ui)
+  if m[1] == "over"
+    st.Drop = spot
+    return touch(id, withEd(id, st, ui))
+  end
+  st.Drop = missing
+  u = touch(id, withEd(id, st, ui))
+  if value.IsSome(spot) and value.IsFunction(n.OnFiles) and not n.ReadOnly
+    n.OnFiles(filesOf(m[5]), spot.At)
+  end
+  u
+end
+
+defn dropsLeft(keep, ui)
+  (** The page with the line of the files dragged gone from every editor but keep. *)
+  u = ui
+  for k in dict.Keys(dict.GetOr("Editors", dict.Dict(), u.Plus))
+    if k != keep and k in u.Boxes and value.IsSome(dict.Get("Drop", edOf(k, u)))
+      st = edOf(k, u)
+      st.Drop = missing
+      u = touch(k, withEd(k, st, u))
+    end
+  end
+  u
+end
+
+defn editorDrop(m, ui)
+  (** Files dragged over the page or dropped on it (m as web/plus.js tells it, at m[3], m[4] of the window): {Ui,
+      Took}, the page once the editor under them, if any, showed where they go or took them; Took, whether one is
+      under them. The lines of the others go. *)
+  h = if m[3] >= 0 hit(m[3], m[4], ui) else missing end
+  id = if value.IsSome(h) editorAbove(h.Id, ui) else missing end
+  u = dropsLeft(id, ui)
+  if value.IsMissing(id)
+    return {Ui: u, Took: false}
+  end
+  {Ui: edDropped(m, id, u), Took: true}
 end

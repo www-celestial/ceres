@@ -86,6 +86,17 @@ function area(el, e, host) {
     })
     // while an IME composes, the frames that come (an editor draws the composition) leave its text and selection alone
     el.addEventListener('compositionstart', () => { el._composing = true })
+    // an editor's copy and cut put its own three forms on the clipboard (plain text, HTML, its document as JSON), and
+    // what is pasted goes to it whole, files with it, for it to read the best form
+    const put = ev => { const c = el._clip; ev.preventDefault(); ev.clipboardData.setData('text/plain', c[0]); ev.clipboardData.setData('text/html', c[1]); ev.clipboardData.setData('application/x-ceres-doc', c[2]) }
+    el.addEventListener('copy', ev => { if (el._editor && el._clip) put(ev) })
+    el.addEventListener('cut', ev => { if (el._editor && el._clip) { put(ev); tell('cut', el._id) } })
+    el.addEventListener('paste', ev => {
+      if (!el._editor) return
+      ev.preventDefault()
+      const c = ev.clipboardData
+      tell('paste', el._id, c.getData('text/plain'), c.getData('text/html'), c.getData('application/x-ceres-doc'), listed(c.files))
+    })
     el.addEventListener('compositionend', () => { el._composing = false; sent() })
     el.addEventListener('keydown', ev => {
       ev.stopPropagation()
@@ -97,6 +108,7 @@ function area(el, e, host) {
     el.addEventListener('focus', () => selected(el))
   }
   el._editor = field(e, 'Editor') === true
+  el._clip = field(e, 'Clip')
   const v = e[3] === null || e[3] === undefined ? '' : String(e[3])
   const font = field(e, 'Font')
   if (!el._composing) {

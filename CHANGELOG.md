@@ -478,10 +478,10 @@
 - `doc.FromMarkdown(text, prefix)` and `doc.ToMarkdown(d, other)` read and write CommonMark with GitHub's task lists
   and tables (headings, paragraphs with their marks and links, nested lists, to-dos, quotes, fenced code, rules,
   tables; an app's block written by `other`), its blocks read by Ceres itself (setext headings, code indented by 4
-  and lazy lines too), so that a page compiled to WebAssembly reads Markdown as well. `doc.FromHtml(html, prefix)` reads what Notion, Word and Google Docs
-  copy or export, tolerantly: tags left open close as HTML closes them, unknown tags give their text, scripts,
-  styles, comments and every attribute go, a link leads only to http, https or mailto; Notion's callouts, toggles and
-  to-dos, Google Docs's bold and italic in spans. `doc.ToHtml(d, other)` writes it back, escaped, and `doc.ToText(d)`
+  and lazy lines too), so that a page compiled to WebAssembly reads Markdown as well. `doc.FromHtml(html, prefix)`
+  reads what Notion, Word and Google Docs copy or export, tolerantly: tags left open close as HTML closes them,
+  unknown tags give their text, scripts, styles, comments and every attribute go, a link leads only to http, https or
+  mailto; Notion's callouts, toggles and to-dos, Google Docs's bold and italic in spans. `doc.ToHtml(d, other)` writes it back, escaped, and `doc.ToText(d)`
   gives its plain text. `doc.Slice(d, from, to)` takes the part between two positions, and `doc.PasteSteps(d, at,
   slice, prefix)` the steps that paste one: its first block joins the text before the caret, its last the text after
   it. (`tests/doc.test.ce`.)
@@ -500,6 +500,15 @@
   Tab and Shift+Tab nest; Ctrl+B, I, U, Shift+S and E mark; Ctrl+Z and Ctrl+Y undo in groups; Ctrl+A the block
   then all; Markdown's shortcuts as they are typed; an IME's composition drawn underlined in place and one step once
   committed (the glue tells it, `web/plus.js`). Each group of steps goes to `onSteps`. (`tests/know-editor.test.ce`.)
+- The editor copies and pastes: Ctrl+C and Ctrl+X put three forms on the clipboard, its plain text, its HTML and the
+  part of the document itself (`application/x-ceres-doc`), and a paste takes the best there is: that part whole (its
+  marks kept), else the HTML (Notion's, Word's, Google Docs's), else the text, read as Markdown when a line starts as
+  Markdown's blocks do, else a paragraph a line; pasted in an empty paragraph, the first block gives it its kind. In a
+  browser the glue fills and reads the clipboard's events (`web/plus.js`); elsewhere the app's clipboard does
+  (`clip`'s `Write` and `Read`, `headless.Open(clip = ...)`). Files dropped on the editor show a line where they go
+  and reach `onFiles(files, at)`, `at` `{After: block}` (or `{Before: block}` at the start of a list of blocks); files
+  pasted, `at` the caret. Enter after a done to-do makes one not done. (`tests/know-editor.test.ce`,
+  `tests/encode.test.ce`.)
 
 ### Drag and drop
 
