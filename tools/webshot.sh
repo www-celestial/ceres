@@ -25,6 +25,7 @@ cesia build --target wasm tests/web/announce.ce
 cesia build --target wasm tests/web/feed.ce
 cesia build --target wasm tests/web/zone.ce
 cesia build --target wasm tests/web/roving.ce
+cesia build --target wasm tests/web/contrast.ce
 cesia build --target wasm tools/docshots/kit.ce
 axe=/tmp/ceres-webshot/axe-core.js
 version=4.14.1

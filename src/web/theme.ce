@@ -184,6 +184,7 @@ defn pageLook(k, name, link)
   t.ChromeMark = dict.GetOr("ChromeMark", t.Accent, k)
   t.ChromeMarkInk = dict.GetOr("ChromeMarkInk", t.OnAccent, k)
   t.Count = dict.GetOr("Count", t.Danger, k)
+  t.FaceInk = dict.GetOr("FaceInk", 0xffffff, k)
   (* the icons drawn as the desk's boards draw them: Lucide's at a stroke of 1.5 (a phone's, 1.75: phoneSized) *)
   t.IconStroke = 1.5
   for name in pageOwn
@@ -229,6 +230,131 @@ PageDark = pageLook(Tokens.Web.Dark, "dark", 0x5dd0c6)
 
       PageLight.Panel --> 0xffffff *)
 PageLight = pageLook(Tokens.Web.Light, "light", 0x0f6e6e)
+
+defn tokensWith(k, by)
+  (** The tokens k with the values of by in place of theirs. *)
+  out = k
+  for name in dict.Keys(by)
+    out[name] = by[name]
+  end
+  out
+end
+
+(* The tokens of the « more » themes: those of web.Tokens.Web.Dark and .Light with every text at 7:1 (WCAG 2.2 AAA) on
+   every surface it sits on, hover and press included, the fills under a white text dark enough for 7:1, the edges of
+   fields, the ring and the marks at 3:1. Each value is its token's color moved in lightness only (OKLCH), its hue
+   kept: lighter texts on the dark desk, darker ones on the light one; the surfaces stay. *)
+moreDark = tokensWith(Tokens.Web.Dark, {DropdownLine: 0x787f86, InputLine: 0x787f86, Axis: 0x787f86,
+  FgDisabled: 0x969ea5, Faint: 0xbdc5cc, Primary: 0x08635f, Select: 0x08635f, Focus: 0x288c87, PrimaryHover: 0x01625e, PrimaryPress: 0x045955,
+  FgMuted: 0xbdc5cd, TabOff: 0xbdc5cd, Icon: 0xbdc5cd, Ok: 0x6bda91, Live: 0x6bda91, Add: 0x6bda91, Err: 0xfdb1ab, Info: 0x64d7cc, Violet: 0xcfbafb,
+  Face1: 0x135d87, Face2: 0x983b0b, Face3: 0x683faf, Face4: 0x106539, Face5: 0x973461, Face6: 0x4e5963, PhoneBorder: 0x787f86, PhoneMuted: 0xbdc5cd,
+  PhoneFaint: 0xbdc5ce, PhoneBrand: 0x08635f, PhoneLink: 0x64d7cc, PhoneTintInk: 0x64d7cc, PhoneDanger: 0xfdb1ab, PhoneBrandHover: 0x01625e,
+  PhoneBrandPress: 0x045955, SoftInk: 0x64d7cc, Count: 0xb40219})
+moreLight = tokensWith(Tokens.Web.Light, {ChromeInk: 0xd7f1ef, DropdownLine: 0x787d81, InputLine: 0x787d81, Axis: 0x787d81, FgDisabled: 0x5e6267,
+  Faint: 0x40464c, Primary: 0x0c6161, Select: 0x0c6161, PrimaryHover: 0x096363, FgMuted: 0x40464c, TabOff: 0x40464c, Icon: 0x40464c, Ok: 0x025126,
+  Live: 0x025126, Add: 0x025126, Warn: 0x643b03, MentionInk: 0x76480d, Err: 0x8c0f13, Info: 0x0a4e4e, Violet: 0x522a9f, S2: 0xce5a1b, S3: 0x1b8d72,
+  S4: 0xa67418, S5: 0xc35986, ErrInk: 0x9d1b1c, Face1: 0x135d87, Face2: 0x983b0b, Face3: 0x683faf, Face4: 0x106539, Face5: 0x973461, Face6: 0x4e5963,
+  PhoneBorder: 0x787d81, PhoneMuted: 0x40464c, PhoneFaint: 0x40464c, PhoneBrand: 0x0c6161, PhoneLink: 0x0a4e4e, PhoneTintInk: 0x024e4e,
+  PhoneMentionBar: 0xa37413, PhoneMentionInk: 0x643b03, PhoneGuestInk: 0x643b03, PhoneDanger: 0x8f050f, PhoneBrandHover: 0x096363, SoftInk: 0x0a5252,
+  Count: 0xb20615})
+
+(** The dark theme of the page look at a stronger contrast, for a person who asks for it (web.SetLook's contrast =
+    "more", or the system's prefers-contrast: more): every text 7:1 (WCAG 2.2 AAA) on every surface it is drawn on,
+    at a desk's width and at a phone's, the edges of fields and the ring of the focus 3:1; the same surfaces, the same
+    hues, the texts lighter. It is named "dark" as web.PageDark, so that web.LookOf gives the same theme.
+
+      PageDarkMore.Name --> "dark"
+      PageDarkMore.Back == PageDark.Back --> true *)
+PageDarkMore = pageLook(moreDark, "dark", 0x64d7cc)
+
+(** The light theme of the page look at a stronger contrast: the texts darker, as PageDarkMore's lighter.
+
+      PageLightMore.Name --> "light" *)
+PageLightMore = pageLook(moreLight, "light", 0x0a4e4e)
+
+defn moreOf(t, looks = "page")
+  (** The « more » theme of t: PageDarkMore or PageLightMore for web.PageDark and web.PageLight; for a look given as a
+      dictionary, its DarkMore or LightMore when it has them; any other theme stays as it is (a desktop tool's look
+      keeps web.Dark and web.Light). *)
+  if not paged(t)
+    return t
+  end
+  if value.IsDict(looks)
+    got = dict.Get(if t.Name == "dark" "DarkMore" else "LightMore" end, looks)
+    return if value.IsDict(got) and value.Equal(dict.Get(if t.Name == "dark" "Dark" else "Light" end, looks), t) got else t end
+  end
+  if t.Name == "dark" and value.Equal(t.Tokens, Tokens.Web.Dark)
+    PageDarkMore
+  else if t.Name == "light" and value.Equal(t.Tokens, Tokens.Web.Light)
+    PageLightMore
+  else
+    t
+  end
+end
+
+(* The roles and tokens of a theme by the system's color (CSS Color 4's system colors) that they take in forced
+   colors, a theme mapped by forcedTheme: grounds Canvas, texts and edges CanvasText, links LinkText, the action and
+   the choice Highlight with HighlightText on them, buttons ButtonFace with ButtonText, what is turned off GrayText. *)
+forcedKinds = {
+  Canvas: ["Back", "Panel", "Header", "Paper", "Hover", "Pressed", "Band", "Chrome", "ChromeRaised", "Mention", "Well", "Guest", "Notice", "Soft", "SoftHover",
+    "ErrBand", "PhoneBack", "PhoneField", "PhoneHover", "PhonePress", "PhoneTint", "PhoneBand", "PhoneMention", "PhoneGuest", "PhoneTintHover", "Title",
+    "Desk", "Ground", "Recessed", "RowAlt", "Card", "PropBg", "Input", "RowHover", "GhostHover", "GhostPress", "PropGap", "SelectInactive", "SelectSoft"],
+  CanvasText: ["Ink", "Strong", "Muted", "Faint", "MentionInk", "GuestInk", "ErrInk", "Warn", "Ok", "Danger", "ChromeInk", "Line", "Edge", "Grid", "Rule",
+    "MentionBar", "PhoneInk", "PhoneMuted", "PhoneFaint", "PhoneMentionInk", "PhoneGuestInk", "PhoneDanger", "PhoneBorder", "PhoneLine", "PhoneMentionBar",
+    "Fg", "FgStrong", "FgMuted", "TabOff", "Icon", "Live", "Add", "Err", "Info", "Violet", "InputLine", "InputLineHover", "InputLineHigh", "DropdownLine",
+    "Divider", "Axis", "S3"],
+  LinkText: ["Link", "SoftInk", "PhoneLink", "PhoneTintInk", "S1"],
+  Highlight: ["Accent", "Chosen", "Count", "ChromeMark", "PhoneBrand", "PhoneBrandHover", "PhoneBrandPress", "Primary", "PrimaryHover", "PrimaryPress",
+    "Select", "Focus", "S2"],
+  HighlightText: ["ChosenInk", "OnAccent", "ChromeMarkInk", "PhoneOnBrand", "SelectInk"],
+  ButtonFace: ["Raised", "Dropdown", "Face1", "Face2", "Face3", "Face4", "Face5", "Face6"],
+  ButtonText: ["FaceInk", "S5"],
+  GrayText: ["Disabled", "FgDisabled", "S4"]}
+
+(* The fields of a theme that are sizes, not colors, which have the names of tokens that are colors: a theme's Title
+   is the size of a title, its Icon the size of an icon. *)
+themeSizes = ["Title", "Icon"]
+
+defn forcedTheme(colors, t)
+  (** The theme t in the system's forced colors (Windows' contrast themes, the browser's forced-colors: active):
+      colors, {Canvas, CanvasText, LinkText, Highlight, HighlightText, ButtonFace, ButtonText, GrayText} as
+      0xRRGGBB, each role and each token of t (its Tokens, a phone's own) taken by its kind (forcedKinds). Forced is
+      true: no lift is drawn under what comes over the page, as a browser drops box-shadow there; System holds colors,
+      for what is painted with a color of its own (systemOr). *)
+  out = t
+  k = dict.Get("Tokens", t)
+  for kind in dict.Keys(forcedKinds)
+    c = colors[kind]
+    for name in forcedKinds[kind]
+      if value.IsNumber(dict.Get(name, t)) and not (name in themeSizes)
+        out[name] = c
+      end
+      if value.IsDict(k)
+        was = dict.Get(name, k)
+        if value.IsNumber(was)
+          k[name] = c
+        else if value.IsArray(was)
+          (* a color at an alpha, as the line of a row under the mouse: the system's at the same alpha *)
+          k[name] = [c, was[2]]
+        end
+      end
+    end
+  end
+  if value.IsDict(k)
+    k.FocusHalo = [colors.Highlight, 0]
+    out.Tokens = k
+  end
+  out.Forced = true
+  out.System = colors
+  out
+end
+
+defn systemOr(kind, normal, t)
+  (** The system's forced color of that kind (forcedTheme) when t is in forced colors, normal else: for what is painted
+      with a color of its own, as the white on the accent, HighlightText there. *)
+  s = dict.Get("System", t)
+  if value.IsDict(s) s[kind] else normal end
+end
 
 paged(t) = value.IsDict(t) and value.IsSome(dict.Get("Chrome", t))   (* Is t a theme of the page look, one that has Chrome? *)
 
@@ -321,7 +447,7 @@ end
 older = {Panel: "Paper", Header: "Band", Raised: "Paper", Hover: "Band", Pressed: "Grid", Edge: "Line", Link: "Accent", Soft: "Band", Strong: "Ink",
   Disabled: "Muted", Warn: 0x8a5a00, Ok: 0x1e6b2e, Rule: 0xe6eaef, Unit: 4, Icon: 16, Tab: 26, Bar: 32,
   Faint: "Muted", Well: "Band", SoftInk: "Link", SoftHover: "Soft", OnAccent: "Paper", Notice: "Band", MentionBar: "Warn", Guest: "Band",
-  GuestInk: "Ink", ErrBand: "Band", ErrInk: "Danger", ChromeMark: "Accent", ChromeMarkInk: "Paper", Count: "Danger", Face1: 0x1f6f9e, Face2: 0xb8582f, Face3: 0x7048b8, Face4: 0x2f7d4f, Face5: 0xa23e6a,
+  GuestInk: "Ink", ErrBand: "Band", ErrInk: "Danger", ChromeMark: "Accent", ChromeMarkInk: "Paper", Count: "Danger", FaceInk: 0xffffff, Face1: 0x1f6f9e, Face2: 0xb8582f, Face3: 0x7048b8, Face4: 0x2f7d4f, Face5: 0xa23e6a,
   Face6: 0x5a6570}
 
 defn role(name, t)

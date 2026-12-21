@@ -27,6 +27,7 @@ defn Handle(e, ui)
   else if e.Kind == "focus" focusedFrom(e.Id, ui)
   else if e.Kind == "fonts" restyled(ui)
   else if e.Kind == "motion" stilled(e.Still == true, ui)
+  else if e.Kind == "prefs" prefed(e, ui)
   else ui end
   Update(u)
 end
@@ -38,7 +39,22 @@ defn schemed(dark, ui)
   if not isSystem(u.Choice)
     return u
   end
-  u.Theme = phoneSized(atDensity(themeFor(u.Choice, dark), dict.Get("Density", u.Theme)), u.Width)
+  u.Theme = drawnTheme(u.Choice, dict.Get("Density", u.Theme), u.Width, u)
+  restyled(u)
+end
+
+defn prefed(e, ui)
+  (** The system's settings of what can be seen changed (the event {Kind: "prefs", Contrast, Colors, Text}): each one
+      the event has replaces the page's (Contrast, the browser's prefers-contrast, "more" or "no-preference"; Colors,
+      the system's forced colors or missing; Text, how much larger the system's text is), and the page is drawn again
+      in the theme they ask for (drawnTheme). *)
+  u = ui
+  for name in ["Contrast", "Colors", "Text"]
+    if dict.Has(name, e)
+      u.Prefs[name] = e[name]
+    end
+  end
+  u.Theme = drawnTheme(u.Choice, dict.Get("Density", u.Theme), u.Width, u)
   restyled(u)
 end
 
@@ -76,7 +92,7 @@ defn resized(e, ui)
   u.Height = e.Height
   if crossed and paged(u.Theme)
     (* a page theme's targets are 44 pixels high on a phone's width: its theme again, for the new width *)
-    u.Theme = phoneSized(atDensity(themeFor(u.Choice, u.Dark), dict.Get("Density", u.Theme)), e.Width)
+    u.Theme = drawnTheme(u.Choice, dict.Get("Density", u.Theme), e.Width, u)
     u = restyled(u)
   end
   if crossed and value.IsDict(dict.Get("Router", u)) and value.IsSome(dict.Get("Phone", u.Router))

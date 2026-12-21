@@ -4,6 +4,12 @@
 
 ### Accessibility
 
+- A stronger contrast: `web.PageDarkMore` and `web.PageLightMore` put every text at 7:1 (WCAG 1.4.6) and the edges of
+  fields at 3:1; a page of the page look takes them when the system asks (`prefers-contrast: more`) or by
+  `web.SetLook(p, contrast = "more" | "normal" | "system")`, kept on the machine; `web.LookOf(p).Contrast`.
+- The system's forced colors (`forced-colors: active`, Windows' contrast themes) are painted on the canvas: each role
+  takes the system color meant for it, the focus in `Highlight`, a widget turned off in `GrayText`. The browser sends
+  them as the event `prefs`, which `headless.Prefs(prefs, page)` plays in a test.
 - `web.Roving(item)` makes the rows of a list one stop of Tab: Up, Down, Home and End go from row to row, the stop is
   the row last focused (else the one of the route shown, else the first), and the focus on a row that goes moves to
   the row at its place; the other stops leave the browser's order of Tab (`tabindex="-1"`). F6 lands on that stop.

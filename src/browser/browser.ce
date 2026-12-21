@@ -57,7 +57,8 @@ defn Run(app, origin = missing, path = missing)
   first = if value.IsMissing(path) page[4] else path end
   ui = web.Start(app, page[1], page[2], Measure(), origin = if value.IsMissing(origin) page[3] else origin end,
     path = first, wake = events, net = net, dark = dark, store = Store(), native = if value.Len(page) >= 7 page[7] else 0 end,
-    clip = {Put: route -> js.Call("../../web/ceres.js", "Copy", [route])}, telemetry = told, host = "browser", still = value.Len(page) >= 8 and page[8] == true)
+    clip = {Put: route -> js.Call("../../web/ceres.js", "Copy", [route])}, telemetry = told, host = "browser", still = value.Len(page) >= 8 and page[8] == true,
+    prefs = if value.Len(page) >= 9 and value.IsArray(page[9]) prefsOf("prefs", page[9][1], page[9][2], page[9][3]) else missing end)
   (* what the page says to a screen reader (web.Announce): by ariaNotify, or a live region beside the page *)
   ui.Notify = (words, urgent) -> js.Call("../../web/ceres.js", "Notify", [words, urgent])
   f = dict.Get("Fonts", ui.Theme)
@@ -187,9 +188,24 @@ defn event(x)
     {Kind: k}
   else if k == "motion"
     {Kind: k, Still: x[2] == true}
+  else if k == "prefs"
+    prefsOf(k, x[2], x[3], x[4])
   else
     {Kind: k, Width: x[2], Height: x[3]}
   end
+end
+
+defn prefsOf(k, contrast, colors, size)
+  (** The system's settings of what can be seen, as the page sends them: {Kind: k, Contrast, Colors, Text}, Colors the
+      eight system colors of forced colors by their names (web's forcedTheme), or missing when they are off.
+        prefsOf("prefs", "more", [1, 2, 3, 4, 5, 6, 7, 8], 1.25).Colors.Highlight --> 4
+        prefsOf("prefs", "no-preference", missing, 1).Colors --> missing *)
+  named = missing
+  if value.IsArray(colors) and value.Len(colors) == 8
+    named = {Canvas: colors[1], CanvasText: colors[2], LinkText: colors[3], Highlight: colors[4], HighlightText: colors[5], ButtonFace: colors[6],
+      ButtonText: colors[7], GrayText: colors[8]}
+  end
+  {Kind: k, Contrast: contrast, Colors: named, Text: if value.IsNumber(size) size else missing end}
 end
 
 defn drain(ch)

@@ -163,6 +163,67 @@ headless.Open(comfortable, width = 1280, height = 760).Theme.Size --> 15
 headless.Open(comfortable, width = 1280, height = 760).Theme.Field --> 38
 ```
 
+## A stronger contrast
+
+Two more themes, `web.PageDarkMore` and `web.PageLightMore`, put every text at 7:1 on what it is drawn on (WCAG 1.4.6,
+level AAA; the text of a widget turned off at 4.5:1) and the edges of fields and boxes at 3:1. A page of this look takes
+them by itself when the system asks for a stronger contrast (`prefers-contrast: more`), or when a person chooses it:
+`web.SetLook(p, contrast = "more")`, `"normal"` for never, `"system"` (the default) to follow the system again. A
+desktop tool's look keeps `web.Dark` and `web.Light`. The grounds and the main text stay; these roles change:
+
+| Role | Token | Dark | Dark, more | Light | Light, more |
+|---|---|---|---|---|---|
+| `Muted` | `FgMuted` | `#9aa2a9` | `#bdc5cd` | `#545b61` | `#40464c` |
+| `Faint` | `Faint` | `#8b939a` | `#bdc5cc` | `#646b71` | `#40464c` |
+| `Disabled` | `FgDisabled` | `#8b939a` | `#969ea5` | `#62676c` | `#5e6267` |
+| `Line` | `InputLine` | `#30363c` | `#787f86` | `#cdd3d7` | `#787d81` |
+| `Accent`, `Chosen` | `Primary`, `Select` | `#14807b` | `#08635f` | `#0f6e6e` | `#0c6161` |
+| `Link` | (its own) | `#5dd0c6` | `#64d7cc` | `#0f6e6e` | `#0a4e4e` |
+| `SoftInk` | `SoftInk` | `#5dd0c6` | `#64d7cc` | `#0b5c5c` | `#0a5252` |
+| `Danger` | `Err` | `#f2706a` | `#fdb1ab` | `#bb2626` | `#8c0f13` |
+| `Ok` | `Ok` | `#3fb26b` | `#6bda91` | `#267241` | `#025126` |
+| `Warn` | `Warn` | `#f2c35b` | `#f2c35b` | `#8a5300` | `#643b03` |
+| `Count` | `Count` | `#d93a3a` | `#b40219` | `#c62828` | `#b20615` |
+| `ChromeInk` | `ChromeInk` | `#aab2b9` | `#aab2b9` | `#b9d3d1` | `#d7f1ef` |
+
+The six faces (`Face1` to `Face6`, the round of a person without a picture) are darker in both, for their initials in
+white.
+
+```cesia
+web.PageDarkMore.Faint --> 0xbdc5cc
+web.PageLightMore.Accent --> 0x0c6161
+more = headless.Prefs({Contrast: "more"}, headless.Open(app, width = 1280, height = 760))
+more.Theme.Muted == web.PageDarkMore.Muted --> true
+```
+
+![The page look at 7:1 in its dark theme: the quiet texts lighter, the edges of the field and the boxes clearer.](images/look-more-dark.png)
+
+When the system forces its own colors (Windows' contrast themes, `forced-colors: active`), the page paints itself in
+them: a browser gives its eight system colors, and each role takes the one the system means for it. The page's own
+`fill` and `color` given by role follow; a color given as a number stays.
+
+| System color | The roles it paints |
+|---|---|
+| `Canvas` | the grounds: `Back`, `Panel`, `Paper`, `Header`, `Hover`, `Pressed`, `Soft`, `Notice`, `Mention`, `Chrome` |
+| `CanvasText` | the texts and their lines: `Ink`, `Strong`, `Muted`, `Faint`, `Danger`, `Ok`, `Warn`, `Line`, `Edge`, `ChromeInk` |
+| `LinkText` | `Link`, `SoftInk` |
+| `Highlight` | `Accent`, `Chosen`, `Count`, `ChromeMark`, and the ring of the focus |
+| `HighlightText` | the text on them: `ChosenInk`, `OnAccent`, `ChromeMarkInk` |
+| `ButtonFace` | `Raised` (a menu, a dialog) and the faces |
+| `ButtonText` | `FaceInk`, the initials on a face |
+| `GrayText` | `Disabled` |
+
+```cesia
+colors = {Canvas: 0x000000, CanvasText: 0xffffff, LinkText: 0xffff00, Highlight: 0x1aebff, HighlightText: 0x000000,
+  ButtonFace: 0x000000, ButtonText: 0xffffff, GrayText: 0x3ff23f}
+forced = headless.Prefs({Colors: colors}, headless.Open(app, width = 1280, height = 760))
+forced.Theme.Back --> 0x000000
+forced.Theme.Link --> 0xffff00
+headless.Prefs({Colors: missing}, forced).Theme.Back == web.PageDark.Back --> true
+```
+
+![The same page in the system's forced colors, here white with black texts: the main button in Highlight, the ring of the focus around it.](images/look-forced.png)
+
 ## What each widget does in it
 
 Only a page theme, one that has the role `Chrome`, draws as this section says. In any other theme every widget is drawn

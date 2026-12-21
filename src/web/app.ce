@@ -216,6 +216,25 @@ end
 
 (* ---- The look a person chooses on his machine: the theme and the density, kept by the back-end's store. *)
 
+defn drawnTheme(choice, density, width, ui)
+  (** The theme a page draws with: choice for the system's dark or light (themeFor), its « more » one (moreOf) when
+      the contrast asks for it (web.SetLook's contrast "more", or "system" while the system says more), at density,
+      for a window of width (phoneSized), and in the system's forced colors when they are on (forcedTheme). *)
+  base = themeFor(choice, ui.Dark)
+  if moreWanted(ui)
+    base = moreOf(base, looks = if value.IsSome(ui.Router) ui.Router.Looks else "page" end)
+  end
+  t = phoneSized(atDensity(base, density), width)
+  colors = dict.Get("Colors", ui.Prefs)
+  if value.IsDict(colors) forcedTheme(colors, t) else t end
+end
+
+defn moreWanted(ui)
+  (** Does the page ask for a stronger contrast: its look's contrast "more", or "system" while the system says more? *)
+  c = if value.IsSome(ui.Router) dict.GetOr("Contrast", "system", nowOf(ui.Router.Look)) else "system" end
+  c == "more" or c == "system" and dict.Get("Contrast", ui.Prefs) == "more"
+end
+
 defn named(x, looks = "desktop")
   (** A theme from its name, "dark", "light" or "system", or the theme itself; those of the look "page" for looks. *)
   if looks == "page"
@@ -231,25 +250,27 @@ defn nameOf(theme)
 end
 
 defn keptLook(store)
-  (** The theme, the density and the keys of one character kept on the machine: {Theme, Density, Keys}, each a name or
-      missing, Keys false when they were turned off. *)
+  (** The theme, the density, the keys of one character and the contrast kept on the machine: {Theme, Density, Keys,
+      Contrast}, each a name or missing, Keys false when they were turned off. *)
   if value.IsMissing(store)
-    return {Theme: missing, Density: missing, Keys: missing}
+    return {Theme: missing, Density: missing, Keys: missing, Contrast: missing}
   end
   th = store.Get("look theme")
   de = store.Get("look density")
   ks = store.Get("look keys")
+  co = store.Get("look contrast")
   {Theme: if th in ["dark", "light", "system"] th else missing end, Density: if value.IsText(de) and de in Densities de else missing end,
-    Keys: if ks == "off" false else missing end}
+    Keys: if ks == "off" false else missing end, Contrast: if co in ["more", "normal", "system"] co else missing end}
 end
 
-defn SetLook(p, theme = missing, density = missing, singleKeys = missing)
+defn SetLook(p, theme = missing, density = missing, singleKeys = missing, contrast = missing)
   (** Changes the look of the page p while it runs: theme web.Dark, web.Light or web.System() (or their names "dark",
       "light", "system"), density "dense", "compact" or "comfortable", singleKeys false to turn off the keys of one
-      character (the ? of a button's key, the / of search: WCAG 2.1.4), true to turn them on again; missing keeps each
-      as it is. The page is drawn
-      again in it at once, and the browser keeps the choice on this machine, found again at the next start: a
-      person's own look over the app's.
+      character (the ? of a button's key, the / of search: WCAG 2.1.4), true to turn them on again, contrast "more"
+      for the themes of every text at 7:1 (web.PageDarkMore, web.PageLightMore: the page look only, a desktop tool's
+      keeps web.Dark and web.Light), "normal", or "system" (the default) to follow the system's prefers-contrast;
+      missing keeps each as it is. The page is drawn again in it at once, and the browser keeps the choice on this
+      machine, found again at the next start: a person's own look over the app's.
 
         SetLook({Path: "/"}, density = "dense") --> missing *)
   r = dict.Get("Router", p)
@@ -259,31 +280,34 @@ defn SetLook(p, theme = missing, density = missing, singleKeys = missing)
   now = nowOf(r.Look)
   keys = dict.GetOr("SingleKeys", true, now)
   next = {Theme: if value.IsMissing(theme) now.Theme else named(theme, r.Looks) end, Density: if value.IsText(density) and density in Densities density else now.Density end,
-    SingleKeys: if singleKeys == false or singleKeys == true singleKeys else keys end}
-  if nameOf(next.Theme) != nameOf(now.Theme) or next.Density != now.Density or next.SingleKeys != keys or value.IsSome(theme) and nameOf(next.Theme) == "own"
+    SingleKeys: if singleKeys == false or singleKeys == true singleKeys else keys end,
+    Contrast: if contrast in ["more", "normal", "system"] contrast else dict.GetOr("Contrast", "system", now) end}
+  if nameOf(next.Theme) != nameOf(now.Theme) or next.Density != now.Density or next.SingleKeys != keys or next.Contrast != dict.GetOr("Contrast", "system", now) or value.IsSome(theme) and nameOf(next.Theme) == "own"
     Set(r.Look, next)
   end
   missing
 end
 
 defn LookOf(p)
-  (** The look of the page p: {Theme, Density, SingleKeys, Phone}, Theme "dark", "light", "system" or "own" (a theme of
-      the app's own), Density "dense", "compact" or "comfortable", SingleKeys whether the keys of one character work
-      (web.SetLook's singleKeys, true unless a person turned them off), Phone whether the window is a phone's (under
+  (** The look of the page p: {Theme, Density, SingleKeys, Contrast, Phone}, Theme "dark", "light", "system" or "own" (a
+      theme of the app's own), Density "dense", "compact" or "comfortable", SingleKeys whether the keys of one character
+      work (web.SetLook's singleKeys, true unless a person turned them off), Contrast "more", "normal" or "system"
+      (web.SetLook's contrast), Phone whether the window is a phone's (under
       760 pixels, where a page theme takes a phone's sizes and colors), so that a part made only for one of the two is
       made once. A live part that reads it runs again when it changes: Phone as the window crosses 760. It is the way to
       make a part one way on a phone and another on a desk (web.Wide, older, lays out both).
 
         LookOf({Path: "/"}).Density --> "compact"
         LookOf({Path: "/"}).Phone --> false
-        LookOf({Path: "/"}).SingleKeys --> true *)
+        LookOf({Path: "/"}).SingleKeys --> true
+        LookOf({Path: "/"}).Contrast --> "system" *)
   r = dict.Get("Router", p)
   if value.IsMissing(r)
-    return {Theme: "own", Density: "compact", SingleKeys: true, Phone: false}
+    return {Theme: "own", Density: "compact", SingleKeys: true, Contrast: "system", Phone: false}
   end
   l = Get(r.Look)
   phone = dict.Get("Phone", r)
-  {Theme: nameOf(l.Theme), Density: l.Density, SingleKeys: dict.GetOr("SingleKeys", true, l) != false, Phone: value.IsSome(phone) and Get(phone) == true}
+  {Theme: nameOf(l.Theme), Density: l.Density, SingleKeys: dict.GetOr("SingleKeys", true, l) != false, Contrast: dict.GetOr("Contrast", "system", l), Phone: value.IsSome(phone) and Get(phone) == true}
 end
 
 defn Keep(p, name, words)
@@ -349,13 +373,16 @@ defn relooked(ui)
   l = nowOf(u.Router.Look)
   u.LookSeen = version(u.Router.Look)
   u.Choice = l.Theme
-  u.Theme = phoneSized(atDensity(themeFor(l.Theme, u.Dark), l.Density), u.Width)
+  u.Theme = drawnTheme(l.Theme, l.Density, u.Width, u)
   if value.IsSome(u.Store)
     name = nameOf(l.Theme)
     if name != "own"
       u.Store.Put("look theme", name)
     end
     u.Store.Put("look density", l.Density)
+    if dict.GetOr("Contrast", "system", l) != "system" or value.IsSome(u.Store.Get("look contrast"))
+      u.Store.Put("look contrast", dict.GetOr("Contrast", "system", l))
+    end
     if dict.GetOr("SingleKeys", true, l) == false or value.IsSome(u.Store.Get("look keys"))
       u.Store.Put("look keys", if dict.GetOr("SingleKeys", true, l) == false "off" else "on" end)
     end
@@ -443,7 +470,7 @@ defn heldAnswered(act, ui)
 end
 
 defn Start(app, width, height, measure, origin = missing, path = "/", theme = missing, headers = [], wake = missing, net = missing, dark = missing, store = missing, clip = missing, telemetry = missing,
-  now = missing, host = missing, native = missing, still = false)
+  now = missing, host = missing, native = missing, still = false, prefs = missing)
   (** Mounts an app in a window of width by height pixels, at a path: the state that a back-end keeps and gives to
       Handle and Frame. measure is the back-end's {Width: (text, size, font) -> pixels, Line: size -> pixels, Base:
       (size, font) -> pixels}: the width of a text, the height of a line, which holds the letters of every font in its
@@ -463,7 +490,10 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
       of a web.Shell, is a scroller of web.Encoded, laid out beside the bar, the back-end tells where it stands ({Kind:
       "scrolled", Id, Y}), and Ceres asks it to stand elsewhere by the scroller's ask (src/browser). still = true says
       that the system asks for less motion (the browser's prefers-reduced-motion): nothing moves (web.Motion), every
-      change is drawn at once; the event {Kind: "motion", Still} tells when the setting changes. *)
+      change is drawn at once; the event {Kind: "motion", Still} tells when the setting changes. prefs, the system's
+      settings of what can be seen, {Contrast, Colors, Text} (the browser's prefers-contrast, its forced colors and
+      the size of its text), each missing when the back-end can't tell; the event {Kind: "prefs", ...} tells when
+      they change (drawnTheme). *)
   looks = dict.GetOr("Look", "desktop", app)
   given = if value.IsSome(theme) theme else if value.IsSome(dict.Get("Theme", app)) app.Theme else if looks == "page" PageDark else Theme end
   mine = keptLook(store)
@@ -472,6 +502,11 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   ui = newUi(width, height, measure, phoneSized(atDensity(themeFor(choice, dark), density), width))
   ui.Native = value.IsSome(native)
   ui.Still = still == true
+  if value.IsDict(prefs)
+    for name in ["Contrast", "Colors", "Text"]
+      ui.Prefs[name] = dict.Get(name, prefs)
+    end
+  end
   ui.Bar = if value.IsSome(native) native else 0 end
   ui.Choice = choice
   ui.Dark = dark
@@ -496,9 +531,14 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   (* where web.Screen opens the screens of parts of the page, beside the page's own, and the screens it holds *)
   dial = if value.IsSome(screen) {Base: "$(text.Replace("http", "ws", origin))$(app.Live)", Headers: headers, Wake: wake, Telemetry: telemetry} else missing end
   router = {Looks: looks, Nav: nav, Guard: cell(missing), Held: Signal(missing), Hist: cell({Shown: path, Back: [], Forward: [], Going: false}),
-    Views: cell(dict.Dict()), Scrolls: cell(dict.Dict()), Look: Signal({Theme: choice, Density: density, SingleKeys: mine.Keys != false}), Phone: Signal(width < phoneWidth), Width: cell(width), Widths: cell(dict.Dict()), Store: store, Toast: Signal(missing), Said: cell([]), Wake: wake, Clip: clip,
+    Views: cell(dict.Dict()), Scrolls: cell(dict.Dict()), Look: Signal({Theme: choice, Density: density, SingleKeys: mine.Keys != false, Contrast: if value.IsSome(mine.Contrast) mine.Contrast else "system" end}), Phone: Signal(width < phoneWidth), Width: cell(width), Widths: cell(dict.Dict()), Store: store, Toast: Signal(missing), Said: cell([]), Wake: wake, Clip: clip,
     Dial: dial, Parts: parts, Leaving: leaving}
   ui.LookSeen = version(router.Look)
+  if value.IsDict(prefs) or value.IsSome(mine.Contrast)
+    (* the system's contrast, its forced colors, or a contrast kept on the machine: the theme they ask for *)
+    ui.Router = router
+    ui.Theme = drawnTheme(choice, density, width, ui)
+  end
   ui.Nav = nav
   ui.Router = router
   ui.Screens = if value.IsSome(screen) [screen] else [] end

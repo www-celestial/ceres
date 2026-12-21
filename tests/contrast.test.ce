@@ -5,6 +5,7 @@
 use src/web
 use src/headless
 use std/dict
+use std/io
 use std/list
 use std/math
 use std/text
@@ -229,6 +230,76 @@ defn isPhoneTokensAA()
         bad = list.Append("$(pair[1]) on $(pair[2])", bad)
       end
     end
+  end
+  value.IsEmpty(bad)
+end
+
+(* ---- The « more » themes of the page look (web.PageDarkMore, web.PageLightMore): every text at 7:1 (WCAG 2.2 AAA),
+   on a desk's width and on a phone's. *)
+
+defn isMoreThemesAAA()
+  (* each text over each surface it sits on, hover and press included, 7:1; white on each fill it is drawn on, 7:1;
+     the phone's texts on the phone's surfaces, 7:1; each link on each surface, 7:1; the edges of fields, the ring of
+     the focus and the marks, 3:1. A disabled text, which WCAG leaves aside, keeps 4.5:1. And a page drawn in each:
+     every text 7:1 on what is under it. *)
+  texts = ["Fg", "FgStrong", "FgMuted", "TabOff", "Icon", "Faint", "Ok", "Warn", "Err", "Info", "Violet"]
+  surfaces = ["Desk", "Recessed", "Panel", "Header", "Dropdown", "Input", "Ground", "Card", "PropBg", "GhostHover", "GhostPress", "SelectInactive", "Hover",
+    "RowHover", "RowAlt", "Mention", "Notice", "SoftHover"]
+  phoneInks = ["PhoneInk", "PhoneMuted", "PhoneFaint", "PhoneLink", "PhoneDanger", "PhoneTintInk", "PhoneMentionInk", "PhoneGuestInk"]
+  phoneBacks = ["PhoneBack", "PhoneField", "PhoneHover", "PhonePress", "PhoneTint", "PhoneBand", "PhoneMention", "PhoneTintHover", "PhoneGuest"]
+  bad = []
+  for theme in [web.PageDarkMore, web.PageLightMore]
+    t = theme.Tokens
+    for ink in texts
+      for back in surfaces
+        if web.Contrast(t[ink], t[back]) < 7
+          bad = list.Append("$(theme.Name) $ink on $back $(web.Contrast(t[ink], t[back]))", bad)
+        end
+      end
+    end
+    for back in surfaces
+      if web.Contrast(t.FgDisabled, t[back]) < 4.5
+        bad = list.Append("$(theme.Name) FgDisabled on $back", bad)
+      end
+    end
+    for ink in phoneInks
+      for back in phoneBacks
+        if web.Contrast(t[ink], t[back]) < 7
+          bad = list.Append("$(theme.Name) $ink on $back $(web.Contrast(t[ink], t[back]))", bad)
+        end
+      end
+    end
+    for pair in [["MentionInk", "Mention"], ["ChromeInk", "Chrome"], ["ChromeInk", "ChromeRaised"], ["SoftInk", "SelectInactive"], ["SoftInk", "SoftHover"],
+      ["ErrInk", "ErrBand"], ["ChromeMarkInk", "ChromeMark"]]
+      if web.Contrast(t[pair[1]], t[pair[2]]) < 7
+        bad = list.Append("$(theme.Name) $(pair[1]) on $(pair[2]) $(web.Contrast(t[pair[1]], t[pair[2]]))", bad)
+      end
+    end
+    for fill in ["Primary", "PrimaryHover", "PrimaryPress", "Count", "ChromeRaised", "Face1", "Face2", "Face3", "Face4", "Face5", "Face6", "PhoneBrand",
+      "PhoneBrandHover", "PhoneBrandPress"]
+      if web.Contrast(t.SelectInk, t[fill]) < 7
+        bad = list.Append("$(theme.Name) white on $fill", bad)
+      end
+    end
+    for back in ["Back", "Panel", "Raised", "Paper", "Hover", "Soft", "Notice", "SoftHover"]
+      if web.Contrast(theme.Link, theme[back]) < 7
+        bad = list.Append("$(theme.Name) Link on $back", bad)
+      end
+    end
+    for edge in ["InputLine", "InputLineHigh", "Focus", "PhoneBorder"]
+      for back in ["Desk", "Panel", "Input", "Card"]
+        if web.Contrast(t[edge], t[back]) < 3
+          bad = list.Append("$(theme.Name) $edge on $back", bad)
+        end
+      end
+    end
+    for w in [600, 390]
+      got = headless.Contrasts(headless.Open(web.App([web.Route("/", bare)], theme = theme), width = w, height = 400))
+      bad = list.Concat(bad, ["$(theme.Name) drawn at $w $(c.Text) $(c.Ratio)" for c in got if c.Ratio < 7])
+    end
+  end
+  if not value.IsEmpty(bad)
+    io.Print(text.Join("\n", bad))
   end
   value.IsEmpty(bad)
 end

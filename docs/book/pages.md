@@ -199,3 +199,28 @@ web.SetLook({Router: p.Router}, singleKeys = false)
 _ = headless.Press("?", headless.Settle(p), shift = true)
 web.Get(shown) --> 1
 ```
+
+## A stronger contrast, the system's colors
+
+A page of the page look follows the system's setting of a stronger contrast (`prefers-contrast: more`): its theme is
+then `web.PageDarkMore` or `web.PageLightMore`, every text at 7:1 on what it is drawn on (WCAG 1.4.6, level AAA), the
+edges of fields and boxes at 3:1. `web.SetLook(p, contrast = "more")` asks for them whatever the system says,
+`"normal"` never, `"system"` (the default) follows it again; the browser keeps the choice as it keeps the theme, and
+`web.LookOf(p).Contrast` reads it. A desktop tool's look keeps `web.Dark` and `web.Light`.
+
+When the system forces its own colors (Windows' contrast themes, `forced-colors: active`), the page paints itself in
+them: the browser's eight system colors (`Canvas`, `CanvasText`, `LinkText`, `Highlight`, `HighlightText`,
+`ButtonFace`, `ButtonText`, `GrayText`) take the place of the theme's, each where the system means it, the text of a
+widget turned off in `GrayText`, the ring of the focus in `Highlight`. The look chapter shows both
+(look.md, *A stronger contrast*).
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+
+page = p -> web.Stack([web.Button("Save", () -> missing)])
+p = headless.Open(web.App([web.Route("/", page)], theme = web.PageDark, look = "page"))
+web.SetLook({Router: p.Router}, contrast = "more")
+web.LookOf({Router: p.Router}).Contrast --> "more"
+headless.Settle(p).Theme.Muted == web.PageDarkMore.Muted --> true
+```

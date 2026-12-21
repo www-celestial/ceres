@@ -1208,7 +1208,7 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
 const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount, e.Touch === true, e.Across === true] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
   : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
-  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'motion' ? ['motion', e.Still] : ['resize', e.Width, e.Height]
+  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'motion' ? ['motion', e.Still] : e.Kind === 'prefs' ? ['prefs', e.Contrast, e.Colors, e.Text] : ['resize', e.Width, e.Height]
 // Where the routes are in the address. A page whose canvas says data-base, the path of the page in its site ("" at the
 // root, "/admin" under it), has its routes as the paths under it, with the History API: /admin/users for the route
 // /users, as React Router's BrowserRouter (MIT) does; the server gives the page for each of those paths (Centauri's
@@ -1271,6 +1271,9 @@ export function Start(events, form, net) {
   const box = canvas.parentNode
   box.style.position = 'relative'
   box.style.touchAction = 'none'
+  // the system's forced colors are painted by the page itself (its theme in them): the browser leaves the canvas and the
+  // hidden DOM over it as they are, which it would otherwise paint in them, over the page (forced-color-adjust, inherited)
+  box.style.forcedColorAdjust = 'none'
   Object.assign(canvas.style, { position: 'relative', zIndex: 1, pointerEvents: 'none' })
   // the canvas shows what the layer says, which a screen reader reads: the canvas itself is no part of the page for it
   canvas.setAttribute('aria-hidden', 'true')
@@ -1435,9 +1438,37 @@ export function Start(events, form, net) {
   // the system's setting of less motion: nothing moves while it is on (web.Motion), and the page hears it change
   const still = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
   if (still) still.addEventListener('change', () => send({ Kind: 'motion', Still: still.matches }))
+  // the system's settings of what can be seen: a stronger contrast, its forced colors (as Windows' contrast themes), the
+  // size of its text; the page hears each change, and a change of the system's dark or light while its colors are
+  // forced, which changes them
+  const stronger = typeof matchMedia === 'function' ? matchMedia('(prefers-contrast: more)') : null
+  const forced = typeof matchMedia === 'function' ? matchMedia('(forced-colors: active)') : null
+  const prefs = () => ({ Kind: 'prefs', Contrast: stronger && stronger.matches ? 'more' : 'no-preference', Colors: forced && forced.matches ? systemColors() : null, Text: textScale() })
+  for (const q of [stronger, forced]) if (q) q.addEventListener('change', () => send(prefs()))
+  if (scheme && forced) scheme.addEventListener('change', () => { if (forced.matches) send(prefs()) })
+  const shownPrefs = prefs()
   return [Math.floor(r.width), Math.floor(r.height), location.origin, routeOf() || canvas.dataset.path || '/', /[?&]ceres-check\b/.test(location.search), scheme ? scheme.matches : null, bar,
-    still ? still.matches : false]
+    still ? still.matches : false, [shownPrefs.Contrast, shownPrefs.Colors, shownPrefs.Text]]
 }
+
+// The system's colors that forced colors paint with (CSS Color 4's system colors), in the order the page reads them:
+// each read from a hidden element whose color is that keyword, which forced colors leave as it is (forced-color-adjust:
+// none), as 0xRRGGBB.
+const SYSTEM = ['Canvas', 'CanvasText', 'LinkText', 'Highlight', 'HighlightText', 'ButtonFace', 'ButtonText', 'GrayText']
+function systemColors() {
+  const el = document.createElement('div')
+  el.style.cssText = 'display:none;forced-color-adjust:none'
+  document.body.appendChild(el)
+  const out = SYSTEM.map(k => {
+    el.style.color = k
+    const m = getComputedStyle(el).color.match(/[\d.]+/g)
+    return m ? (Math.round(+m[0]) << 16) + (Math.round(+m[1]) << 8) + Math.round(+m[2]) : 0
+  })
+  el.remove()
+  return out
+}
+// How much larger the system's text is than the web's default of 16 pixels: 1 for none.
+const textScale = () => { const s = parseFloat(getComputedStyle(document.documentElement).fontSize); return s > 0 ? s / 16 : 1 }
 
 // What the page put off until its frame is shown (web.Ahead): 'later' sent in a task of its own, which runs after the
 // browser's frame when it is asked for in the page's.

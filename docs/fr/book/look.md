@@ -170,6 +170,68 @@ headless.Open(comfortable, width = 1280, height = 760).Theme.Size --> 15
 headless.Open(comfortable, width = 1280, height = 760).Theme.Field --> 38
 ```
 
+## Un contraste plus fort
+
+Deux themes de plus, `web.PageDarkMore` et `web.PageLightMore`, mettent chaque texte à 7:1 sur ce sur quoi il est
+dessiné (WCAG 1.4.6, niveau AAA ; le texte d'un widget éteint à 4,5:1) et les bords des champs et des cases à 3:1. Une
+page de ce look les prend d'elle-même quand le système demande un contraste plus fort (`prefers-contrast: more`), ou
+quand une personne le choisit : `web.SetLook(p, contrast = "more")`, `"normal"` pour jamais, `"system"` (par défaut)
+pour suivre de nouveau le système. Le look d'un outil de bureau garde `web.Dark` et `web.Light`. Les fonds et le texte
+principal restent ; ces rôles changent :
+
+| Rôle | Token | Sombre | Sombre, plus | Clair | Clair, plus |
+|---|---|---|---|---|---|
+| `Muted` | `FgMuted` | `#9aa2a9` | `#bdc5cd` | `#545b61` | `#40464c` |
+| `Faint` | `Faint` | `#8b939a` | `#bdc5cc` | `#646b71` | `#40464c` |
+| `Disabled` | `FgDisabled` | `#8b939a` | `#969ea5` | `#62676c` | `#5e6267` |
+| `Line` | `InputLine` | `#30363c` | `#787f86` | `#cdd3d7` | `#787d81` |
+| `Accent`, `Chosen` | `Primary`, `Select` | `#14807b` | `#08635f` | `#0f6e6e` | `#0c6161` |
+| `Link` | (le sien) | `#5dd0c6` | `#64d7cc` | `#0f6e6e` | `#0a4e4e` |
+| `SoftInk` | `SoftInk` | `#5dd0c6` | `#64d7cc` | `#0b5c5c` | `#0a5252` |
+| `Danger` | `Err` | `#f2706a` | `#fdb1ab` | `#bb2626` | `#8c0f13` |
+| `Ok` | `Ok` | `#3fb26b` | `#6bda91` | `#267241` | `#025126` |
+| `Warn` | `Warn` | `#f2c35b` | `#f2c35b` | `#8a5300` | `#643b03` |
+| `Count` | `Count` | `#d93a3a` | `#b40219` | `#c62828` | `#b20615` |
+| `ChromeInk` | `ChromeInk` | `#aab2b9` | `#aab2b9` | `#b9d3d1` | `#d7f1ef` |
+
+Les six visages (`Face1` à `Face6`, le rond d'une personne sans photo) sont plus sombres dans les deux, pour leurs
+initiales en blanc.
+
+```cesia
+web.PageDarkMore.Faint --> 0xbdc5cc
+web.PageLightMore.Accent --> 0x0c6161
+more = headless.Prefs({Contrast: "more"}, headless.Open(app, width = 1280, height = 760))
+more.Theme.Muted == web.PageDarkMore.Muted --> true
+```
+
+![Le page look à 7:1 dans son theme sombre : les textes discrets plus clairs, les bords du champ et des cases plus nets.](../../book/images/look-more-dark.png)
+
+Quand le système force ses propres couleurs (les thèmes de contraste de Windows, `forced-colors: active`), la page se
+peint dans ces couleurs : un navigateur donne ses huit couleurs système, et chaque rôle prend celle que le système
+veut pour lui. Les `fill` et `color` de la page donnés par rôle suivent ; une couleur donnée en nombre reste.
+
+| Couleur système | Les rôles qu'elle peint |
+|---|---|
+| `Canvas` | les fonds : `Back`, `Panel`, `Paper`, `Header`, `Hover`, `Pressed`, `Soft`, `Notice`, `Mention`, `Chrome` |
+| `CanvasText` | les textes et leurs traits : `Ink`, `Strong`, `Muted`, `Faint`, `Danger`, `Ok`, `Warn`, `Line`, `Edge`, `ChromeInk` |
+| `LinkText` | `Link`, `SoftInk` |
+| `Highlight` | `Accent`, `Chosen`, `Count`, `ChromeMark`, et l'anneau du focus |
+| `HighlightText` | le texte posé dessus : `ChosenInk`, `OnAccent`, `ChromeMarkInk` |
+| `ButtonFace` | `Raised` (un menu, un dialogue) et les visages |
+| `ButtonText` | `FaceInk`, les initiales sur un visage |
+| `GrayText` | `Disabled` |
+
+```cesia
+colors = {Canvas: 0x000000, CanvasText: 0xffffff, LinkText: 0xffff00, Highlight: 0x1aebff, HighlightText: 0x000000,
+  ButtonFace: 0x000000, ButtonText: 0xffffff, GrayText: 0x3ff23f}
+forced = headless.Prefs({Colors: colors}, headless.Open(app, width = 1280, height = 760))
+forced.Theme.Back --> 0x000000
+forced.Theme.Link --> 0xffff00
+headless.Prefs({Colors: missing}, forced).Theme.Back == web.PageDark.Back --> true
+```
+
+![La même page dans les couleurs forcées du système, ici blanc avec des textes noirs : le bouton principal en Highlight, l'anneau du focus autour.](../../book/images/look-forced.png)
+
 ## Ce que fait chaque widget dans ce look
 
 Seul un theme de page, un theme qui a le rôle `Chrome`, dessine comme le dit cette section. Dans tout autre theme,

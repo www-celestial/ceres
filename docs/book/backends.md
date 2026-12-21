@@ -131,11 +131,19 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   drags scrolls, a tap clicks; a new size of the window is painted in the frame that shows it, the canvas taking its
   size in device pixels as that paint comes, so that no frame shows it cleared), a channel of `std/fiber`, as the JSON of
   what `web.Handle` takes, `{Kind: "mouse", Action, X, Y, Button, Amount}`, `{Kind: "key", Key, Ctrl, Alt, Shift}`,
-  `{Kind: "text", Text}`, `{Kind: "resize", Width, Height}` or `{Kind: "scrolled", Id, Y}`, or, with `form`
-  `"lists"`, as the list of its fields, `["mouse", Action, X, Y, Button, Amount]`, `["key", Key, Ctrl, Alt, Shift]`,
-  `["text", Text]`, `["resize", Width, Height]`, `["scrolled", Id, Y]`, which the page reads without JSON
-  (`src/browser` does); it gives `[width, height, origin, path, check, dark, bar]`, `bar` the width of the browser's
-  scroll bars, beside which a scroller's items are laid out (0 where they float over the page);
+  `{Kind: "text", Text}`, `{Kind: "resize", Width, Height}`, `{Kind: "scrolled", Id, Y}` or `{Kind: "prefs", Contrast,
+  Colors, Text}`, or, with `form` `"lists"`, as the list of its fields, `["mouse", Action, X, Y, Button, Amount]`,
+  `["key", Key, Ctrl, Alt, Shift]`, `["text", Text]`, `["resize", Width, Height]`, `["scrolled", Id, Y]`, `["prefs",
+  Contrast, Colors, Text]`, which the page reads without JSON (`src/browser` does); it gives `[width, height, origin,
+  path, check, dark, bar, still, prefs]`, `bar` the width of the browser's scroll bars, beside which a scroller's items
+  are laid out (0 where they float over the page), `still` the system's less motion, `prefs` `[Contrast, Colors, Text]`;
+- `prefs` tells what the system asks of what can be seen, at the start and at each change: `Contrast` `"more"` or
+  `"no-preference"` (`prefers-contrast`), `Colors` the eight system colors of `forced-colors: active` as 0xRRGGBB, in
+  the order `Canvas`, `CanvasText`, `LinkText`, `Highlight`, `HighlightText`, `ButtonFace`, `ButtonText`, `GrayText`
+  (null when the colors are not forced), and `Text` the size of the root's text over 16 pixels; `src/browser` gives
+  them to `web.Start(..., prefs = {Contrast, Colors, Text})`, `Colors` by their names, and `web.Handle` takes the
+  changes. The canvas and the hidden DOM are `forced-color-adjust: none`: the page paints its own forced colors (look.md,
+  *A stronger contrast*);
 - the scrollers of the bytes (above, *Scrolling by the back-end*) are real `<div>`s that the browser scrolls; the
   canvas leaves a hole where each one shows. A scroller that nothing of the frame is painted over (the painter marks
   the holes that a later item overlaps) goes over the canvas, else under it, so that what the page draws over it (a

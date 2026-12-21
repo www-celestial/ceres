@@ -1049,3 +1049,96 @@ defn isSingleKeysOff()
   q = headless.Open(keysPage(ran), store = s)
   list.All([on, quiet, web.LookOf({Router: p.Router}).SingleKeys == false, web.LookOf({Router: q.Router}).SingleKeys == false])
 end
+
+(* ---- A stronger contrast (web.SetLook's contrast, the system's prefers-contrast) and the system's forced colors. *)
+
+defn contrastPage()
+  (** A page of the page look, dark: a quiet text, a button, a link, a field. *)
+  page = p -> web.Stack([web.Text("quiet", color = "Faint"), web.Button("Save", () -> missing), web.Link("Docs", "/docs"), web.Input(web.Signal(""), label = "Name")])
+  web.App([web.Route("/", page)], look = "page", theme = web.PageDark)
+end
+
+defn hexOf(c)
+  (** A color 0xRRGGBB as headless.Draw writes it, #rrggbb. *)
+  digits = "0123456789abcdef"
+  out = ""
+  n = c
+  for k in 1..6
+    d = math.Mod(n, 16)
+    out = "$(text.Slice(d + 1, d + 1, digits))$out"
+    n = math.Div(n, 16)
+  end
+  "#$out"
+end
+
+defn isContrastMoreUsingTheMoreTheme()
+  s = headless.Store()
+  p = headless.Open(contrastPage(), store = s)
+  web.SetLook({Router: p.Router}, theme = "dark", contrast = "more")
+  p = headless.Settle(p)
+  more = p.Theme.Faint == web.PageDarkMore.Faint and web.PageDarkMore.Faint != web.PageDark.Faint
+  list.All([more, text.Contains(hexOf(web.PageDarkMore.Faint), headless.Draw(p)), s.Get("look contrast") == "more", web.LookOf({Router: p.Router}).Contrast == "more",
+    web.LookOf({Router: p.Router}).Theme == "dark"])
+end
+
+defn isSystemContrastFollowed()
+  p = headless.Open(contrastPage())
+  web.SetLook({Router: p.Router}, contrast = "system")
+  p = headless.Settle(p)
+  more = headless.Prefs({Contrast: "more"}, p)
+  back = headless.Prefs({Contrast: "no-preference"}, more)
+  more.Theme.Faint == web.PageDarkMore.Faint and back.Theme.Faint == web.PageDark.Faint
+end
+
+palette = {Canvas: 0x000000, CanvasText: 0xffff00, LinkText: 0x00ffff, Highlight: 0x00ff00, HighlightText: 0x000000, ButtonFace: 0x000000, ButtonText: 0xffff00,
+  GrayText: 0x7f7f7f}
+
+defn forcedPage()
+  (** A page of a button, a link, a field, a round face with its initials and an emoji button, its panel open. *)
+  face = web.Stack([web.Text("AD", color = "FaceInk")], width = 32, height = 32, radius = 16, fill = "Face2", align = "center")
+  page = p -> web.Stack([web.Title("Forced"), web.Button("Save", () -> missing), web.Link("Docs", "/docs"), web.Input(web.Signal(""), label = "Name"), face,
+    web.EmojiButton(e -> missing)], pad = 10)
+  headless.ClickOn("Emoji", headless.Open(web.App([web.Route("/", page)], look = "page", theme = web.PageDark), width = 800, height = 600))
+end
+
+defn isForcedPaletteFollowed()
+  p = headless.Prefs({Colors: palette}, forcedPage())
+  colors = [palette[k] for k in dict.Keys(palette)]
+  got = headless.Contrasts(p)
+  off = ["$(c.Text) $(hexOf(c.Ink)) on $(hexOf(c.Back))" for c in got if not (c.Ink in colors) or not (c.Back in colors)]
+  if not value.IsEmpty(off)
+    io.Print(text.Join("\n", off))
+  end
+  (* the sizes of the theme stay its own: its title, its icons *)
+  sizes = p.Theme.Title == web.PageDark.Title and p.Theme.Icon == web.PageDark.Icon
+  list.All([value.IsEmpty(off), value.Len(got) > 5, text.Contains("#00ff00", headless.Draw(p)), p.Theme.Ink == 0xffff00, sizes])
+end
+
+defn isForcedOffBackToTheTheme()
+  p = forcedPage()
+  before = headless.Draw(p)
+  p = headless.Prefs({Colors: missing}, headless.Prefs({Colors: palette}, p))
+  headless.Draw(p) == before
+end
+
+defn isForcedNoWhiteLeft()
+  (* in forced colors of no white, nothing is drawn white: the text and the check on the accent, a solid pill, a button
+     raised on the chrome and the module shown, the count of a tab *)
+  rows = [{Id: 1, Name: "Ada", State: "New"}, {Id: 2, Name: "Bo", State: "Paid"}]
+  checked = web.Signal({1: true})
+  table = web.Table(rows, [web.Column("Name", r -> r.Name), web.Column("State", r -> web.Pill(r.State, tone = "Accent"))], key = r -> r.Id, checks = checked,
+    height = missing)
+  bar = web.Stack([web.Button("Mail", () -> missing, style = "secondary"), web.Stack([web.Button("Chat", () -> missing)], fill = "ChromeRaised")], fill = "Chrome",
+    pad = 8)
+  page = p -> web.Stack([bar, table, web.Button("Send", () -> missing, style = "primary")], gap = 8)
+  side = [web.Nav([web.Group("", [web.Item("Home", to = "/"), web.Item("B", to = "/b", count = 3)])])]
+  app = web.App([web.Route("/", page), web.Route("/b", page)], look = "page", theme = web.PageDark, frame = (p, pg) -> web.Shell(p, pg, side = side, tabs = true))
+  p = headless.ClickOn("B", headless.Open(app, width = 1200, height = 700))
+  p = headless.Prefs({Colors: palette}, p)
+  drawn = headless.Draw(p)
+  whites = [l for l in text.Split("\n", drawn) if text.Contains("#ffffff", l)]
+  if not value.IsEmpty(whites)
+    io.Print(text.Join("\n", whites))
+  end
+  list.All([value.IsEmpty(whites), text.Contains("\"3\"", drawn)])
+end

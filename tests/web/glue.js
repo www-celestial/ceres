@@ -22,6 +22,8 @@ check('finger down', listed({ ...mouse, Touch: true }), ['mouse', 'wheel', 100, 
 check('finger across', listed({ ...mouse, Touch: true, Across: true }), ['mouse', 'wheel', 100, 30, 0, -1, true, true])
 check('key', listed({ Kind: 'key', Key: 'enter', Ctrl: false, Alt: false, Shift: true }), ['key', 'enter', false, false, true])
 check('resize', listed({ Kind: 'resize', Width: 390, Height: 760 }), ['resize', 390, 760])
+check('prefs', listed({ Kind: 'prefs', Contrast: 'more', Colors: [0, 16777215, 255, 65280, 0, 0, 16777215, 8355711], Text: 1.25 }), ['prefs', 'more', [0, 16777215, 255, 65280, 0, 0, 16777215, 8355711], 1.25])
+check('prefs off', listed({ Kind: 'prefs', Contrast: 'no-preference', Colors: null, Text: 1 }), ['prefs', 'no-preference', null, 1])
 
 // touch: a finger dragged on a canvas, at times of this test's clock, its fling run frame by frame
 function dragged(moves) {
