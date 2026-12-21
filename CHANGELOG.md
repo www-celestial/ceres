@@ -554,17 +554,19 @@
   each `[text, background]`), never free ones: the marks `color {Role}` and `highlight {Role}`.
   `web.PageLook(palette = ...)` gives a theme its own; without it, Notion's light or dark ones; forced colours draw
   them in the system's text, as they do a comment's line (the token `CommentMark`), a to-do's check (`ChosenInk`) and
-  a peer's name (`FaceInk`). `cesia do pixels shoot --hover X,Y` moves the mouse without a button. (`tests/know-editor.test.ce`.)
+  a peer's name (`FaceInk`). `cesia do pixels shoot --hover X,Y` moves the mouse without a button.
+  (`tests/know-editor.test.ce`.)
 - The editor reads well to a screen reader: a `textbox` of many lines (`aria-multiline`, a `<div>` in the page)
   named by its label, holding its blocks: headings at their level, lists and items at theirs, to-dos as check boxes
   (a screen reader's click ticks them), toggles as buttons that open, tables, separators, an app's block by its
-  widget; the block of the caret is the hidden text area in its place. `peers`, a signal of `[{Name, Color,
-  Selection, Id}]` (Id, optional, tells two of one name apart), draws the others' carets: a bar of 1.5 in their
-  colour, their name in a flag (11, white, radius 2) for 2 seconds after it moves and with the mouse over it, their
-  selection tinted at 0.2. Steps that reach the
-  document from elsewhere move the caret, the range of a link's popover and a composition with the text
-  (`doc.MapSince`) before it is drawn; the popover closes when its block went. The gallery has the editor's page,
-  `/editor`, which axe-core checks. (`tests/know-editor.test.ce`.)
+  widget; the block of the caret is the hidden text area in its place; blocks selected whole are said (« deux
+  selected », « 2 blocks selected »). `peers`, a signal of `[{Name, Color, Selection, Id}]` (Id, optional, tells two
+  of one name apart), draws the others' carets: a bar of 1.5 in their colour, their name in a flag (11, white,
+  radius 2) for 2 seconds after it moves and with the mouse over it, their selection tinted at 0.2. Steps that reach
+  the document from elsewhere move the caret, the range of a link's popover and a composition with the text
+  (`doc.MapSince`) before it is drawn; the popover closes when its block went, and a caret in a block hidden (a
+  toggle closed over it) goes to the end of the text shown before it. What an editor keeps goes with its box. The
+  gallery has the editor's page, `/editor`, which axe-core checks. (`tests/know-editor.test.ce`.)
 
 ### Drag and drop
 
