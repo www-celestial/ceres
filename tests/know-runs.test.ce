@@ -1,0 +1,97 @@
+(* Runs of a text as the boards of a knowledge tool draw them: a background behind a run (a reference of a formula, a
+   mark), its underline (a link's line at the bottom of its box, a wavy line under a word in error), a link to a route,
+   a size of its own on the line's baseline, and a chip held whole (a mention). Each text is laid out at 12,12 in the
+   example look of examples/notes/look, where a letter is half its size wide and a line 1.5 times its size high. *)
+use examples/notes/look
+use src/web
+use src/headless
+use std/list
+use std/text
+use std/value
+
+app(w) = web.App([web.Route("/", _ -> web.Stack([w], width = 400)), web.Route("/p/1", _ -> web.Text("page 1"))], theme = look.Light)   (* An app of w, and a page /p/1. *)
+page(w) = headless.Open(app(w), width = 800, height = 600)   (* The page of w. *)
+drawn(w) = text.Split("\n", headless.Draw(page(w)))   (* The lines of its draw list. *)
+has(part, lines) = list.Any([text.Contains(part, l) for l in lines])   (* Does a line of lines hold part? *)
+
+defn lineOf(part, lines)
+  (** The first line that holds part, or "". *)
+  for l in lines
+    if text.Contains(part, l)
+      return l
+    end
+  end
+  ""
+end
+
+defn isBackChip()
+  lines = drawn(web.Text(["a ", {Text: "Total", Back: 0xe6eefc, Color: 0x2f6be0, Radius: 2, Pad: [0, 2]}, " b"]))
+  list.All([has("rect 26,12 39x21 #e6eefc r2", lines), has("text 28,12 \"Total\" 14 #2f6be0", lines), has("text 65,12 \" b\"", lines)])
+end
+
+defn isUnderlineBox()
+  has("rect 12,32 28x1 #d3d8e0", drawn(web.Text([{Text: "lien", Underline: {Color: 0xd3d8e0, Place: "box"}}])))
+end
+
+defn isUnderlineText()
+  (* true: a line of the text's color under its letters, a pixel under their baseline (one size under their top here) *)
+  lines = drawn(web.Text([{Text: "lien", Underline: true, Color: 0x2559c8}]))
+  text.StartsWith("rect 12,27 28x1 ", lineOf("28x1 #2559c8", lines))
+end
+
+defn isUnderlineWavy()
+  lines = drawn(web.Text([{Text: "SOME", Underline: {Color: 0xb42318, Style: "wavy"}}]))
+  value.Len([l for l in lines if text.StartsWith("shape ", l) and text.Contains(" stroke 1 #b42318", l)]) == 1
+end
+
+defn isHrefGoes()
+  p = page(web.Text(["voir ", {Text: "lien", Href: "/p/1"}, " ici"]))
+  linked = text.Contains("link \"lien\"", headless.Tree(p))
+  p = headless.ClickOn("lien", p)
+  linked and web.Path(p) == "/p/1"
+end
+
+defn isHrefTabs()
+  (* a link of a text is a stop of Tab, and Enter follows it *)
+  p = page(web.Text(["voir ", {Text: "lien", Href: "/p/1"}]))
+  p = headless.Press("enter", headless.Press("tab", p))
+  web.Path(p) == "/p/1"
+end
+
+defn isAtomWhole()
+  lines = drawn(web.Stack([web.Text(["abcdef ", {Atom: "mention", Label: "Ana Roux", Icon: "user"}])], width = 60))
+  icon = [i for i in 1..value.Len(lines) if text.StartsWith("icon ", lines[i])]
+  label = [i for i in 1..value.Len(lines) if text.Contains("\"Ana Roux\"", lines[i])]
+  (* the chip on line 2, whole: its label in one text, after its icon of 14 in the middle of the line of 21 *)
+  value.Len(icon) == 1 and value.Len(label) == 1 and label[1] > icon[1] and text.StartsWith("icon 16,36 ", lines[icon[1]])
+end
+
+defn isAtomOn()
+  hits = web.Signal(0)
+  p = page(web.Text(["à ", {Atom: "mention", Label: "Ana", Icon: "user", On: () -> web.Set(hits, web.Get(hits) + 1)}]))
+  p = headless.ClickOn("Ana", p)
+  p = headless.Press("enter", p)
+  web.Get(hits) == 2
+end
+
+defn isSizeBaseline()
+  lines = drawn(web.Stack([web.Text(["17", {Text: " sur 21", Size: 16}], size = 28), web.Text("next")], gap = 0))
+  (* the headless baseline is one size under the top of the letters: 28 under 12, so 16 under 24; the line 42 high *)
+  list.All([has("text 12,12 \"17\" 28", lines), has("text 40,24 \" sur 21\" 16", lines), has("text 12,54 \"next\"", lines)])
+end
+
+defn isHrefChecked()
+  (* an address of another kind than a route, the web's or mail's, which a text made of what was typed could hold, links
+     nowhere: its run is drawn as text *)
+  p = page(web.Text(["voir ", {Text: "ici", Href: "javascript:alert(1)"}, " et ", {Text: "là", Href: "mailto:a@b.fr"}]))
+  tree = headless.Tree(p)
+  not text.Contains("link \"ici\"", tree) and text.Contains("link \"là\"", tree)
+end
+
+defn isHrefNextLine()
+  (* a link cut across two lines follows from its part on the second too *)
+  p = page(web.Stack([web.Text(["abc ", {Text: "dd ee", Href: "/p/1"}])], width = 50))
+  lines = drawn(web.Stack([web.Text(["abc ", {Text: "dd ee", Href: "/p/1"}])], width = 50))
+  p = headless.Click(14, 40, p)
+  has("text 12,33 \"ee\"", lines) and web.Path(p) == "/p/1"
+end

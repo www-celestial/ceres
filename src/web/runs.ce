@@ -13,9 +13,11 @@ faces = ["body", "strong", "italic", "code", "title", "medium", "heavy", "codeMe
 
 defn runOf(x, n, ink, t)
   (** A run as the layout takes it, {Text, Font, Strike, Color}: a text, or a dictionary of the fields it has, the
-      others the text widget n's (its font, its color ink), a number in the code face as a text of one is. *)
+      others the text widget n's (its font, its color ink), a number in the code face as a text of one is; and those
+      of its keys it has: Size, Back and Radius, Pad as [y, x], Underline as {Color, Width, Place, Style}, Href, and
+      Atom, a chip as {Kind, Label, Icon, Tone, On}, its label its text. *)
   d = if value.IsDict(x) x else {Text: x} end
-  v = dict.Get("Text", d)
+  v = if value.IsSome(dict.Get("Atom", d)) d.Label else dict.Get("Text", d) end
   own = dict.Get("Font", d)
   font = if value.IsSome(own) own else if value.IsSome(n.Font) n.Font else if value.IsNumber(v) "code" else "body" end
   if not (font in faces)
@@ -23,8 +25,63 @@ defn runOf(x, n, ink, t)
   end
   c = dict.Get("Color", d)
   struck = dict.Get("Strike", d)
-  {Text: textOf(v), Font: font, Strike: value.IsBool(struck) and struck, Color: if value.IsSome(c) tone(c, t) else ink end}
+  out = {Text: textOf(v), Font: font, Strike: value.IsBool(struck) and struck, Color: if value.IsSome(c) tone(c, t) else ink end}
+  if value.IsDict(x)
+    out = runKeys(d, out, t)
+  end
+  out
 end
+
+defn runKeys(d, r, t)
+  (** The run r with the keys of the run d that draw more than letters: its own Size, a Back of a color or a role at
+      Radius, a Pad (a number for both, or [y, x]), an Underline (true, the text's own line in its color, or
+      {Color, Width, Place, Style}), an Href, an Atom. *)
+  out = r
+  if value.IsNumber(dict.Get("Size", d))
+    out.Size = d.Size
+  end
+  if value.IsSome(dict.Get("Back", d))
+    out.Back = tone(d.Back, t)
+    out.Radius = dict.GetOr("Radius", 0, d)
+  end
+  p = dict.Get("Pad", d)
+  if value.IsSome(p)
+    out.Pad = if value.IsNumber(p) [p, p] else [p[1], p[2]] end
+  end
+  u = dict.Get("Underline", d)
+  if value.IsBool(u) and u or value.IsDict(u)
+    e = if value.IsDict(u) u else {} end
+    c = dict.Get("Color", e)
+    out.Underline = {Color: if value.IsSome(c) tone(c, t) else r.Color end, Width: dict.GetOr("Width", 1, e), Place: dict.GetOr("Place", "text", e), Style: dict.GetOr("Style", "solid", e)}
+  end
+  if value.IsText(dict.Get("Href", d)) and hrefOk(d.Href)
+    out.Href = d.Href
+  end
+  if value.IsSome(dict.Get("Atom", d))
+    out.Atom = {Kind: d.Atom, Label: textOf(d.Label), Icon: dict.Get("Icon", d), Tone: dict.GetOr("Tone", "Link", d), On: dict.Get("On", d)}
+  end
+  out
+end
+
+(* An address a run may link to: a route of the app, or one of the web or of mail; a link to any other (javascript:,
+   data:...), which a text made of what a person typed could hold, is drawn as its text alone. *)
+hrefOk(s) = text.StartsWith("/", s) or list.Any([text.StartsWith(p, text.Lower(s)) for p in ["https://", "http://", "mailto:"]])
+
+runSize(r, size) = dict.GetOr("Size", size, r)   (* The size of the letters of the run r in a text of size. *)
+runPadX(r) = if "Pad" in r r.Pad[2] else 0 end   (* The room a run takes on each side of its letters (its Pad across). *)
+runPadY(r) = if "Pad" in r r.Pad[1] else 0 end   (* The room a run takes above and under its letters (its Pad down). *)
+
+defn runWidth(r, s, size, u)
+  (** The width of the text s of the run r on a line, in its face and its size: its letters, its Pad on each side, or
+      the whole chip of an atom. *)
+  if "Atom" in r
+    return atomWidth(r, size, u)
+  end
+  widthOf(s, runSize(r, size), r.Font, u) + 2 * runPadX(r)
+end
+
+(* The width of a chip (a run's Atom): its pad of 4, its icon of 14 and 4 after it when it has one, its label, its pad. *)
+atomWidth(r, size, u) = 8 + (18 if value.IsSome(r.Atom.Icon) else 0) + widthOf(r.Atom.Label, runSize(r, size), r.Font, u)
 
 defn runWords(runs, size, u)
   (** The words of the runs, in order, each {Gap, Pieces, W}: Gap the run of the space before it (0 for the first),
@@ -35,7 +92,9 @@ defn runWords(runs, size, u)
   pieces = []
   w = 0
   for k in 1..value.Len(runs)
-    parts = text.Split(" ", runs[k].Text)
+    r = runs[k]
+    (* a chip is one word, whatever its label; a run's Pad widens its first and its last piece *)
+    parts = if "Atom" in r [r.Text] else text.Split(" ", r.Text) end
     for i in 1..value.Len(parts)
       if i > 1
         out = list.Append({Gap: gap, Pieces: pieces, W: w}, out)
@@ -44,7 +103,7 @@ defn runWords(runs, size, u)
         w = 0
       end
       if parts[i] != ""
-        pw = widthOf(parts[i], size, runs[k].Font, u)
+        pw = if "Atom" in r atomWidth(r, size, u) else widthOf(parts[i], runSize(r, size), r.Font, u) + (runPadX(r) if i == 1 else 0) + (runPadX(r) if i == value.Len(parts) else 0) end
         pieces = list.Append({Run: k, Text: parts[i], W: pw}, pieces)
         w += pw
       end
@@ -54,15 +113,18 @@ defn runWords(runs, size, u)
 end
 
 defn spacesOf(runs, size, u)
-  (** The width of a space in each face of the runs: {face: width}. *)
+  (** The width of a space in each face of the runs, and each size of their own: {face: width}, {"face size": width}
+      (spaceKey). *)
   spaces = {}
   for r in runs
-    if not (r.Font in spaces)
-      spaces[r.Font] = widthOf(" ", size, r.Font, u)
+    if not (spaceKey(r) in spaces)
+      spaces[spaceKey(r)] = widthOf(" ", runSize(r, size), r.Font, u)
     end
   end
   spaces
 end
+
+spaceKey(r) = if "Size" in r "$(r.Font) $(r.Size)" else r.Font end   (* What spacesOf keeps the space of the run r under. *)
 
 (* How far under the top of its line a run struck has its line through: a little under the middle of the letters. *)
 struckAt(size, font, u) = baseOf(size, font, u) - math.Div(math.Round(size) * 3, 10)
@@ -73,7 +135,7 @@ defn runBreaks(ws, spaces, runs, maxW)
   starts = [1]
   used = ws[1].W
   for j in 2..value.Len(ws)
-    more = spaces[runs[ws[j].Gap].Font] + ws[j].W
+    more = spaces[spaceKey(runs[ws[j].Gap])] + ws[j].W
     if used > 0 and used + more > maxW
       starts = list.Append(j, starts)
       used = ws[j].W
@@ -153,7 +215,7 @@ defn partsOf(bits, runs, size, u)
       k += 1
     end
     s = text.Join("", [bits[m][2] for m in i..k])
-    w = widthOf(s, size, runs[r].Font, u)
+    w = runWidth(runs[r], s, size, u)
     out = list.Append({Run: r, Text: s, X: x, W: w}, out)
     x += w
     i = k + 1
@@ -163,8 +225,10 @@ end
 
 defn layRuns(id, xs, maxW, ui)
   (** A text whose value is a list of runs, laid out in maxW: its lines (as many as web.Text's lines at most, the last
-      cut with « … »), each its line height high (web.Text's lineHeight), each part in its face and color, a line of one pixel through the parts struck, a little under the
-      middle of the letters; for a screen reader, its runs' texts joined. *)
+      cut with « … »), each its line height high (web.Text's lineHeight), or as tall as a run of a size of its own
+      needs (rowFits); each part in its face, color and size, on its background, with its underline and a line of one
+      pixel through it when struck, a little under the middle of the letters (runItems); a box for each run that acts,
+      a link or a chip (runSpots); for a screen reader, its runs' texts joined, then those links and chips. *)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
@@ -189,20 +253,206 @@ defn layRuns(id, xs, maxW, ui)
   said = text.Join("", [r.Text for r in runs])
   (* a paragraph written right to left (bidi.ce): its parts placed from the right of its box, the first at the right *)
   rtl = directionOf(said) == "rtl"
+  (* where each run sits on its line: the text's own letters as before, a run of a size of its own on their baseline,
+     the line as tall as what it holds (rowFits) *)
+  face = if value.IsSome(n.Font) n.Font else "body" end
+  fits = [rowFits(row, runs, size, step, dy, face, n, u) for row in rows]
   items = []
+  spots = spotsOf(runs)
+  places = []
+  y = 0
   for l in 1..value.Len(rows)
-    y = (l - 1) * step + dy
     for p in rows[l]
       r = runs[p.Run]
       x = if rtl bw - p.X - p.W else p.X end
-      if text.Trim(p.Text) != ""
-        items = list.Append(words(x, y, p.Text, size, r.Color, r.Font), items)
-      end
-      if r.Strike and p.W > 0
-        items = list.Append(rect(x, y + through, p.W, 1, r.Color), items)
+      ry = y + fits[l].Tops[p.Run]
+      items = list.Concat(items, runItems(r, x, ry, p, size, through, u))
+      if p.Run in spots
+        places = list.Append({Run: p.Run, X: x, Y: ry - runPadY(r), W: p.W, H: lineOf(runSize(r, size), u) + 2 * runPadY(r)}, places)
       end
     end
+    y += fits[l].H
   end
-  (* a screen reader reads the whole text, its runs' texts joined, whatever is cut *)
-  cached(id, bw, step * value.Len(rows), items, if rtl {Text: said, Rtl: true} else {Text: said} end, u)
+  u = runSpots(id, spots, places, u)
+  (* a screen reader reads the whole text, its runs' texts joined, whatever is cut; its links and chips that act after it *)
+  cache = if rtl {Text: said, Rtl: true} else {Text: said} end
+  if not value.IsEmpty(places)
+    cache.Spots = spotPlaces(places, u, id)
+  end
+  cached(id, bw, y, list.Concat(items, kidGroups(u.Boxes[id], u)), cache, u)
+end
+
+defn rowFits(row, runs, size, step, dy, face, n, u)
+  (** The height of a line of runs and where the letters of each run start under its top, {H, Tops: {run: top}}: the
+      text's own letters dy under it, as they always were; a run of a size of its own (Size) with its baseline on
+      theirs, as CSS puts an inline box of another font size; the line as tall as the most any of them takes above the
+      baseline, and the most under it. *)
+  base = baseOf(size, face, u)
+  above = dy + base
+  below = step - above
+  for p in row
+    r = runs[p.Run]
+    if "Size" in r
+      lh = lineOf(r.Size, u)
+      s = leadOf(n, r.Size, lh)
+      a = math.Div(s - lh, 2) + baseOf(r.Size, r.Font, u)
+      above = list.Max(above, a)
+      below = list.Max(below, s - a)
+    end
+  end
+  tops = dict.Dict()
+  for p in row
+    r = runs[p.Run]
+    tops[p.Run] = above - (baseOf(r.Size, r.Font, u) if "Size" in r else base)
+  end
+  {H: above + below, Tops: tops}
+end
+
+defn runItems(r, x, y, p, size, through, u)
+  (** The items of the part p of the run r at x, the top of its letters at y: its background (Back, at its Radius, its
+      Pad around its letters), its letters, its line through when struck, its underline; a chip for an Atom. *)
+  s = runSize(r, size)
+  lh = lineOf(s, u)
+  if "Atom" in r
+    return atomItems(r, x, y, p.W, s, lh, u)
+  end
+  px = runPadX(r)
+  py = runPadY(r)
+  out = if "Back" in r [rect(x, y - py, p.W, lh + 2 * py, r.Back, r.Radius)] else [] end
+  if text.Trim(p.Text) != ""
+    out = list.Append(words(x + px, y, p.Text, s, r.Color, r.Font), out)
+  end
+  if r.Strike and p.W > 0
+    out = list.Append(rect(x + px, y + (struckAt(s, r.Font, u) if "Size" in r else through), p.W - 2 * px, 1, r.Color), out)
+  end
+  if "Underline" in r and p.W > 0
+    out = list.Concat(out, underItems(r.Underline, x, y, p.W, px, py, s, lh, r.Font, u))
+  end
+  out
+end
+
+defn underItems(e, x, y, w, px, py, s, lh, font, u)
+  (** The underline e of a part of a run at x, the top of its letters at y, w wide with its pad px across and py down:
+      under its letters (Place "text"), a line or a wave (Style "wavy"); or at the bottom of its box, its letters and
+      its pad, across all of it (Place "box"), as CSS's border-bottom on an inline box, a link of a page in its line. *)
+  if e.Place == "box"
+    return [rect(x, y + lh + py - e.Width, w, e.Width, e.Color)]
+  end
+  at = y + baseOf(s, font, u) + list.Max(1, math.Round(s / 10))
+  if e.Style == "wavy"
+    return wavyItems(x + px, at, w - 2 * px, e.Width, e.Color, u.Theme)
+  end
+  [rect(x + px, at, w - 2 * px, e.Width, e.Color)]
+end
+
+defn wavyItems(x, axis, w, width, color, t)
+  (** A wavy line w pixels long from x, its axis at axis, stroked width wide: a wave every 4 pixels, 2 above and 2 under
+      its axis, a quadratic curve each half (an up, then its mirror down), as a word in error is marked. *)
+  c = 2 + width
+  n = list.Max(2, math.Div(math.Floor(w), 2))
+  d = text.Join("", list.Concat(["M0 $c Q1 $(c - 4) 2 $c"], [" T$(2 * k) $c" for k in 2..n]))
+  [moved1(one, x, axis - c) for one in shapeItems(Shape(d, stroke = color, width = width), 2 * n, 2 * c, [0, 0, 2 * n, 2 * c], "fill", t)]
+end
+
+defn atomItems(r, x, y, w, s, lh, u)
+  (** A chip of a run (its Atom) at x, y, w wide and its line lh high: the soft fill of its tone at the theme's radius of
+      a tag (RTag), its icon of 14 in its tone's ink 4 pixels in, its label after it. *)
+  t = u.Theme
+  a = r.Atom
+  ink = toneColor(a.Tone, t)
+  out = [rect(x, y, w, lh, tinted(ink, tok("Recessed", t, "Paper"), 14), shape("RTag", t, 3))]
+  lx = x + 4
+  if value.IsSome(a.Icon)
+    out = list.Append(iconItem(lx, y + math.Div(lh - 14, 2), a.Icon, 14, ink), out)
+    lx += 18
+  end
+  list.Append(words(lx, y, a.Label, s, ink, r.Font), out)
+end
+
+defn spotsOf(runs)
+  (** The runs of a text that act, each with the widget that stands for it, {run: node}: a link (web.Link's, its text
+      its label) for a run with an Href, a button for a chip (Atom) with an On. Each is a stop of Tab, and a node of
+      its own for a screen reader. *)
+  out = dict.Dict()
+  for k in 1..value.Len(runs)
+    r = runs[k]
+    if "Href" in r
+      out[k] = {Kind: "link", Label: r.Text, To: r.Href}
+    else if "Atom" in r and value.IsFunction(r.Atom.On)
+      out[k] = {Kind: "button", Label: r.Atom.Label, On: r.Atom.On}
+    end
+  end
+  out
+end
+
+defn runSpots(id, spots, places, ui)
+  (** The text id with a box for each run that acts (spotsOf), at its first part of places, [{Run, X, Y, W, H}]: the
+      box it had kept while it stands for the same run (its kind, label and address), so that the focus stays on a
+      link as the text is laid out again; else one mounted, and those left over unmounted. *)
+  u = ui
+  firsts = []
+  seen = dict.Dict()
+  for pl in places
+    if not (pl.Run in seen)
+      seen[pl.Run] = true
+      firsts = list.Append(pl, firsts)
+    end
+  end
+  old = u.Boxes[id].Kids
+  if value.IsEmpty(firsts) and value.IsEmpty(old)
+    return u
+  end
+  ids = []
+  for j in 1..value.Len(firsts)
+    pl = firsts[j]
+    want = spots[pl.Run]
+    want.Spot = {W: pl.W, H: pl.H, R: shape("RTag", u.Theme, 3) if want.Kind == "button" else 0}
+    c = if j <= value.Len(old) old[j] else 0 end
+    if c != 0 and sameSpot(u.Boxes[c].Node, want)
+      if not value.Equal(u.Boxes[c].Node.Spot, want.Spot)
+        u.Boxes[c].Dirty = true
+      end
+      u.Boxes[c].Node = want
+    else
+      if c != 0
+        u = unmount(c, u)
+      end
+      got = mount(want, id, u)
+      u = got.Ui
+      c = got.Id
+    end
+    u = layout(c, pl.W, false, u)
+    u = place(c, pl.X, pl.Y, u)
+    ids = list.Append(c, ids)
+  end
+  for j in (value.Len(firsts) + 1)..value.Len(old)
+    u = unmount(old[j], u)
+  end
+  u.Boxes[id].Kids = ids
+  u
+end
+
+sameSpot(a, b) = a.Kind == b.Kind and a.Label == b.Label and dict.Get("To", a) == dict.Get("To", b)   (* Does a box of a run that acts stand for the same run? *)
+
+defn spotPlaces(places, ui, id)
+  (** Where each part of a run that acts is, with the box that stands for it: [{Kid, X, Y, W, H}], so that a click on a
+      part of a link on the next line follows it too (hitIn). *)
+  kids = ui.Boxes[id].Kids
+  of = dict.Dict()
+  for pl in places
+    if not (pl.Run in of)
+      of[pl.Run] = kids[value.Len(dict.Keys(of)) + 1]
+    end
+  end
+  [{Kid: of[pl.Run], X: pl.X, Y: pl.Y, W: pl.W, H: pl.H} for pl in places]
+end
+
+defn laySpot(id, ui)
+  (** The box of a run that acts (spotsOf) as its text laid it out (Spot): nothing drawn but the ring of the focus when
+      the keyboard brought it there, a link's two pixels each side of its text, a chip's at its radius. *)
+  u = ui
+  n = u.Boxes[id].Node
+  s = n.Spot
+  ring = if u.Focus == id and u.Ring (if n.Kind == "link" [moved1(one, -2, 0) for one in linkRing(s.W + 4, s.H, u.Theme)] else ringItems(s.W, s.H, u.Theme, r = s.R) end) else [] end
+  cached(id, s.W, s.H, ring, {Text: n.Label}, u)
 end

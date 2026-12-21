@@ -161,7 +161,16 @@ defn hitIn(id, x, y, ui)
     got = hitIn(c, x - cb.X, y - cb.Y, ui)
     return got if got != 0
   end
-  if outside 0 else id end
+  if outside
+    return 0
+  end
+  if b.Node.Kind == "text" and value.IsDict(b.Cache) and value.IsSome(dict.Get("Spots", b.Cache))
+    (* a part of a link or a chip of a text on a line after its first, where its box isn't *)
+    for s in b.Cache.Spots
+      return s.Kid if x >= s.X and x < s.X + s.W and y >= s.Y and y < s.Y + s.H
+    end
+  end
+  id
 end
 
 spills = ["margin", "over"]   (* The kinds of boxes whose widgets may be outside them: a negative margin's, a layer's. *)
@@ -574,6 +583,13 @@ defn clicked(id, ui)
     (* a button turned off (web.Button's disabled) does nothing *)
     if not dict.GetOr("Off", false, dict.GetOr("Cache", {}, ui.Boxes[id]))
       n.On()
+    end
+  else if n.Kind == "link" and not text.StartsWith("/", n.To)
+    (* an address of the web or of mail (a link of a text's run, its Href): its back-end opens it, a browser in its tab;
+       one without a way to opens nothing *)
+    opens = dict.Get("Open", ui)
+    if value.IsFunction(opens)
+      opens(n.To)
     end
   else if n.Kind == "link" or goesTo(id, ui)
     if value.IsSome(ui.Router) going(ui.Router, n.To, missing) else Set(ui.Nav, n.To) end

@@ -1842,6 +1842,10 @@ export const Go = path => {
   const h = '#' + p
   if (location.hash !== h && !(h === '#/' && !location.hash)) history.pushState(null, '', h)
 }
+// An address of the web or of mail that a link of a text follows (a run's Href, web.Text): in this tab, as a link of a web
+// page; Ctrl or Cmd, or the middle button, opens it in a new one (the hidden DOM's link under the mouse). An address of
+// any other scheme is none the page follows.
+export const Open = href => { const h = text(href); if (WEB.test(h)) location.assign(h) }
 let unsaved = false
 // What the page says to a screen reader without moving the focus (web.Announce): by document.ariaNotify, high when
 // urgent; else in the live region of its kind, emptied and then filled 100 ms later, so that the same words twice are
