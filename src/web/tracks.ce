@@ -1,0 +1,129 @@
+(* Columns of a grid, as CSS's grid-template-columns: widths in pixels and shares (web.Fr), items filling them row by
+   row, an item over several columns (web.Span); a dashboard's row of four figures, a chart's rows of a label, a bar
+   and a count. Rows are as high as their tallest item. *)
+use std/dict
+use std/list
+use std/math
+use std/value
+
+defn Tracks(items, columns, gap = missing, rowGap = missing, align = "stretch")
+  (** items in columns, filled row by row, as CSS's grid: columns is a list of widths, each pixels or a web.Fr, a
+      share of what the pixels and the gaps leave of the width given. gap is the space between columns, the theme's
+      by default, rowGap the one between rows, gap's by default. Each row is as high as its tallest item; align places
+      the others in it: "stretch" makes a stack or a row of no height of its own as high as the row, "start" leaves
+      them at its top, "center" in its middle. An item is as wide as its column (or its columns, web.Span).
+
+        Tracks(["a", "b"], [150, Fr()]).Kind --> "tracks"
+        Tracks(["a"], [Fr(), Fr()], gap = 12).Gap --> 12 *)
+  {Kind: "tracks", Kids: kids(items), Columns: columns, Gap: gap, RowGap: rowGap, Align: align}
+end
+
+Fr(n = 1) = {Kind: "fr", N: n}   (** A column of web.Tracks that takes n shares of the width the others leave, as CSS's minmax(0, nfr): never wider for what it holds, which is cut or broken to it. *)
+
+defn Span(item, columns)
+  (** An item of web.Tracks over columns columns and the gaps between them, as CSS's grid-column: span n.
+
+        Span("a", 2).TrackSpan --> 2 *)
+  w = kid(item)
+  w.TrackSpan = columns
+  w
+end
+
+defn trackWidths(columns, room, gap)
+  (** The widths of the columns of a web.Tracks room wide: pixels as given, each share its part of what they and the
+      gaps leave, its edges at whole pixels as a browser snaps them, the shares filling it to the pixel. *)
+  fixed = list.Sum([c for c in columns if value.IsNumber(c)])
+  shares = list.Sum([c.N for c in columns if value.IsDict(c)])
+  free = list.Max(0, room - fixed - gap * list.Max(0, value.Len(columns) - 1))
+  edge = k -> if shares > 0 math.Floor(free * k / shares + 0.5) else 0 end
+  out = []
+  before = 0
+  for c in columns
+    if value.IsNumber(c)
+      out = list.Append(c, out)
+    else
+      out = list.Append(edge(before + c.N) - edge(before), out)
+      before += c.N
+    end
+  end
+  out
+end
+
+defn trackRows(kids, count, ui)
+  (** The kids of a web.Tracks in rows of count columns: each row a list of [id, first column, columns]; an item too
+      wide for what its row has left begins the next one. *)
+  rows = []
+  row = []
+  col = 1
+  for c in kids
+    span = list.Max(1, list.Min(count, dict.GetOr("TrackSpan", 1, ui.Boxes[c].Node)))
+    if col + span - 1 > count
+      rows = list.Append(row, rows)
+      row = []
+      col = 1
+    end
+    row = list.Append([c, col, span], row)
+    col += span
+  end
+  if not value.IsEmpty(row)
+    rows = list.Append(row, rows)
+  end
+  rows
+end
+
+defn layTracks(id, maxW, fit, ui)
+  (** The box of web.Tracks: as wide as given (or as its pixels when it holds no share and is fitted), its rows one
+      under the other. *)
+  u = ui
+  b = u.Boxes[id]
+  n = b.Node
+  gap = if value.IsMissing(n.Gap) u.Theme.Gap else n.Gap end
+  rowGap = if value.IsMissing(n.RowGap) gap else n.RowGap end
+  count = value.Len(n.Columns)
+  gaps = gap * list.Max(0, count - 1)
+  shared = list.Any([value.IsDict(c) for c in n.Columns])
+  w = if fit and not shared list.Sum([c for c in n.Columns if value.IsNumber(c)]) + gaps else maxW end
+  ws = trackWidths(n.Columns, w, gap)
+  xs = [0]
+  for j in 1..(count - 1)
+    xs = list.Append(xs[j] + ws[j] + gap, xs)
+  end
+  y = 0
+  for row in trackRows(b.Kids, count, u)
+    (* each item as wide as its columns and the gaps between them *)
+    for one in row
+      last = one[2] + one[3] - 1
+      u = layout(one[1], xs[last] + ws[last] - xs[one[2]], false, u)
+    end
+    tall = list.Max(list.Append(0, [u.Boxes[one[1]].H for one in row]))
+    for one in row
+      c = one[1]
+      if n.Align == "stretch" and u.Boxes[c].H < tall
+        last = one[2] + one[3] - 1
+        u = laidTall(c, xs[last] + ws[last] - xs[one[2]], false, tall, u)
+      end
+      dy = if n.Align == "center" math.Div(tall - u.Boxes[c].H, 2) else 0 end
+      u = place(c, xs[one[2]], y + dy, u)
+    end
+    y += tall + rowGap
+  end
+  h = if value.IsEmpty(b.Kids) 0 else y - rowGap end
+  sized(id, w, h, kidGroups(u.Boxes[id], u), u)
+end
+
+defn laidTall(c, w, fit, h, ui)
+  (** The box c laid out w wide and given the height h: a stack or a row of no height of its own as if it had h (its
+      node given back after), as a box of CSS stretched by its grid row or by both its top and its bottom; another
+      widget as given h. *)
+  u = ui
+  was = u.Boxes[c].Node
+  forced = value.IsSome(h) and was.Kind in ["stack", "row"] and value.IsMissing(dict.Get("Height", was))
+  if forced
+    u.Boxes[c].Node = dict.Put("Height", h, was)
+  end
+  u = layout(c, w, fit, u, h = h)
+  if forced
+    u.Boxes[c].Node = was
+  end
+  u
+end

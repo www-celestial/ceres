@@ -117,6 +117,13 @@
   children in one group, round when it is (op 18), whatever their number. The Main board's icon over its banner and
   the Formules dialog over its table match Chrome's CSS within the pixel tool's exact zones
   (`tests/know-layout.test.ce`; `tests/web/know.ce`, route `/placement`).
+- `web.Tracks(items, columns, gap, rowGap, align)` lays items in columns as CSS's grid, row by row: each column pixels
+  or `web.Fr(n)`, a share of what the pixels and the gaps leave (`minmax(0, 1fr)`: never wider for what it holds,
+  which is cut or broken to it), the shares' edges at whole pixels; each row as high as its tallest item, the others
+  stretched (a stack or a row of no height of its own), at its top or in its middle (`align`); `rowGap` is `gap`'s by
+  default. `web.Span(item, n)` lays an item over n columns and the gaps between them. Tableau's four figures and its
+  rows of bars, and OntologiePro's two columns, match Chrome's grid within the pixel tool's exact zones
+  (`tests/know-layout.test.ce`; `tests/web/know.ce`, route `/tracks`).
 
 ### Conversations
 

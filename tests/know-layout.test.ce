@@ -6,6 +6,7 @@ use src/web
 use src/headless
 use std/list
 use std/text
+use std/value
 
 page(w) = headless.Open(web.App([web.Route("/", _ -> web.Stack([w], width = 400))], theme = look.Light), width = 800, height = 600)   (* A page of w in the example look. *)
 drawn(w) = text.Split("\n", headless.Draw(page(w)))   (* The lines of the draw list of that page. *)
@@ -95,4 +96,45 @@ defn isLayersAfterBase()
   a = text.Find("Base", t)
   b = text.Find("Top", t)
   a > 0 and b > a
+end
+
+wideDrawn(w, width) = text.Split("\n", headless.Draw(headless.Open(web.App([web.Route("/", _ -> web.Stack([w], width = width))], theme = look.Light), width = 1400, height = 600)))   (* The draw list of w in a stack width wide. *)
+cell(h = 10) = web.Stack([], height = h, fill = 0xffffff)   (* A white cell h high, as wide as its column. *)
+listHas(part, lines) = list.Any([text.Contains(part, l) for l in lines])   (* Does a line of lines hold part? *)
+
+defn isFourShares()
+  lines = wideDrawn(web.Tracks([cell(), cell(), cell(), cell()], [web.Fr(), web.Fr(), web.Fr(), web.Fr()], gap = 12), 1000)
+  list.All([listHas("rect $x,12 241x10 #ffffff", lines) for x in [12, 265, 518, 771]])
+end
+
+defn isMixed()
+  lines = wideDrawn(web.Tracks([cell(), cell(), cell()], [150, web.Fr(), 28], gap = 10), 500)
+  list.All([listHas("rect 12,12 150x10", lines), listHas("rect 172,12 302x10", lines), listHas("rect 484,12 28x10", lines)])
+end
+
+defn isRowTallest()
+  w = web.Tracks([web.Stack([], width = 20, height = 10, fill = 0xffffff), web.Stack([], width = 20, height = 30, fill = 0x14213d), cell()],
+    [100, 100], gap = 10, align = "center")
+  lines = wideDrawn(w, 400)
+  (* the next row starts under the tallest item and the row gap *)
+  list.All([listHas("rect 12,22 20x10 #ffffff", lines), listHas("rect 122,12 20x30 #14213d", lines), listHas("rect 12,52 100x10", lines)])
+end
+
+defn isStretch()
+  (* align "stretch": an item of no height of its own is as high as its row *)
+  lines = wideDrawn(web.Tracks([web.Stack([], fill = 0xffffff), web.Stack([], height = 30, fill = 0x14213d)], [100, 100], gap = 10), 400)
+  listHas("rect 12,12 100x30 #ffffff", lines)
+end
+
+defn isSpan()
+  lines = wideDrawn(web.Tracks([web.Span(cell(), 2), cell(), cell()], [100, 100, 100, 100], gap = 10), 600)
+  listHas("rect 12,12 210x10", lines) and listHas("rect 232,12 100x10", lines) and listHas("rect 342,12 100x10", lines)
+end
+
+defn isShareNeverGrows()
+  word = text.Repeat(60, "a")
+  lines = wideDrawn(web.Tracks([web.Text(word, lines = 1), cell()], [web.Fr(), 20], gap = 0), 120)
+  shown = [l for l in lines if text.Contains("…", l)]
+  (* one line, cut with « … », 100 pixels at most: 14 letters of 7 *)
+  value.Len(shown) == 1 and text.Contains("text 12,12 \"aaaaaaaaaaaaa…\"", shown[1]) and listHas("rect 112,12 20x", lines)
 end
