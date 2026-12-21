@@ -496,16 +496,18 @@
   `/editor` of `tests/web/know.ce`.)
 - The editor edits: a caret of 1.5 that blinks (still under less motion), a click, a drag across blocks, a double
   and a triple click, Shift and a click; the arrows by letter and by line with their column kept across blocks, Ctrl
-  by word, Home, End, Ctrl+Home, Ctrl+End, Shift extending; Enter cuts a block (the next item of a list, an empty
-  item a paragraph), Shift+Enter a line, Backspace and Delete join blocks or turn an item or a heading a paragraph,
-  Tab and Shift+Tab nest; Ctrl+B, I, U, Shift+S and E mark; Ctrl+Z and Ctrl+Y undo in groups; Ctrl+A the block
+  (or Alt, macOS's Option, which then goes back in no history) by word, Home, End, Ctrl+Home, Ctrl+End, Shift
+  extending; Enter cuts a block (the next item of a list, an empty item a paragraph), Shift+Enter a line, Backspace
+  and Delete join blocks or turn an item or a heading a paragraph (Backspace at the start of code does nothing), Tab
+  and Shift+Tab nest; Ctrl+B, I, U, Shift+S and E mark; Ctrl+Z and Ctrl+Y undo in groups; Ctrl+A the block
   then all; Markdown's shortcuts as they are typed; an IME's composition drawn underlined in place and one step once
   committed (the glue tells it, `web/plus.js`). Each group of steps goes to `onSteps`. (`tests/know-editor.test.ce`.)
 - The editor copies and pastes: Ctrl+C and Ctrl+X put three forms on the clipboard, its plain text, its HTML and the
   part of the document itself (`application/x-ceres-doc`), and a paste takes the best there is: that part whole (its
   marks kept; read as outside input, since any page can put it on the clipboard: each block built again and checked,
-  its shape, the kinds and attrs a document has, links to the web, a mail or a route of the app only), else the HTML (Notion's, Word's, Google Docs's), else the text, read as Markdown when a line starts as
-  Markdown's blocks do, else a paragraph a line; pasted in an empty paragraph, the first block gives it its kind. In a
+  its shape, the kinds and attrs a document has, links to the web, a mail or a route of the app only), else the HTML
+  (Notion's, Word's, Google Docs's), else the text, read as Markdown when a line starts as Markdown's blocks do, else
+  a paragraph a line; pasted in an empty paragraph, the first block gives it its kind. In a
   browser the glue fills and reads the clipboard's events (`web/plus.js`); elsewhere the app's clipboard does
   (`clip`'s `Write` and `Read`, `headless.Open(clip = ...)`). Files dropped on the editor show a line where they go
   and reach `onFiles(files, at)`, `at` `{After: block}` (or `{Before: block}` at the start of a list of blocks); files
@@ -515,9 +517,8 @@
   `/` (at a block's start or after a space), `@` and `[[`, `query` what follows, `at` where the trigger is: a command's
   `insert` is runs put in place of what was typed (a mention, a link to a page), a text, `{Blocks}` added after the
   block, or `{Kind, Attrs}` the block turned that kind (its colours kept); without one, `on()` runs, as the
-  palette's does (the app has `at` from `suggest`). Escape shuts the popup, as do two
-  words that find nothing; the trigger then stays as typed. A screen reader has the editor as a combobox of the
-  popup's listbox. An atom is drawn as a chip with its icon (a mention a user in the mentions' tone, a page a file,
+  palette's does (the app has `at` from `suggest`). Escape shuts the popup, as do two words that find nothing; the
+  trigger then stays as typed. A screen reader has the editor as a combobox of the popup's listbox. An atom is drawn as a chip with its icon (a mention a user in the mentions' tone, a page a file,
   a date a calendar), counts as one letter for the caret, and Backspace after it selects it before it goes.
   (`tests/know-editor.test.ce`.)
 - The editor's blocks have handles 44 to their left when the mouse is over them: `+` adds a paragraph under the
