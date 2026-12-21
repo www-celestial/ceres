@@ -184,23 +184,25 @@ defn layRuns(id, xs, maxW, ui)
   if value.IsSome(most)
     rows = runsClipped(rows, ws, starts, most, runs, size, maxW, u)
   end
+  widest = list.Max(list.Concat([0], [if value.IsEmpty(row) 0 else list.Last(row).X + list.Last(row).W end for row in rows]))
+  bw = textWidth(n, widest, maxW)
+  said = text.Join("", [r.Text for r in runs])
+  (* a paragraph written right to left (bidi.ce): its parts placed from the right of its box, the first at the right *)
+  rtl = directionOf(said) == "rtl"
   items = []
-  widest = 0
   for l in 1..value.Len(rows)
     y = (l - 1) * step + dy
-    end0 = 0
     for p in rows[l]
       r = runs[p.Run]
+      x = if rtl bw - p.X - p.W else p.X end
       if text.Trim(p.Text) != ""
-        items = list.Append(words(p.X, y, p.Text, size, r.Color, r.Font), items)
+        items = list.Append(words(x, y, p.Text, size, r.Color, r.Font), items)
       end
       if r.Strike and p.W > 0
-        items = list.Append(rect(p.X, y + through, p.W, 1, r.Color), items)
+        items = list.Append(rect(x, y + through, p.W, 1, r.Color), items)
       end
-      end0 = p.X + p.W
     end
-    widest = list.Max(widest, end0)
   end
   (* a screen reader reads the whole text, its runs' texts joined, whatever is cut *)
-  cached(id, textWidth(n, widest, maxW), step * value.Len(rows), items, {Text: text.Join("", [r.Text for r in runs])}, u)
+  cached(id, bw, step * value.Len(rows), items, if rtl {Text: said, Rtl: true} else {Text: said} end, u)
 end

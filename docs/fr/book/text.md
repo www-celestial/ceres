@@ -57,6 +57,24 @@ CSS : il ne dépasse jamais sa boîte ni la fenêtre.
 headless.Draw(one(web.Text("https://exemple.fr/agenda"), 84)) -->
 ```
 
+## Écrit de droite à gauche
+
+Un paragraphe dont la première lettre forte est d'une écriture de droite à gauche (hébreu, arabe, syriaque, thâna,
+n'ko...) est mis en page et dessiné depuis la droite : chacune de ses lignes à la droite de sa boîte, et sa boîte à la
+droite de sa pile, là où un paragraphe écrit de gauche à droite se place à gauche. Les chiffres, les espaces et les signes
+avant cette lettre ne comptent pas : « 123 שלום » va de droite à gauche, « Bonjour שלום » de gauche à droite. C'est la
+façon dont l'algorithme bidirectionnel d'Unicode trouve la direction d'un paragraphe (ses règles P2 et P3) ; le
+navigateur dessine chaque ligne avec son propre moteur, qui ordonne les lettres et lie celles de l'arabe. Un texte en
+segments met son premier segment à droite, et `web.TextArea` écrit aussi depuis la droite, son curseur, sa sélection et
+la souris en miroir. Les textes et les champs du DOM caché portent `dir="auto"`, pour qu'un lecteur d'écran lise
+chacun dans sa direction.
+
+```cesia
+headless.Draw(one(web.Text("مرحبا بكم"), 120)) -->
+```
+
+![Des paragraphes arabe et hébreu à droite de leur colonne, un latin à gauche, une zone de texte en arabe écrite depuis sa droite, et une longue adresse coupée au bord de sa colonne.](../../book/images/text-bidi.png)
+
 ## Entendu par un lecteur d'écran
 
 Un texte en segments est un seul nœud de l'arbre de sémantique, les textes de ses segments mis bout à bout, sur tout le

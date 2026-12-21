@@ -94,7 +94,8 @@ function area(el, e, host) {
   if (document.activeElement === el) selected(el)
   if (font && el._font !== font.join()) {
     el._font = font.join()
-    Object.assign(el.style, { fontSize: font[0] + 'px', lineHeight: font[1] + 'px', padding: font[2] + 'px ' + font[3] + 'px', fontFamily: font[4] || 'sans-serif' })
+    // its padding inside its box, which is the area's own: the letters where the page draws them
+    Object.assign(el.style, { fontSize: font[0] + 'px', lineHeight: font[1] + 'px', padding: font[2] + 'px ' + font[3] + 'px', fontFamily: font[4] || 'sans-serif', boxSizing: 'border-box' })
   }
   // an area drawn in runs (bold, italic...): the browser's own selection, in one face, would not sit on the letters
   // that the page draws in theirs, with its own selection under them; it doesn't show

@@ -1,0 +1,36 @@
+(* The direction of a paragraph: right to left when its first strong letter is of a script written that way (Hebrew,
+   Arabic, Syriac, Thaana, N'Ko...), left to right otherwise, as the Unicode Bidirectional Algorithm's rules P2 and P3
+   (UAX #9) find it; digits, spaces, signs, emoji and marks are not strong and are passed over. A paragraph right to
+   left is laid out and drawn from the right (layout.ce, runs, textarea.ce); the browser draws each of its lines with
+   its own engine, which orders the letters and joins them. *)
+use std/text
+
+(* Is the code point c of a script written right to left (UAX #9's classes R and AL): Hebrew, Arabic, Syriac, Thaana,
+   N'Ko, Samaritan, Mandaic and their extensions, their presentation forms, and the old scripts of the plane 1? *)
+strongR(c) = c >= 0x0590 and c <= 0x08FF or c >= 0xFB1D and c <= 0xFDFF or c >= 0xFE70 and c <= 0xFEFF or c >= 0x10800 and c <= 0x10FFF or c >= 0x1E800 and c <= 0x1EFFF
+
+(* Is the code point c, the letter l, a letter of a script written left to right (UAX #9's class L): a letter with a
+   case (Latin, Greek, Cyrillic, Armenian...), or one of the scripts past U+0900 (Indic, Thai, CJK...) but their
+   punctuation, signs, emoji, private glyphs and variation selectors? *)
+strongL(c, l) = text.Upper(l) != text.Lower(l) or c >= 0x0900 and not weakFar(c)
+weakFar(c) = c >= 0x2000 and c <= 0x2BFF or c >= 0x3000 and c <= 0x303F or c >= 0xE000 and c <= 0xF8FF or c >= 0xFE00 and c <= 0xFE6F or c >= 0xFF00 and c <= 0xFF20 or c >= 0xFFF0 and c <= 0xFFFF or c >= 0x1F000 and c <= 0x1FFFF   (* Is c a sign past U+0900, not a letter? *)
+
+defn directionOf(s)
+  (** "rtl" when the first strong letter of the text s is of a script written right to left, "ltr" when it is of one
+      written left to right or when s has none.
+
+        directionOf("مرحبا") --> "rtl"
+        directionOf("123 שלום") --> "rtl"
+        directionOf("Bonjour שלום") --> "ltr"
+        directionOf("42 !") --> "ltr" *)
+  for l in text.Chars(s)
+    c = text.Code(l)
+    if strongR(c)
+      return "rtl"
+    end
+    if strongL(c, l)
+      return "ltr"
+    end
+  end
+  "ltr"
+end

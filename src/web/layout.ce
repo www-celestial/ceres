@@ -465,12 +465,16 @@ defn layStack(id, maxW, fit, ui)
   y = pad
   for c in b.Kids
     cw = u.Boxes[c].W
-    x = pad + (0 if align == "start" else math.Div(room - cw, 2) if align == "center" else room - cw)
+    (* a paragraph written right to left starts at the right, where one written left to right starts at the left *)
+    at = if align == "start" and rtlBox(c, u) "end" else align end
+    x = pad + (0 if at == "start" else math.Div(room - cw, 2) if at == "center" else room - cw)
     u = place(c, x, y, u)
     y += spaced(dict.GetOr(c, u.Boxes[c].H, took), gap)
   end
   laidBox(id, w, h, u)
 end
+
+rtlBox(c, u) = value.IsDict(dict.Get("Cache", u.Boxes[c])) and dict.Get("Rtl", u.Boxes[c].Cache) == true   (* Is the box c a paragraph written right to left? *)
 
 defn layRow(id, maxW, fit, ui)
   u = ui
@@ -677,11 +681,16 @@ defn layText(id, maxW, ui)
   if value.IsSome(most)
     lines = clipped(lines, most, maxW, size, font, mu)
   end
-  widest = list.Max([widthOf(l, size, font, mu) for l in lines])
+  wide = [widthOf(l, size, font, mu) for l in lines]
+  widest = list.Max(wide)
+  bw = textWidth(n, widest, maxW)
+  (* a paragraph written right to left (bidi.ce): each line at the right of its box, which its stack puts at its right *)
+  rtl = directionOf(s) == "rtl"
+  xs = [if rtl bw - wide[k] else 0 end for k in 1..value.Len(lines)]
   (* a screen reader reads the whole text, s, whatever is cut *)
-  drawn = if value.IsMissing(set) [words(0, k * step - step + dy, lines[k], size, color, font) for k in 1..value.Len(lines) if text.Trim(lines[k]) != ""]
-    else list.Flatten([setWords(0, k * step - step + dy, lines[k], size, color, font, set, u) for k in 1..value.Len(lines) if text.Trim(lines[k]) != ""]) end
-  cached(id, textWidth(n, widest, maxW), step * value.Len(lines), drawn, {Text: s}, u)
+  drawn = if value.IsMissing(set) [words(xs[k], k * step - step + dy, lines[k], size, color, font) for k in 1..value.Len(lines) if text.Trim(lines[k]) != ""]
+    else list.Flatten([setWords(xs[k], k * step - step + dy, lines[k], size, color, font, set, u) for k in 1..value.Len(lines) if text.Trim(lines[k]) != ""]) end
+  cached(id, bw, step * value.Len(lines), drawn, if rtl {Text: s, Rtl: true} else {Text: s} end, u)
 end
 
 defn layButton(id, maxW, ui)

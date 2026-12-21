@@ -464,6 +464,9 @@ defn layTextArea(id, maxW, ui)
     runs = [dict.Put("Color", ink, r) for r in runs]
   end
   lines = if value.IsSome(runs) runLinesOf(runs, s, inner, size, u) else linesOf(s, inner, size, u) end
+  (* a text written right to left (bidi.ce): each line at the right of the text's room, its first letter at its right
+     end, where the caret, the selection and the mouse find it (mirrored) *)
+  rtl = directionOf(s) == "rtl"
   shownRows = if value.IsSome(n.Grows) list.Max(n.Rows, list.Min(n.Grows, value.Len(lines))) else n.Rows end
   h = shownRows * lh + 2 * padY
   view = h - 2 * padY
@@ -526,8 +529,10 @@ defn layTextArea(id, maxW, ui)
     y = padY + (i - 1) * lh - top
     e = l.S + value.Len(l.T)
     if hi > lo and lo <= e and hi >= l.S
-      x0 = xIn(l, list.Max(0, lo - l.S), size, u)
-      x1 = if hi > e xIn(l, value.Len(l.T), size, u) + 6 else xIn(l, hi - l.S, size, u) end
+      a0 = xIn(l, list.Max(0, lo - l.S), size, u)
+      a1 = if hi > e xIn(l, value.Len(l.T), size, u) + 6 else xIn(l, hi - l.S, size, u) end
+      x0 = if rtl inner - a1 else a0 end
+      x1 = if rtl inner - a0 else a1 end
       if x1 > x0
         shown1 = list.Append({Kind: "rect", X: padX + x0, Y: y, W: x1 - x0, H: lh, Color: sel, Radius: 0, Alpha: if u.Focus == id 110 else 255 end}, shown1)
       end
@@ -535,14 +540,14 @@ defn layTextArea(id, maxW, ui)
     if value.IsSome(runs)
       for p in l.P
         if text.Trim(p.Text) != ""
-          shown1 = list.Append(words(padX + p.X, y + dy, p.Text, size, p.Color, p.Font), shown1)
+          shown1 = list.Append(words(padX + (inner - p.X - p.W if rtl else p.X), y + dy, p.Text, size, p.Color, p.Font), shown1)
         end
         if p.Strike and p.W > 0
-          shown1 = list.Append(rect(padX + p.X, y + dy + through, p.W, 1, p.Color), shown1)
+          shown1 = list.Append(rect(padX + (inner - p.X - p.W if rtl else p.X), y + dy + through, p.W, 1, p.Color), shown1)
         end
       end
     else if l.T != ""
-      shown1 = list.Append(words(padX, y + dy, l.T, size, ink), shown1)
+      shown1 = list.Append(words(padX + (inner - xIn(l, value.Len(l.T), size, u) if rtl else 0), y + dy, l.T, size, ink), shown1)
     end
   end
   if s == "" and shown(n.Placeholder) != ""
@@ -551,7 +556,8 @@ defn layTextArea(id, maxW, ui)
   if u.Focus == id and not got.Value.Off
     ci = lineAt(lines, c)
     cl = lines[ci]
-    cx = padX + xIn(cl, c - cl.S, size, u)
+    into = xIn(cl, c - cl.S, size, u)
+    cx = padX + (inner - into if rtl else into)
     shown1 = list.Append(rect(cx, padY + (ci - 1) * lh - top + dy, 1, base, t.Ink), shown1)
   end
   out = list.Append(group(0, 0, w, h, true, shown1), out)
@@ -566,7 +572,7 @@ defn layTextArea(id, maxW, ui)
     u.Takers[id] = true   (* it takes the wheel itself, where the back-end scrolls the page (web.Encoded's 13s) *)
   end
   cached(id, w, h, out, {Lines: lines, Line: lh, Top: top, View: view, Full: full, Text: got.Value.Label, Value: s, Size: size,
-    Most: list.Max(0, full - view), Offset: top}, u)
+    Most: list.Max(0, full - view), Offset: top, Mirrored: rtl, Inner: inner}, u)
 end
 
 defn runsGiven(xs, s, ink, t)
@@ -853,7 +859,8 @@ defn caretUnder(id, x, y, ui)
   (** The place of the text area id nearest x, y in its box, between two clusters. *)
   c = ui.Boxes[id].Cache
   i = list.Max(1, list.Min(value.Len(c.Lines), math.Div(y - padY + c.Top, c.Line) + 1))
-  caretNear(c.Lines[i], x - padX, c.Value, c.Size, ui)
+  into = x - padX
+  caretNear(c.Lines[i], if dict.GetOr("Mirrored", false, c) c.Inner - into else into end, c.Value, c.Size, ui)
 end
 
 defn textDown(h, e, ui)

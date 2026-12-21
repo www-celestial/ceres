@@ -68,6 +68,11 @@ export function Fonts(body, code) {
 // where the set of face 3 is, ceresIcons15 and ceresIcons175 those of 8 and 9: 'loading', 'ready' or 'failed'.
 const ICONS = { 3: ['ceresIcons', () => import('./icons.js')], 8: ['ceresIcons15', () => import('./icons-15.js')], 9: ['ceresIcons175', () => import('./icons-175.js')] }
 const isIcon = face => face === 3 || face === 8 || face === 9
+// A letter of a script written right to left (Unicode's classes R and AL); a text is right to left when its first
+// strong letter, one of those or any other letter, is of that kind (UAX #9's rules P2 and P3, as src/web/bidi.ce).
+const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u
+const STRONG = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]|\p{L}/u
+const rtlOf = text => { const m = text.match(STRONG); return m !== null && RTL.test(m[0]) }
 const iconsReady = face => globalThis[ICONS[face][0]] === 'ready'
 function iconsWanted() {
   for (const face of iconsMissed) {
@@ -330,7 +335,12 @@ export function painter(canvas) {
     if (h > strip.canvas.height) { upload(); strip.canvas.height = h; stripFont = ''; return run(text, size, f, track) }
     strip.textBaseline = 'alphabetic'
     strip.fillStyle = '#fff'
+    // a text written right to left (its first strong letter Hebrew, Arabic...: src/web/bidi.ce's rule), drawn so by the
+    // browser's engine, which orders its letters and joins them; its left edge where the page placed it all the same
+    const rtl = RTL.test(text) && rtlOf(text)
+    if (rtl) { strip.direction = 'rtl'; strip.textAlign = 'left' }
     strip.fillText(text, shelfX + 1, 1 + above + Math.round(lead + asc))
+    if (rtl) { strip.direction = 'ltr'; strip.textAlign = 'start' }
     if (shelfX < due0) due0 = shelfX
     if (shelfX + w > due1) due1 = shelfX + w
     if (h > dueH) dueH = h
@@ -706,6 +716,7 @@ export function mirror(layer, host) {
     if (!proto) {
       proto = protos[tag] = document.createElement(tag)
       proto.style.cssText = 'position:absolute;margin:0;padding:0;border:0;outline:none;color:transparent;background:none;caret-color:transparent;font-size:1px'
+      proto.dir = 'auto' // each text and field read in its own direction: right to left when its first letter is so
     }
     const el = proto.cloneNode(false)
     if (tag === 'input') {

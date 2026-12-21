@@ -1,0 +1,85 @@
+(* Text written right to left: a paragraph whose first strong letter is Arabic or Hebrew is laid out and drawn from the
+   right (UAX #9's rules P2 and P3, not the whole algorithm); digits, spaces and signs before it don't count. On the
+   headless back-end a character is 7 pixels wide, the page has a margin of 12, so a stack of 300 pixels ends at 312. *)
+use src/headless
+use src/web
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+quiet = dict.Put("Keys", false, web.Theme)   (* The plain theme without its band of keys, which draws texts of its own. *)
+
+(* A page of one widget, in a stack of 300 pixels. *)
+one(w) = headless.Open(web.App([web.Route("/", _ -> web.Stack([w], width = 300))], theme = quiet), width = 400, height = 300)
+
+defn nodeNamed(name, n)
+  (** The first node of the semantics tree n with this name that has a place, or missing. *)
+  if n.Name == name and n.W > 0
+    return n
+  end
+  for c in n.Kids
+    got = nodeNamed(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+boxOf(s) = nodeNamed(s, web.Semantics(one(web.Text(s))))   (* The node of a web.Text of s alone in the stack. *)
+
+defn isArabicParagraphRightAligned()
+  ar = boxOf("مرحبا بكم")
+  en = boxOf("Hello")
+  list.All([value.IsSome(ar) and math.Abs(ar.X + ar.W - 312) <= 1, value.IsSome(en) and en.X == 12])
+end
+
+defn isWeakFirstSkipped()
+  he = boxOf("123 שלום")
+  value.IsSome(he) and math.Abs(he.X + he.W - 312) <= 1
+end
+
+defn isLatinFirstLtr()
+  mixed = boxOf("Bonjour שלום")
+  value.IsSome(mixed) and mixed.X == boxOf("Bonjour").X
+end
+
+defn isRtlAreaRightAligned()
+  (* the text of an area drawn at its right: its line ends near the area's right edge, not at its left padding *)
+  p = one(web.TextArea(web.Signal("سلام"), label = "Note", width = 300))
+  got = [l for l in text.Split("\n", headless.Draw(p)) if text.Contains("\"سلام\"", l)]
+  x = if value.IsEmpty(got) 0 else text.Number(text.Split(",", text.Split(" ", text.Trim(got[1]))[2])[1]) end
+  value.Len(got) == 1 and x > 150
+end
+
+defn isRtlRunsFromTheRight()
+  (* a text of runs written right to left: its first run at the right of the stack, the text's box at its right *)
+  p = one(web.Text([{Text: "שלום", Font: "strong"}, " עולם"]))
+  n = nodeNamed("שלום עולם", web.Semantics(p))
+  lines = [l for l in text.Split("\n", headless.Draw(p)) if text.StartsWith("text ", text.Trim(l))]
+  first = [l for l in lines if text.Contains("\"שלום\"", l)]
+  second = [l for l in lines if text.Contains("עולם", l)]
+  xOf = l -> text.Number(text.Split(",", text.Split(" ", text.Trim(l))[2])[1])
+  list.All([value.IsSome(n) and math.Abs(n.X + n.W - 312) <= 1, value.Len(first) == 1 and value.Len(second) == 1 and xOf(first[1]) > xOf(second[1])])
+end
+
+defn isRtlAreaInItsPlace()
+  (* the area itself stays where its stack puts it, at the left of a wider column; only its text is at its right *)
+  page = _ -> web.Stack([web.TextArea(web.Signal("سلام"), label = "Note", width = 200)], width = 300)
+  p = headless.Open(web.App([web.Route("/", page)], theme = quiet), width = 400, height = 300)
+  n = nodeNamed("Note", web.Semantics(p))
+  value.IsSome(n) and n.X == 12
+end
+
+defn isRtlAreaCaretFromTheRight()
+  (* a click at the area's right puts the caret before the first letter, at its left after the last *)
+  v = web.Signal("سلام")
+  page = _ -> web.Stack([web.TextArea(v, label = "Note", width = 300)], width = 300)
+  p = headless.Open(web.App([web.Route("/", page)], theme = quiet), width = 400, height = 300)
+  p = headless.Click(300, 20, p)
+  p = headless.Type("ب", p)
+  first = web.Get(v)
+  p = headless.Click(14, 20, p)
+  p = headless.Type("ت", p)
+  list.All([first == "بسلام", web.Get(v) == "بسلامت"])
+end

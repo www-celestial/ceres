@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ceres bidi test</title>
+<style>html, body { margin: 0; height: 100%; } #page { width: 100%; height: 100%; }</style>
+<div id="page"><canvas></canvas></div>
+<script type="module" src="/tests/bidi.js"></script>
+<script type="module">
+// The page of tests/web/bidi.ce in a browser, opened by tools/webshot.ce with ceres-check in its address: it writes in
+// its title "done bidi" once the Arabic and the Hebrew paragraphs end at the right of their column of 420 pixels, the
+// Latin one starts at its left, the hidden DOM's texts and field read in their own direction (dir="auto"), the long
+// address stays in its column of 160, and the hidden DOM checked after every frame (check.js) has no mistake; else
+// "done off: " and what is off. webshot takes its picture.
+import { Tree } from '/tests/ceres.js'
+await import('/tests/check.js?glue=/tests/ceres.js')
+const errors = []
+const said0 = console.error.bind(console)
+console.error = (...a) => { errors.push(a.map(String).join(' ').slice(0, 300)); said0(...a) }
+addEventListener('error', ev => errors.push(String(ev.message)))
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const until = async (f, ms = 10000) => { for (let t = 0; t < ms && !f(); t += 50) await wait(50); return f() }
+const bad = []
+const leaf = start => [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.textContent.startsWith(start))
+await until(() => Tree() && leaf('مرحبا'))
+await wait(400)
+const ar = leaf('مرحبا').getBoundingClientRect(), he = leaf('123').getBoundingClientRect(), la = leaf('Bonjour').getBoundingClientRect()
+// the column: 16 of the page's pad and 12 of its margin, 420 wide
+const left = la.left, right = left + 420
+if (Math.abs(ar.right - right) > 1) bad.push('the Arabic ends at ' + ar.right + ', not ' + right)
+if (Math.abs(he.right - right) > 1) bad.push('the Hebrew ends at ' + he.right + ', not ' + right)
+if (Math.abs(la.left - ar.left) < 1 && ar.width < 400) bad.push('the Latin paragraph is where the Arabic is')
+for (const el of [leaf('مرحبا'), leaf('123'), document.querySelector('textarea, [aria-label="Note"]')]) {
+  if (!el || el.getAttribute('dir') !== 'auto') bad.push('no dir="auto" on ' + (el ? el.tagName : 'the field'))
+}
+const url = leaf('https://')
+if (!url || url.getBoundingClientRect().width > 161) bad.push('the address is ' + (url ? url.getBoundingClientRect().width : '?') + ' wide')
+if (errors.length) bad.push('errors: ' + errors.join(' | '))
+const c = globalThis.ceresChecks
+if (!c || c.frames === 0) bad.push('no frame checked')
+else if (c.bad > 0) bad.push(c.bad + ' frames with mistakes: ' + c.first.join('; '))
+document.title = 'done ' + (bad.length ? 'off: ' + bad.join('; ') : 'bidi')
+</script>

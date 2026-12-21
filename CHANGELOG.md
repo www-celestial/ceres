@@ -9,6 +9,9 @@
 
 ### Accessibility
 
+- A paragraph written right to left (its first strong letter Hebrew, Arabic...: UAX #9's rules P2 and P3) is laid out
+  and drawn from the right, in `web.Text`, a text of runs and `web.TextArea` (its caret, selection and mouse mirrored);
+  the browser draws its lines in that direction, and the hidden DOM's texts and fields say `dir="auto"`.
 - Less motion: `web.SetLook(p, motion = "less" | "full" | "system")`, kept on the machine; with less, the person's or
   the system's (`prefers-reduced-motion`, followed live), nothing moves and the spinners stand; `"full"` moves even
   when the system asks for less. `web.LookOf(p).Motion`; `headless.Prefs({Motion: "reduce"}, p)` in a test.

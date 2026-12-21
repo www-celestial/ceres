@@ -55,6 +55,23 @@ nor the window.
 headless.Draw(one(web.Text("https://exemple.fr/agenda"), 84)) -->
 ```
 
+## Written right to left
+
+A paragraph whose first strong letter is of a script written right to left (Hebrew, Arabic, Syriac, Thaana, N'Ko...)
+is laid out and drawn from the right: each of its lines at the right of its box, and its box at the right of its stack
+where a paragraph written left to right sits at the left. Digits, spaces and signs before that letter don't count:
+"123 שלום" is right to left, "Bonjour שלום" left to right. This is the Unicode Bidirectional Algorithm's way of finding
+a paragraph's direction (its rules P2 and P3); the browser draws each line with its own engine, which orders the
+letters and joins those of Arabic. A text of runs puts its first run at the right, and `web.TextArea` writes from the
+right too, its caret, its selection and the mouse mirrored. The hidden DOM's texts and fields say `dir="auto"`, so a
+screen reader reads each in its own direction.
+
+```cesia
+headless.Draw(one(web.Text("مرحبا بكم"), 120)) -->
+```
+
+![Arabic and Hebrew paragraphs at the right of their column, a Latin one at its left, a text area holding Arabic written from its right, and a long address broken at its column's edge.](images/text-bidi.png)
+
 ## Heard by a screen reader
 
 A text of runs is one node of the semantics tree, its runs' texts joined, over the whole text, as a plain text is.
