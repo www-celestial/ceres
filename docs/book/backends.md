@@ -80,6 +80,13 @@ keeps it in the signal `page.Said`, and `headless.Said(page)` reads it: `[{Words
 that keeps none. An app's own test page made with `web.Start` gets the same by setting both fields, as `headless.Open`
 does. A page without `Notify` (a window of SDL3) drops what is said.
 
+A link of a text that goes outside the app (an https or mailto `Href` of a run) goes to the back-end's `page.Open(href)`:
+the browser opens it in its tab, a window of SDL3 in the system's browser, and headless keeps it for
+`headless.Opened(page)`. Ctrl (Cmd) and a click, or the middle button, on a link of a `web.TextArea`'s runs goes to
+`page.OpenTab(href)` instead, a route or an address: the browser opens it in a new tab, as it opens a link of a
+`web.Text` pressed that way. A back-end without `OpenTab` (a window of SDL3, headless) follows the link as a click
+does.
+
 ## SDL3, a window on the desktop
 
 `src/sdl` paints the draw list with SDL3's renderer and SDL3_ttf, found at run time, as Cemacs draws: on Linux, Windows
