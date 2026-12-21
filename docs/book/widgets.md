@@ -86,6 +86,24 @@ web.Get(saved) --> 1
 
 ![The button Save with its key C-s beside its label, and Saved 2 times after Ctrl-S was pressed twice; the band of keys at the bottom lists C-s Save.](images/widgets-button.png)
 
+`face = widget` draws the button as that widget alone, in place of its label, its icon and its key: the search of a
+head drawn as a row of a magnifying glass, a text and a key cap. `label` stays its name for a screen reader and for
+`headless.ClickOn`; Tab, Enter, Space and its key press it, and a ring goes round the face when the keyboard brings the
+focus there, as for a [menu drawn as any widget](menu.md). `icon` takes a drawing too, a `web.Vector`: its shapes in a
+role of the theme (`"Ink"`) are drawn in the button's ink, as an icon of `web.Icons` is.
+
+```cesia
+use std/text
+
+glass = web.Vector([web.Circle(7, 7, 4.5, stroke = "Ink", width = 1.5), web.Shape("M10.5 10.5L14 14", stroke = "Ink", width = 1.5)], 16, 16)
+face = web.Row([glass, web.Text("Search"), web.Keycap("Ctrl K")], gap = 8, pad = [6, 10], border = "Line", radius = 3)
+asked = web.Signal(0)
+page = one(web.Button("Search", () -> web.Set(asked, web.Get(asked) + 1), face = face))
+text.Contains("button \"Search\"", headless.Tree(page)) --> true
+page = headless.Press("enter", headless.Press("tab", page))
+web.Get(asked) --> 1
+```
+
 ## Input
 
 A field of one line, bound to a signal of a text: typing changes the signal, and a change of the signal shows. Its text

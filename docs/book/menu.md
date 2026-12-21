@@ -39,11 +39,13 @@ went to Export, the last item, Right opened its submenu at PDF.
 chevron: the account menu of an app drawn as the person's round face. `label` stays the button's name for a screen
 reader; the button is one stop of Tab, a press, Enter, Space or Down opens the menu, and Escape gives the focus back to
 the button, as any menu's. When the keyboard brings the focus there, a ring goes round the face, at its radius.
+`web.Button(label, onClick, face = widget)` takes a face the same way ([Button](widgets.md#button)); here the face is a
+`web.Avatar`, the person's initials on a circle of one of the theme's colors.
 
 ```cesia
 use std/text
 
-face = web.Stack([web.Text("AD")], width = 32, height = 32, radius = 16, fill = "Accent", align = "center")
+face = web.Avatar("Ana Dubois", size = 32)
 page = one(web.Menu("Ana · Atelier Dubois", [web.MenuItem("Display", () -> missing), web.MenuItem("Sign out", () -> missing)], face = face))
 text.Contains("button \"Ana · Atelier Dubois\"", headless.Tree(page)) --> true
 page = headless.Press("enter", headless.Press("tab", page))

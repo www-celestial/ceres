@@ -134,6 +134,13 @@
   card in the strong face; Left and Right, Home and End choose (a radio group takes Home and End too). The side bar's
   faces, tiles and key cap and the views' segments of the boards sit where Chrome draws them, their letters a shade
   lighter (`tests/know-widgets.test.ce`; `tests/web/know.ce`, route `/marks`).
+- `web.Button(..., face = widget)` draws a button as any widget, as `web.Menu`'s `face` does: a search of a head drawn as a
+  drawing, a text and a key cap, still a button named by its label for a screen reader and `headless.ClickOn`, reached
+  by Tab, pressed by Enter, Space and its key, the ring of the focus round the face (over it now, a menu's too). Every
+  `icon` of a control (`web.Button`, `web.IconButton`, `web.Input`, `web.Item`, `web.Panel`, `web.Empty`,
+  `web.MenuItem`, `web.Submenu`, `web.Menu`, `web.Command`, `web.Icon`) takes a drawing too, a `web.Vector` fit to the
+  icon's square, its shapes in a role of the theme (`"Ink"`) drawn in the icon's color. Without a face and with an
+  icon's name, nothing moves (`tests/know-widgets.test.ce`; `tests/web/know.ce`, route `/faces`).
 
 ### Conversations
 

@@ -40,11 +40,13 @@ et de son chevron : le menu du compte d'une app dessiné comme le visage rond de
 bouton pour un lecteur d'écran ; le bouton est un seul arrêt de Tab, un appui, Entrée, Espace ou Bas ouvre le menu, et
 Échap rend le focus au bouton, comme pour tout menu. Quand le clavier y amène le focus, un anneau entoure le visage, à son
 rayon.
+`web.Button(label, onClick, face = widget)` prend un visage de la même façon ([Button](../../book/widgets.md#button)) ;
+ici le visage est un `web.Avatar`, les initiales de la personne sur un cercle d'une des couleurs du thème.
 
 ```cesia
 use std/text
 
-face = web.Stack([web.Text("AD")], width = 32, height = 32, radius = 16, fill = "Accent", align = "center")
+face = web.Avatar("Ana Dubois", size = 32)
 page = one(web.Menu("Ana · Atelier Dubois", [web.MenuItem("Display", () -> missing), web.MenuItem("Sign out", () -> missing)], face = face))
 text.Contains("button \"Ana · Atelier Dubois\"", headless.Tree(page)) --> true
 page = headless.Press("enter", headless.Press("tab", page))

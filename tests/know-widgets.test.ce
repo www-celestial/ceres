@@ -79,3 +79,43 @@ defn isSegmentedChosen()
   list.All([text.Contains("rect 12,12 ", lineOf("#eaedf4 r4", lines)), has("shadow ", lines), has("\"Semaine\" 13 strong #1e1f22", lines),
     has("\"Mois\" 13 #4f5560", lines)])
 end
+
+defn isButtonFaceAnyWidget()
+  (* a button drawn as a row of a drawing, a text and a key cap: still a button named by its label, a stop of Tab,
+     pressed by Enter and Space *)
+  hits = web.Signal(0)
+  f = () -> web.Set(hits, web.Get(hits) + 1)
+  face = web.Row([web.Vector([web.Circle(8, 8, 6, stroke = "Ink")], 16, 16), web.Text("Search"), web.Keycap("Ctrl K")], gap = 6)
+  p = page(web.Button("Search", f, face = face))
+  lines = text.Split("\n", headless.Draw(p))
+  drawn1 = has("shape ", lines) and has("w1,1,2,1", lines) and has("\"Search\"", lines)
+  p = headless.Press("tab", p)
+  tree = headless.Tree(p)
+  p = headless.Press("space", headless.Press("enter", p))
+  list.All([drawn1, text.Contains("button \"Search\" focused", tree), not text.Contains("text \"Search\"", tree), web.Get(hits) == 2])
+end
+
+defn isButtonFaceRing()
+  (* the ring of the focus goes round the face when the keyboard brings the focus there, 3 pixels out in the notes look *)
+  face = web.Stack([web.Text("AR")], width = 32, height = 32, radius = 16, fill = 0x2e7d4f)
+  p = headless.Press("tab", page(web.Button("Ana Roux", () -> missing, face = face)))
+  has("frame 9,9 38x38 ", text.Split("\n", headless.Draw(p)))
+end
+
+defn isMenuFace()
+  face = web.Avatar("Ana Roux", size = 32)
+  p = page(web.Menu("Ana Roux", [web.MenuItem("Display", () -> missing), web.MenuItem("Sign out", () -> missing)], face = face))
+  shown = has("rect 12,12 32x32 ", text.Split("\n", headless.Draw(p)))
+  p = headless.Press("enter", headless.Press("tab", p))
+  opened = text.Contains("menuitem \"Display\" focused", headless.Tree(p))
+  p = headless.Press("escape", p)
+  shown and opened and text.Contains("button \"Ana Roux\" focused", headless.Tree(p))
+end
+
+defn isIconAWidget()
+  (* a drawing where the icon of a button goes, its shapes in the button's ink *)
+  plus = web.Vector([web.Shape("M8 3V13M3 8H13", stroke = "Ink", width = 1.5)], 16, 16)
+  lines = drawn(web.Button("Add", () -> missing, icon = plus))
+  item = drawn(web.Menu("More", [web.MenuItem("Add", () -> missing, icon = plus)], icon = plus))
+  has("shape ", lines) and not has("icon ", lines) and has("\"Add\"", lines) and has("shape ", item)
+end
