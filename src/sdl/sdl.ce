@@ -704,7 +704,8 @@ defn shapeVertices(one, w)
   a = alphaOf(one)
   v = []
   if one.Mode == "stroke"
-    width = one.Width * math.Sqrt(f[1] * f[2])
+    (* a border's dashes at its width snapped as CSS snaps it, to whole pixels *)
+    width = (if dict.GetOr("Snap", false, one) list.Max(1, math.Floor(one.Width)) else one.Width end) * math.Sqrt(f[1] * f[2])
     dash = dict.Get("Dash", one)
     for l in lines
       ps = placed(if l.Closed and value.IsSome(dash) list.Concat(l.Points, [l.Points[1], l.Points[2]]) else l.Points end, f)
@@ -731,6 +732,66 @@ defn shapeAt(one, x, y, cl, w)
   clipTo(meet(cl, [x, y, one.W, one.H]), w)
   _ = w.Sdl.Geometry(w.Ren, missing, buffer(text.FromNumbers("f32", moved), w), math.Div(value.Len(moved), 8), missing, 0)
   clipTo(cl, w)
+end
+
+defn edgeAt(one, x, y, w)
+  (** An edge of widths per side (web.Stack's borderWidth) at x, y: its sides as rectangles between its corners, and at
+      round corners masks made once for their radius and widths, tinted. Each width is snapped as CSS snaps a
+      border's, to whole pixels, 1 at least. *)
+  ws = [if v <= 0 0 else list.Max(1, math.Floor(v)) end for v in one.Widths]
+  r = list.Max(0, list.Min([dict.GetOr("Radius", 0, one), one.W / 2, one.H / 2]))
+  setColor(one.Color, alphaOf(one), w)
+  (* how far each corner reaches along its sides: its radius, or the side's width where that is wider *)
+  s = if r > 0 math.Div(math.Ceil(list.Max(ws) + r), 1) else 0 end
+  sx = list.Min(s, math.Div(math.Floor(one.W / 2), 1))
+  sy = list.Min(s, math.Div(math.Floor(one.H / 2), 1))
+  for b in [[x + sx, y, one.W - 2 * sx, ws[1]], [x + sx, y + one.H - ws[3], one.W - 2 * sx, ws[3]], [x, y + sy, ws[4], one.H - 2 * sy],
+    [x + one.W - ws[2], y + sy, ws[2], one.H - 2 * sy]]
+    if b[3] > 0 and b[4] > 0
+      _ = w.Sdl.Fill(w.Ren, area(b[1], b[2], b[3], b[4], w))
+    end
+  end
+  if sx <= 0 or sy <= 0
+    return missing
+  end
+  (* the corners: top left, top right, bottom right, bottom left, each with the widths of its two sides *)
+  for k in [[0, 0, ws[4], ws[1]], [1, 0, ws[2], ws[1]], [1, 1, ws[2], ws[3]], [0, 1, ws[4], ws[3]]]
+    m = cornerMask(r, k[3], k[4], list.Max(0, r - list.Max(ws)), sx, sy, k[1], k[2], w)
+    _ = w.Sdl.ColorMod(m, red(one.Color), green(one.Color), blue(one.Color))
+    _ = w.Sdl.AlphaMod(m, alphaOf(one))
+    _ = w.Sdl.Render(w.Ren, m, missing, area(x + k[1] * (one.W - sx), y + k[2] * (one.H - sy), sx, sy, w))
+  end
+end
+
+defn cornerMask(r, a, b, ri, sx, sy, right, down, w)
+  (** The mask of a corner of an edge, sx by sy pixels: the box round at r less the box inset by a across and b up and
+      down, round at ri, as the shader of web/ceres.js draws it; right and down say which corner (1 for the right or
+      the lower one). Made once for its numbers. *)
+  key = "corner $r $a $b $ri $sx $sy $right $down"
+  masks = peek(w.Masks)
+  if key in masks
+    return masks[key]
+  end
+  big = 4096.0
+  px = []
+  for j in 0..(sy - 1)
+    for i in 0..(sx - 1)
+      (* the pixel's center as from the top left corner of a box that stretches far to the right and down *)
+      qx = if right == 1 sx - i - 0.5 else i + 0.5 end
+      qy = if down == 1 sy - j - 0.5 else j + 0.5 end
+      v = insideAt(qx, qy, big, big, big, big, r) * (1.0 - insideAt(qx, qy, a + big, b + big, big, big, ri))
+      px = list.Append(0xffffff + math.Div(math.Round(list.Max(0.0, list.Min(1.0, v)) * 255), 1) * 0x1000000, px)
+    end
+  end
+  block = c.Alloc(sx * sy * 4)
+  c.Store(text.FromNumbers("u32", px), 0, block)
+  t = w.Sdl.Texture(w.Ren, Rgba, 0, sx, sy)
+  _ = w.Sdl.Upload(t, missing, block, sx * 4)
+  _ = w.Sdl.TextureBlend(t, Blend)
+  c.Free(block)
+  masks[key] = t
+  put(masks, w.Masks)
+  t
 end
 
 defn clipTo(cl, w)
@@ -817,6 +878,8 @@ defn paint(items, dx, dy, cl, w)
         shade(one, one.X + dx, one.Y + dy, w)
       else if k == "shape"
         shapeAt(one, one.X + dx, one.Y + dy, cl, w)
+      else if k == "edge"
+        edgeAt(one, one.X + dx, one.Y + dy, w)
       end
     end
   end

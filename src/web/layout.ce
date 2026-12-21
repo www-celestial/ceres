@@ -343,9 +343,81 @@ defn decor(id, w, h, u)
     out = list.Concat(shadowItems(0, 0, w, h, sr, shadows, false, t), list.Concat(out, shadowItems(0, 0, w, h, sr, shadows, true, t)))
   end
   if value.IsSome(n.Border)
-    out = list.Append(frame(0, 0, w, h, t.Tokens.Focus if lit else tone(n.Border, t), n.Radius), out)
+    out = list.Concat(out, edgeItems(w, h, n.Radius, t.Tokens.Focus if lit else tone(n.Border, t), widthsOf(dict.GetOr("BorderWidth", 1, n)), dict.GetOr("BorderStyle", "solid", n), t))
   end
   out
+end
+
+defn widthsOf(x)
+  (** The widths of an edge's sides, [top, right, bottom, left], from one number or a list as CSS's border-width. *)
+  if value.IsNumber(x)
+    return [x, x, x, x]
+  end
+  n = value.Len(x)
+  if n == 1 [x[1], x[1], x[1], x[1]] else if n == 2 [x[1], x[2], x[1], x[2]] else if n == 3 [x[1], x[2], x[3], x[2]] else [x[1], x[2], x[3], x[4]] end
+end
+
+defn edgeItems(w, h, r, color, ws, style, t)
+  (** The items of the edge of a box w by h at the radius r: a frame when its four sides are 1 pixel wide, as ever; an
+      edge item for other widths, whose inside is the box inset by each side's width at the radius less the widest; a
+      dashed one as Chrome dashes a border (borderDashes). *)
+  if style == "dashed"
+    return borderDashes(w, h, r, color, ws[1], t)
+  end
+  if list.All([x == 1 for x in ws])
+    return [frame(0, 0, w, h, color, r)]
+  end
+  [{Kind: "edge", X: 0, Y: 0, W: w, H: h, Radius: r, Widths: ws, Color: color}]
+end
+
+defn borderDashes(w, h, r, color, bw, t)
+  (** A dashed edge of width bw as Chrome draws one (Blink's BoxBorderPainter and StrokeData): a stroke along the
+      middle of the edge, dashes 3 times the width in whole pixels (2 times from 3 pixels up), gaps 2 times (1 time
+      from 3 up). Round corners make one closed line round the box, which starts at the left end of the top side
+      and goes clockwise, as Skia's round rect: its length in whole pixels, as many gaps as dashes, each gap the one
+      nearest that fills it with whole dashes and gaps. Square corners make a line for each side, from corner to
+      corner, which starts and ends on a dash: a gap fewer. A line too short for two dashes is solid. The width is
+      snapped as CSS snaps a border's, to whole pixels (1 at least): the line and its dashes are laid out at a pixel a
+      device pixel, the browser's glue moving them for another ratio (op 15's Cap 4 and up). *)
+  i = if bw <= 0 0 else list.Max(1, math.Div(math.Floor(bw), 1)) end
+  on = i * (if i >= 3 2 else 3 end)
+  off = i * (if i >= 3 1 else 2 end)
+  half = i / 2
+  rr = list.Max(0, list.Min([r - half, (w - i) / 2, (h - i) / 2]))
+  if rr > 0
+    a = w - i - 2 * rr
+    b = h - i - 2 * rr
+    long = math.Div(math.Floor(2 * (a + b) + 2 * math.Pi * rr), 1)
+    x0 = half
+    y0 = half
+    x1 = w - half
+    y1 = h - half
+    arc = text.Str("A", unit(rr), " ", unit(rr), " 0 0 1 ")
+    d = text.Str("M", unit(x0 + rr), " ", unit(y0), "H", unit(x1 - rr), arc, unit(x1), " ", unit(y0 + rr), "V", unit(y1 - rr), arc, unit(x1 - rr), " ", unit(y1), "H", unit(x0 + rr),
+      arc, unit(x0), " ", unit(y1 - rr), "V", unit(y0 + rr), arc, unit(x0 + rr), " ", unit(y0), "Z")
+    return [dict.Put("Snap", true, one) for one in shapeItems(Shape(d, stroke = color, width = bw, dash = dashFor(long, on, off, true)), w, h, [0, 0, w, h], "fill", t)]
+  end
+  sides = [["M0 ", unit(half), "H", unit(w)], ["M", unit(w - half), " 0V", unit(h)], ["M", unit(w), " ", unit(h - half), "H0"], ["M", unit(half), " ", unit(h), "V0"]]
+  lengths = [w, h, w, h]
+  list.FlatMap(k -> [dict.Put("Snap", true, one) for one in shapeItems(Shape(text.Join("", sides[k]), stroke = color, width = bw,
+    dash = dashFor(math.Div(math.Floor(lengths[k]), 1), on, off, false)), w, h, [0, 0, w, h], "fill", t)], [1, 2, 3, 4])
+end
+
+defn dashFor(long, on, off, closed)
+  (** The dash [on, gap] of a line long pixels, closed or not, Blink's SelectBestDashGap: the gap nearest off that
+      fills it with whole dashes and gaps, a closed line as many gaps as dashes, an open one a gap fewer, so that it
+      starts and ends on a dash; missing (solid) when it is too short for two dashes. *)
+  if on <= 0 or long <= 2 * on
+    return missing
+  end
+  room = if closed long else long + off end
+  few = math.Floor(room / (on + off))
+  many = few + 1
+  fewGaps = if closed few else few - 1 end
+  manyGaps = if closed many else many - 1 end
+  small = if fewGaps > 0 (long - few * on) / fewGaps else off end
+  big = (long - many * on) / manyGaps
+  [on, if big <= 0 or math.Abs(small - off) < math.Abs(big - off) small else big end]
 end
 
 defn laidBox(id, w, h, ui)
@@ -359,10 +431,25 @@ defn laidBox(id, w, h, ui)
     else [] end
   b.W = w
   b.H = h
-  b.Items = list.Concat(list.Concat(decor(id, w, h, u), kidGroups(b, u)), ring)
+  b.Items = list.Concat(list.Concat(decor(id, w, h, u), innerClip(n, w, h, kidGroups(b, u))), ring)
   b.Over = value.Len(ring)
   u.Boxes[id] = b
   u
+end
+
+defn innerClip(n, w, h, items)
+  (** The items of the children of a box w by h, cut, when it clips (web.Stack's clip), to its inside: the box inset
+      by its edge's widths, round at its radius less the widest, as CSS's overflow: hidden. *)
+  if not dict.GetOr("Clip", false, n)
+    return items
+  end
+  ws = if value.IsSome(n.Border) widthsOf(dict.GetOr("BorderWidth", 1, n)) else [0, 0, 0, 0] end
+  r = if value.IsNumber(n.Radius) list.Max(0, n.Radius - list.Max(ws)) else 0 end
+  g = group(ws[4], ws[1], list.Max(0, w - ws[4] - ws[2]), list.Max(0, h - ws[1] - ws[3]), true, [dict.Put("X", one.X - ws[4], dict.Put("Y", one.Y - ws[1], one)) for one in items])
+  if r > 0
+    g.Radius = r
+  end
+  [g]
 end
 
 defn borderedAbove(id, u)

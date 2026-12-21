@@ -372,6 +372,15 @@
   `Dash` is now drawn dashed, in the browser and in SDL. The sky banner, the value chart and the import graph of the
   boards match Chrome's SVG within the pixel tool's exact zones (`src/web/path.test.ce`, `tests/know-draw.test.ce`;
   `tests/web/know.ce`, route `/vector`).
+- A `web.Stack` or a `web.Row` takes `borderWidth` (one width, or `[top, right, bottom, left]` as CSS's shorthand: a
+  key cap's thicker bottom, one side alone), `borderStyle = "dashed"` and `clip = true`. A border is drawn inside the
+  box, over its padding, its inner edge round at the radius less the widest side, its widths snapped to whole device
+  pixels as CSS snaps a border's (1 at least). Dashed is Chrome's rule: dashes 3 times the width (2 times from 3 pixels),
+  gaps 2 times (1 time), stretched so that the line holds whole dashes; round corners one closed line from the left end
+  of the top side, square ones a line for each side, from a dash to a dash. `clip` cuts the children to the inside of
+  the border, at its round corners (op 18, a group with a radius, after op 16, an edge). The plain one-pixel border
+  stays as it was. The boards' key cap, rings, dropzone and the Question dialog's clipped corners match Chrome's CSS
+  within the pixel tool's zones (`tests/know-draw.test.ce`; `tests/web/know.ce`, route `/borders`).
 
 ### Tools
 

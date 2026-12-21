@@ -111,6 +111,8 @@ uniform vec2 s;
 out vec4 vc; out vec2 vt; out vec4 vb; out vec2 vr; out vec2 vp; flat out highp vec4 vk; flat out highp vec4 vs;
 void main() {
   vc = c; vt = t; vb = b; vr = r; vp = p; vk = k; vs = vec4(0.0);
+  // an edge of widths per side (op 16): top, right, bottom and left in 64ths of a pixel, two in each number of t
+  if (r.y < -0.5) vs = vec4(mod(t.x, 4096.0), floor(t.x / 4096.0), mod(t.y, 4096.0), floor(t.y / 4096.0)) / 64.0;
   if (r.x < -3.5) {
     highp float m = -r.x - 4.0, inset = mod(m, 2.0);
     m = floor(m / 2.0);
@@ -123,6 +125,8 @@ const FS = `#version 300 es
 precision mediump float;
 in vec4 vc; in vec2 vt; in vec4 vb; in vec2 vr; in vec2 vp; flat in highp vec4 vk; flat in highp vec4 vs;
 uniform sampler2D a; uniform sampler2D e;
+// the round clip of the group being painted (op 18): its box in pixels of the canvas and its radius, 0 for none
+uniform highp vec4 q; uniform highp float qr;
 out vec4 o;
 // How much of the pixel at q the box of center c, half sizes h and corners of radius r covers, as a rect's edge.
 highp float inside(highp vec2 q, highp vec2 c, highp vec2 h, highp float r) {
@@ -164,21 +168,30 @@ highp float shadow() {
   }
   return inside(vp, vb.xy, vb.zw, r) * (1.0 - blurred(vp, vb.xy + vt, max(vb.zw - sp, 0.0), max(0.0, r - sp), vs.z));
 }
+vec4 paint() {
+  if (vr.x < 0.0) {
+    if (vr.x < -2.5) return vec4(vc.rgb, vc.a * shadow());
+    if (vr.x > -1.5) return vec4(vc.rgb, vc.a * texture(a, vt).r);
+    vec4 t = textureLod(e, vt, 0.0);
+    return vec4(t.rgb / max(t.a, 0.001), t.a * vc.a);
+  }
+  if (vr.y < -0.5) {
+    // an edge of widths per side (vs): the box less the box inset by them, round at the radius less the widest
+    highp vec2 ic = vb.xy + vec2(vs.w - vs.y, vs.x - vs.z) * 0.5, ih = max(vb.zw - vec2(vs.w + vs.y, vs.x + vs.z) * 0.5, 0.0);
+    highp float ir = max(0.0, vr.x - max(max(vs.x, vs.y), max(vs.z, vs.w)));
+    return vec4(vc.rgb, vc.a * inside(vp, vb.xy, vb.zw, vr.x) * (1.0 - inside(vp, ic, ih, ir)));
+  }
+  vec2 g = abs(vp - vb.xy) - vb.zw + vr.x;
+  float d = length(max(g, 0.0)) + min(max(g.x, g.y), 0.0) - vr.x;
+  float k = clamp(0.5 - d, 0.0, 1.0);
+  if (vr.y > 0.0) k *= clamp(d + vr.y + 0.5, 0.0, 1.0);
+  return vec4(vc.rgb, vc.a * k);
+}
 void main() {
   highp vec2 f = gl_FragCoord.xy;
   if (f.x < vk.x || f.y < vk.y || f.x >= vk.x + vk.z || f.y >= vk.y + vk.w) discard;
-  if (vr.x < 0.0) {
-    if (vr.x < -2.5) { o = vec4(vc.rgb, vc.a * shadow()); return; }
-    if (vr.x > -1.5) { o = vec4(vc.rgb, vc.a * texture(a, vt).r); return; }
-    vec4 t = textureLod(e, vt, 0.0);
-    o = vec4(t.rgb / max(t.a, 0.001), t.a * vc.a);
-    return;
-  }
-  vec2 q = abs(vp - vb.xy) - vb.zw + vr.x;
-  float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - vr.x;
-  float k = clamp(0.5 - d, 0.0, 1.0);
-  if (vr.y > 0.0) k *= clamp(d + vr.y + 0.5, 0.0, 1.0);
-  o = vec4(vc.rgb, vc.a * k);
+  o = paint();
+  if (qr > 0.0) o.a *= inside(f, q.xy + q.zw * 0.5, q.zw * 0.5, qr);
 }`
 // What web/plus.js, the glue of the controls, adds to the painter (op) and to the hidden DOM (put) when a page has them.
 export const more = {}
@@ -224,6 +237,7 @@ export function painter(canvas) {
     off += n
   }
   const uS = gl.getUniformLocation(prog, 's')
+  const uQ = gl.getUniformLocation(prog, 'q'), uQr = gl.getUniformLocation(prog, 'qr')
   gl.enable(gl.BLEND)
   // colors premultiplied by their alpha as they land, as the compositor takes a canvas that isn't opaque
   gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -485,6 +499,13 @@ export function painter(canvas) {
     let sx = W / vw, sy = H / vh
     if (fit === 0) sx = sy = Math.min(sx, sy)
     else if (fit === 1) sx = sy = Math.max(sx, sy)
+    if (f[k + 12] >= 4) {
+      // a border's dashes (Cap 4 and up), laid out along the middle of its width snapped at a pixel a device pixel:
+      // moved to the middle of the width snapped at this ratio, the view (the box) stretched from its middle
+      const bw = f[k + 11], s1 = bw <= 0 ? 0 : Math.max(1, Math.floor(bw)), sw = snapped(bw)
+      const ax = (W - sw) / Math.max(W - s1, 1e-3), ay = (H - sw) / Math.max(H - s1, 1e-3)
+      return [ax, ay, (sw - s1 * ax) / 2, (sw - s1 * ay) / 2]
+    }
     return [sx, sy, (W - vw * sx) / 2 - vx * sx, (H - vh * sy) / 2 - vy * sy]
   }
   // The path of SVG path data; an ellipse as web.Circle and web.Ellipse write it, two arcs, as an ellipse of the canvas,
@@ -508,7 +529,7 @@ export function painter(canvas) {
     const p = ovalOf(d)
     g.fillStyle = '#fff'; g.strokeStyle = '#fff'
     if (mode === 2) {
-      g.lineWidth = f[k + 11]; g.lineCap = CAPS[f[k + 12]] || 'butt'; g.lineJoin = JOINS[f[k + 13]] || 'miter'; g.miterLimit = 4 // SVG's
+      g.lineWidth = f[k + 12] >= 4 ? snapped(f[k + 11]) / t[0] : f[k + 11]; g.lineCap = CAPS[f[k + 12] & 3] || 'butt'; g.lineJoin = JOINS[f[k + 13]] || 'miter'; g.miterLimit = 4 // SVG's
       g.setLineDash(f[k + 14] > 0 ? [f[k + 14], f[k + 15]] : [])
       g.stroke(p)
     } else g.fill(p, mode === 1 ? 'evenodd' : 'nonzero')
@@ -692,10 +713,24 @@ export function painter(canvas) {
   }
   // The groups of the draw list: at each depth, its offset, and its clip if it has one, else the one above.
   let ox = [0], oy = [0], has = [false], kx = [0], ky = [0], kw = [0], kh = [0], own = [false], depth = 0
+  // the round clip of the group at depth (op 18), its own box at its radius, [x, y, w, h, r] in css pixels, or null; it
+  // is the shader's (uniforms q, qr), set between two draw calls: a round clip costs two calls more where it is
+  let rounds = [null]
   // The clip of the vertices that follow: that of the group at depth, in pixels of the canvas as a scissor takes it.
   // With it, sx0 sy0 sx1 sy1, what of the canvas the clip lets show, in css pixels: an item wholly outside is skipped,
   // so a page of thousands of rows costs the rows in sight, and only their texts go into the atlas.
   let sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0
+  // A border's width as CSS snaps it (CSS Values 4, « snap as a border width »): a whole number of device pixels,
+  // rounded down, 1 at least when it is more than 0.
+  function snapped(w) { return w <= 0 ? 0 : Math.max(1, Math.floor(w * dpr + 1e-6)) / dpr }
+  // The round clip of the group at depth, the shader's from the next draw call.
+  function rounded() {
+    if (dry) return
+    const r = rounds[depth]
+    if (r === null) { gl.uniform1f(uQr, 0); return }
+    gl.uniform4f(uQ, r[0] * dpr, (height - r[1] - r[3]) * dpr, r[2] * dpr, r[3] * dpr)
+    gl.uniform1f(uQr, r[4] * dpr)
+  }
   function scissor() {
     if (!has[depth]) { k0 = k1 = -1e9; k2 = k3 = 4e9; sx0 = sy0 = 0; sx1 = width; sy1 = height; return }
     k0 = Math.floor(kx[depth] * dpr); k1 = Math.floor((height - ky[depth] - kh[depth]) * dpr); k2 = Math.ceil(kw[depth] * dpr); k3 = Math.ceil(kh[depth] * dpr)
@@ -727,7 +762,8 @@ export function painter(canvas) {
       if (shelfY > ATLAS * 0.75) restart() // a full atlas starts again between frames, not in the middle of one
       if (cshelfY > COLORS * 0.75) colors()
     }
-    depth = 0; ox[0] = x0; oy[0] = y0; has[0] = false; own[0] = false
+    depth = 0; ox[0] = x0; oy[0] = y0; has[0] = false; own[0] = false; rounds[0] = null
+    if (!dry) gl.uniform1f(uQr, 0)
     scissor()
   }
   let on = null, on13 = null
@@ -777,9 +813,11 @@ export function painter(canvas) {
         if (n + m * STRIDE > verts.length) grow(m * STRIDE)
         for (let j = 0; j < 2 * m; j += 2) point(f[p + j] + dx, f[p + j + 1] + dy)
         k += 4 + 2 * m
-      } else if (op === 6) {
+      } else if (op === 6 || op === 18) {
+        // a group, which clips with 1 (6) or round at a radius (18): X Y W H, Clip or Radius
         const x = f[k + 1] + dx, y = f[k + 2] + dy, d = depth + 1
         depth = d; ox[d] = x; oy[d] = y
+        if (op === 18) { flush(); rounds[d] = [x, y, f[k + 3], f[k + 4], f[k + 5]]; rounded() } else rounds[d] = rounds[d - 1]
         if (f[k + 5]) {
           let x0 = x, y0 = y, w = f[k + 3], h = f[k + 4]
           if (has[d - 1]) {
@@ -823,10 +861,23 @@ export function painter(canvas) {
         if (on13) on13(f, k)
         k += 8
       } else if (op === 7) {
-        const mine = own[depth]
+        const mine = own[depth], round = rounds[depth] !== rounds[depth - 1]
+        if (round) flush()
         depth--
         if (mine) scissor()
+        if (round) rounded()
         k += 1
+      } else if (op === 16) {
+        // an edge of widths per side (web.Stack's borderWidth): X Y W H Color Alpha Radius, then Top Right Bottom Left
+        const x = f[k + 1] + dx, y = f[k + 2] + dy
+        if (x < sx1 && y < sy1 && x + f[k + 3] > sx0 && y + f[k + 4] > sy0) {
+          color(f[k + 5], f[k + 6])
+          // each width snapped to whole device pixels, as CSS snaps a border width: 1 at least, else rounded down
+          const w64 = j => Math.max(0, Math.min(4095, Math.round(snapped(f[k + j]) * 64)))
+          const u = w64(8) + 4096 * w64(9), v = w64(10) + 4096 * w64(11)
+          quad(x, y, f[k + 3], f[k + 4], f[k + 7], -1, u, v, u, v)
+        }
+        k += 12
       } else if (more.op) { kept = false; flush(); for (const h of holes) h[4] = true; k = more.op(f, k, dx, dy, k0, k1, k2, k3) } else throw new Error('Ceres: no draw item ' + op)
     }
   }
@@ -1284,7 +1335,7 @@ function scrollers(container, base, send, wheel, bar) {
         let y0 = Infinity, y1 = -Infinity
         for (let j = 1; j < 2 * m; j += 2) { y0 = Math.min(y0, f[p + j]); y1 = Math.max(y1, f[p + j]) }
         span(y0 + dy - w, y1 + dy + w, item(k, p + 2 * m, dx, dy)); k = p + 2 * m
-      } else if (op === 6) {
+      } else if (op === 6 || op === 18) {
         d++; ox[d] = f[k + 1] + dx; oy[d] = f[k + 2] + dy
         if (f[k + 5]) span(oy[d], oy[d] + f[k + 4], item(k, k + 6, dx, dy)) // a clip: where it cuts
         k += 6
@@ -1300,6 +1351,7 @@ function scrollers(container, base, send, wheel, bar) {
         span(f[k + 2] + dy - 1, f[k + 2] + dy + f[k + 4] + 1, h)
         if (op === 17) next += len
         k += op === 15 ? 20 : 19
+      } else if (op === 16) { span(f[k + 2] + dy, f[k + 2] + dy + f[k + 4], item(k, k + 12, dx, dy)); k += 12
       } else if (op === 7) { d--; k += 1 }
       else k += op === 13 ? 8 : 1
     }

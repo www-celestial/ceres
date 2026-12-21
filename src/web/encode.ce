@@ -15,9 +15,12 @@ defn Encode(items, theme = missing)
       to 7, its end; and 9, a text whose bytes follow those of the 9 before it (the first at 0), X Y Size Color Alpha
       Font Length Angle, which web.Encoded writes; 14 a shadow (web.Shadow) of the box X Y W H at Radius, DX DY Blur
       Spread Color Alpha Inset (1 or 0); 15 a shape of SVG path data (web.Vector), X Y W H, its view VX VY VW VH, Fit (0
-      meet, 1 slice, 2 fill), Mode (0 fill, 1 evenodd, 2 stroke), Width, Cap (0 butt, 1 round, 2 square), Join (0 miter,
+      meet, 1 slice, 2 fill), Mode (0 fill, 1 evenodd, 2 stroke), Width, Cap (0 butt, 1 round, 2 square; 4 more for a border's
+      dashes, whose width snaps to device pixels as CSS snaps a border's), Join (0 miter,
       1 round, 2 bevel), DashOn DashOff, Color Alpha, Start Length, its path in the texts as a text's; 17 the same without
-      Start, its path after the text before, which web.Encoded writes; a line with a Dash is a stroked shape. A color fits in an f32 exactly, as every integer up to 2^24 does.
+      Start, its path after the text before, which web.Encoded writes; a line with a Dash is a stroked shape. 16 an edge of
+      widths per side (web.Stack's borderWidth), X Y W H Color Alpha Radius, then its widths Top Right Bottom Left; 18 a
+      group that clips round, X Y W H Radius, then its items, then 7. A color fits in an f32 exactly, as every integer up to 2^24 does.
       Its icons are of the set of theme's IconStroke when a theme is given (8 or 9), else of Lucide's own stroke (3).
 
         value.Len(text.Numbers("u32", text.ByteSlice(1, 8, Encode([{Kind: "rect", X: 0, Y: 0, W: 1, H: 1, Color: 0, Radius: 0}])))) --> 2 *)
@@ -82,13 +85,17 @@ defn item(one, k, pos, seq, icon)
     list.Concat([4, value.Len(one.Points) / 2, widthOf1(one), one.Color, a], one.Points)
   else if k == "tris"
     list.Concat([5, value.Len(one.Points) / 2, one.Color, a], one.Points)
+  else if k == "edge"
+    list.Concat([16, one.X, one.Y, one.W, one.H, one.Color, a, radiusOf(one)], one.Widths)
   else if k == "shadow"
     [14, one.X, one.Y, one.W, one.H, radiusOf(one), one.DX, one.DY, one.Blur, one.Spread, one.Color, a, 1 if one.Inset else 0]
   else if k == "shape"
     v = one.View
     s = list.Concat([17 if seq else 15, one.X, one.Y, one.W, one.H, v[1], v[2], v[3], v[4], codeOf(one.Fit, ["meet", "slice", "fill"]), codeOf(one.Mode, ["fill", "evenodd", "stroke"]), one.Width,
-      codeOf(one.Cap, ["butt", "round", "square"]), codeOf(one.Join, ["miter", "round", "bevel"])], if value.IsSome(one.Dash) one.Dash else [0, 0] end)
+      codeOf(one.Cap, ["butt", "round", "square"]) + (4 if dict.GetOr("Snap", false, one) else 0), codeOf(one.Join, ["miter", "round", "bevel"])], if value.IsSome(one.Dash) one.Dash else [0, 0] end)
     list.Concat(s, if seq [one.Color, a, text.ByteLength(one.D)] else [one.Color, a, pos, text.ByteLength(one.D)] end)
+  else if one.Clip and dict.GetOr("Radius", 0, one) > 0
+    [18, one.X, one.Y, one.W, one.H, one.Radius]
   else
     [6, one.X, one.Y, one.W, one.H, 1 if one.Clip else 0]
   end
