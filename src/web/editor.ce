@@ -70,14 +70,15 @@ defn edOf(id, ui)
   (** What an editor keeps between frames: {Anchor, Head, Goal, History, Seen, Comp, Stored, Off}, the ends of its
       selection ({Block, Offset}, Head at the caret), the x that Up and Down keep, its history (doc.History), the
       version of the document it last saw, the text an IME composes ({Block, From, To, Text}), the marks Ctrl+B and
-      the like keep for the letters typed next ({kind: on}), and whether the caret is in the off half of its blink;
-      caught up with the steps of others the document took since (edCaughtUp), before the page is laid out again. *)
+      the like keep for the letters typed next ({kind: on}) and the place they hold at (StoredAt), and whether the
+      caret is in the off half of its blink; caught up with the steps of others the document took since (edCaughtUp),
+      before the page is laid out again. *)
   e = dict.Get(id, dict.GetOr("Editors", dict.Dict(), ui.Plus))
   if value.IsSome(e) and value.IsSome(e.Seen) and id in ui.Boxes
     d = docOf(ui.Boxes[id].Node)
     return if d.Version == e.Seen e else edCaughtUp(e, d) end
   end
-  if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, Comp: missing, Stored: {}, Off: false, Drop: missing, Picked: [], Lift: missing, Sweep: missing, Bar: missing, BarMenu: false, Link: missing, Hov: missing} end
+  if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, Comp: missing, Stored: {}, StoredAt: missing, Off: false, Drop: missing, Picked: [], Lift: missing, Sweep: missing, Bar: missing, BarMenu: false, Link: missing, Hov: missing} end
 end
 
 defn withEd(id, e, ui)
@@ -266,6 +267,9 @@ defn edCaughtUp(st, d)
   end
   if value.IsSome(st.Anchor)
     out.Anchor = doc.MapSince(st.Anchor, d, st.Seen)
+  end
+  if value.IsSome(dict.Get("StoredAt", st))
+    out.StoredAt = doc.MapSince(st.StoredAt, d, st.Seen)
   end
   others = [e.Step for e in d.Log if dict.GetOr("Version", 0, e) > st.Seen]
   out.History = doc.Others(st.History, others)

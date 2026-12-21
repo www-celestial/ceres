@@ -99,7 +99,7 @@ end
 defn typingMarks(b, at, st)
   (** The marks of a letter typed at the offset at of the block b: those of the letter before it that carry on (not a
       link nor a comment), the first letter of a block those of the one after it; turned on or off by those the editor
-      keeps (Ctrl+B with nothing selected). *)
+      keeps (Ctrl+B with nothing selected) when they were set at that very place: a caret moved since lets them go. *)
   marks = []
   k = 0
   for r in b.Runs
@@ -110,9 +110,10 @@ defn typingMarks(b, at, st)
     end
     k += m
   end
-  for kind in dict.Keys(st.Stored)
+  stored = if value.Equal(dict.Get("StoredAt", st), {Block: b.Id, Offset: at}) st.Stored else {} end
+  for kind in dict.Keys(stored)
     marks = [x for x in marks if x.Kind != kind]
-    if st.Stored[kind]
+    if stored[kind]
       marks = list.Append(doc.Mark(kind), marks)
     end
   end
@@ -442,7 +443,8 @@ defn edMarked(id, kind, ui)
   if value.Equal(s.Lo, s.Hi)
     b = doc.Find(docOf(n), s.Lo.Block)
     on = kind in [x.Kind for x in typingMarks(b, s.Lo.Offset, st)]
-    st.Stored = dict.Put(kind, not on, st.Stored)
+    st.Stored = dict.Put(kind, not on, if value.Equal(dict.Get("StoredAt", st), s.Lo) st.Stored else {} end)
+    st.StoredAt = s.Lo
     return touch(id, withEd(id, st, ui))
   end
   d = docOf(n)
