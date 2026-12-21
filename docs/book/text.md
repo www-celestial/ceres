@@ -47,6 +47,14 @@ Each word is measured once to break the lines, and each part of a run on a line 
 as a long message, costs what its characters do. A plain text, one given a value rather than a list, is laid out and
 drawn as before.
 
+A plain text's word wider than its width, as a long address, is broken at the width between two of its letters (an
+emoji, a flag, a letter and its accent stay whole), as CSS's `overflow-wrap: anywhere` does: it never passes its box
+nor the window.
+
+```cesia
+headless.Draw(one(web.Text("https://exemple.fr/agenda"), 84)) -->
+```
+
 ## Heard by a screen reader
 
 A text of runs is one node of the semantics tree, its runs' texts joined, over the whole text, as a plain text is.

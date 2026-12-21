@@ -92,9 +92,10 @@ end
 given(x) = if value.IsFunction(x) x() else x end   (* What a function of web.Stack's fill, border, radius or pad gives, or the value given. *)
 
 defn wrapped(s, maxW, size, font, u, most = missing)
-  (** The lines of a text broken between words so that each fits in maxW, a word longer than that on a line of its own;
-      with most, no more than most + 1 lines, enough to cut the text at its most-th (clipped). *)
-  if widthOf(s, size, font, u) <= maxW or not text.Contains(" ", s)
+  (** The lines of a text broken between words so that each fits in maxW, a word longer than that broken at maxW
+      between two of its clusters (a long address, as CSS's overflow-wrap: anywhere), its last part beginning the line
+      the next words go on; with most, no more than most + 1 lines, enough to cut the text at its most-th (clipped). *)
+  if widthOf(s, size, font, u) <= maxW
     return [s]
   end
   out = []
@@ -106,12 +107,49 @@ defn wrapped(s, maxW, size, font, u, most = missing)
       if value.IsSome(most) and value.Len(out) > most
         return out
       end
-      line = w
-    else
-      line = next
+      next = w
+    end
+    line = next
+    if widthOf(line, size, font, u) > maxW
+      (* a word wider than the line: its parts that fill a line each, its last one the line going on *)
+      parts = brokenWord(line, maxW, size, font, u)
+      out = list.Concat(out, list.DropLast(1, parts))
+      if value.IsSome(most) and value.Len(out) > most
+        return out
+      end
+      line = list.Last(parts)
     end
   end
   list.Append(line, out)
+end
+
+defn brokenWord(w, maxW, size, font, u)
+  (** The word w in parts that each fit in maxW, cut between two clusters (an emoji, a flag, a letter and its accent stay
+      whole), the last one the rest; a cluster wider than maxW alone on its part. *)
+  out = []
+  rest = w
+  while widthOf(rest, size, font, u) > maxW and clusterEnd(rest, 0) < value.Len(rest)
+    k = fitPlace(rest, maxW, size, font, u)
+    out = list.Append(head(rest, k), out)
+    rest = tail(rest, k + 1)
+  end
+  list.Append(rest, out)
+end
+
+defn fitPlace(s, maxW, size, font, u)
+  (** How many letters of s fit in maxW, cut between two clusters: at least its first cluster. A search by halves. *)
+  lo = 0
+  hi = value.Len(s)
+  while lo < hi
+    mid = math.Div(lo + hi + 1, 2)
+    if widthOf(head(s, mid), size, font, u) <= maxW
+      lo = mid
+    else
+      hi = mid - 1
+    end
+  end
+  k = if clusterEdge(s, lo, 0) lo else clusterStart(s, lo) end
+  if k > 0 k else clusterEnd(s, 0) end
 end
 
 defn spacesBefore(s, k)

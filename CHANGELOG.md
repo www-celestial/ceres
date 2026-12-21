@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- A word wider than its box (a long address) is broken at the box's edge, between two of its letters, in every theme:
+  it no longer passes the window.
+
 ### Accessibility
 
 - Less motion: `web.SetLook(p, motion = "less" | "full" | "system")`, kept on the machine; with less, the person's or

@@ -49,6 +49,14 @@ Chaque mot est mesuré une fois pour couper les lignes, et chaque partie d'un se
 placer : un texte de nombreux segments, comme un long message, coûte ce que coûtent ses caractères. Un texte simple,
 qui reçoit une valeur et non une liste, est mis en page et dessiné comme avant.
 
+Un mot d'un texte simple plus large que sa largeur, comme une longue adresse, est coupé à cette largeur entre deux de
+ses lettres (un emoji, un drapeau, une lettre et son accent restent entiers), comme le fait `overflow-wrap: anywhere` en
+CSS : il ne dépasse jamais sa boîte ni la fenêtre.
+
+```cesia
+headless.Draw(one(web.Text("https://exemple.fr/agenda"), 84)) -->
+```
+
 ## Entendu par un lecteur d'écran
 
 Un texte en segments est un seul nœud de l'arbre de sémantique, les textes de ses segments mis bout à bout, sur tout le
