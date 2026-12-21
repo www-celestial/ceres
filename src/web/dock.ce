@@ -1188,8 +1188,11 @@ defn layTree(id, maxW, ui)
   hov = if u.Hover == id u.HoverPart else if within(u.Hover, id, u) was else missing end
   ci = indexWhere(r -> r.Item.Key == chosen, rows)
   lift = dict.Get("Lift", u.Boxes[id])
+  (* the row of an action that has the focus keeps its actions shown, wherever the mouse goes *)
+  had = dict.GetOr("RowKids", dict.Dict(), b)
+  fr = indexWhere(r -> u.Focus in dict.GetOr(text.Str(r.Item.Key), {Tools: []}, had).Tools, rows)
   acts = if value.IsSome(lift) [] else if dict.GetOr("Phone", false, t) [k for k in 1..value.Len(rows)] else list.Concat(if value.IsSome(hov) [hov] else [] end,
-    if holdsFocus(id, u) and value.IsSome(ci) and ci != hov [ci] else [] end) end
+    list.Concat(if holdsFocus(id, u) and value.IsSome(ci) and ci != hov [ci] else [] end, if value.IsSome(fr) [fr] else [] end)) end
   u = treeKidsMounted(id, rows, acts, u)
   kids = u.Boxes[id].Cache0
   items = if page treePaged(id, maxW, rows, chosen, hov, kids, indent, rh, u) else treeDesk(id, maxW, rows, chosen, kids, indent, rh, u) end
@@ -1211,41 +1214,65 @@ treeIndent(n, t) = if value.IsNumber(dict.Get("Indent", n)) n.Indent else if val
 
 defn treeKidsMounted(id, rows, acts, ui)
   (** The tree id with the widgets of its rows mounted as its children: the marks of the rows in sight, the actions of
-      the rows acts; mounted again when those change. Cache0 says, for each row, its mark's box and its actions'. *)
+      the rows acts. A row's widgets stay mounted while its key and what it shows stay (a focused action keeps its
+      focus when the mouse goes to another row); only those that change are mounted or let go. Cache0 says, for each
+      row, its mark's box and its actions'; RowKids, the same by the row's key. *)
   u = ui
   want = [[rows[k].Item.Key, value.IsSome(dict.Get("Mark", rows[k].Item)), if k in acts value.Len(dict.GetOr("Actions", [], rows[k].Item)) else 0 end] for k in 1..value.Len(rows)]
   b = u.Boxes[id]
   if value.Equal(dict.Get("Want0", b), want) and value.IsSome(dict.Get("Cache0", b))
     return u
   end
-  for k in b.Kids
-    u = unmount(k, u)
-  end
+  had = dict.GetOr("RowKids", dict.Dict(), b)
+  keep = dict.Dict()
+  byKey = dict.Dict()
   ids = []
   per = []
   for k in 1..value.Len(rows)
     one = rows[k].Item
+    key = text.Str(one.Key)
+    old = dict.GetOr(key, {Mark: 0, Tools: []}, had)
     mark = 0
     if value.IsSome(dict.Get("Mark", one))
-      got = mount(one.Mark, id, u)
-      u = got.Ui
-      mark = got.Id
-      ids = list.Append(got.Id, ids)
+      if old.Mark > 0 and old.Mark in u.Boxes
+        mark = old.Mark
+      else
+        got = mount(one.Mark, id, u)
+        u = got.Ui
+        mark = got.Id
+      end
+      ids = list.Append(mark, ids)
+      keep[text.Str(mark)] = true
     end
     tools = []
     if k in acts
-      for a in dict.GetOr("Actions", [], one)
-        got = mount(a, id, u)
-        u = got.Ui
-        tools = list.Append(got.Id, tools)
-        ids = list.Append(got.Id, ids)
+      wanted = dict.GetOr("Actions", [], one)
+      if value.Len(old.Tools) == value.Len(wanted) and list.All([t in u.Boxes for t in old.Tools])
+        tools = old.Tools
+      else
+        for a in wanted
+          got = mount(a, id, u)
+          u = got.Ui
+          tools = list.Append(got.Id, tools)
+        end
+      end
+      ids = list.Concat(ids, tools)
+      for t in tools
+        keep[text.Str(t)] = true
       end
     end
     per = list.Append({Mark: mark, Tools: tools}, per)
+    byKey[key] = {Mark: mark, Tools: tools}
+  end
+  for c in b.Kids
+    if not (text.Str(c) in keep)
+      u = unmount(c, u)
+    end
   end
   u.Boxes[id].Kids = ids
   u.Boxes[id].Want0 = want
   u.Boxes[id].Cache0 = per
+  u.Boxes[id].RowKids = byKey
   u
 end
 
