@@ -165,7 +165,10 @@ defn semWalk(id, ax, ay, x0, y0, since, ui)
     "tabbar"]
     return ui.Kit.Patch(id, at, since, ui)
   else if k == "each"
-    e = json.Text([id, "list", "", missing, ex, ey, b.W, b.H, f, missing])
+    (* a list, or the feed of a chat with a label, whose articles its chat sends (feedSent) *)
+    fd = b.Parent in ui.Boxes and isFeed(ui.Boxes[b.Parent].Node)
+    e = if fd json.Text([id, "feed", ui.Boxes[b.Parent].Node.Chat.Label, missing, ex, ey, b.W, b.H, f, {Busy: feedBusy(b.Parent, ui)}])
+      else json.Text([id, "list", "", missing, ex, ey, b.W, b.H, f, missing]) end
     sent(e, was)
     nax = x if b.W > 0 else ax
     nay = y if b.W > 0 else ay
@@ -174,7 +177,7 @@ defn semWalk(id, ax, ay, x0, y0, since, ui)
     for c in b.Kids
       li = "$(c)i"
       before = u.Boxes[c].Sem
-      if value.IsMissing(before)
+      if value.IsMissing(before) and not fd
         fiber.Send(json.Text([li, "listitem", "", missing, 0, 0, 0, 0, false, missing]), semNodes)
       end
       u = semWalk(c, nax, nay, x, y, since, u)
@@ -201,7 +204,48 @@ defn semWalk(id, ax, ay, x0, y0, since, ui)
     loose = loose or s.Loose
   end
   u = kept(id, at, loose, sids, missing, u)
-  if hasTools(n) litSent(id, if had dict.Get("Lit", old) else missing end, u) else u end
+  if isFeed(n) feedSent(id, if had old else missing end, since, u) else if hasTools(n) litSent(id, if had dict.Get("Lit", old) else missing end, u) else u end
+end
+
+defn feedSent(id, old, since, ui)
+  (** The articles of the feed of the chat id (a chat with a label) and its busy, sent when they changed: an article
+      named by its title and its row's texts, in focus while the keyboard is on it, with its place and the count of
+      rows; what was sent kept in the chat's Sem as Feed, {Arts: box -> JSON, Lit, Count, Busy}. An article is made
+      again only for a row laid out again, the row lit or lit before, or a count that changed. *)
+  u = ui
+  ch = u.Boxes[id].Node.Chat
+  e = u.Boxes[id].Kids[1]
+  eb = u.Boxes[e]
+  was = if value.IsDict(old) and value.IsDict(dict.Get("Feed", old)) old.Feed else {Arts: dict.Dict(), Lit: 0, Count: missing, Busy: missing} end
+  lit = litRow(id, u)
+  got = if value.IsFunction(ch.Count) ch.Count() else missing end
+  count = if value.IsNumber(got) got else -1 end
+  rows = feedRows(eb)
+  arts = dict.Dict()
+  for c in eb.Kids
+    j = dict.Get(c, was.Arts)
+    if value.IsMissing(j) or u.Boxes[c].Laid > since or c == lit or c == was.Lit or count != was.Count
+      a = articleSem(c, 0, 0, lit, ch, dict.Get(c, rows), u)
+      extra = {Count: a.Count}
+      if "Index" in a
+        extra.Index = a.Index
+      end
+      j = json.Text([a.Id, "article", a.Name, missing, 0, 0, 0, 0, a.Focused, extra])
+      sent(j, dict.Get(c, was.Arts))
+    end
+    arts[c] = j
+  end
+  busy = feedBusy(id, u)
+  if busy != was.Busy and value.IsDict(eb.Sem) and value.IsText(eb.Sem.Node)
+    (* the feed's own node, its aria-busy changed while it was not laid out again *)
+    node = json.Parse(eb.Sem.Node).Value
+    node[10] = {Busy: busy}
+    j = json.Text(node)
+    sent(j, eb.Sem.Node)
+    u.Boxes[e].Sem.Node = j
+  end
+  u.Boxes[id].Sem.Feed = {Arts: arts, Lit: lit, Count: count, Busy: busy}
+  u
 end
 
 defn litSent(id, was, ui)

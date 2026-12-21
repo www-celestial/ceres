@@ -62,6 +62,42 @@ A touch screen has no pointer that hovers: a tap on a row, not on a button in it
 finger from a mouse, so a click on a row does the same, where the mouse showed them already. Without `tools`, the chat
 is as it was.
 
+## Feeds
+
+A screen reader reads a list of many rows that grows as one reads it (a conversation, the comments of a page, its
+history, the hits of a search) best as a *feed* (WAI-ARIA's `feed` role): each row an *article* that says who and
+when, then what, with its place among all the rows. `web.Feed` is such a list, anchored at its start; `web.Chat` with
+a `label` is the same anchored at its end.
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+use std/text
+
+edits = web.Signal([{N: k, Text: "Edit $k"} for k in 1..20])
+feed = web.Feed(edits, r -> r.N, r -> web.Text(r.Text), "History", title = r -> "Ana, day $(r.N)", place = r -> r.N,
+  count = () -> 40, more = () -> missing, height = 200)
+p = headless.Open(web.App([web.Route("/", _ -> web.Stack([feed]))]), width = 400, height = 300)
+text.Contains("article \"Ana, day 1 Edit 1\" of 40 rows #1", headless.Tree(p)) --> true
+```
+
+`web.Feed(rows, key, item, label, title, place, count, more, height, gap)` opens at its first row. A screen reader
+hears a feed named `label` whose articles are named by `title(row)`, the author and the time, then by the row's texts.
+`place(row)` is the row's number among all the rows (`aria-posinset`), `missing` for a row that has none yet;
+`count()` how many there are in all (`aria-setsize`), -1 when it is missing. `more()` is called when the feed is
+scrolled within one screen of its end, once for each count of rows, to load the next ones; the feed is *busy*
+(`aria-busy`) from that call until the rows change, so a reader waits for them. Rows that come below a feed are not
+news: no button counts them.
+
+`web.Chat(..., label, title, place, count)` gives a conversation the same: its `older()` makes it busy until the older
+rows come. Without a label a chat is a list, as before.
+
+The keys of a feed, as WAI-ARIA's feed pattern has them: Tab enters it on a row (a feed's first row in sight, a chat's
+last), Up and Down, PgDn and PgUp go to the row under or above, Home and End to the first and the last, each scrolled
+into sight; Ctrl+End and Ctrl+Home leave it for the widget after it or before it. When the row in focus goes (deleted
+by someone else), the focus goes to the row that takes its place, or to the one before when it was the last: it is
+never lost.
+
 ## A screen for the conversation open
 
 `web.Live` reads the shows that `web.App(..., live = "/live")` asked when the page opened. A conversation needs its own,

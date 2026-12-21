@@ -1,0 +1,81 @@
+(* A feed (web.Feed): a list of articles anchored at its start, for any rows (comments, a page's history, search hits),
+   that asks for more as it is scrolled near its end and is busy until they come. *)
+use src/web
+use src/headless
+use std/list
+use std/text
+use std/value
+
+defn semNode(role, n)
+  (** The first node of the semantics tree n of this role. *)
+  if n.Role == role
+    return n
+  end
+  for c in n.Kids
+    got = semNode(role, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+numbered(ks) = [{N: k, Text: "Edit $k"} for k in ks]   (* Rows {N, Text} of these numbers. *)
+
+defn history(rows, more = missing)
+  (** A page of a feed 200 pixels high of the rows, labelled « History », each titled « Ana, 10:4N ». *)
+  feed = web.Feed(rows, r -> r.N, r -> web.Text(r.Text), "History", title = r -> "Ana, 10:4$(r.N)", place = r -> r.N, count = () -> 40, more = more, height = 200)
+  headless.Open(web.App([web.Route("/", p -> web.Stack([feed]))]), width = 400, height = 300)
+end
+
+focusedArticle(k, p) = text.Contains("article \"Ana, 10:4$k Edit $k\" focused", headless.Tree(p))   (* Is the article k in focus? *)
+
+defn isFeedArticles()
+  p = history(web.Signal(numbered(1..20)))
+  tree = headless.Tree(p)
+  (* anchored at its start: its first rows in sight *)
+  first = semNode("feed", web.Semantics(p))
+  list.All([text.Contains("feed \"History\"", tree), text.Contains("article \"Ana, 10:41 Edit 1\" of 40 rows #1", tree),
+    text.Contains("text \"Edit 1\" at", tree), first.Busy == false])
+end
+
+defn isFeedMoreBusy()
+  rows = web.Signal(numbered(1..20))
+  asked = web.Signal(0)
+  p = history(rows, more = () -> web.Set(asked, web.Get(asked) + 1))
+  none = web.Get(asked) == 0
+  p = web.Update(headless.Wheel(100, 100, -100, p))
+  p = web.Update(p)
+  called = web.Get(asked) == 1
+  busy = semNode("feed", web.Semantics(p)).Busy == true
+  web.Set(rows, numbered(1..40))
+  p = web.Update(p)
+  (* rows that come below a feed are no news: no button of rows come below *)
+  list.All([none, called, busy, semNode("feed", web.Semantics(p)).Busy == false, not text.Contains(" new\"", headless.Tree(p))])
+end
+
+defn isFeedPageDown()
+  p = history(web.Signal(numbered(1..20)))
+  (* Tab: the feed takes the focus on its first row in sight *)
+  p = headless.Press("tab", p)
+  one = focusedArticle(1, p)
+  p = headless.Press("pagedown", headless.Press("pagedown", p))
+  three = focusedArticle(3, p)
+  p = headless.Press("pageup", p)
+  list.All([one, three, focusedArticle(2, p)])
+end
+
+defn isFocusKeptWhenItsRowGoes()
+  rows = web.Signal(numbered(1..8))
+  p = history(rows)
+  p = headless.Press("tab", p)
+  for _ in 1..4
+    p = headless.Press("down", p)
+  end
+  five = focusedArticle(5, p)
+  web.Set(rows, numbered([1, 2, 3, 4, 6, 7, 8]))
+  p = web.Update(p)
+  six = focusedArticle(6, p)
+  p = headless.Press("end", p)
+  web.Set(rows, numbered([1, 2, 3, 4, 6, 7]))
+  p = web.Update(p)
+  list.All([five, six, focusedArticle(7, p)])
+end

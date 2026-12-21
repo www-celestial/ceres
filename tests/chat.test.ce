@@ -298,3 +298,103 @@ defn isPlaceKeptWhenToolsShow()
   focused = chatOf(p).Cache.Offset == off and yOf(k, p) == ky
   list.All([atEnd, above, focused])
 end
+
+(* ---- A chat with a label: a feed of articles (WAI-ARIA's feed), each named by who and when, then its text. *)
+
+defn semNode(role, n)
+  (** The first node of the semantics tree n of this role. *)
+  if n.Role == role
+    return n
+  end
+  for c in n.Kids
+    got = semNode(role, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+defn fed(rows, count = missing, older = missing, around = false)
+  (** A page of a chat 200 pixels high of the rows {N, Text}, labelled « Messages », each titled « Bo, 10:4N »; around
+      puts a button « Before » over it and a field « After » under it. *)
+  chat = web.Chat(rows, r -> r.N, r -> web.Text(r.Text), older = older, height = 200, label = "Messages", title = r -> "Bo, 10:4$(r.N)", place = r -> r.N, count = count)
+  page = p -> web.Stack(if around [web.Button("Before", () -> missing), chat, web.Input(web.Signal(""), label = "After", width = 200)] else [chat] end)
+  headless.Open(web.App([web.Route("/", page)]), width = 400, height = 300)
+end
+
+numbered(ks) = [{N: k, Text: "Message $k"} for k in ks]   (* Rows {N, Text} of these numbers. *)
+focusedArticle(k, p) = text.Contains("article \"Bo, 10:4$k Message $k\" focused", headless.Tree(p))   (* Is the article k in focus? *)
+
+defn isChatAFeedWhenLabelled()
+  p = fed(web.Signal(numbered(1..8)), count = () -> 812)
+  tree = headless.Tree(p)
+  list.All([text.Contains("feed \"Messages\"", tree), text.Contains("article \"Bo, 10:41 Message 1\" of 812 rows #1", tree),
+    text.Contains("article \"Bo, 10:48 Message 8\" of 812 rows #8", tree), not text.Contains("listitem", tree)])
+end
+
+defn isChatWithoutLabelUnchanged()
+  (* without a label, the tree of a chat is a list of items, as it was: no feed, no article, no name on a row *)
+  p = opened(web.Signal(rowsOf(1..5)))
+  tree = headless.Tree(p)
+  list.All([text.Contains("list", tree), text.Contains("listitem", tree), not text.Contains("feed", tree), not text.Contains("article", tree),
+    not ("Label" in web.Chat(web.Signal([]), m -> m.Id, m -> web.Text(m.Text)).Chat)])
+end
+
+defn isCountUnknownMinusOne()
+  tree = headless.Tree(fed(web.Signal(numbered(1..3))))
+  text.Contains("article \"Bo, 10:41 Message 1\" of -1 rows #1", tree)
+end
+
+defn isFeedBusyWhileOlderComes()
+  rows = web.Signal(numbered(11..50))
+  asked = web.Signal(0)
+  p = fed(rows, older = () -> web.Set(asked, web.Get(asked) + 1))
+  idle = semNode("feed", web.Semantics(p)).Busy == false
+  p = web.Update(headless.Wheel(100, 100, 100, p))
+  p = web.Update(p)
+  called = web.Get(asked) == 1
+  busy = semNode("feed", web.Semantics(p)).Busy == true
+  web.Set(rows, numbered(1..50))
+  p = web.Update(p)
+  list.All([idle, called, busy, semNode("feed", web.Semantics(p)).Busy == false])
+end
+
+defn isPageDownToTheNextArticle()
+  p = fed(web.Signal(numbered(1..8)), around = true)
+  p = headless.Press("tab", headless.Press("tab", p))
+  last = focusedArticle(8, p)
+  for _ in 1..5
+    p = headless.Press("up", p)
+  end
+  three = focusedArticle(3, p)
+  p = headless.Press("pagedown", p)
+  four = focusedArticle(4, p)
+  p = headless.Press("pageup", p)
+  list.All([last, three, four, focusedArticle(3, p)])
+end
+
+defn isCtrlEndLeavingTheFeed()
+  p = fed(web.Signal(numbered(1..8)), around = true)
+  p = headless.Press("tab", headless.Press("tab", p))
+  p = headless.Press("end", p, ctrl = true)
+  after = text.Contains("textbox \"After\" = \"\" focused", headless.Tree(p))
+  p = headless.Press("tab", headless.Press("tab", p, shift = true), shift = true)
+  p = headless.Press("home", p, ctrl = true)
+  list.All([after, text.Contains("button \"Before\" focused", headless.Tree(p))])
+end
+
+defn isFocusKeptWhenItsRowGoes()
+  rows = web.Signal(numbered(1..8))
+  p = fed(rows)
+  p = headless.Press("tab", p)
+  for _ in 1..3
+    p = headless.Press("up", p)
+  end
+  five = focusedArticle(5, p)
+  web.Set(rows, numbered([1, 2, 3, 4, 6, 7, 8]))
+  p = web.Update(p)
+  six = focusedArticle(6, p)
+  p = headless.Press("end", p)
+  web.Set(rows, numbered([1, 2, 3, 4, 6, 7]))
+  p = web.Update(p)
+  list.All([five, six, focusedArticle(7, p)])
+end

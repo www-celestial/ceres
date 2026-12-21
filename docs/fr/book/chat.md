@@ -66,6 +66,42 @@ Un écran tactile n'a pas de pointeur qui survole : un appui sur une ligne, pas 
 Ceres ne distingue pas un doigt d'une souris, donc un clic sur une ligne fait de même, là où la souris les montrait
 déjà. Sans `tools`, la conversation est comme avant.
 
+## Feeds
+
+Un lecteur d'écran lit le mieux une liste de nombreuses lignes qui grandit à mesure qu'on la lit (une conversation, les
+commentaires d'une page, son historique, les résultats d'une recherche) comme un *feed* (le rôle `feed` de WAI-ARIA,
+un fil) : chaque ligne un *article* qui dit qui et quand, puis quoi, avec sa place parmi toutes les lignes. `web.Feed`
+est une telle liste, ancrée à son début ; `web.Chat` avec un `label` est la même, ancrée à sa fin.
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+use std/text
+
+edits = web.Signal([{N: k, Text: "Edit $k"} for k in 1..20])
+feed = web.Feed(edits, r -> r.N, r -> web.Text(r.Text), "History", title = r -> "Ana, day $(r.N)", place = r -> r.N,
+  count = () -> 40, more = () -> missing, height = 200)
+p = headless.Open(web.App([web.Route("/", _ -> web.Stack([feed]))]), width = 400, height = 300)
+text.Contains("article \"Ana, day 1 Edit 1\" of 40 rows #1", headless.Tree(p)) --> true
+```
+
+`web.Feed(rows, key, item, label, title, place, count, more, height, gap)` s'ouvre sur sa première ligne. Un lecteur
+d'écran entend un feed nommé `label` dont les articles sont nommés par `title(row)`, l'auteur et l'heure, puis par les
+textes de la ligne. `place(row)` est le numéro de la ligne parmi toutes (`aria-posinset`), `missing` pour une ligne
+qui n'en a pas encore ; `count()` combien il y en a en tout (`aria-setsize`), -1 quand il manque. `more()` est appelé
+quand le feed défile à moins d'un écran de sa fin, une fois par nombre de lignes, pour charger les suivantes ; le feed
+est *busy* (`aria-busy`, occupé) de cet appel jusqu'à ce que les lignes changent, et un lecteur les attend. Des lignes
+qui arrivent sous un feed ne sont pas des nouvelles : aucun bouton ne les compte.
+
+`web.Chat(..., label, title, place, count)` donne la même chose à une conversation : son `older()` la rend busy jusqu'à
+ce que les lignes plus anciennes arrivent. Sans label, une conversation est une liste, comme avant.
+
+Les touches d'un feed, comme le motif feed de WAI-ARIA les donne : Tab y entre sur une ligne (la première en vue d'un
+feed, la dernière d'une conversation), Haut et Bas, Page suivante et Page précédente vont à la ligne du dessous ou du
+dessus, Début et Fin à la première et à la dernière, chacune amenée en vue ; Ctrl+Fin et Ctrl+Début en sortent vers le
+widget d'après ou d'avant. Quand la ligne qui a le focus s'en va (supprimée par quelqu'un d'autre), le focus va à la
+ligne qui prend sa place, ou à celle d'avant quand c'était la dernière : il n'est jamais perdu.
+
 ## Un écran pour la conversation ouverte
 
 `web.Live` lit les affichages que `web.App(..., live = "/live")` a demandés à l'ouverture de la page. Une conversation

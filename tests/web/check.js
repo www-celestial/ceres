@@ -7,7 +7,7 @@
 // tests/web served under /tests, so that the tree read is the page's own.
 const { Tree, more } = await import(new URL(import.meta.url).searchParams.get('glue') || '/ceres.js')
 // a text area is a real <textarea> (web/plus.js, which a page with one loads)
-const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li', textarea: 'textarea' }
+const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li', textarea: 'textarea', article: 'article' }
 const NAMED = { text: true, heading: true, cell: true, columnheader: true }
 // a row's place (aria-rowindex), a table's rows (aria-rowcount), an item's place in its set and the set's size
 // (aria-posinset, aria-setsize), by the node's role; no other role has any

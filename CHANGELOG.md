@@ -4,6 +4,13 @@
 
 ### Accessibility
 
+- A feed for a screen reader: `web.Feed(rows, key, item, label, title, place, count, more, height, gap)`, a list of rows
+  anchored at its start (comments, a page's history, search hits), and `web.Chat(…, label, title, place, count)`, a chat
+  that is a feed. A feed of `article`s, each named by who and when then its text, with `aria-posinset` and
+  `aria-setsize`; `aria-busy` while older rows or more are asked; PgDn and PgUp go from article to article, Ctrl+End and
+  Ctrl+Home leave it; when the row in focus goes, the focus goes to the row that takes its place. Rows that come below
+  a feed show no « new » button. Without a label a chat is a list as before (`tests/chat.test.ce`, `tests/feed.test.ce`,
+  `tests/patch.test.ce`, `tests/web/feed.ce`).
 - `web.Announce(p, words, urgent = false)` says a change to a screen reader without moving the focus: in a browser
   by `document.ariaNotify` (priority `"high"` when urgent), else by a polite region or an alert placed beside the
   page, emptied then filled 100 ms later; headless keeps what was said, `headless.Said(page)`, through the back-end's

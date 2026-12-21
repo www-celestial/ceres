@@ -58,7 +58,8 @@ defn shownPanel(panels, chosen)
   panels[list.Max(1, list.Min(value.Len(panels), Get(chosen)))].View
 end
 
-defn Chat(rows, key, item, start = missing, older = missing, seen = missing, say = missing, height = missing, gap = missing, tools = missing)
+defn Chat(rows, key, item, start = missing, older = missing, seen = missing, say = missing, height = missing, gap = missing, tools = missing,
+  label = missing, title = missing, place = missing, count = missing)
   (** A list of rows anchored at its end, as a conversation's messages: a web.Each of the signal rows, key(row) and
       item(row) as there, in a scroll of height pixels (or of its panel's). It opens at the row of key start, at its
       top, or else at its end, and keeps its place without a jump: at its end, it stays there as rows come below; read
@@ -77,15 +78,52 @@ defn Chat(rows, key, item, start = missing, older = missing, seen = missing, say
       in it, shows its tools too, as a finger on a touch screen, which has no pointer that hovers. tools is called for
       the row shown only, again when it changes.
 
+      label makes it a feed for a screen reader (WAI-ARIA's feed): a feed named label whose rows are articles, each
+      named by title(row), a text as its author and time, then by the row's texts, so that a row in focus says who,
+      when and what; place(row) is its number among all the rows (missing for a row that has none yet), count() how
+      many there are in all (-1 when it is missing). It is busy while older rows are asked and none came. A chat with
+      a label takes the focus as one with tools does, its rows lit by the keyboard, with no tools to show: PgDn and
+      PgUp go to the next and the previous row, Ctrl+End and Ctrl+Home leave the chat for the widget after it or
+      before it. Without label, a chat is a list as it was.
+
         Chat(Signal([]), r -> r.Id, r -> Text(r.Name)).Kind --> "scroll"
         value.Len(Chat(Signal([]), r -> r.Id, r -> Text(r.Name), tools = r -> []).Kids) --> 2 *)
-  if value.IsMissing(tools)
+  if value.IsMissing(tools) and value.IsMissing(label)
     return {Kind: "scroll", Kids: [kid(Each(rows, key, item, gap = gap))], Offset: Signal(0), Height: height, Kit: kit,
       Chat: {Start: start, Older: older, Seen: seen, Say: say}}
   end
-  {Kind: "scroll", Kids: [kid(Each(rows, key, item, gap = gap)), {Kind: "tools", Kit: kit}], Offset: Signal(0), Height: height, Kit: kit,
-    Chat: {Start: start, Older: older, Seen: seen, Say: say, Tools: tools}}
+  chatNode(rows, key, item, {Start: start, Older: older, Seen: seen, Say: say, Tools: tools, Label: label, Title: title, Place: place, Count: count,
+    Anchor: "end"}, height, gap)
 end
+
+defn Feed(rows, key, item, label, title = missing, place = missing, count = missing, more = missing, height = missing, gap = missing)
+  (** A list of rows anchored at its start, for any rows that come in an order and may be many: the comments of a page,
+      its history, what happened in a space, the hits of a search. A screen reader reads it as a feed named label
+      (WAI-ARIA's feed) of articles, each named by title(row), its author and time, then by the row's texts; place(row)
+      is its number among all the rows, missing for none, and count() how many there are in all, -1 when it is missing.
+      It is a web.Each of the signal rows in a scroll of height pixels (or of its panel's), opened at its first row;
+      more() is called when it is scrolled within one screen of its end, once for each count of rows, after the page
+      is laid out, and the feed is busy (aria-busy) until the rows change. It takes the focus from Tab on its first
+      row in sight: Up and Down, PgDn and PgUp go to the next and the previous row, Home and End to the first and the
+      last, Ctrl+End and Ctrl+Home leave it for the widget after or before it. When the row in focus goes, the focus
+      goes to the row that takes its place, or to the one before when it was the last.
+
+        Feed(Signal([]), r -> r.Id, r -> Text(r.Name), "History").Chat.Label --> "History" *)
+  chatNode(rows, key, item, {Start: missing, Older: missing, Seen: missing, Say: missing, Tools: missing, Label: label, Title: title, Place: place,
+    Count: count, Anchor: "start", More: more}, height, gap)
+end
+
+defn chatNode(rows, key, item, chat, height, gap)
+  (** The node of a chat whose rows take the focus: with tools, or with a label and no tools to show (Bare). *)
+  c = chat
+  if value.IsMissing(c.Tools)
+    c.Tools = r -> []
+    c.Bare = true
+  end
+  {Kind: "scroll", Kids: [kid(Each(rows, key, item, gap = gap)), {Kind: "tools", Kit: kit}], Offset: Signal(0), Height: height, Kit: kit, Chat: c}
+end
+
+isFeed(n) = value.IsDict(dict.Get("Chat", n)) and value.IsSome(dict.Get("Label", n.Chat))   (* Is the node a chat with a label, a feed? *)
 
 hasTools(n) = value.IsDict(dict.Get("Chat", n)) and value.IsSome(dict.Get("Tools", n.Chat))   (* Is the node a chat that has tools? *)
 
@@ -563,6 +601,8 @@ defn chatPlaced(id, c, maxW, h, most, asked, ui)
   st = if value.IsSome(known) and known in u.Chats u.Chats[known]
     else if value.IsDict(was) and value.IsDict(dict.Get("Chat", was)) was.Chat
     else {Ready: false, Bottom: true, Anchor: missing, Delta: 0, Set: 0, New: 0, Last: missing, OlderAt: -1, Seen: missing, Box: id} end
+  (* a feed is anchored at its start: opened at its first row, and it never sticks to its end *)
+  first = dict.Get("Anchor", n.Chat) == "start"
   moved = asked != st.Set and dict.GetOr("Box", id, st) == id
   keys = if value.IsDict(e.Cache) e.Cache.Keys else dict.Dict() end
   byBox = dict.Dict()
@@ -575,8 +615,8 @@ defn chatPlaced(id, c, maxW, h, most, asked, ui)
   if count == 0
     off = 0
   else if not st.Ready
-    (* the first rows: at the row asked, or at the end *)
-    off = most
+    (* the first rows: at the row asked, or at the end (a feed's start) *)
+    off = 0 if first else most
     if value.IsSome(n.Chat.Start) and n.Chat.Start in keys
       off = rowTop(n.Chat.Start, keys, u)
     end
@@ -590,7 +630,7 @@ defn chatPlaced(id, c, maxW, h, most, asked, ui)
     off = asked
   end
   off = list.Max(0, list.Min(most, off))
-  bottom = off >= most - 4
+  bottom = not first and off >= most - 4
   top = list.FindFirst(k -> rowBottom(k, keys, u) > off, order)
   came = 0
   past = false
@@ -602,16 +642,27 @@ defn chatPlaced(id, c, maxW, h, most, asked, ui)
       past = true
     end
   end
-  fresh = if bottom or not st.Ready or not past 0 else st.New + came end
+  fresh = if first or bottom or not st.Ready or not past 0 else st.New + came end
   later = []
   olderAt = st.OlderAt
   if value.IsFunction(n.Chat.Older) and count > 0 and off == 0 and st.OlderAt != count
     later = list.Append(n.Chat.Older, later)
     olderAt = count
   end
+  moreAt = dict.GetOr("MoreAt", -1, st)
+  more = dict.Get("More", n.Chat)
+  if value.IsFunction(more) and count > 0 and most - off <= h and moreAt != count
+    later = list.Append(more, later)
+    moreAt = count
+  end
+  (* busy from the ask of older rows, or of more, until the rows change *)
+  ver = if isSignal(src) version(src) else missing end
+  asking = olderAt != st.OlderAt or moreAt != dict.GetOr("MoreAt", -1, st)
+  busy = asking or dict.GetOr("Busy", false, st) and count == dict.GetOr("BusyAt", -1, st) and value.Equal(ver, dict.Get("BusyVer", st))
   whole = [k for k in order if rowTop(k, keys, u) >= off and rowBottom(k, keys, u) <= off + h]
   partly = [k for k in order if rowTop(k, keys, u) < off + h]
   seenNow = if not value.IsEmpty(whole) list.Last(whole) else if not value.IsEmpty(partly) list.Last(partly) else missing end
+  firstNow = if not value.IsEmpty(whole) whole[1] else top end
   if value.IsFunction(n.Chat.Seen) and value.IsSome(seenNow) and seenNow != st.Seen
     say = n.Chat.Seen
     later = list.Append(() -> say(seenNow), later)
@@ -625,7 +676,8 @@ defn chatPlaced(id, c, maxW, h, most, asked, ui)
     jump = {X: list.Max(0, maxW - jw - 16), Y: list.Max(0, h - jh - 12), W: jw, H: jh, Label: label}
   end
   state = {Ready: count > 0, Bottom: bottom, Anchor: top, Delta: if value.IsSome(top) rowTop(top, keys, u) - off else 0 end, Set: off,
-    New: fresh, Last: if count > 0 order[count] else missing end, OlderAt: olderAt, Seen: if value.IsSome(seenNow) seenNow else st.Seen end, Box: id}
+    New: fresh, Last: if count > 0 order[count] else missing end, OlderAt: olderAt, Seen: if value.IsSome(seenNow) seenNow else st.Seen end, Box: id,
+    MoreAt: moreAt, Busy: busy, BusyAt: count, BusyVer: if busy and not asking dict.Get("BusyVer", st) else ver end, First: firstNow}
   {Off: off, State: state, Jump: jump, Later: later, Known: known}
 end
 
@@ -672,7 +724,7 @@ defn toolsFor(c, key, keys, ui)
   st = u.Boxes[s].Cache
   if value.IsDict(st) and value.IsSome(k) and value.Equal(st.Key, k) and value.Equal(st.Row, row) or not value.IsDict(st) and value.IsMissing(k)
     if value.IsDict(st) and st.Keys != keys
-      u.Boxes[s].Cache = {Key: k, Row: row, Keys: keys}
+      u.Boxes[s].Cache = {Key: k, Row: row, Keys: keys, At: dict.Get("At", st)}
       u = touch(s, u)
     end
     return u
@@ -689,7 +741,7 @@ defn toolsFor(c, key, keys, ui)
     end
   end
   u.Boxes[s].Kids = ids
-  u.Boxes[s].Cache = if value.IsSome(k) {Key: k, Row: row, Keys: keys} else missing end
+  u.Boxes[s].Cache = if value.IsSome(k) {Key: k, Row: row, Keys: keys, At: list.IndexOf(e.Cache.Keys[k], e.Kids)} else missing end
   u = touch(s, u)
   now = focusables(s, u)
   if value.IsSome(tool) and not value.IsEmpty(now)
@@ -714,8 +766,13 @@ defn toolsLaid(id, maxW, h, off, held, ui)
   rows = if value.IsDict(e.Cache) e.Cache.Rows else dict.Dict() end
   st = toolsState(id, u)
   key = if value.IsDict(st) st.Key else missing end
-  if u.Focus == id and (not value.IsDict(st) or not st.Keys or not known(key, keys))
-    u = toolsFor(id, if value.IsSome(held) held.State.Seen else missing end, true, u)
+  if u.Focus == id and value.IsDict(st) and st.Keys and not known(key, keys) and value.IsSome(dict.Get("At", st)) and not value.IsEmpty(e.Kids)
+    (* the row in focus went: the row that takes its place, or the one before when it was the last *)
+    u = toolsFor(id, keyOfBox(e.Kids[list.Min(st.At, value.Len(e.Kids))], id, u), true, u)
+  else if u.Focus == id and (not value.IsDict(st) or not st.Keys or not known(key, keys))
+    (* the focus come to the chat: on its last row wholly in sight, a feed's first *)
+    from = if value.IsSome(held) and dict.Get("Anchor", b.Node.Chat) == "start" held.State.First else if value.IsSome(held) held.State.Seen else missing end
+    u = toolsFor(id, from, true, u)
   else if value.IsDict(st) and st.Keys and not holdsFocus(id, u) and not (u.Focus in u.Boxes and rootOf(u.Focus, u) != u.Root)
     u = toolsFor(id, missing, false, u)
   else if value.IsDict(st) and (not known(key, keys) or not value.Equal(rows[key], st.Row)) and not toolOpen(s, u)
@@ -726,6 +783,8 @@ defn toolsLaid(id, maxW, h, off, held, ui)
   if not value.IsDict(st) or not known(st.Key, keys)
     return {Ui: place(s, 0, 0, u), Under: []}
   end
+  (* where the row stands among the rows, for when it goes *)
+  u.Boxes[s].Cache.At = list.IndexOf(keys[st.Key], e.Kids)
   t = u.Theme
   sb = u.Boxes[s]
   r = u.Boxes[keys[st.Key]]
@@ -814,6 +873,10 @@ defn chatPointed(e, ui)
   u = ui
   h = hit(e.X, e.Y, u)
   c = if value.IsSome(h) toolsChat(h.Id, u) else 0 end
+  if c != 0 and dict.GetOr("Bare", false, u.Boxes[c].Node.Chat)
+    (* a chat with a label and no tools: its rows are lit by the keyboard only *)
+    c = 0
+  end
   was = dict.GetOr("ToolsAt", 0, u)
   down = e.Action == "down"
   u.ToolsAt = c
@@ -836,22 +899,29 @@ end
 
 defn chatKey(e, ui)
   (** A key for a chat with tools in focus: Up and Down move the focus to the row above or under, Home and End to the
-      first row and the last, scrolled into sight, its tools with it; PgUp and PgDn scroll the chat. *)
+      first row and the last, scrolled into sight, its tools with it; PgUp and PgDn scroll the chat. In a feed (a chat
+      with a label, web.Feed), PgDn and PgUp go to the next and the previous row as Down and Up do, and Ctrl+End and
+      Ctrl+Home leave it for the widget after it or before it. *)
   id = ui.Focus
-  if e.Key == "pageup" or e.Key == "pagedown"
+  b = ui.Boxes[id]
+  feed = isFeed(b.Node)
+  if feed and dict.GetOr("Ctrl", false, e) and (e.Key == "end" or e.Key == "home")
+    return feedLeft(id, e.Key == "home", ui)
+  end
+  if (e.Key == "pageup" or e.Key == "pagedown") and not feed
     return scrollKey(e, id, ui)
   end
-  b = ui.Boxes[id]
+  key = if e.Key == "pagedown" "down" else if e.Key == "pageup" "up" else e.Key end
   eb = ui.Boxes[b.Kids[1]]
   ks = eb.Kids
-  if not (e.Key in ["up", "down", "home", "end"]) or value.IsEmpty(ks) or not value.IsDict(eb.Cache)
+  if not (key in ["up", "down", "home", "end"]) or value.IsEmpty(ks) or not value.IsDict(eb.Cache)
     return ui
   end
   st = toolsState(id, ui)
   keys = eb.Cache.Keys
   now = if value.IsDict(st) and known(st.Key, keys) list.IndexOf(keys[st.Key], ks) else missing end
   m = value.Len(ks)
-  i = if e.Key == "home" 1 else if e.Key == "end" m else if value.IsMissing(now) m else list.Max(1, list.Min(m, now + (1 if e.Key == "down" else -1))) end
+  i = if key == "home" 1 else if key == "end" m else if value.IsMissing(now) m else list.Max(1, list.Min(m, now + (1 if key == "down" else -1))) end
   u = toolsFor(id, keyOfBox(ks[i], id, ui), true, ui)
   (* the row wholly in sight, or its top when it is taller than the chat *)
   c = u.Boxes[id].Cache
@@ -859,6 +929,19 @@ defn chatKey(e, ui)
   want = if r.Y < c.Offset or r.H > c.Seen r.Y else if r.Y + r.H > c.Offset + c.Seen r.Y + r.H - c.Seen else c.Offset end
   Set(b.Node.Offset, list.Max(0, list.Min(c.Most, want)))
   u
+end
+
+defn feedLeft(id, back, ui)
+  (** The focus gone from the feed id to the first widget after it that takes the focus (back: the last one before it),
+      as Ctrl+End and Ctrl+Home leave a feed; it stays when there is none. *)
+  all = focusables(ui.Root, ui)
+  i = list.IndexOf(id, all)
+  if value.IsMissing(i)
+    return ui
+  end
+  outside = [k for k in 1..value.Len(all) if not within(all[k], id, ui)]
+  pick = if back [k for k in outside if k < i] else [k for k in outside if k > i] end
+  if value.IsEmpty(pick) ui else focus(all[if back list.Last(pick) else pick[1] end], ui, ring = true) end
 end
 
 defn chatTabKids(b, ui)

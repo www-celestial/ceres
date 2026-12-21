@@ -926,6 +926,12 @@ defn semOf(id, x0, y0, ui)
     ui.Kit.Sem(b, x, y, ui, inner)
   else if k == "each"
     lit = if b.Parent in ui.Boxes litRow(b.Parent, ui) else 0 end
+    if b.Parent in ui.Boxes and isFeed(ui.Boxes[b.Parent].Node)
+      rows = feedRows(b)
+      one = node("feed", ui.Boxes[b.Parent].Node.Chat.Label, b, x, y, ui, kids = [articleSem(c, x, y, lit, ui.Boxes[b.Parent].Node.Chat, dict.Get(c, rows), ui) for c in b.Kids])
+      one.Busy = feedBusy(b.Parent, ui)
+      return [one]
+    end
     [node("list", "", b, x, y, ui, kids = [listItem(c, x, y, lit, ui) for c in b.Kids])]
   else
     inner
@@ -968,6 +974,37 @@ defn listItem(c, x, y, lit, ui)
   kids = semOf(c, x, y, ui)
   {Id: "$(c)i", Role: "listitem", Name: if c == lit saidOf(kids) else "" end, Value: missing, X: 0, Y: 0, W: 0, H: 0, Focused: c == lit, Kids: kids}
 end
+
+defn articleSem(c, x, y, lit, ch, row, ui)
+  (** The article of a feed for its row, the box c of the chat ch: named by its title, who and when, then by the row's
+      texts; its place among all the rows (Index, none when place gives missing) and their number (Count, -1 when
+      unknown); in focus while the feed's keyboard is on it. *)
+  kids = semOf(c, x, y, ui)
+  title = if value.IsFunction(ch.Title) and value.IsSome(row) ch.Title(row) else "" end
+  said = saidOf(kids)
+  one = {Id: "$(c)i", Role: "article", Name: text.Join(" ", [s for s in [title, said] if value.IsText(s) and s != ""]), Value: missing, X: 0, Y: 0, W: 0, H: 0,
+    Focused: c == lit, Kids: kids}
+  at = if value.IsFunction(ch.Place) and value.IsSome(row) ch.Place(row) else missing end
+  if value.IsNumber(at)
+    one.Index = at
+  end
+  n = if value.IsFunction(ch.Count) ch.Count() else missing end
+  one.Count = if value.IsNumber(n) n else -1 end
+  one
+end
+
+defn feedRows(e)
+  (** The rows of the each e by their boxes. *)
+  out = dict.Dict()
+  if value.IsDict(e.Cache)
+    for k in dict.Keys(e.Cache.Keys)
+      out[e.Cache.Keys[k]] = e.Cache.Rows[k]
+    end
+  end
+  out
+end
+
+feedBusy(chat, ui) = value.IsDict(ui.Boxes[chat].Cache) and value.IsDict(dict.Get("Chat", ui.Boxes[chat].Cache)) and dict.GetOr("Busy", false, ui.Boxes[chat].Cache.Chat)   (* Is the feed of the chat box chat waiting for rows it asked? *)
 
 defn saidOf(nodes)
   (** The names of semantic nodes and of those under them, one after the other: what a row says. *)

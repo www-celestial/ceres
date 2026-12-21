@@ -195,6 +195,46 @@ defn isPatchOfAChatsToolsKeepsTheTree()
   value.IsEmpty(st.Bad)
 end
 
+defn isPatchOfAFeedKeepsTheTree()
+  (** A chat with a label (a feed of articles): named by who and when, the row in focus by the keys, rows that come
+      and go, the feed busy while older rows are asked, then not. *)
+  talk = web.Signal([{Id: k, Text: "Message $k"} for k in 11..40])
+  asked = web.Signal(0)
+  chat = p -> web.Stack([web.Chat(talk, m -> m.Id, m -> web.Text(m.Text), height = 200, older = () -> web.Set(asked, 1), label = "Messages",
+    title = m -> "Bo, $(m.Id)", place = m -> m.Id, count = () -> 40), web.Button("After", () -> missing)])
+  ui = headless.Open(web.App([web.Route("/", chat)], theme = web.Dark), width = 400, height = 300)
+  st = {M: {Nodes: dict.Dict(), Kids: dict.Dict()}, Bad: [], Sizes: dict.Dict()}
+  steps = [
+    ["start", u -> u],
+    ["tab into the feed", u -> headless.Press("tab", u)],
+    ["up", u -> headless.Press("up", u)],
+    ["page down", u -> headless.Press("pagedown", u)],
+    ["a row comes", defn (u)
+      web.Set(talk, list.Append({Id: 41, Text: "Message 41"}, web.Get(talk)))
+      web.Update(u)
+    end],
+    ["the row in focus goes", defn (u)
+      web.Set(talk, [m for m in web.Get(talk) if m.Id != 40])
+      web.Update(u)
+    end],
+    ["to the top", u -> web.Update(headless.Wheel(100, 100, 100, u))],
+    ["older rows come", defn (u)
+      web.Set(talk, list.Concat([{Id: k, Text: "Message $k"} for k in 1..10], web.Get(talk)))
+      web.Update(u)
+    end],
+    ["out of the feed", u -> headless.Press("tab", u)],
+  ]
+  for s in steps
+    got = stepped(s[1], s[2](ui), st)
+    ui = got.Ui
+    st = got.St
+  end
+  if not value.IsEmpty(st.Bad)
+    io.Print("steps whose kept tree differs: $(st.Bad)")
+  end
+  value.IsEmpty(st.Bad) and web.Get(asked) == 1
+end
+
 defn isPatchOfChipsAndTabsKeepsTheTree()
   (** The parts of a line of chips (radios) and of a bar of ways (links) have the ids web.Semantics gives them, in the
       patch as in the tree, on a desk and on a phone: a chip chosen, the window narrowed. *)
