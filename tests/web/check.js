@@ -37,11 +37,13 @@ function mistakes(tree) {
     const say = m => bad.push(n.Id + ' ' + n.Role + ': ' + m)
     if (n.Id !== 0) {
       // a heading is h1 to h6 by its level, h2 without one; a combobox that one types in a real input; a node with an
-      // address (a row that goes to a route) a link of its own role
-      const tag = n.Role === 'heading' ? 'h' + Math.min(6, Math.max(1, n.Level || 2)) : TAGS[n.Role] || (n.Role === 'combobox' && n.Auto ? 'input' : n.Href !== undefined ? 'a' : 'div')
+      // address (a row that goes to a route) a link of its own role; a text box of many lines that holds others (an
+      // editor's) a <div role=textbox>
+      const box = n.Role === 'textbox' && n.Lines === true
+      const tag = n.Role === 'heading' ? 'h' + Math.min(6, Math.max(1, n.Level || 2)) : box ? 'div' : TAGS[n.Role] || (n.Role === 'combobox' && n.Auto ? 'input' : n.Href !== undefined ? 'a' : 'div')
       const r = el.getAttribute('role'), href = tag === 'a' ? hrefOf(n.Href, base) : null
       // a link it may not follow keeps its role, which an <a> without href has not
-      const role = n.Role === 'link' ? (href === null ? 'link' : null) : TAGS[n.Role] || n.Role === 'text' || n.Role === 'scroller' ? null : n.Role
+      const role = n.Role === 'link' ? (href === null ? 'link' : null) : box ? 'textbox' : TAGS[n.Role] || n.Role === 'text' || n.Role === 'scroller' ? null : n.Role
       if (el.tagName.toLowerCase() !== tag) say('tag ' + el.tagName)
       if (r !== role) say('role ' + r)
       // a text, and with the controls' glue a status, is named by its text alone

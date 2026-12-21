@@ -482,10 +482,14 @@ defn edFrom(m, ui)
       browser copied the selection to cut it; ["compose", id, text, start, end, before] while an IME composes, drawn
       where it goes, no step; ["edit", id, text, start, end, before] once typed or committed: what changed from before to text,
       one step in the block of the caret. When the page changed the block's text meanwhile, only what was typed goes
-      in, at the caret. *)
+      in, at the caret. What is typed or composed goes to the caret, as a key typed does: blocks selected whole let go
+      (edTyped). *)
   id = boxOfNode(m[2])[1]
   if not (id in ui.Boxes)
     return ui
+  end
+  if m[1] == "edit" or m[1] == "compose"
+    return edEdited(m, id, unpicked(id, ui))
   else if m[1] == "paste"
     if value.IsSome(dict.Get("Link", edOf(id, ui))) and value.IsText(m[3]) and m[3] != ""
       return linkTyped(id, m[3], ui)
@@ -493,9 +497,12 @@ defn edFrom(m, ui)
     return if value.Len(m) >= 6 pasted(id, {Text: m[3], Html: m[4], Doc: m[5], Files: m[6]}, ui) else ui end
   else if m[1] == "cut"
     return cutOut(id, ui)
-  else if m[1] != "edit" and m[1] != "compose"
-    return ui
   end
+  ui
+end
+
+defn edEdited(m, id, ui)
+  (** The edit or the composition m of the browser's textarea of the editor id: edFrom's. *)
   n = ui.Boxes[id].Node
   st = edOf(id, ui)
   if n.ReadOnly or value.IsMissing(st.Head)
@@ -689,9 +696,15 @@ defn edCopied(id, cut, ui)
 end
 
 defn cutOut(id, ui)
-  (** The selection of the editor id taken out, as a cut does once it is copied. *)
+  (** The selection of the editor id taken out, as a cut does once it is copied: the blocks selected whole when there are, as
+      Ctrl+X takes them out. *)
   n = ui.Boxes[id].Node
-  s = selOf(edOf(id, ui), edSpots(id, ui))
+  st = edOf(id, ui)
+  picked = dict.GetOr("Picked", [], st)
+  if not value.IsEmpty(picked)
+    return if n.ReadOnly ui else blocksRemoved(id, topmost(docOf(n), picked), ui) end
+  end
+  s = selOf(st, edSpots(id, ui))
   if n.ReadOnly or value.IsMissing(s)
     return ui
   end
