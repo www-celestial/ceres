@@ -14,12 +14,14 @@ const hrefOf = (base, at) => new Function('base', 'location', [cut(/^const addre
 let bad = 0, count = 0
 const check = (name, got, want) => { count++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL', name, JSON.stringify(got), '!=', JSON.stringify(want)) } }
 
-// listed: a mouse's event has Touch and Across false; a finger's says so; the other kinds as before
+// listed: a mouse's event has Touch, Across, Ctrl and Shift false; a finger's says so, a press with Ctrl too; the other
+// kinds as before
 const mouse = { Kind: 'mouse', Action: 'wheel', X: 100, Y: 30, Button: 0, Amount: -1 }
-check('mouse wheel', listed(mouse), ['mouse', 'wheel', 100, 30, 0, -1, false, false])
-check('mouse down', listed({ ...mouse, Action: 'down', Button: 1, Amount: 0 }), ['mouse', 'down', 100, 30, 1, 0, false, false])
-check('finger down', listed({ ...mouse, Touch: true }), ['mouse', 'wheel', 100, 30, 0, -1, true, false])
-check('finger across', listed({ ...mouse, Touch: true, Across: true }), ['mouse', 'wheel', 100, 30, 0, -1, true, true])
+check('mouse wheel', listed(mouse), ['mouse', 'wheel', 100, 30, 0, -1, false, false, false, false])
+check('mouse down', listed({ ...mouse, Action: 'down', Button: 1, Amount: 0 }), ['mouse', 'down', 100, 30, 1, 0, false, false, false, false])
+check('mouse down with Ctrl', listed({ ...mouse, Action: 'down', Button: 1, Amount: 0, Ctrl: true, Shift: false }), ['mouse', 'down', 100, 30, 1, 0, false, false, true, false])
+check('finger down', listed({ ...mouse, Touch: true }), ['mouse', 'wheel', 100, 30, 0, -1, true, false, false, false])
+check('finger across', listed({ ...mouse, Touch: true, Across: true }), ['mouse', 'wheel', 100, 30, 0, -1, true, true, false, false])
 check('key', listed({ Kind: 'key', Key: 'enter', Ctrl: false, Alt: false, Shift: true }), ['key', 'enter', false, false, true])
 check('resize', listed({ Kind: 'resize', Width: 390, Height: 760 }), ['resize', 390, 760])
 check('prefs', listed({ Kind: 'prefs', Contrast: 'more', Colors: [0, 16777215, 255, 65280, 0, 0, 16777215, 8355711], Text: 125 }), ['prefs', 'more', [0, 16777215, 255, 65280, 0, 0, 16777215, 8355711], 125])

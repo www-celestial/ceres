@@ -32,13 +32,16 @@ defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabl
       the caret would go, and that change of the text is one step that Ctrl+Z undoes. focus, a signal: each change of
       it gives the area the focus, its caret at the end of its text, or at the selection that the page set with it.
       runs, a function of the area's text alone that gives its runs, as a web.Text given a list takes them: each a
-      text or {Text, Font, Strike, Color}, Color 0xRRGGBB or a role of the theme. The area draws each run in its face
-      and color, and breaks its lines, places its caret and its selection with the face of each; its text stays the
-      plain text typed. It is asked once for each text, never for a frame where the text stays. Runs whose texts put
-      end to end are not the text are a mistake of the page: the area draws its text plain, and nothing else says it
-      (Ceres has no mode of its own for tests, where an error could). lineHeight, web.Text's: each line that many
-      times its size high, its letters and its caret in its middle (a desk's composer: 22 for 14, as its board); on
-      a phone's width, where the area's text is 16, its lines are the phone's own, so that one area serves both.
+      text or {Text, Font, Strike, Color, Back, Underline, Href, Size, Atom...}, Color 0xRRGGBB or a role of the theme.
+      The area draws each run as web.Text does (its face, color, background, underline, size, a chip), a line as tall
+      as its tallest run, and breaks its lines, places its caret, as tall as the letters before it, and its selection
+      where they are drawn; Ctrl (Cmd) and a click on a run with an Href follows it, a click alone puts the caret. Its
+      text stays the plain text typed. It is asked once for each text, never for a frame where the text stays. Runs
+      whose texts put end to end are not the text are a mistake of the page: the area draws its text plain, and
+      nothing else says it (Ceres has no mode of its own for tests, where an error could). lineHeight, web.Text's:
+      each line that many times its size high, its letters and its caret in its middle (a desk's composer: 22 for 14,
+      as its board); on a phone's width, where the area's text is 16, its lines are the phone's own, so that one area
+      serves both.
 
         TextArea(Signal(""), label = "Notes").Is --> "textarea"
         TextArea(Signal(""), lineHeight = 22 / 14).LineHeight > 1.5 --> true *)
@@ -235,18 +238,20 @@ defn lineAt(lines, c)
   lo
 end
 
-defn runLinesOf(runs, s, maxW, size, u)
-  (** The lines of a text area's text s given in runs, {Text, Font, Strike, Color} as runOf makes them, at maxW, as
-      linesOf breaks a plain text: its paragraphs, each broken between words measured in their runs' faces. Each line,
-      {S, T, P}, has its parts P, {Text, Font, Color, Strike, X, W}: the texts of one run side by side, each measured
-      once, X from the line's start. *)
+defn runLinesOf(runs, s, maxW, size, lead, u)
+  (** The lines of a text area's text s given in runs, as runOf makes them, at maxW, as linesOf breaks a plain text:
+      its paragraphs, each broken between words measured in their runs' faces and sizes. Each line, {S, T, P, H}, has
+      its parts P, {Text, Run, Font, Color, Strike, X, W, Lead, Trail, Top}: the texts of one run side by side, each
+      measured once, X from the line's start, Run the run, Top where its letters start under the line's top; and H,
+      the line's height: lead's Step, or as tall as a run of a size of its own needs (rowFits). lead is {Step, Dy, N},
+      the area's line, where its letters start in it, and the node whose lineHeight a run of its own size takes. *)
   if not text.Contains("\n", s)
-    return runParaLines(runs, 0, maxW, size, u)
+    return runParaLines(runs, 0, maxW, size, lead, u)
   end
   out = []
   start = 0
   for pr in paragraphsOf(runs)
-    out = list.Concat(out, runParaLines(pr, start, maxW, size, u))
+    out = list.Concat(out, runParaLines(pr, start, maxW, size, lead, u))
     start += list.Sum([value.Len(r.Text) for r in pr]) + 1
   end
   out
@@ -273,13 +278,13 @@ defn paragraphsOf(runs)
   list.Append(now, out)
 end
 
-defn runParaLines(pr, start, maxW, size, u)
+defn runParaLines(pr, start, maxW, size, lead, u)
   (** The lines of a paragraph given in the runs pr, its first letter the start-th of the text (from 0), as paraLines
       breaks a plain one: [{S, T, P}]. Its words are measured once each, in their faces (runWords); a break between
       words takes the space there, and a word too long for a line breaks between clusters, as many as fit. A line is
       made of bits, [run, text], the pieces of its words and the spaces between them. *)
   if value.IsEmpty(pr)
-    return [{S: start, T: "", P: []}]
+    return [{S: start, T: "", P: [], H: lead.Step}]
   end
   ws = runWords(pr, size, u)
   spaces = spacesOf(pr, size, u)
@@ -292,7 +297,7 @@ defn runParaLines(pr, start, maxW, size, u)
     if j == 1
       used = w.W
     else if used + spaces[spaceKey(pr[w.Gap])] + w.W > maxW
-      line = areaLine(s, bits, pr, size, u)
+      line = areaLine(s, bits, pr, size, lead, u)
       out = list.Append(line, out)
       s += value.Len(line.T) + 1
       bits = []
@@ -302,7 +307,7 @@ defn runParaLines(pr, start, maxW, size, u)
       used += spaces[spaceKey(pr[w.Gap])] + w.W
     end
     for p in w.Pieces
-      bits = list.Append([p.Run, p.Text], bits)
+      bits = list.Append([p.Run, p.Text, p.First, p.Last], bits)
     end
     while used > maxW and list.Sum([value.Len(b[2]) for b in bits]) > 1
       (* a word longer than the line, alone on it: as many of its letters as fit, in their faces *)
@@ -312,26 +317,30 @@ defn runParaLines(pr, start, maxW, size, u)
         break   (* one emoji wider than the line: on a line of its own *)
       end
       cut = cutBits(bits, k)
-      out = list.Append(areaLine(s, cut[1], pr, size, u), out)
+      out = list.Append(areaLine(s, cut[1], pr, size, lead, u), out)
       s += k
       bits = cut[2]
-      used = list.Sum([widthOf(b[2], size, pr[b[1]].Font, u) for b in bits])
+      used = list.Sum([widthOf(b[2], runSize(pr[b[1]], size), pr[b[1]].Font, u) for b in bits])
     end
   end
-  list.Append(areaLine(s, bits, pr, size, u), out)
+  list.Append(areaLine(s, bits, pr, size, lead, u), out)
 end
 
-defn areaLine(s, bits, pr, size, u)
-  (** A line of a text area's text in runs, its first letter the s-th, made of bits, [run, text] of the runs pr:
-      {S, T, P}, T its text, P its parts in their runs' faces, colors and strokes (partsOf). *)
-  ps = [{Text: p.Text, X: p.X, W: p.W, Font: pr[p.Run].Font, Color: pr[p.Run].Color, Strike: pr[p.Run].Strike} for p in partsOf(bits, pr, size, u)]
-  {S: s, T: text.Join("", [b[2] for b in bits]), P: ps}
+defn areaLine(s, bits, pr, size, lead, u)
+  (** A line of a text area's text in runs, its first letter the s-th, made of bits, [run, text, first, last] of the
+      runs pr: {S, T, P, H}, T its text, P its parts in their runs (partsOf), each with where its letters start under
+      the line's top, H its height (rowFits). *)
+  parts = partsOf(bits, pr, size, u)
+  fits = rowFits(parts, pr, size, lead.Step, lead.Dy, "body", lead.N, u)
+  ps = [{Text: p.Text, X: p.X, W: p.W, Run: pr[p.Run], Font: pr[p.Run].Font, Color: pr[p.Run].Color, Strike: pr[p.Run].Strike, Lead: p.Lead, Trail: p.Trail,
+    Top: fits.Tops[p.Run]} for p in parts]
+  {S: s, T: text.Join("", [b[2] for b in bits]), P: ps, H: fits.H}
 end
 
 defn fitting(bits, maxW, pr, size, u)
   (** How many of the first letters of bits, the pieces of one word in the runs pr, fit in maxW in their faces: at
       least one, never all. *)
-  ws = [widthOf(b[2], size, pr[b[1]].Font, u) for b in bits]
+  ws = [widthOf(b[2], runSize(pr[b[1]], size), pr[b[1]].Font, u) for b in bits]
   lo = 1
   hi = list.Sum([value.Len(b[2]) for b in bits]) - 1
   while lo < hi
@@ -352,7 +361,7 @@ defn headWidth(bits, ws, k, pr, size, u)
   for i in 1..value.Len(bits)
     m = value.Len(bits[i][2])
     if left < m
-      return x + widthOf(head(bits[i][2], left), size, pr[bits[i][1]].Font, u)
+      return x + widthOf(head(bits[i][2], left), runSize(pr[bits[i][1]], size), pr[bits[i][1]].Font, u)
     end
     x += ws[i]
     left -= m
@@ -371,8 +380,8 @@ defn cutBits(bits, k)
       before = list.Append(b, before)
       left -= m
     else if left > 0
-      before = list.Append([b[1], head(b[2], left)], before)
-      after = list.Append([b[1], tail(b[2], left + 1)], after)
+      before = list.Append([b[1], head(b[2], left), ends(b, 3), false], before)
+      after = list.Append([b[1], tail(b[2], left + 1), false, ends(b, 4)], after)
       left = 0
     else
       after = list.Append(b, after)
@@ -393,12 +402,26 @@ defn xIn(line, k, size, ui)
   for p in ps
     m = value.Len(p.Text)
     if left <= m
-      into = if left == 0 0 else if left == m p.W else widthOf(head(p.Text, left), size, p.Font, ui) end
-      return p.X + into
+      return p.X + partInto(p, left, size, ui)
     end
     left -= m
   end
   if value.IsEmpty(ps) 0 else list.Last(ps).X + list.Last(ps).W end
+end
+
+defn partInto(p, k, size, ui)
+  (** How far into the part p of a line in runs its first k letters reach: its letters in their run's face and size,
+      after its pad where it holds its run's first; inside a chip (an Atom), a share of its width, as it is one
+      block. *)
+  m = value.Len(p.Text)
+  if k == 0 or k == m
+    return 0 if k == 0 else p.W
+  end
+  r = dict.GetOr("Run", {}, p)
+  if "Atom" in r
+    return math.Div(math.Round(p.W * k / m), 1)
+  end
+  (runPadX(r) if dict.GetOr("Lead", false, p) else 0) + widthOf(head(p.Text, k), runSize(r, size), p.Font, ui)
 end
 
 defn offsetAt(line, x, size, ui)
@@ -433,6 +456,74 @@ defn caretNear(line, x, s, size, ui)
   if x - xIn(line, a - line.S, size, ui) < xIn(line, b - line.S, size, ui) - x a else b end
 end
 
+defn placedLines(lines, lh)
+  (** The lines of a text area, each with Y, its top under the first's, and H, its height: its own (a line of runs as
+      tall as its tallest run, runLinesOf), else lh. *)
+  out = []
+  y = 0
+  for l in lines
+    one = l
+    one.H = dict.GetOr("H", lh, l)
+    one.Y = y
+    y += one.H
+    out = list.Append(one, out)
+  end
+  out
+end
+
+defn lineAtY(lines, y)
+  (** The line of a text area that holds y pixels under the top of its first (placedLines), the first above them,
+      the last under them. *)
+  lo = 1
+  hi = value.Len(lines)
+  while lo < hi
+    mid = math.Div(lo + hi + 1, 2)
+    if lines[mid].Y <= y
+      lo = mid
+    else
+      hi = mid - 1
+    end
+  end
+  lo
+end
+
+defn caretBox(l, k, dy, base, size, u)
+  (** Where the caret k letters into the line l starts under its top, and how tall it is, [top, height]: as the
+      letters of the run before it (of the first part at the line's start), their size's line; dy and base on a plain
+      line. *)
+  ps = dict.GetOr("P", [], l)
+  if value.IsEmpty(ps)
+    return [dy, base]
+  end
+  p = ps[1]
+  left = k
+  for q in ps
+    if left <= 0
+      break
+    end
+    p = q
+    left -= value.Len(q.Text)
+  end
+  [p.Top, lineOf(runSize(p.Run, size), u)]
+end
+
+defn linkUnder(id, x, y, ui)
+  (** The address of the link of a text area's runs (a run's Href) under x, y in its box, or missing. *)
+  c = ui.Boxes[id].Cache
+  if value.IsEmpty(c.Lines)
+    return missing
+  end
+  l = c.Lines[lineAtY(c.Lines, y - padY + c.Top)]
+  into = x - padX
+  at = if dict.GetOr("Mirrored", false, c) c.Inner - into else into end
+  for p in dict.GetOr("P", [], l)
+    if at >= p.X and at < p.X + p.W and "Href" in p.Run
+      return p.Run.Href
+    end
+  end
+  missing
+end
+
 defn layTextArea(id, maxW, ui)
   (** A text area: its field, the lines in sight, the selection behind them, the caret, its bar when it scrolls. Cache
       keeps the lines, for the keys and the mouse. A selection that the page set is taken in; a focus that the page
@@ -463,14 +554,16 @@ defn layTextArea(id, maxW, ui)
   if value.IsSome(runs) and got.Value.Off
     runs = [dict.Put("Color", ink, r) for r in runs]
   end
-  lines = if value.IsSome(runs) runLinesOf(runs, s, inner, size, u) else linesOf(s, inner, size, u) end
+  (* each line its top and its height: the area's line, or as tall as a run of a size of its own needs *)
+  lead = {Step: lh, Dy: dy, N: if phone {} else n end}
+  lines = placedLines(if value.IsSome(runs) runLinesOf(runs, s, inner, size, lead, u) else linesOf(s, inner, size, u) end, lh)
   (* a text written right to left (bidi.ce): each line at the right of the text's room, its first letter at its right
      end, where the caret, the selection and the mouse find it (mirrored) *)
   rtl = directionOf(s) == "rtl"
-  shownRows = if value.IsSome(n.Grows) list.Max(n.Rows, list.Min(n.Grows, value.Len(lines))) else n.Rows end
-  h = shownRows * lh + 2 * padY
+  full = if value.IsEmpty(lines) 0 else list.Last(lines).Y + list.Last(lines).H end
+  shownH = if value.IsSome(n.Grows) list.Max(n.Rows * lh, list.Min(n.Grows * lh, full)) else n.Rows * lh end
+  h = shownH + 2 * padY
   view = h - 2 * padY
-  full = value.Len(lines) * lh
   given = pageSet(ed, n)
   fit = caught(ed, s, n)
   if asks
@@ -491,8 +584,8 @@ defn layTextArea(id, maxW, ui)
   top = list.Max(0, list.Min(ed.Top, full - view))
   if u.Focus == id and c != dict.GetOr("Seen", -1, ed)
     (* the caret moved: in sight *)
-    cy = (lineAt(lines, c) - 1) * lh
-    top = if cy < top cy else if cy + lh > top + view cy + lh - view else top end
+    cl = lines[lineAt(lines, c)]
+    top = if cl.Y < top cl.Y else if cl.Y + cl.H > top + view cl.Y + cl.H - view else top end
   end
   told = not same(dict.Get("Sel", fit), dict.Get("Sel", ed)) or not value.Equal(dict.Get("Asked", fit), dict.Get("Asked", ed))
   if top != ed.Top or c != ed.C or a != ed.A or c != dict.GetOr("Seen", -1, ed) or dict.Get("Had", ed) != s or told or asks
@@ -518,15 +611,15 @@ defn layTextArea(id, maxW, ui)
     out = [rect(0, 0, w, h, field, shape("RControl", t, r)), frame(0, 0, w, h, edge, shape("RControl", t, r))]
   end
   through = if value.IsSome(runs) struckAt(size, "body", u) else 0 end
-  first = math.Div(top, lh) + 1
-  last = list.Min(value.Len(lines), math.Div(top + view + lh - 1, lh) + 1)
+  first = lineAtY(lines, top)
+  last = lineAtY(lines, top + view + lh - 1)
   lo = list.Min(a, c)
   hi = list.Max(a, c)
   sel = if u.Focus == id role("Chosen", t) else role("Soft", t) end
   shown1 = []
   for i in first..last
     l = lines[i]
-    y = padY + (i - 1) * lh - top
+    y = padY + l.Y - top
     e = l.S + value.Len(l.T)
     if hi > lo and lo <= e and hi >= l.S
       a0 = xIn(l, list.Max(0, lo - l.S), size, u)
@@ -534,17 +627,14 @@ defn layTextArea(id, maxW, ui)
       x0 = if rtl inner - a1 else a0 end
       x1 = if rtl inner - a0 else a1 end
       if x1 > x0
-        shown1 = list.Append({Kind: "rect", X: padX + x0, Y: y, W: x1 - x0, H: lh, Color: sel, Radius: 0, Alpha: if u.Focus == id 110 else 255 end}, shown1)
+        shown1 = list.Append({Kind: "rect", X: padX + x0, Y: y, W: x1 - x0, H: l.H, Color: sel, Radius: 0, Alpha: if u.Focus == id 110 else 255 end}, shown1)
       end
     end
     if value.IsSome(runs)
+      (* each part as a web.Text draws it (runItems): its background, its letters at its size, its line through, its
+         underline, a chip *)
       for p in l.P
-        if text.Trim(p.Text) != ""
-          shown1 = list.Append(words(padX + (inner - p.X - p.W if rtl else p.X), y + dy, p.Text, size, p.Color, p.Font), shown1)
-        end
-        if p.Strike and p.W > 0
-          shown1 = list.Append(rect(padX + (inner - p.X - p.W if rtl else p.X), y + dy + through, p.W, 1, p.Color), shown1)
-        end
+        shown1 = list.Concat(shown1, runItems(p.Run, padX + (inner - p.X - p.W if rtl else p.X), y + p.Top, p, size, through, u))
       end
     else if l.T != ""
       shown1 = list.Append(words(padX + (inner - xIn(l, value.Len(l.T), size, u) if rtl else 0), y + dy, l.T, size, ink), shown1)
@@ -554,11 +644,11 @@ defn layTextArea(id, maxW, ui)
     shown1 = list.Append(words(padX, padY + dy, shown(n.Placeholder), size, t.Muted), shown1)
   end
   if u.Focus == id and not got.Value.Off
-    ci = lineAt(lines, c)
-    cl = lines[ci]
+    cl = lines[lineAt(lines, c)]
     into = xIn(cl, c - cl.S, size, u)
     cx = padX + (inner - into if rtl else into)
-    shown1 = list.Append(rect(cx, padY + (ci - 1) * lh - top + dy, 1, base, t.Ink), shown1)
+    box = caretBox(cl, c - cl.S, dy, base, size, u)
+    shown1 = list.Append(rect(cx, padY + cl.Y - top + box[1], 1, box[2], t.Ink), shown1)
   end
   out = list.Append(group(0, 0, w, h, true, shown1), out)
   if full > view
@@ -858,17 +948,22 @@ end
 defn caretUnder(id, x, y, ui)
   (** The place of the text area id nearest x, y in its box, between two clusters. *)
   c = ui.Boxes[id].Cache
-  i = list.Max(1, list.Min(value.Len(c.Lines), math.Div(y - padY + c.Top, c.Line) + 1))
   into = x - padX
-  caretNear(c.Lines[i], if dict.GetOr("Mirrored", false, c) c.Inner - into else into end, c.Value, c.Size, ui)
+  caretNear(c.Lines[lineAtY(c.Lines, y - padY + c.Top)], if dict.GetOr("Mirrored", false, c) c.Inner - into else into end, c.Value, c.Size, ui)
 end
 
 defn textDown(h, e, ui)
   (** A press puts the caret there (Shift keeps the other end of the selection); a second selects the word, a third
-      the paragraph. *)
+      the paragraph. With Ctrl (Cmd), a press on a link of its runs follows it instead, as an editor's. *)
   id = h.Id
   if off(ui.Boxes[id].Node)
     return ui
+  end
+  if dict.GetOr("Ctrl", false, e)
+    to = linkUnder(id, h.X, h.Y, ui)
+    if value.IsSome(to)
+      return followed(to, ui)
+    end
   end
   u = pressed(id, e, ui)
   n = u.Drag.Clicks

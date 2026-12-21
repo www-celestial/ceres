@@ -430,11 +430,18 @@
   a stop of Tab that Enter follows, a click on any of its lines goes there (an address outside the app in the
   browser's tab, in the system's browser from a desktop window, kept by `headless.Opened` in a test), Ctrl or the
   middle button opens a new tab from any of its lines, and the hidden DOM has a `link` of its name after the text (any
-  other address, `//host` too, links nowhere; a `web.Link` to a route that doesn't start with `/` still routes); `Size`, its own size
-  on the line's baseline, the line as tall as its tallest run; `Atom`, a chip held whole on its line (`{Atom, Label,
-  Icon, Tone, On}`), drawn on its tone's soft fill, `On()` on a click or Enter. Text without them draws as before. A
-  formula, a paragraph of links and a marked snippet of the boards sit where Chrome draws them, a pixel aside at most
-  (`tests/know-runs.test.ce`; `tests/web/know.ce`, route `/runs`).
+  other address, `//host` too, links nowhere; a `web.Link` to a route that doesn't start with `/` still routes);
+  `Size`, its own size on the line's baseline, the line as tall as its tallest run; `Atom`, a chip held whole on its
+  line (`{Atom, Label, Icon, Tone, On}`), drawn on its tone's soft fill, `On()` on a click or Enter. Text without them
+  draws as before. A formula, a paragraph of links and a marked snippet of the boards sit where Chrome draws them, a
+  pixel aside at most (`tests/know-runs.test.ce`; `tests/web/know.ce`, route `/runs`).
+- `web.TextArea(v, runs = …)` draws every key of its runs as `web.Text` does: backgrounds, underlines and waves, links,
+  sizes of their own (a line as tall as its tallest run, the next under it), chips; its caret is as tall as the letters
+  before it, and its caret, its selection and a click go where those letters are drawn. Ctrl (Cmd) and a click on a
+  link of its runs follows it; a click alone puts the caret.
+- A press of the mouse says whether Ctrl (Cmd in a browser) and Shift are held, in a browser and in a desktop window
+  as a test could already say it: Shift and a press stretches the selection of a text area or a `web.Selectable`, and
+  a grid's rows are chosen one by one (Ctrl) or in a run (Shift) with the mouse there too.
 
 ### Tools
 

@@ -139,3 +139,39 @@ defn flatNodes(n)
   (** The nodes of a semantics tree, n and all under it. *)
   list.Concat([n], list.FlatMap(flatNodes, n.Kids))
 end
+
+(* ---- The same runs in a text area: drawn as measured, the caret and the selection where the letters are *)
+
+(* Runs of a size, a background, a wave and a chip, for the text "Big small ref err Ana". *)
+areaRuns(s) = [{Text: "Big", Size: 24}, " small ", {Text: "ref", Back: 0xe6eefc, Radius: 2, Pad: [0, 2]}, " ", {Text: "err", Underline: {Color: 0xb42318, Style: "wavy"}}, " ",
+  {Atom: "mention", Label: "Ana", Icon: "user"}]
+
+defn isAreaRunsDrawn()
+  (* the area's text starts at 20,18; the line is as tall as "Big" at 24 (36), the others on its baseline, 10 lower *)
+  v = web.Signal("Big small ref err Ana")
+  lines = drawn(web.TextArea(v, label = "Notes", runs = areaRuns))
+  list.All([has("text 20,18 \"Big\" 24", lines), has("text 56,28 \" small \" 14", lines), has("rect 105,28 25x21 #e6eefc r2", lines),
+    has("text 107,28 \"ref\"", lines), has("shape ", lines), has("icon ", lines), has("\"Ana\" 14", lines)])
+end
+
+defn isAreaCaretOnItsRun()
+  (* after "Big", the caret is where its letters end, as tall as their line; the next line starts under the tall one *)
+  v = web.Signal("Big small\nnext")
+  sel = web.Signal([3, 3])
+  p = headless.Press("tab", page(web.TextArea(v, label = "Notes", runs = s -> [{Text: "Big", Size: 24}, text.Slice(4, value.Len(s), s)], selection = sel)))
+  web.Set(sel, [3, 3])
+  lines = text.Split("\n", headless.Draw(headless.Settle(p)))
+  has("rect 56,18 1x36 ", lines) and has("text 20,54 \"next\"", lines)
+end
+
+defn isAreaLinkCtrlClick()
+  (* in a text area a click puts the caret; Ctrl and a click follows a link of its runs *)
+  v = web.Signal("docs")
+  p = page(web.TextArea(v, label = "Notes", runs = s -> [{Text: s, Href: "https://example.org/d"}]))
+  press = (ctrl, q) -> web.Handle({Kind: "mouse", Action: "up", X: 25, Y: 25, Button: 1, Amount: 0},
+    web.Handle({Kind: "mouse", Action: "down", X: 25, Y: 25, Button: 1, Amount: 0, Ctrl: ctrl}, q))
+  p = press(false, p)
+  plain = value.IsEmpty(headless.Opened(p))
+  p = press(true, p)
+  plain and value.Equal(headless.Opened(p), ["https://example.org/d"])
+end

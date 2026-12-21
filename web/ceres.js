@@ -1559,7 +1559,7 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 
 // Sets up the canvas of the page (the first <canvas> of the document): it fills its parent, the events go to the page
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
-const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount, e.Touch === true, e.Across === true] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
+const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount, e.Touch === true, e.Across === true, e.Ctrl === true, e.Shift === true] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
   : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
   : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'motion' ? ['motion', e.Still] : e.Kind === 'prefs' ? ['prefs', e.Contrast, e.Colors, e.Text] : ['resize', e.Width, e.Height]
 // Where the routes are in the address. A page whose canvas says data-base, the path of the page in its site ("" at the
@@ -1741,7 +1741,10 @@ export function Start(events, form, net) {
       const s = scrolls.at(ev.target)
       if (s && action === 'down' && scrolls.onBar(s, ev)) return
       scrolls.sync()
-      const [x, y] = at(ev); send({ Kind: 'mouse', Action: action, X: x, Y: y, Button: ev.button + 1, Amount: 0 })
+      // a press says the keys held, as a grid's rows chosen one by one (Ctrl) or in a run (Shift), a link of a text
+      // area followed (Ctrl or Cmd)
+      const [x, y] = at(ev); send(action === 'down' ? { Kind: 'mouse', Action: action, X: x, Y: y, Button: ev.button + 1, Amount: 0, Ctrl: ev.ctrlKey || ev.metaKey, Shift: ev.shiftKey }
+        : { Kind: 'mouse', Action: action, X: x, Y: y, Button: ev.button + 1, Amount: 0 })
     })
   addEventListener('popstate', () => { const p = routeOf(); send({ Kind: 'nav', Path: p === null ? (canvas.dataset.path || '/') : p }) })
   // A link of the hidden DOM that a screen reader follows (a click on it, which the mouse never gives: the layer lets
