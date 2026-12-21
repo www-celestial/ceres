@@ -1,0 +1,423 @@
+(* The blocks of a document (package doc) as web.Editor lays them out and draws them: each kind's letters, room and
+   marks, the numbers of the knowledge tool's boards (the Main and Formules boards of its mock-up, the selector beside
+   each), the others those of the editors people know (Notion's). A block's text is drawn in runs (runs.ce), broken
+   into lines as a text area's (textarea.ce), so that the caret, the selection and the mouse find its letters where
+   they are drawn. *)
+use src/doc
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+paraSize = 16   (* A paragraph's letters. Main: article p { font-size: 16px } *)
+paraLine = 1.6   (* Its lines. Main: article p { line-height: 1.6 } *)
+listPad = 22   (* The room of a list's marker. Formules: ul { padding-left: 22px } *)
+disc = 5   (* A bulleted item's disc, 17 before its text: Chrome's marker of a 16 px list, measured on the Formules board. *)
+discAt = 17   (* Where the disc starts, before the text. *)
+listLine = 1.75   (* A list's lines. Formules: ul { font-size: 16px; line-height: 1.75 } *)
+head3Size = 20   (* A heading 3. Main: h3 { font-size: 20px; font-weight: 600 } *)
+head3Line = 1.5   (* Its line. Main: .n { line-height: 1.5 }, which h3 takes *)
+head3Top = 28   (* The room above a heading 3. Main: h3 { margin: 28px 0 2px } *)
+headBottom = 2   (* The room under a heading. Main: h3 { margin: 28px 0 2px } *)
+codeSize = 14   (* A block of code. Formules: .code { font-size: 14px; line-height: 22px }, in IBM Plex Mono *)
+codeLine = 22   (* Its line. Formules: .code { line-height: 22px } *)
+phSize = 16   (* The placeholder of an empty block. Main: .ph { color: var(--faint); font-size: 16px } *)
+head1Size = 30   (* A heading 1, 30/700; a heading 2, 24/700; their lines 1.3 (Notion's). *)
+head2Size = 24
+headLine = 1.3
+head1Top = 32   (* The room above a heading 1 and a heading 2 (Notion's 2em and 1.4em, rounded to the boards' grid). *)
+head2Top = 28
+blockGap = 4   (* The room between two blocks; none between two items of a list, whose lines hold their room. *)
+nestPad = 24   (* How far in a block under another goes. *)
+todoBox = 16   (* A to-do's box, and its text 24 in. *)
+todoPad = 24
+toggleArrow = 14   (* A toggle's arrow, and its text 22 in. *)
+quoteBar = 3   (* A quote's bar, in the text's ink, and its text 14 after it. *)
+quotePad = 14
+calloutPad = [16, 16, 16, 12]   (* A callout's room around its text [top, right, bottom, left], its icon 24 wide, 8 before the text. *)
+calloutIcon = 24
+codePad = [12, 16, 12, 16]   (* A block of code's room around its text. *)
+dividerGap = 8   (* A divider: a line of 1 with 8 above and under it. *)
+columnsGap = 24   (* The room between two columns. *)
+cellPad = [6, 8]   (* A cell of a table: its room [down, across] and its letters, 14. Main: .nt td { padding: 0 8px } *)
+cellSize = 14
+appEmpty = 40   (* The height of an app's block that the page doesn't draw (no render). *)
+
+listKinds = ["bullet", "number", "todo", "toggle"]   (* The kinds of block that are items of a list. *)
+
+(* The ten roles of colour of a text and of its background, Notion's light ones (its text colours and backgrounds):
+   a theme's Palette gives its own. *)
+palette = {default: [missing, missing], gray: [0x787774, 0xf1f1ef], brown: [0x9f6b53, 0xf4eeee], orange: [0xd9730d, 0xfbecdd],
+  yellow: [0xcb912f, 0xfbf3db], green: [0x448361, 0xedf3ec], blue: [0x337ea9, 0xe7f3f8], purple: [0x9065b0, 0xf6f3f9], pink: [0xc14c8a, 0xfaf1f5],
+  red: [0xd44c47, 0xfdebec]}
+
+paletteOf(t) = if value.IsDict(dict.Get("Palette", t)) t.Palette else palette end   (* The roles of colour of a theme. *)
+
+defn lookOf(b, t)
+  (** How a block of text is drawn: {Size, Line, Font, Color}, its letters, the height of its lines, its face, its ink. *)
+  k = b.Kind
+  ink = t.Ink
+  if k == "heading"
+    l = dict.GetOr("Level", 1, b.Attrs)
+    if l >= 3
+      return {Size: head3Size, Line: math.Round(head3Size * head3Line), Font: "strong", Color: ink}
+    end
+    s = if l == 2 head2Size else head1Size end
+    return {Size: s, Line: math.Round(s * headLine), Font: "title", Color: ink}
+  else if k == "code"
+    return {Size: codeSize, Line: codeLine, Font: "code", Color: ink}
+  else if k == "cell"
+    return {Size: cellSize, Line: math.Round(cellSize * 1.5), Font: "body", Color: ink}
+  else if k in listKinds
+    done = k == "todo" and dict.GetOr("Done", false, b.Attrs)
+    return {Size: paraSize, Line: math.Round(paraSize * listLine), Font: "body", Color: if done t.Muted else ink end}
+  end
+  {Size: paraSize, Line: paraSize * paraLine, Font: "body", Color: ink}
+end
+
+defn topOf(b, prev)
+  (** The room above the block b after the block prev (missing: it is the first). *)
+  if value.IsMissing(prev)
+    return 0
+  end
+  if b.Kind == "heading"
+    l = dict.GetOr("Level", 1, b.Attrs)
+    return if l >= 3 head3Top else if l == 2 head2Top else head1Top end
+  end
+  if b.Kind in listKinds and prev.Kind in listKinds
+    return 0
+  end
+  (if prev.Kind == "heading" headBottom else blockGap end)
+end
+
+defn atomIcon(a)
+  (** The icon of a doc atom's chip: a mention a user, a page a file, a date a calendar, the others their own Icon. *)
+  k = a.Atom
+  if k == "mention" "user" else if k == "page" "file-text" else if k == "date" "calendar" else dict.Get("Icon", a.Attrs) end
+end
+
+defn atomTone(a)
+  (** The tone of a doc atom's chip: a mention in the mentions' ink, a page a link's, the others muted. *)
+  k = a.Atom
+  if k == "mention" "Warn" else if k == "page" "Link" else "Muted" end
+end
+
+defn webRuns(b, look, t)
+  (** The runs of the block b as a web.Text takes them (runs.ce), each mark drawn: bold strong, italic, struck,
+      underlined, code in the code face on a soft fill, a link underlined as the boards' (.ln: a line of the border's
+      colour under its box) and opened by Ctrl and a click, a colour and a highlight of the palette's roles, a comment
+      underlined in gold. An atom is a chip of one letter, U+FFFC, as the document counts it. *)
+  out = []
+  pal = paletteOf(t)
+  for r in b.Runs
+    if value.IsSome(dict.Get("Atom", r))
+      label = dict.GetOr("Label", "?", r.Attrs)
+      one = runOf({Atom: {Label: label, Icon: atomIcon(r), Tone: atomTone(r)}, Label: label}, {Font: look.Font}, look.Color, t)
+      one.Text = "\u{fffc}"
+      out = list.Append(one, out)
+    else
+      x = {Text: r.Text}
+      font = look.Font
+      color = look.Color
+      for m in r.Marks
+        k = m.Kind
+        if k == "bold" and font == "body"
+          font = "strong"
+        else if k == "italic" and font == "body"
+          font = "italic"
+        else if k == "code"
+          font = "code"
+          x.Back = role("Hover", t)
+          x.Radius = 3
+        else if k == "strike"
+          x.Strike = true
+        else if k == "underline"
+          x.Underline = {Color: color, Width: 1, Place: "text", Style: "solid"}
+        else if k == "link"
+          x.Href = dict.GetOr("Href", "", m.Attrs)
+          x.Underline = {Color: tok("InputLine", t, "Edge"), Width: 1, Place: "box", Style: "solid"}
+        else if k == "color"
+          c = dict.Get(dict.GetOr("Role", "default", m.Attrs), pal)
+          if value.IsSome(c) and value.IsSome(c[1])
+            color = c[1]
+          end
+        else if k == "highlight"
+          c = dict.Get(dict.GetOr("Role", "default", m.Attrs), pal)
+          if value.IsSome(c) and value.IsSome(c[2])
+            x.Back = c[2]
+          end
+        else if k == "comment"
+          x.Underline = {Color: 0xf5a524, Width: 2, Place: "text", Style: "solid"}
+        end
+      end
+      if look.Font == "code"
+        font = "code"
+      end
+      if b.Kind == "todo" and dict.GetOr("Done", false, b.Attrs)
+        x.Strike = true
+      end
+      x.Font = font
+      x.Color = color
+      out = list.Append(runOf(x, {Font: look.Font}, look.Color, t), out)
+    end
+  end
+  out
+end
+
+defn blockLines(b, look, w, u)
+  (** The lines of the text of the block b in w pixels, each {S, T, P, H, Y} as a text area's in runs: its runs
+      broken between words, a line as tall as its look's. *)
+  runs = webRuns(b, look, u.Theme)
+  s = text.Join("", [r.Text for r in runs])
+  lh = look.Line
+  dy = (lh - lineOf(look.Size, u)) / 2
+  placedLines(runLinesOf(runs, s, list.Max(20, w), look.Size, {Step: lh, Dy: dy, N: {}}, u), lh)
+end
+
+(* ---- The layout of a list of blocks *)
+
+defn layBlocks(blocks, x, y, w, c)
+  (** The blocks laid out from x, y in w pixels, under the state c of the layout ({U, Items, Spots, Places, Kids,
+      First, ...}): c with their items, their places and the spots of their texts, Y under the last. *)
+  cx = c
+  cx.Y = y
+  prev = missing
+  n = 0
+  for b in blocks
+    n = if b.Kind == "number" n + 1 else 0 end
+    if n == 1
+      n = dict.GetOr("Start", 1, b.Attrs)
+    end
+    cx.Y += if cx.First 0 else topOf(b, prev) end
+    cx = layBlock(b, x, w, n, cx)
+    cx.First = false
+    prev = b
+  end
+  cx
+end
+
+defn layBlock(b, x, w, no, c)
+  (** One block at x, c.Y, w wide, no its number in a numbered list: c with its items, its place, its kids. *)
+  k = b.Kind
+  top = c.Y
+  cx = c
+  if doc.HoldsText(b)
+    cx = layBlockText(b, x, w, no, cx)
+  else if k == "divider"
+    cx.Items = list.Append(rect(x, top + dividerGap, w, 1, tok("Divider", cx.U.Theme, "Edge")), cx.Items)
+    cx.Y = top + 2 * dividerGap + 1
+  else if k == "columns"
+    cx = layColumns(b, x, w, cx)
+  else if k == "table"
+    cx = layBlockTable(b, x, w, cx)
+  else if k == "column" or k == "row"
+    cx = layBlocks(b.Kids, x, top, w, cx)
+  else
+    cx = layApp(b, x, w, cx)
+  end
+  cx.Places = list.Append({Id: b.Id, Kind: k, X: x, Y: top, W: w, H: cx.Y - top}, cx.Places)
+  cx
+end
+
+defn layBlockText(b, x, w, no, c)
+  (** A block of text: its box (a callout's fill, a code's), its marker, its lines, its kids. *)
+  u = c.U
+  t = u.Theme
+  k = b.Kind
+  look = lookOf(b, t)
+  top = c.Y
+  pad = [0, 0, 0, 0]
+  if k in ["bullet", "number", "toggle"]
+    pad = [0, 0, 0, listPad]
+  else if k == "todo"
+    pad = [0, 0, 0, todoPad]
+  else if k == "quote"
+    pad = [0, 0, 0, quoteBar + quotePad]
+  else if k == "callout"
+    pad = [calloutPad[1], calloutPad[2], calloutPad[3], calloutPad[4] + calloutIcon + 8]
+  else if k == "code"
+    pad = codePad
+  end
+  tx = x + pad[4]
+  tw = list.Max(20, w - pad[4] - pad[2])
+  lines = blockLines(b, look, tw, u)
+  th = list.Last(lines).Y + list.Last(lines).H
+  ty = top + pad[1]
+  s = text.Join("", [l.T for l in lines])
+  rtl = directionOf(doc.TextOf(b)) == "rtl"
+  spot = {Id: b.Id, Kind: k, X: tx, Y: ty, W: tw, H: th, Lines: lines, Size: look.Size, Font: look.Font, Line: look.Line, Rtl: rtl, Top: top, Left: x}
+  c1 = c
+  boxAt = value.Len(c1.Items) + 1
+  (* the marker of an item, in its first line *)
+  l1 = lines[1]
+  mid = math.Round(ty + l1.H / 2)
+  if k == "bullet"
+    (* a disc of 5, 17 before the text, its bottom 3 over the baseline, as a browser draws a list's disc *)
+    base = ty + dict.GetOr("Top", (l1.H - lineOf(look.Size, u)) / 2, firstPart(l1)) + baseOf(look.Size, "body", u)
+    c1.Items = list.Append(rect(tx - discAt, math.Round(base - 3 - disc), disc, disc, look.Color, disc / 2), c1.Items)
+  else if k == "number"
+    label = "$no."
+    c1.Items = list.Append(words(tx - widthOf(" ", look.Size, "body", u), math.Round(ty + dict.GetOr("Top", (l1.H - lineOf(look.Size, u)) / 2, firstPart(l1))), label, look.Size, look.Color), c1.Items)
+  else if k == "todo"
+    bx = x + 1
+    by = mid - math.Div(todoBox, 2)
+    if dict.GetOr("Done", false, b.Attrs)
+      c1.Items = list.Append(rect(bx, by, todoBox, todoBox, role("Chosen", t), 3), c1.Items)
+      c1.Items = list.Append(iconItem(bx + 2, by + 2, "check", 12, 0xffffff), c1.Items)
+    else
+      c1.Items = list.Append(frame(bx, by, todoBox, todoBox, tok("InputLineHover", t, "Muted"), 3), c1.Items)
+    end
+  else if k == "toggle"
+    open = dict.GetOr("Open", false, b.Attrs)
+    c1.Items = list.Append(iconItem(x + 2, mid - math.Div(toggleArrow, 2), if open "chevron-down" else "chevron-right" end, toggleArrow, t.Muted), c1.Items)
+  else if k == "callout"
+    icon = dict.Get("Icon", b.Attrs)
+    if value.IsSome(icon)
+      ix = x + calloutPad[4]
+      if icon in Icons
+        c1.Items = list.Append(iconItem(ix + 2, mid - 10, icon, 20, t.Muted), c1.Items)
+      else
+        c1.Items = list.Append(words(ix + 2, mid - math.Div(lineOf(20, u), 2), icon, 20, t.Ink), c1.Items)
+      end
+    end
+  end
+  c1.Items = list.Concat(c1.Items, linesItems(spot, u))
+  if s == "" and c1.Ph == b.Id
+    c1.Items = list.Append(words(tx, math.Round(ty + (l1.H - lineOf(phSize, u)) / 2), c1.PhText, look.Size, role("Faint", t)), c1.Items)
+  end
+  c1.Spots = list.Append(spot, c1.Spots)
+  c1.Y = ty + th + pad[3]
+  (* the kids: inside a quote and a callout, under the text; further in under an item or a paragraph; a toggle's
+     only when it is open *)
+  shows = not value.IsEmpty(b.Kids) and (k != "toggle" or dict.GetOr("Open", false, b.Attrs))
+  if shows
+    inside = k == "quote" or k == "callout"
+    kx = if inside tx else if k in listKinds tx else x + nestPad end
+    kw = if inside tw else x + w - kx end
+    if inside
+      c1.Y -= pad[3]
+    end
+    c1.First = false
+    c1 = layBlocks(b.Kids, kx, c1.Y + blockGap, kw, c1)
+    if inside
+      c1.Y += pad[3]
+    end
+  end
+  (* the box of a callout or a code, under all it holds *)
+  if k == "callout" or k == "code"
+    fill = tok("Recessed", t, "Recessed")
+    box = rect(x, top, w, c1.Y - top, fill, shape("RCard", t, 4))
+    c1.Items = list.Concat(list.Take(boxAt - 1, c1.Items), list.Prepend(box, list.Skip(boxAt - 1, c1.Items)))
+  else if k == "quote"
+    c1.Items = list.Append(rect(x, top, quoteBar, c1.Y - top, t.Ink), c1.Items)
+  end
+  c1
+end
+
+firstPart(l) = if value.IsEmpty(l.P) {} else l.P[1] end   (* The first part of a line, or nothing. *)
+
+defn linesItems(spot, u)
+  (** The items of the lines of a block's text: each part in its run's face, colour, background and lines, from the
+      right in a text written right to left. *)
+  out = []
+  through = struckAt(spot.Size, "body", u)
+  for l in spot.Lines
+    y = spot.Y + l.Y
+    for p in l.P
+      px = if spot.Rtl spot.X + spot.W - p.X - p.W else spot.X + p.X end
+      (* the letters on a whole pixel, as a browser puts a line of a fractional height *)
+      out = list.Concat(out, runItems(p.Run, px, math.Round(y + p.Top), p, spot.Size, through, u))
+    end
+  end
+  out
+end
+
+defn layColumns(b, x, w, c)
+  (** The columns of a columns block side by side, 24 apart, each as wide; as tall as the tallest. *)
+  cols = b.Kids
+  n = list.Max(1, value.Len(cols))
+  cw = math.Div(w - columnsGap * (n - 1), n)
+  top = c.Y
+  low = top
+  cx = c
+  for i in 1..value.Len(cols)
+    col = cols[i]
+    at = x + (i - 1) * (cw + columnsGap)
+    cx.First = true
+    cx = layBlocks(col.Kids, at, top, cw, cx)
+    cx.Places = list.Append({Id: col.Id, Kind: "column", X: at, Y: top, W: cw, H: cx.Y - top}, cx.Places)
+    low = list.Max(low, cx.Y)
+  end
+  cx.Y = low
+  cx
+end
+
+defn layBlockTable(b, x, w, c)
+  (** A table: its rows of cells, each column as wide, a line of the grid around each cell. *)
+  rows = b.Kids
+  n = list.Max(1, list.Max([value.Len(r.Kids) for r in rows]))
+  cw = math.Div(w, n)
+  t = c.U.Theme
+  line = tok("Divider", t, "Edge")
+  top = c.Y
+  cx = c
+  y = top
+  for r in rows
+    low = y + 2 * cellPad[1] + math.Round(cellSize * 1.5)
+    for i in 1..value.Len(r.Kids)
+      cell = r.Kids[i]
+      at = x + (i - 1) * cw
+      cx.Y = y + cellPad[1]
+      cx = layCell(cell, at + cellPad[2], cw - 2 * cellPad[2], cx)
+      low = list.Max(low, cx.Y + cellPad[1])
+    end
+    for i in 1..n
+      cx.Items = list.Append(frame(x + (i - 1) * cw, y, cw + 1, low - y + 1, line), cx.Items)
+    end
+    cx.Places = list.Append({Id: r.Id, Kind: "row", X: x, Y: y, W: w, H: low - y}, cx.Places)
+    y = low
+  end
+  cx.Y = y + 1
+  cx
+end
+
+defn layCell(cell, x, w, c)
+  (** A cell's text, as a block of text, its place kept. *)
+  top = c.Y
+  cx = layBlockText(cell, x, w, 0, c)
+  cx.Places = list.Append({Id: cell.Id, Kind: "cell", X: x, Y: top, W: w, H: cx.Y - top}, cx.Places)
+  cx
+end
+
+defn layApp(b, x, w, c)
+  (** An app's block: the widget that the editor's render gives for it, mounted once and again when the block
+      changes, drawn in the flow, as wide as it says up to w; without render, a quiet box naming its kind. *)
+  cx = c
+  r = c.Node.Render
+  if not value.IsFunction(r)
+    cx.Items = list.Append(rect(x, c.Y, w, appEmpty, tok("Recessed", c.U.Theme, "Recessed"), 4), cx.Items)
+    cx.Items = list.Append(words(x + 12, c.Y + math.Div(appEmpty - lineOf(14, c.U), 2), b.Kind, 14, role("Faint", c.U.Theme)), cx.Items)
+    cx.Y += appEmpty
+    return cx
+  end
+  u = cx.U
+  was = dict.Get(b.Id, cx.Apps)
+  kid = 0
+  if value.IsSome(was) and value.Equal(was.Block, b) and was.Box in u.Boxes
+    kid = was.Box
+  else
+    if value.IsSome(was) and was.Box in u.Boxes
+      u = unmount(was.Box, u)
+    end
+    got = mount(r(b), cx.Id, u)
+    u = got.Ui
+    kid = got.Id
+  end
+  u = layout(kid, w, true, u)
+  u = place(kid, x, cx.Y, u)
+  cx.Kids[b.Id] = {Block: b, Box: kid}
+  cx.Y += u.Boxes[kid].H
+  cx.U = u
+  cx
+end

@@ -1,0 +1,83 @@
+(* web.Editor: a document of blocks (package doc) drawn on the canvas and edited there, as a page of a knowledge tool
+   or a block editor (Notion, Google Docs) is. Its blocks are laid out by blocks.ce; its input goes through the hidden
+   textarea of the block that holds the caret (as a text area's: there the browser types, an IME composes, a screen
+   reader reads); every change is a step of package doc, applied to the document's signal and kept in its history. *)
+use src/doc
+use std/dict
+use std/list
+use std/value
+
+gutter = 48   (* The room at the left of the blocks, where a block's handles show (44 to its left). *)
+
+defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
+  readOnly = false, width = missing, blockMenu = missing, comment = missing)
+  (** An editor of the document in the signal d (doc.New's), named label for a screen reader; client prefixes the ids
+      of the blocks it makes ("client-1", "client-2"...), so that two people editing one document never make the same.
+      Its blocks are drawn as a page's: paragraphs, headings 1 to 3, lists bulleted, numbered and to check, toggles,
+      quotes, callouts, code, dividers, tables and columns, their text in runs with their marks (bold, italic,
+      underline, struck, code, links, the palette's colours) and atoms as chips. render(block) gives the widget of a
+      block of any other kind, an app's (an image, a view of a base, a chart): drawn in the flow, as wide as it says up
+      to the column, one block that the caret steps over. width is the column of the blocks (all it is given by
+      default), with 48 pixels at its left for their handles. placeholder shows, faint, in the empty paragraph that
+      holds the caret, and in a document that is one empty paragraph.
+
+        Editor(Signal(doc.New()), "Page", "me").Is --> "editor" *)
+  {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
+    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, Pack: "plus", Kit: plus,
+    Fns: editorFns}
+end
+
+editorFns() = {Lay: layEditor, Sem: semEditor, Down: (h, e, ui) -> pressed(h.Id, e, ui), Drag: (d, e, ui) -> ui, Up: (d, e, ui) -> ui,
+  Key: (e, ui) -> ui, Typed: (words, ui) -> ui, Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "text"}, Act: (id, ui) -> ui}   (* The functions of an editor. *)
+
+defn edOf(id, ui)
+  (** What an editor keeps between frames: {Anchor, Head}, the ends of its selection ({Block, Offset}, Head at the
+      caret), and its history and the like that the tasks after add. *)
+  e = dict.Get(id, dict.GetOr("Editors", dict.Dict(), ui.Plus))
+  if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), N: 0} end
+end
+
+shownBlocks(d) = if value.IsEmpty(d.Blocks) [doc.Block("", "paragraph")] else d.Blocks end   (* The blocks drawn: an empty document one empty paragraph. *)
+
+defn layEditor(id, maxW, ui)
+  (** An editor: its blocks laid out in its column (blocks.ce), the widgets of the app's blocks mounted as its
+      children, again when their block changes. Cache keeps the spots of the texts and the places of the blocks, for
+      the caret, the keys and the mouse. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> {Doc: valueOf(n.Doc)}, ui)
+  u = got.Ui
+  t = u.Theme
+  d = if value.IsMissing(got.Value.Doc) doc.New() else got.Value.Doc end
+  st = edOf(id, u)
+  phone = dict.GetOr("Phone", false, t)
+  left = if phone 0 else gutter end
+  w = list.Max(40, list.Min(maxW - left, if value.IsNumber(n.Width) n.Width else maxW - left end))
+  blocks = shownBlocks(d)
+  head = dict.Get("Head", st)
+  ph = missing
+  if shown(n.Placeholder) != ""
+    only = value.Len(blocks) == 1 and blocks[1].Kind == "paragraph" and doc.Length(blocks[1]) == 0
+    at = if u.Focus == id and value.IsSome(head) doc.Find(d, head.Block) else missing end
+    ph = if value.IsSome(at) and at.Kind == "paragraph" and doc.Length(at) == 0 at.Id else if only blocks[1].Id else missing end
+  end
+  apps = dict.GetOr("Apps", dict.Dict(), u.Boxes[id])
+  c = {U: u, Items: [], Spots: [], Places: [], Kids: dict.Dict(), Apps: apps, First: true, Y: 0, Id: id, Node: n, Ph: ph, PhText: shown(n.Placeholder)}
+  c = layBlocks(blocks, left, 0, w, c)
+  u = c.U
+  for k in dict.Keys(apps)
+    if not (k in c.Kids) and apps[k].Box in u.Boxes
+      u = unmount(apps[k].Box, u)
+    end
+  end
+  u.Boxes[id].Kids = [c.Kids[k].Box for k in dict.Keys(c.Kids)]
+  u.Boxes[id].Apps = c.Kids
+  h = list.Max(lineOf(paraSize, u), c.Y)
+  cached(id, left + w, h, list.Concat(c.Items, kidGroups(u.Boxes[id], u)), {Spots: c.Spots, Places: c.Places, W: w, Left: left, Text: shown(n.Label), Value: ""}, u)
+end
+
+defn semEditor(b, x, y, ui, inner)
+  (** An editor's node: a text area of many lines named by its label, the widgets of the app's blocks inside it. *)
+  one = semNode("textarea", b.Cache.Text, b, x, y, ui, v = "")
+  one.Kids = list.Concat(dict.GetOr("Kids", [], one), inner)
+  [one]
+end

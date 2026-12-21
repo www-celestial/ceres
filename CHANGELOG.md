@@ -484,6 +484,14 @@
   gives its plain text. `doc.Slice(d, from, to)` takes the part between two positions, and `doc.PasteSteps(d, at,
   slice, prefix)` the steps that paste one: its first block joins the text before the caret, its last the text after
   it. (`tests/doc.test.ce`.)
+- `web.Editor(d, label, client, ...)` draws a document of package doc as a knowledge tool's page: paragraphs 16/1.6,
+  headings 1 to 3 (30, 24, 20), lists with the browser's disc and numbers 22 in, to-dos with a check and their done
+  text struck, toggles, quotes with their bar, callouts and code on a soft fill, dividers, tables and columns 24
+  apart, nested blocks 24 further in; marks drawn as runs (bold, italic, underline, struck, code, links on their
+  rule, the palette's colours) and atoms as chips. `render(block)` draws an app's block (an image, a view) in the
+  flow; `placeholder` shows in the empty paragraph that holds the caret. `doc.TextOf`, `doc.HoldsText` and
+  `doc.Place` give a block's text, whether it holds one, and where it is. (`tests/know-editor.test.ce`, route
+  `/editor` of `tests/web/know.ce`.)
 
 ### Drag and drop
 

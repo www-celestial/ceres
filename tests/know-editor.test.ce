@@ -1,0 +1,90 @@
+(* web.Editor, a document of blocks drawn and edited on the canvas as a knowledge tool's page: its blocks drawn as the
+   boards draw them, the widgets of an app's blocks in the flow, a placeholder, columns. In the notes look
+   (examples/notes/look). *)
+use examples/notes/look
+use src/doc
+use src/web
+use src/headless
+use std/list
+use std/math
+use std/text
+use std/value
+
+has(part, lines) = list.Any([text.Contains(part, l) for l in lines])   (* Does a line of lines hold part? *)
+drawn(p) = text.Split("\n", headless.Draw(p))   (* The lines of the draw list of the page p. *)
+xOf(l) = text.Number(text.Split(",", text.Split(" ", text.Trim(l))[2])[1])   (* The x of a line of the draw list. *)
+yOf(l) = text.Number(text.Split(" ", text.Split(",", text.Trim(l))[2])[1])   (* The y of a line of the draw list. *)
+
+defn lineOf(part, lines)
+  (** The first line that holds part, or "". *)
+  for l in lines
+    if text.Contains(part, l)
+      return l
+    end
+  end
+  ""
+end
+
+defn indexOf(part, lines)
+  (** The place of the first line that holds part, or 0. *)
+  for k in 1..value.Len(lines)
+    if text.Contains(part, lines[k])
+      return k
+    end
+  end
+  0
+end
+
+defn page(d, render = missing, placeholder = missing, width = 708)
+  (** An editor of the signal d in a page of 1000 by 700. *)
+  ed = web.Editor(d, "Page", "me", render = render, placeholder = placeholder, width = width)
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([ed]))], theme = look.Light), width = 1000, height = 700)
+end
+
+run(s, marks = []) = doc.Run(s, marks)   (* A run. *)
+
+defn sample()
+  (** A paragraph, a heading 3, a bullet, a to-do done, a quote and code. *)
+  web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Bonjour")]), doc.Block("b2", "heading", [run("Titre")], {Level: 3}),
+    doc.Block("b3", "bullet", [run("un")]), doc.Block("b4", "todo", [run("fait")], {Done: true}), doc.Block("b5", "quote", [run("q")]),
+    doc.Block("b6", "code", [run("x = 1")], {Language: "cesia"})]))
+end
+
+defn isBlocksDrawn()
+  lines = drawn(page(sample()))
+  title = lineOf("\"Titre\"", lines)
+  un = lineOf("\"un\"", lines)
+  dot = lineOf("5x5", lines)
+  fait = lineOf("\"fait\"", lines)
+  check = indexOf("icon ", lines)
+  q = lineOf("\"q\"", lines)
+  bar = lineOf("3x", lines)
+  ok1 = text.Contains("20 strong", title) and xOf(dot) == xOf(un) - 17
+  (* the check's box then its icon before "fait", struck: a rect of 1 under its letters' middle *)
+  ok2 = check > 0 and check < indexOf("\"fait\"", lines) and xOf(lines[check]) < xOf(fait) and has("rect ", lines[indexOf("\"fait\"", lines) + 1..indexOf("\"fait\"", lines) + 1])
+  ok3 = bar != "" and xOf(bar) < xOf(q) and text.Contains("\"x = 1\" 14 code", lineOf("\"x = 1\"", lines))
+  ok1 and ok2 and ok3
+end
+
+defn isRenderCalled()
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("avant")]), doc.Block("b2", "image", attrs = {Src: "https://x.fr/a.png"}),
+    doc.Block("b3", "paragraph", [run("après")])]))
+  lines = drawn(page(d, render = b -> web.Stack([], width = 300, height = 120, fill = 0xeeeeee)))
+  img = indexOf("300x120 #eeeeee", lines)
+  (* between its neighbours, down the page *)
+  img > 0 and yOf(lines[img]) > yOf(lineOf("\"avant\"", lines)) and yOf(lines[img]) + 120 < yOf(lineOf("\"après\"", lines))
+end
+
+defn isPlaceholder()
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph")]))
+  lines = drawn(page(d, placeholder = "Tapez « / »…"))
+  text.Contains("#7c828c", lineOf("\"Tapez « / »…\"", lines))
+end
+
+defn isColumns()
+  (* two columns 24 apart in 708: each 342 wide, the second 366 to the right of the first *)
+  d = web.Signal(doc.New([doc.Block("c", "columns", kids = [doc.Block("c1", "column", kids = [doc.Block("p1", "paragraph", [run("gauche")])]),
+    doc.Block("c2", "column", kids = [doc.Block("p2", "paragraph", [run("droite")])])])]))
+  lines = drawn(page(d))
+  xOf(lineOf("\"droite\"", lines)) == xOf(lineOf("\"gauche\"", lines)) + 366
+end
