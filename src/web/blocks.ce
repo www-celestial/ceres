@@ -253,6 +253,15 @@ defn layBlockText(b, x, w, no, c)
   else if k == "code"
     pad = codePad
   end
+  (* a text written right to left has its marker, its bar and its pad at its right: each one drawn where it would be
+     left to right, mirrored in the block (mx) *)
+  rtl = directionOf(doc.TextOf(b)) == "rtl"
+  lead = pad[4]
+  if rtl
+    pad = [pad[1], pad[4], pad[3], pad[2]]
+  end
+  mx = (px, pw) -> if rtl 2 * x + w - px - pw else px end
+  ltx = x + lead
   tx = x + pad[4]
   tw = list.Max(20, w - pad[4] - pad[2])
   (* the lines of the last layout when nothing they come from changed (a caret moved, a blink, a hover): the block's
@@ -264,8 +273,7 @@ defn layBlockText(b, x, w, no, c)
   th = list.Last(lines).Y + list.Last(lines).H
   ty = top + pad[1]
   s = text.Join("", [l.T for l in lines])
-  rtl = directionOf(doc.TextOf(b)) == "rtl"
-  spot = {Id: b.Id, Kind: k, X: tx, Y: ty, W: tw, H: th, Lines: lines, Size: look.Size, Font: look.Font, Line: look.Line, Rtl: rtl, Top: top, Left: x, Text: doc.TextOf(b)}
+  spot = {Id: b.Id, Kind: k, X: tx, Y: ty, W: tw, H: th, Lines: lines, Size: look.Size, Font: look.Font, Line: look.Line, Rtl: rtl, Top: top, Left: x, Right: x + w, Text: doc.TextOf(b)}
   c1 = c
   boxAt = value.Len(c1.Items) + 1
   (* the marker of an item, in its first line *)
@@ -274,14 +282,14 @@ defn layBlockText(b, x, w, no, c)
   if k == "bullet"
     (* a disc of 5, 17 before the text, its bottom 3 over the baseline, as a browser draws a list's disc *)
     base = ty + dict.GetOr("Top", (l1.H - lineOf(look.Size, u)) / 2, firstPart(l1)) + baseOf(look.Size, "body", u)
-    c1.Items = list.Append(rect(tx - markOf(discAt, t), math.Round(base - 3 - markOf(disc, t)), markOf(disc, t), markOf(disc, t), look.Color, markOf(disc, t) / 2), c1.Items)
+    c1.Items = list.Append(rect(mx(ltx - markOf(discAt, t), markOf(disc, t)), math.Round(base - 3 - markOf(disc, t)), markOf(disc, t), markOf(disc, t), look.Color, markOf(disc, t) / 2), c1.Items)
   else if k == "number"
     (* « 1. » right-aligned before the text, a space between, as a browser draws a list's decimal marker *)
     label = "$no."
-    c1.Items = list.Append(words(tx - widthOf("$no. ", look.Size, "body", u), math.Round(ty + dict.GetOr("Top", (l1.H - lineOf(look.Size, u)) / 2, firstPart(l1))), label, look.Size, look.Color), c1.Items)
+    c1.Items = list.Append(words(mx(ltx - widthOf("$no. ", look.Size, "body", u), widthOf(label, look.Size, "body", u)), math.Round(ty + dict.GetOr("Top", (l1.H - lineOf(look.Size, u)) / 2, firstPart(l1))), label, look.Size, look.Color), c1.Items)
   else if k == "todo"
-    bx = x + 1
     box = markOf(todoBox, t)
+    bx = mx(x + 1, box)
     by = mid - math.Div(box, 2)
     if dict.GetOr("Done", false, b.Attrs)
       c1.Items = list.Append(rect(bx, by, box, box, role("Chosen", t), 3), c1.Items)
@@ -291,15 +299,15 @@ defn layBlockText(b, x, w, no, c)
     end
   else if k == "toggle"
     open = dict.GetOr("Open", false, b.Attrs)
-    c1.Items = list.Append(iconItem(x + 2, mid - math.Div(markOf(toggleArrow, t), 2), if open "chevron-down" else "chevron-right" end, markOf(toggleArrow, t), t.Muted), c1.Items)
+    c1.Items = list.Append(iconItem(mx(x + 2, markOf(toggleArrow, t)), mid - math.Div(markOf(toggleArrow, t), 2), if open "chevron-down" else if rtl "chevron-left" else "chevron-right" end, markOf(toggleArrow, t), t.Muted), c1.Items)
   else if k == "callout"
     icon = dict.Get("Icon", b.Attrs)
     if value.IsSome(icon)
-      ix = x + calloutPad[4]
+      ix = mx(x + calloutPad[4] + 2, markOf(20, t))
       if icon in Icons
-        c1.Items = list.Append(iconItem(ix + 2, mid - math.Div(markOf(20, t), 2), icon, markOf(20, t), t.Muted), c1.Items)
+        c1.Items = list.Append(iconItem(ix, mid - math.Div(markOf(20, t), 2), icon, markOf(20, t), t.Muted), c1.Items)
       else
-        c1.Items = list.Append(words(ix + 2, mid - math.Div(lineOf(markOf(20, t), u), 2), icon, markOf(20, t), t.Ink), c1.Items)
+        c1.Items = list.Append(words(ix, mid - math.Div(lineOf(markOf(20, t), u), 2), icon, markOf(20, t), t.Ink), c1.Items)
       end
     end
   end
@@ -314,8 +322,12 @@ defn layBlockText(b, x, w, no, c)
   shows = not value.IsEmpty(b.Kids) and (k != "toggle" or dict.GetOr("Open", false, b.Attrs))
   if shows
     inside = k == "quote" or k == "callout"
-    kx = if inside tx else if k in listKinds tx else x + nestPad end
+    kx = if inside tx else if k in listKinds ltx else x + nestPad end
     kw = if inside tw else x + w - kx end
+    if rtl and not inside
+      (* further in from the right *)
+      kx = x
+    end
     if inside
       c1.Y -= pad[3]
     end
@@ -332,7 +344,7 @@ defn layBlockText(b, x, w, no, c)
     c1.Items = list.Concat(list.Take(boxAt - 1, c1.Items), list.Prepend(box, list.Skip(boxAt - 1, c1.Items)))
   end
   if k == "quote"
-    c1.Items = list.Append(rect(x, top, quoteBar, c1.Y - top, t.Ink), c1.Items)
+    c1.Items = list.Append(rect(mx(x, quoteBar), top, quoteBar, c1.Y - top, t.Ink), c1.Items)
   end
   c1
 end
@@ -443,3 +455,5 @@ defn layApp(b, x, w, c)
   cx.U = u
   cx
 end
+
+inMark(sp, x) = if sp.Rtl x >= sp.X + sp.W and x < sp.Right else x >= sp.Left and x < sp.X end   (* Is x in the room of the marker of the block of the spot sp, before its text: at its left, or at its right when written right to left? *)
