@@ -1014,3 +1014,38 @@ defn isKeptNamesListed()
   _ = headless.ClickOn("Look", headless.Open(web.App([web.Route("/", look)]), store = store))
   value.Equal(first, ["draft 10", "draft 9"]) and value.Equal(peek(names), ["draft 10"]) and value.Equal(web.KeptNames({Path: "/"}, "draft "), [])
 end
+
+(* ---- The keys of one character (the ? of the keys, the / of search), which a person can turn off (WCAG 2.1.4). *)
+
+defn keysPage(ran)
+  (** A page with a button that the key ? presses, which counts in ran, a field, and a search field that / reaches. *)
+  page = p -> web.Stack([web.Button("Keys", () -> web.Set(ran, web.Get(ran) + 1), key = "?"), web.Input(web.Signal(""), label = "Note"),
+    web.Input(web.Signal(""), label = "Search", hint = "/")])
+  web.App([web.Route("/", page)])
+end
+
+defn isQuestionMarkToItsButton()
+  ran = web.Signal(0)
+  _ = headless.Press("?", headless.Open(keysPage(ran)), shift = true)
+  web.Get(ran) == 1
+end
+
+defn isQuestionMarkInAFieldNotAKey()
+  ran = web.Signal(0)
+  p = headless.Press("tab", headless.Press("tab", headless.Open(keysPage(ran))))
+  p = headless.Type("?", headless.Press("?", p, shift = true))
+  web.Get(ran) == 0 and text.Contains("textbox \"Note\" = \"?\"", headless.Tree(p))
+end
+
+defn isSingleKeysOff()
+  ran = web.Signal(0)
+  s = headless.Store()
+  p = headless.Open(keysPage(ran), store = s)
+  on = web.LookOf({Router: p.Router}).SingleKeys
+  web.SetLook({Router: p.Router}, singleKeys = false)
+  p = headless.Settle(p)
+  p = headless.Press("/", headless.Press("?", p, shift = true))
+  quiet = web.Get(ran) == 0 and not text.Contains(" focused", headless.Tree(p))
+  q = headless.Open(keysPage(ran), store = s)
+  list.All([on, quiet, web.LookOf({Router: p.Router}).SingleKeys == false, web.LookOf({Router: q.Router}).SingleKeys == false])
+end

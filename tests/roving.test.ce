@@ -1,0 +1,91 @@
+(* One stop of Tab for a list (web.Roving): the rows of a list of pages are one stop, Up, Down, Home and End walk them,
+   and the stop is the row last focused. *)
+use src/web
+use src/headless
+use std/dict
+use std/list
+use std/text
+use std/value
+
+none = () -> missing
+
+defn pageRow(i)
+  (** The row of a list of pages that goes to page i, its title a link to it. *)
+  web.Row([web.Text("§"), web.Link("Page $i", "/p/$i")], gap = 8, to = "/p/$i")
+end
+
+defn section(name, first)
+  (** A section of three rows of pages, from first. *)
+  web.Stack([web.Text(name), pageRow(first), pageRow(first + 1), pageRow(first + 2)])
+end
+
+defn pages(rows = missing)
+  (** A button, three sections of three rows of pages in one web.Roving, a button; rows, when given, a signal of the
+      numbers of the pages of a list (web.Each) in place of the sections. *)
+  rowsOf = if value.IsSome(rows) web.Each(rows, i -> i, i -> pageRow(i)) else web.Stack([section("Work", 1), section("Home", 4), section("Old", 7)]) end
+  page = p -> web.Stack([web.Button("Before", none), web.Roving(rowsOf), web.Button("After", none)])
+  shown = p -> web.Text("Shown $(p.Params.n)")
+  headless.Open(web.App([web.Route("/", page), web.Route("/p/:n", shown)]), width = 400, height = 800)
+end
+
+focused(name, p) = text.Contains("link \"$name\" focused", headless.Tree(p))   (* Is the link of this name in focus? *)
+
+press(k, p) = headless.Press(k, p)   (* The key k pressed. *)
+
+defn isRovingOneTabStop()
+  p = headless.Press("tab", pages())
+  before = text.Contains("\"Before\" focused", headless.Tree(p))
+  p = press("tab", p)
+  one = focused("Page 1", p)
+  p = press("tab", p)
+  list.All([before, one, text.Contains("\"After\" focused", headless.Tree(p))])
+end
+
+defn isRovingArrows()
+  p = press("tab", press("tab", pages()))
+  for i in 1..4
+    p = press("down", p)
+  end
+  five = focused("Page 5", p)
+  p = press("home", p)
+  one = focused("Page 1", p)
+  p = press("end", p)
+  nine = focused("Page 9", p)
+  p = press("up", press("home", p))
+  list.All([five, one, nine, focused("Page 1", p)])
+end
+
+defn isRovingBackToTheLastStop()
+  p = press("down", press("down", press("tab", press("tab", pages()))))
+  p = press("tab", p)
+  out = text.Contains("\"After\" focused", headless.Tree(p))
+  p = headless.Press("tab", p, shift = true)
+  out and focused("Page 3", p)
+end
+
+defn isRovingRowGone()
+  rows = web.Signal([1, 2, 3, 4])
+  p = press("down", press("tab", press("tab", pages(rows = rows))))
+  two = focused("Page 2", p)
+  web.Set(rows, [1, 3, 4])
+  p = headless.Settle(p)
+  (* the focus stays in the list, on the row now at its place, which is its stop *)
+  kept = focused("Page 3", p)
+  p = headless.Press("tab", press("tab", p), shift = true)
+  list.All([two, kept, focused("Page 3", p)])
+end
+
+defn isEnterOpeningTheStop()
+  p = press("enter", press("down", press("tab", press("tab", pages()))))
+  text.Contains("text \"Shown 2\"", headless.Tree(headless.Settle(p)))
+end
+
+defn isRovingStopsSkippedForAScreenReader()
+  (* the stops that are not the current one say so (Skip), so that the browser's own Tab order is the page's *)
+  p = press("down", press("tab", press("tab", pages())))
+  links = [n for n in flat(web.Semantics(p)) if n.Role == "link"]
+  skipped = [n.Name for n in links if dict.GetOr("Skip", false, n)]
+  value.Len(links) == 9 and value.Len(skipped) == 8 and not ("Page 2" in skipped)
+end
+
+flat(n) = list.Prepend(n, list.FlatMap(k -> flat(k), n.Kids))   (* A node and every node under it. *)

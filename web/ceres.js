@@ -684,7 +684,7 @@ export function painter(canvas) {
 // is [Id, [Ids of its kids, in order]], and a kid that leaves it leaves the tree, with its own kids.
 export const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li', article: 'article', region: 'section', navigation: 'nav' }
 const NAMED = { text: true, heading: true, cell: true, columnheader: true } // roles whose element holds its name as text
-export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current', 'Disabled']
+export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current', 'Disabled', 'Skip']
 const FOCUSED = { tree: true, tablist: true, table: true } // roles of widgets that take the focus, on a <div>
 // Where a node stands, by its role: a row among its table's rows (aria-rowindex) and a table's number of rows
 // (aria-rowcount); an item of a set (a radio, an option, a tab...) its place in it and the set's size (aria-posinset,
@@ -757,6 +757,9 @@ export function mirror(layer, host) {
       if (pressed !== field(o, 'Pressed')) { if (pressed !== undefined) el.setAttribute('aria-pressed', pressed); else el.removeAttribute('aria-pressed') }
       // the item of a bar of tabs of the route shown (web.TabBar's) is the current page
       if (current !== field(o, 'Current')) { if (current !== undefined) el.setAttribute('aria-current', current); else el.removeAttribute('aria-current') }
+      // a stop of a roving list but its current one (web.Roving) is out of the browser's order of Tab, as the page's
+      const skip = field(e, 'Skip')
+      if (skip !== field(o, 'Skip')) { if (skip) el.tabIndex = -1; else if (!FOCUSED[role]) el.removeAttribute('tabindex') }
       // a button turned off (web.Button's disabled) says so, in a page without the controls' glue too
       const disabled = field(e, 'Disabled')
       if (disabled !== field(o, 'Disabled')) { if (disabled !== undefined) el.setAttribute('aria-disabled', disabled); else el.removeAttribute('aria-disabled') }
@@ -869,6 +872,8 @@ function keyName(ev, typing) {
   if (ev.key === ' ' && typing) return null
   if (KEYS[ev.key]) return KEYS[ev.key]
   if (ev.key === '/' && !typing && !(ev.ctrlKey || ev.metaKey || ev.altKey)) return '/' // the key of search (an input's hint)
+  // the key of the keys (a button's key "?"), Shift and / on a QWERTY keyboard, Shift and , on an AZERTY one: the page hears it
+  if (ev.key === '?' && !typing && !(ev.ctrlKey || ev.metaKey || ev.altKey)) return '?'
   if (/^F\d\d?$/.test(ev.key)) return ev.key.toLowerCase()
   if (ev.key.length !== 1 || ev.getModifierState('AltGraph') || !(ev.ctrlKey || ev.metaKey || ev.altKey)) return null
   const k = ev.key.toLowerCase()

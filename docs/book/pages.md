@@ -180,3 +180,22 @@ choose a row and Enter opens it. Ctrl+K opens the palette, / the search, Esc clo
 sheet. The hidden DOM holds a navigation of links (the row of the route selected), the chips as a group of radios, the
 sheet's question as an alert with its answers, the palette as a dialog of options, a toast as a status. Each text over
 each surface it is drawn on reaches 4.5:1 in both themes (tests/shell.test.ce measures every text of the example).
+
+A button given `key = "?"` is pressed by the key ? anywhere in the page but in a field, where ? types: the page's
+list of its keys, as many web apps have. A key of one character pressed by mistake (or by a program that speaks for a
+person, who says words) must be possible to turn off (WCAG 2.1.4): `web.SetLook(p, singleKeys = false)` turns off ?
+and / (the search), `singleKeys = true` turns them on again, and the browser keeps the choice on the machine as it keeps
+the theme; `web.LookOf(p).SingleKeys` reads it.
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+
+shown = web.Signal(0)
+page = p -> web.Stack([web.Button("Keys", () -> web.Set(shown, web.Get(shown) + 1), key = "?")])
+p = headless.Press("?", headless.Open(web.App([web.Route("/", page)])), shift = true)
+web.Get(shown) --> 1
+web.SetLook({Router: p.Router}, singleKeys = false)
+_ = headless.Press("?", headless.Settle(p), shift = true)
+web.Get(shown) --> 1
+```

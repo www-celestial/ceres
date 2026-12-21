@@ -4,6 +4,11 @@
 
 ### Accessibility
 
+- `web.Roving(item)` makes the rows of a list one stop of Tab: Up, Down, Home and End go from row to row, the stop is
+  the row last focused (else the one of the route shown, else the first), and the focus on a row that goes moves to
+  the row at its place; the other stops leave the browser's order of Tab (`tabindex="-1"`). F6 lands on that stop.
+- A button given `key = "?"` is pressed by ? anywhere but in a field (Shift+/ on QWERTY, Shift+, on AZERTY).
+  `web.SetLook(p, singleKeys = false)` turns off ? and / (WCAG 2.1.4), kept on the machine; `web.LookOf(p).SingleKeys`.
 - `web.Menu(…, face = widget)` draws a menu's button as any widget (a round face), its label still its name. A menu
   opened by a click gives the focus back to its button on Escape, as one opened by the keyboard does.
 - `web.Zone(item, label, role = "region")` names a part of a page, a region or a navigation (`<section>`, `<nav>`), and F6

@@ -1,0 +1,160 @@
+(* One stop of Tab for a list (the roving tab index of the WAI-ARIA practices): the rows of a list are one stop, the
+   row last focused, and Up, Down, Home and End go from row to row. *)
+use std/dict
+use std/list
+use std/value
+
+defn Roving(item)
+  (** item, a list of rows (each a web.Row(…, to =) whose title is a link, a button or a link), as one stop of Tab:
+      the row last focused, else the one that goes to the route shown, else the first. Up and Down go to the row before
+      or after, Home and End to the first or the last, and Tab leaves the list. Its stops are the buttons and links in
+      it, in the order of the page; in a web.Each, the first widget of each row that takes the focus, its other
+      widgets out of the order of Tab (a row of several actions gives them with web.Chat's tools). A field or another
+      widget in it keeps its own stop. For a screen reader the rows stay as they are, the stops that are not the
+      current one out of the browser's order of Tab. When the row in focus goes, the focus goes to the row at its
+      place. It takes no room and draws nothing of its own.
+
+        Roving(Stack(["a"])).Kind --> "rove" *)
+  n = kid(item)
+  {Kind: "rove", Kids: [n], Grow: dict.GetOr("Grow", 0, n)}
+end
+
+defn roveWalk(id, ui, rid)
+  (** The widgets that take the focus in the box id of the roving list rid, in the order of the page: [{Id, Is,
+      Stop}], Is "stop" (a stop of the list), "off" (another widget of a row of a web.Each, out of the order of Tab) or
+      "other" (one that keeps its own stop, as a field), Stop the stop of its row. *)
+  b = ui.Boxes[id]
+  n = b.Node
+  k = n.Kind
+  if k == "narrow" and b.W == 0 or k == "side" and b.X < 0
+    return []
+  end
+  if k == "rove" and id != rid or hasTools(n)
+    return [{Id: f, Is: "other", Stop: 0} for f in focusables(id, ui)]
+  end
+  own = if takesFocus(id, ui) [{Id: id, Is: if k == "button" or k == "link" "stop" else "other" end, Stop: id}] else [] end
+  if k != "each"
+    return list.Concat(own, list.FlatMap(c -> roveWalk(c, ui, rid), b.Kids))
+  end
+  rows = own
+  for c in b.Kids
+    got = roveWalk(c, ui, rid)
+    if not value.IsEmpty(got)
+      first = got[1].Id
+      rows = list.Concat(rows, [{Id: g.Id, Is: if g.Id == first "stop" else "off" end, Stop: first} for g in got])
+    end
+  end
+  rows
+end
+
+stopsOf(items) = [x.Id for x in items if x.Is == "stop"]   (* The stops of a roving list's widgets. *)
+
+defn roveNow(rid, items, ui)
+  (** The current stop of the roving list rid among its widgets items: the stop last focused, else, when that one is
+      gone, the one now at its place, else the one that goes to the route shown, else the first; 0 for none. *)
+  stops = stopsOf(items)
+  if value.IsEmpty(stops)
+    return 0
+  end
+  last = dict.Get(rid, ui.RoveLast)
+  if value.IsSome(last)
+    return if value.IsSome(list.IndexOf(last.Id, stops)) last.Id else stops[list.Min(last.At, value.Len(stops))] end
+  end
+  here = Path(ui)
+  on = list.FindFirst(s -> ui.Boxes[s].Node.Kind == "link" and ui.Boxes[s].Node.To == here, stops)
+  if value.IsSome(on) on else stops[1] end
+end
+
+defn roveAround(id, ui)
+  (** The nearest roving list above the box id, or 0. *)
+  up = if id in ui.Boxes ui.Boxes[id].Parent else 0 end
+  while up != 0 and up in ui.Boxes and ui.Boxes[up].Node.Kind != "rove"
+    up = ui.Boxes[up].Parent
+  end
+  if up in ui.Boxes up else 0 end
+end
+
+defn roveTabs(rid, ui)
+  (** The stops of Tab of the roving list rid: its current stop and the widgets in it that keep their own. *)
+  items = roveWalk(rid, ui, rid)
+  now = roveNow(rid, items, ui)
+  [x.Id for x in items if x.Is == "other" or x.Id == now]
+end
+
+defn roveKept(id, ui)
+  (** The page with the widget id, just focused, kept as the current stop of the roving lists around it: for another
+      widget of a row, the row's stop. *)
+  u = ui
+  r = roveAround(id, u)
+  while r != 0
+    items = roveWalk(r, u, r)
+    mine = list.FindFirst(x -> x.Id == id, items)
+    if value.IsSome(mine) and mine.Is != "other"
+      u.RoveLast[r] = {Id: mine.Stop, At: list.IndexOf(mine.Stop, stopsOf(items))}
+    end
+    r = roveAround(r, u)
+  end
+  u
+end
+
+defn roveKey(name, ui)
+  (** Up, Down, Home or End (name) on a stop of a roving list, or a widget of its row: the focus to the stop before,
+      after, the first or the last; the page after, or missing when the focus is on none. *)
+  r = roveAround(ui.Focus, ui)
+  if r == 0
+    return missing
+  end
+  items = roveWalk(r, ui, r)
+  mine = list.FindFirst(x -> x.Id == ui.Focus, items)
+  if value.IsMissing(mine) or mine.Is == "other"
+    return missing
+  end
+  stops = stopsOf(items)
+  i = list.IndexOf(mine.Stop, stops)
+  n = value.Len(stops)
+  j = if name == "down" list.Min(n, i + 1) else if name == "up" list.Max(1, i - 1) else if name == "home" 1 else n end
+  focus(stops[j], ui, ring = true)
+end
+
+defn layRove(id, maxW, fit, ui)
+  (** A roving list: its item, as it is laid out; it keeps the widgets that are out of the browser's order of Tab
+      (Cache.Skip, the stops but the current one and the other widgets of its rows) and its current stop (Cache.Now).
+      The focus on a row that went goes to the stop now at its place. *)
+  u = ui
+  last = dict.Get(id, u.RoveLast)
+  if u.Focus == 0 and u.Lost != 0 and value.IsSome(last) and last.Id == u.Lost
+    items = roveWalk(id, u, id)
+    now = roveNow(id, items, u)
+    if now != 0
+      u.Lost = 0
+      u = focus(now, u, ring = u.Ring)
+    end
+  end
+  items = roveWalk(id, u, id)
+  now = roveNow(id, items, u)
+  was = u.Boxes[id].Cache
+  if value.IsDict(was) and was.Now != now
+    (* the stop that was the current one, and the new one, say so again *)
+    for s in [was.Now, now]
+      if s in u.Boxes
+        u = touch(s, u)
+      end
+    end
+  end
+  c = u.Boxes[id].Kids[1]
+  u = layout(c, maxW, fit, u, h = u.Boxes[id].Gh if fills(c, u) else missing)
+  u = place(c, 0, 0, u)
+  skip = dict.Dict()
+  for x in items
+    if x.Is == "off" or x.Is == "stop" and x.Id != now
+      skip[x.Id] = true
+    end
+  end
+  cached(id, u.Boxes[c].W, u.Boxes[c].H, kidGroups(u.Boxes[id], u), {Now: now, Skip: skip}, u)
+end
+
+defn roveSkips(id, ui)
+  (** Is the widget id out of the browser's order of Tab, a stop of a roving list but its current one? *)
+  r = roveAround(id, ui)
+  r != 0 and value.IsDict(ui.Boxes[r].Cache) and dict.GetOr(id, false, ui.Boxes[r].Cache.Skip)
+end

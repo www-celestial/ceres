@@ -18,6 +18,7 @@
    chrome-headless-shell; the browser's profile is in /tmp/ceres-webshot, and axe-core, which tools/webshot.sh fetches
    from npm, in /tmp/ceres-webshot/axe-core.js. *)
 use examples/invoices/server
+use std/dict
 use std/encode
 use std/fiber
 use std/http
@@ -91,19 +92,41 @@ defn played(chrome, url, scheme, shot, keys = [], media = [])
 end
 
 defn pressed(conn, n, keys)
-  (** Presses keys in the page of conn, as the keyboard sends them, each a key of codes or "Shift+" one: an Ok of the
+  (** Does keys in the page of conn, one after the other, as the keyboard and the mouse send them: a key of codes, or
+      "Shift+" one; {Key, Code, Vk, Text, Shift}, a key as a layout of the keyboard sends it, Text what it types (a ?
+      is Shift and / on a QWERTY keyboard, code "Slash", and Shift and , on an AZERTY one, code "KeyM"); {Click: [x,
+      y]}, the left button pressed and let go there. Wait, in a dict, the seconds after it, 0.3 by default. An Ok of the
       last number of command sent. *)
   m = n
   for k in keys
-    shift = text.StartsWith("Shift+", k)
-    key = if shift text.ByteSlice(7, text.ByteLength(k), k) else k end
-    for kind in ["rawKeyDown", "keyUp"]
+    a = if value.IsText(k) keyNamed(k) else k end
+    if value.IsSome(dict.Get("Click", a))
+      for kind in ["mousePressed", "mouseReleased"]
+        m += 1
+        _ = ask(conn, m, "Input.dispatchMouseEvent", {type: kind, x: a.Click[1], y: a.Click[2], button: "left", clickCount: 1})?
+      end
+    else
+      mods = if dict.GetOr("Shift", false, a) 8 else 0 end
+      words = dict.Get("Text", a)
+      down = {type: "rawKeyDown", key: a.Key, code: a.Code, windowsVirtualKeyCode: a.Vk, modifiers: mods}
+      if value.IsSome(words)
+        down = {type: "keyDown", key: a.Key, code: a.Code, windowsVirtualKeyCode: a.Vk, modifiers: mods, text: words, unmodifiedText: words}
+      end
       m += 1
-      _ = ask(conn, m, "Input.dispatchKeyEvent", {type: kind, key: key, code: key, windowsVirtualKeyCode: codes[key], modifiers: if shift 8 else 0 end})?
+      _ = ask(conn, m, "Input.dispatchKeyEvent", down)?
+      m += 1
+      _ = ask(conn, m, "Input.dispatchKeyEvent", {type: "keyUp", key: a.Key, code: a.Code, windowsVirtualKeyCode: a.Vk, modifiers: mods})?
     end
-    sys.Sleep(0.3)
+    sys.Sleep(dict.GetOr("Wait", 0.3, a))
   end
   result.Ok(m)
+end
+
+defn keyNamed(k)
+  (** The key k of codes, or "Shift+" one, as pressed wants it. *)
+  shift = text.StartsWith("Shift+", k)
+  key = if shift text.ByteSlice(7, text.ByteLength(k), k) else k end
+  {Key: key, Code: key, Vk: codes[key], Shift: shift}
 end
 
 (* What the hidden DOM of the search box must hold once "brun" was typed in it and Down pressed twice: a real input,
@@ -123,7 +146,7 @@ kitPages = [["checkbox", [], "[role=checkbox]"], ["switch", [], "[role=switch]"]
   ["image", [], "[role=img]"], ["selectable", [], "h1"],
   ["searchbox", ["Tab", "text:brun", "ArrowDown", "ArrowDown"], text.Str("js:", searchHeld)]]
 
-codes = {Tab: 9, Enter: 13, ArrowDown: 40, F6: 117}   (** The key codes of the keys the gallery's pages are given. *)
+codes = {Tab: 9, Enter: 13, Escape: 27, ArrowDown: 40, F6: 117}   (** The key codes of the keys the gallery's pages are given. *)
 
 (* The rules axe-core runs: WCAG 2.2 A and AA, and its good practices. *)
 axeRun = text.Str("axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']}})",
@@ -177,10 +200,20 @@ defn audited(chrome, at, route, keys, want, axe)
   result.Ok(if value.IsText(found) and found == "" "done axe /$route, no violation" else "done axe /$route, off: $found" end)
 end
 
+(* What tests/web/roving.html is given: ? from a QWERTY and an AZERTY keyboard, a click on the field and two letters at
+   once, ? in the field, a click on the second field and two letters at once, Tab, Down, Down, a click on the menu's face,
+   Escape, Enter, Escape, Space, Escape. *)
+qwerty = {Key: "?", Code: "Slash", Vk: 191, Text: "?", Shift: true}
+rovingActs = [qwerty, {Key: "?", Code: "KeyM", Vk: 188, Text: "?", Shift: true}, {Click: [120, 36], Wait: 0}, {Key: "a", Code: "KeyA", Vk: 65, Text: "a", Wait: 0},
+  {Key: "b", Code: "KeyB", Vk: 66, Text: "b"}, qwerty, {Click: [120, 72], Wait: 0}, {Key: "c", Code: "KeyC", Vk: 67, Text: "c", Wait: 0},
+  {Key: "d", Code: "KeyD", Vk: 68, Text: "d"}, "Tab", "ArrowDown", "ArrowDown", {Click: [36, 36]}, "Escape", "Enter", "Escape",
+  {Key: " ", Code: "Space", Vk: 32}, "Escape"]
+
 (* The pages of tests/web that check themselves, each opened with what its title must say once it is done: what a screen
-   reader hears (tests/web/announce.ce), a feed (tests/web/feed.ce), F6 between zones (tests/web/zone.ce); a page that waits for keys says
-   "ready" first. *)
-selfChecks = [["announce.html?ceres-check", "done announced"], ["feed.html?ceres-check", "done feed"], ["zone.html?ceres-check", "done zones", ["F6", "F6", "Shift+F6"]]]
+   reader hears (tests/web/announce.ce), a feed (tests/web/feed.ce), F6 between zones (tests/web/zone.ce), the
+   keys of a list, a field and a menu (tests/web/roving.ce); a page that waits for keys says "ready" first. *)
+selfChecks = [["announce.html?ceres-check", "done announced"], ["feed.html?ceres-check", "done feed"], ["zone.html?ceres-check", "done zones", ["F6", "F6", "Shift+F6"]],
+  ["roving.html?ceres-check", "done roving", rovingActs]]
 
 (* A page of tests/web that checks itself, at the server at, played as its entry says: [page, want], with the keys it is
    given once ready and the media features it is opened with when the entry has them: an Ok of its title. *)

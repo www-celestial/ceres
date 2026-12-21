@@ -144,3 +144,36 @@ pixels wide in the browser's font. The picture goes in `shots/invoices-webgl.png
 Firefox 160. With `?ceres-check` in its address, it also checks the hidden DOM against the semantics tree after every
 frame, and its line ends with what it found: [Back-ends](backends.md).
 
+
+## 5. One tab stop for a list
+
+A list of a hundred pages is a hundred links: a person who goes through the page with Tab would press it a hundred times
+to pass it. `web.Roving(item)` makes the rows of `item` one stop of Tab, as a list of the
+[ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/#kbd_roving_tabindex) does (the
+roving tab index): Tab comes to one row, Up and Down go to the row before or after, Home and End to the first or the
+last, Enter opens it, and Tab leaves the list. The row that Tab comes to is the one last focused, else the one that goes
+to the route shown (the page open), else the first; when the row in focus goes (a page deleted), the focus goes to the
+row now at its place.
+
+Its stops are the buttons and links in `item`, in the order of the page: the link of a `web.Row(…, to =)`, which is that
+row's one stop. In a `web.Each`, only the first widget of a row that takes the focus is a stop, and the other widgets of
+the row leave the order of Tab: a row of several actions gives them with `web.Chat`'s tools. A field in the list keeps
+its own stop. In the hidden DOM the rows stay as they are, the stops but the current one with `tabindex="-1"`, so that a
+screen reader that moves with Tab goes the same way.
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+use std/text
+
+row(i) = web.Row([web.Text("§"), web.Link("Page $i", "/p/$i")], gap = 8, to = "/p/$i")
+page = p -> web.Stack([web.Button("New page", () -> missing), web.Roving(web.Stack([row(i) for i in 1..9])), web.Button("Settings", () -> missing)])
+s = headless.Open(web.App([web.Route("/", page)]))
+s = headless.Press("down", headless.Press("down", headless.Press("tab", headless.Press("tab", s))))
+text.Contains("link \"Page 3\" focused", headless.Tree(s)) --> true
+text.Contains("button \"Settings\" focused", headless.Tree(headless.Press("tab", s))) --> true
+```
+
+Two Tabs came to the list, on Page 1, Down twice went to Page 3, and the next Tab left the list for Settings: Shift+Tab
+from there comes back to Page 3. `tests/web/roving.ce` is that list in a browser (with `?ceres-check`, run by
+`tools/webshot.ce`).

@@ -227,6 +227,7 @@ defn focus(id, ui, ring = false)
   (** Gives the focus to the box id, 0 for none, its caret at the end of its text. ring is true when the keyboard
       moved it: only then a button or a table shows a ring around it, as a browser's :focus-visible. *)
   u = ui
+  u.Lost = 0
   if u.Ring != ring and id != 0
     u.Ring = ring
     u = touch(id, u)
@@ -240,7 +241,7 @@ defn focus(id, ui, ring = false)
     u = touch(was, u)
   end
   if id != 0
-    u = zoneKept(id, u)
+    u = roveKept(id, zoneKept(id, u))
     n = u.Boxes[id].Node
     if n.Kind == "input"
       v = Get(n.Value)
@@ -713,6 +714,10 @@ defn focusables(id, ui)
   if k == "narrow" and b.W == 0 or k == "side" and b.X < 0
     return []
   end
+  if k == "rove"
+    (* a roving list (web.Roving): its current stop, one for all its rows *)
+    return roveTabs(id, ui)
+  end
   own = if takesFocus(id, ui) [id] else [] end
   list.Concat(own, list.FlatMap(c -> focusables(c, ui), if hasTools(b.Node) chatTabKids(b, ui) else b.Kids end))
 end
@@ -739,6 +744,11 @@ defn tabbed(back, ui)
     return ui
   end
   i = list.IndexOf(ui.Focus, all)
+  if value.IsMissing(i) and ui.Focus != 0 and roveAround(ui.Focus, ui) != 0
+    (* a widget of a row of a roving list, out of the order of Tab: from the list's stop *)
+    r = roveAround(ui.Focus, ui)
+    i = list.IndexOf(roveNow(r, roveWalk(r, ui, r), ui), all)
+  end
   j = if value.IsMissing(i) (value.Len(all) if back else 1) else math.Mod(i - 1 + (-1 if back else 1) + value.Len(all), value.Len(all)) + 1 end
   focus(all[j], ui, ring = true)
 end
@@ -776,7 +786,15 @@ defn keyOn(e, ui)
   (** A key for the page and the widget in focus, once what is over them (a calendar, a palette, a dialog) let it go
       on. *)
   u = ui
-  if e.Key == "/" and (u.Focus == 0 or not (u.Focus in u.Boxes) or u.Boxes[u.Focus].Node.Kind != "input")
+  bare = not dict.GetOr("Ctrl", false, e) and not dict.GetOr("Alt", false, e)
+  if e.Key == "?" and bare and not typing(u) and singleKeys(u)
+    (* the key of the keys: the button that key = "?" marks (a page's list of its keys) *)
+    b = keyed(u.Root, "?", u)
+    if b != 0
+      return clicked(b, u)
+    end
+  end
+  if e.Key == "/" and singleKeys(u) and (u.Focus == 0 or not (u.Focus in u.Boxes) or u.Boxes[u.Focus].Node.Kind != "input")
     (* the key of search: the field that hint = "/" marks *)
     f = hinted(u.Root, u)
     if f != 0
@@ -826,6 +844,13 @@ defn keyOn(e, ui)
       return focus(c, u, ring = true)
     end
   end
+  if bare and e.Key in ["up", "down", "home", "end"]
+    (* a stop of a roving list (web.Roving): the stop before, after, the first or the last *)
+    moved = roveKey(e.Key, u)
+    if value.IsSome(moved)
+      return moved
+    end
+  end
   n = u.Boxes[u.Focus].Node
   k = n.Kind
   if k == "input"
@@ -849,6 +874,21 @@ defn keyOn(e, ui)
   else
     u
   end
+end
+
+defn typing(ui)
+  (** Does a widget that takes text have the focus: a field, a text area, a search box? There a key of one character
+      types. *)
+  if ui.Focus == 0 or not (ui.Focus in ui.Boxes)
+    return false
+  end
+  n = ui.Boxes[ui.Focus].Node
+  n.Kind == "input" or n.Kind == "control" and dict.GetOr("Is", "", n) in ["textarea", "searchbox", "emojisearch"]
+end
+
+defn singleKeys(ui)
+  (** Do the keys of one character work in the page (web.SetLook's singleKeys): the ? of the keys, the / of search. *)
+  value.IsMissing(ui.Router) or dict.GetOr("SingleKeys", true, nowOf(ui.Router.Look)) != false
 end
 
 defn hinted(id, ui)

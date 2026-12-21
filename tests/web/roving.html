@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ceres roving test</title>
+<style>html, body { margin: 0; } #page { width: 480px; height: 320px; }</style>
+<div id="page"><canvas></canvas></div>
+<script type="module" src="/tests/roving.js"></script>
+<script type="module">
+// The page of tests/web/roving.ce in a browser, opened with ceres-check in its address. Once the title says "ready",
+// tools/webshot.ce sends through the DevTools protocol: ? as a QWERTY keyboard sends it (Shift and /) and as an
+// AZERTY one does (Shift and ,), a click on the field and "ab" typed at once, ? in the field, a click on the second field
+// and "cd" typed at once, Tab, Down, Down (the list of pages, one stop), a click on the menu's face, Escape, Enter, Escape,
+// Space, Escape. After each, this
+// page notes where the browser's focus is, whether the menu is open, the count of ? and the field's text, and checks
+// them: ? reaches the page from both layouts and types in the field; the first letter typed right after a click
+// lands in the field clicked, from no field and from another one; the list is one stop of Tab whose rows Down walks, the others out of the order of Tab;
+// the face opens its menu by a click, Enter and Space and Escape gives the focus back to it. The hidden DOM checked
+// after every frame (check.js) has no mistake. Writes in the title "done roving", or "done off: " and what is off.
+import { Tree } from '/tests/ceres.js'
+await import('/tests/check.js?glue=/tests/ceres.js')
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const until = async (f, ms = 10000) => { for (let t = 0; t < ms && !f(); t += 50) await wait(50); return f() }
+const said = start => { const el = [...document.querySelectorAll('#page *')].find(e => e.textContent.startsWith(start) && !e.children.length); return el ? el.textContent.slice(start.length) : null }
+const bad = [], seen = []
+const note = () => {
+  const a = document.activeElement
+  seen.push({ focus: a && a !== document.body ? a.getAttribute('aria-label') || a.textContent : null, open: !!document.querySelector('[role=menu]'),
+    asked: said('Asked '), note: said('Note: '), other: said('Other: '), links: [...document.querySelectorAll('a[aria-label^="Page "]')].map(l => l.getAttribute('tabindex')).join() })
+}
+await until(() => Tree() && said('Asked ') !== null && document.querySelector('a[aria-label="Page 5"]'))
+await wait(200)
+const face = document.querySelector('button[aria-label="Ana · Atelier Dubois"]')
+if (!face || face.getAttribute('aria-haspopup') !== 'menu') bad.push('the face is no button with a menu')
+addEventListener('keyup', () => setTimeout(note, 150), true)
+addEventListener('pointerup', () => setTimeout(note, 150), true)
+document.title = 'ready'
+const want = 18
+if (!await until(() => seen.length >= want, 20000)) bad.push('only ' + seen.length + ' steps seen')
+else {
+  const s = i => seen[i - 1]
+  if (s(1).asked !== '1' || s(2).asked !== '2') bad.push('? from QWERTY then AZERTY counted ' + s(1).asked + ', ' + s(2).asked)
+  if (s(5).note !== 'ab') bad.push('typed right after the click, the field holds "' + s(5).note + '"')
+  if (s(6).note !== 'ab?' || s(6).asked !== '2') bad.push('? in the field: "' + s(6).note + '", ? counted ' + s(6).asked)
+  if (s(9).other !== 'cd' || s(9).note !== 'ab?') bad.push('typed right after a click from the field before: "' + s(9).other + '", the field before "' + s(9).note + '"')
+  if (s(10).focus !== 'Page 1' || s(12).focus !== 'Page 3') bad.push('Tab, Down, Down went to ' + [10, 11, 12].map(i => s(i).focus).join())
+  if (s(12).links !== '-1,-1,,-1,-1') bad.push('the rows out of the order of Tab: ' + s(12).links)
+  if (!s(13).open || s(14).open || s(14).focus !== 'Ana · Atelier Dubois') bad.push('the click on the face, then Escape: ' + JSON.stringify([s(13), s(14)]))
+  if (!s(15).open || s(15).focus !== 'Display' || s(16).open) bad.push('Enter, then Escape: ' + JSON.stringify([s(15), s(16)]))
+  if (!s(17).open || s(18).open) bad.push('Space, then Escape: ' + JSON.stringify([s(17), s(18)]))
+}
+await wait(300)
+const c = globalThis.ceresChecks
+if (!c || c.frames === 0) bad.push('no frame checked')
+else if (c.bad > 0) bad.push(c.bad + ' frames with mistakes: ' + c.first.join('; '))
+document.title = 'done ' + (bad.length ? 'off: ' + bad.join('; ') : 'roving')
+</script>
