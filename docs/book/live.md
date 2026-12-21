@@ -85,9 +85,10 @@ headless.Said(s) --> [{Words: "Invoice 1027 saved", Urgent: false}]
 
 Empty words say nothing, and the same words said twice are said twice. In a browser the words go to
 `document.ariaNotify` (priority `"high"` when urgent, `"normal"` otherwise); a browser without it gets them in a live
-region beside the page, polite or an alert, emptied and then filled 100 ms later so that a reader says them again. A
-window of SDL3 has no screen reader to tell and drops them. Say a change once, in a few words, as a person would say
-it: an announcement is not a log.
+region beside the page, polite or an alert, emptied and then filled 100 ms later so that a reader says them again;
+words said within those 100 ms join them, each on its own line, so that none is lost. A window of SDL3 has no screen
+reader to tell and drops them. Say a change once, in a few words, as a person would say it: an announcement is not a
+log.
 
 ## The server: live.Route and serve.Pages
 

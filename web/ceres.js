@@ -1509,15 +1509,21 @@ export const Go = path => {
 let unsaved = false
 // What the page says to a screen reader without moving the focus (web.Announce): by document.ariaNotify, high when
 // urgent; else in the live region of its kind, emptied and then filled 100 ms later, so that the same words twice are
-// said twice.
+// said twice; the words said within those 100 ms join them, each its own line, so that none is lost.
 let regions = null
 export const Notify = (words, urgent) => {
   const w = text(words), high = urgent === true || urgent === 1
   if (typeof document.ariaNotify === 'function') { document.ariaNotify(w, { priority: high ? 'high' : 'normal' }); return }
   if (!regions) return
   const r = high ? regions.alert : regions.status
+  if (r._said) { r._said.push(w); return }
+  r._said = [w]
   r.textContent = ''
-  setTimeout(() => { r.textContent = w }, 100)
+  setTimeout(() => {
+    const said = r._said
+    r._said = null
+    r.replaceChildren(...said.map(s => { const line = document.createElement('div'); line.textContent = s; return line }))
+  }, 100)
 }
 export const Unsaved = flag => { unsaved = flag === true || flag === 1 }
 
