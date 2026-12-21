@@ -471,6 +471,17 @@
   button that says it can be dragged. (`tests/know-dnd.test.ce`; `tests/web/know.ce`, route `/dnd`.)
 - In a browser a finger held still 300 ms presses where it is (a long press), and from then on it is the mouse with
   its button held, which drags; a tap and a quick drag that scrolls are as before.
+- `web.Tree(items, indent = missing, move = missing)` and `web.Item(..., mark = missing, actions = [])`: a row takes
+  a mark before its label (a `web.IconTile`) and actions at its right (`web.IconButton`s), shown while the mouse is
+  over it or it is chosen with the focus in the tree, always on a phone, inside its treeitem for a screen reader and
+  reached by Tab. A level goes in by `indent`, the theme's `TreeIndent` (a page look's token), else 14. With
+  `move(key, parent, index)` the rows move: the mouse drags one before or after another (the top or bottom quarter of
+  a row), or into one (its middle held 600 ms, which opens it); the keys lift the row chosen with Space, move it with
+  Up and Down, put it under the row above with Right and one level out with Left, drop it with Space, put it back
+  with Escape; each step is said. In a page look the rows are the boards' sidebar: 28 high a pixel apart, the arrow
+  of 12 in the faint ink before a row that has rows under it, its slot kept before a leaf, the label at 14 in the
+  medium face, the row chosen on the soft fill. A desktop theme's tree draws as before. (`tests/know-tree.test.ce`;
+  `tests/web/know.ce`, route `/tree`.)
 
 ### Tools
 

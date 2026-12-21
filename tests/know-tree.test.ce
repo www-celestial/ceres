@@ -1,0 +1,170 @@
+(* A tree of pages as a knowledge tool's sidebar draws it (web.Tree in a page look): an arrow before every row that has
+   rows under it, and an empty slot of the same width before a leaf; a level further in by the indent; a mark before a
+   label; the row's actions while the mouse is over it; a row moved by the mouse (before, after or into another) or by
+   the keys. In the notes look (examples/notes/look). *)
+use examples/notes/look
+use src/web
+use src/headless
+use std/list
+use std/math
+use std/text
+use std/value
+
+has(part, lines) = list.Any([text.Contains(part, l) for l in lines])   (* Does a line of lines hold part? *)
+drawn(p) = text.Split("\n", headless.Draw(p))   (* The lines of the draw list of the page p. *)
+count(part, lines) = value.Len([l for l in lines if text.Contains(part, l)])   (* How many lines hold part. *)
+icons(p) = [l for l in drawn(p) if text.StartsWith("icon ", text.Trim(l))]   (* The icons drawn in the page p. *)
+xOf(l) = text.Number(text.Split(",", text.Split(" ", text.Trim(l))[2])[1])   (* The x of a line of the draw list. *)
+
+defn lineOf(part, lines)
+  (** The first line that holds part, or "". *)
+  for l in lines
+    if text.Contains(part, l)
+      return l
+    end
+  end
+  ""
+end
+
+actions = [web.IconButton("plus", "Add a page", () -> missing), web.IconButton("ellipsis", "More", () -> missing)]   (* The actions of row A. *)
+
+defn page(moves, chosen = missing, indent = missing)
+  (** A tree of A (a mark, two actions), B (B1 under it) and C, in a sidebar of 260; moves keeps what move got. *)
+  items = [web.Item("A", mark = web.IconTile("database", size = 20), actions = actions), web.Item("B", kids = [web.Item("B1")]), web.Item("C")]
+  tree = web.Tree(items, chosen = chosen, label = "Pages", indent = indent, move = (k, parent, i) -> web.Set(moves, list.Append([k, parent, i], web.Get(moves))))
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([tree], width = 260, pad = 8))], theme = look.Light), width = 1000, height = 400)
+end
+
+defn spot(name, n)
+  (** The node of the semantics tree n named name, or missing. *)
+  if n.Name == name and n.W > 0
+    return n
+  end
+  for c in n.Kids
+    got = spot(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+row(name, p) = spot(name, web.Semantics(p))   (* The place of a row. *)
+down(x, y, p) = web.Handle({Kind: "mouse", Action: "down", X: x, Y: y, Button: 1, Amount: 0}, p)   (* A press of the left button. *)
+up(x, y, p) = web.Handle({Kind: "mouse", Action: "up", X: x, Y: y, Button: 1, Amount: 0}, p)   (* The left button let go. *)
+label(name, p) = lineOf("\"$name\"", drawn(p))   (* The line of the draw list of a row's label. *)
+
+defn isArrowOnEveryParent()
+  (* B, open, has its arrow down, of 12; closed, its arrow right *)
+  p = page(web.Signal([]))
+  open = count("\"chevron-down\" 12", icons(p)) == 1 and count("chevron-", icons(p)) == 1
+  r = row("B", p)
+  p = headless.Click(r.X + 8 + 6, r.Y + math.Div(r.H, 2), p)
+  open and count("\"chevron-right\" 12", icons(p)) == 1 and not has("\"B1\"", drawn(p))
+end
+
+defn isLeafKeepsTheArrowSlot()
+  (* C, a leaf, starts its label where B does *)
+  p = page(web.Signal([]))
+  xOf(label("C", p)) == xOf(label("B", p))
+end
+
+defn isIndent14()
+  p = page(web.Signal([]))
+  q = page(web.Signal([]), indent = 20)
+  xOf(label("B1", p)) == xOf(label("B", p)) + 14 and xOf(label("B1", q)) == xOf(label("B", q)) + 20
+end
+
+defn isRows28()
+  (* rows of 28, a pixel apart, as the boards' sidebar *)
+  p = page(web.Signal([]), chosen = "C")
+  row("B", p).Y == row("A", p).Y + 29 and has("x28 #e6eefc r3", drawn(p))
+end
+
+defn isMarkDrawn()
+  (* A's tile of 20, round at 3, before its label *)
+  lines = drawn(page(web.Signal([])))
+  tile = lineOf("20x20", lines)
+  text.Contains(" r3", tile) and xOf(tile) + 20 <= xOf(lineOf("\"A\"", lines))
+end
+
+defn isActionsOnHover()
+  p = page(web.Signal([]))
+  before = value.Len(icons(p))
+  r = row("A", p)
+  p = headless.Move(r.X + 40, r.Y + 10, p)
+  value.Len(icons(p)) == before + 2
+end
+
+defn isDragInto()
+  (* B dragged onto A's middle and held there 0.6 s goes into A *)
+  moves = web.Signal([])
+  p = page(moves)
+  a = row("A", p)
+  b = row("B", p)
+  p = headless.Move(b.X + 60, a.Y + 14, down(b.X + 60, b.Y + 14, p))
+  p = headless.Pass(0.6, p)
+  p = up(b.X + 60, a.Y + 14, p)
+  value.Equal(web.Get(moves), [["B", "A", 1]])
+end
+
+defn isDragBefore()
+  (* C dragged to A's top quarter goes first, at the top level *)
+  moves = web.Signal([])
+  p = page(moves)
+  a = row("A", p)
+  c = row("C", p)
+  p = headless.Move(c.X + 60, a.Y + 3, down(c.X + 60, c.Y + 14, p))
+  line = has("x2 #2f6be0 r1", drawn(p))
+  p = up(c.X + 60, a.Y + 3, p)
+  line and value.Equal(web.Get(moves), [["C", missing, 1]])
+end
+
+defn isDropOnItselfQuiet()
+  moves = web.Signal([])
+  p = page(moves)
+  c = row("C", p)
+  p = up(c.X + 60, c.Y + 20, headless.Move(c.X + 60, c.Y + 20, down(c.X + 60, c.Y + 8, p)))
+  value.IsEmpty(web.Get(moves))
+end
+
+defn isKeyboardNest()
+  (* C chosen: Space lifts it, Right puts it under B, after B1, Space drops it *)
+  moves = web.Signal([])
+  p = headless.Press("tab", page(moves, chosen = "C"))
+  for k in ["space", "right", "space"]
+    p = headless.Press(k, p)
+  end
+  said = [s.Words for s in headless.Said(p)]
+  value.Equal(web.Get(moves), [["C", "B", 2]]) and has("C lifted", said) and has("C dropped", said)
+end
+
+defn isKeyboardEscape()
+  moves = web.Signal([])
+  p = headless.Press("tab", page(moves, chosen = "C"))
+  before = headless.Draw(p)
+  p = headless.Press("escape", headless.Press("up", headless.Press("space", p)))
+  value.IsEmpty(web.Get(moves)) and headless.Draw(p) == before
+end
+
+defn isActionsAlwaysOnPhone()
+  (* on a phone's width, no mouse over a row: the actions show *)
+  items = [web.Item("A", actions = actions), web.Item("C")]
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Tree(items, label = "Pages")], width = 260))], theme = look.Light), width = 390, height = 600)
+  value.Len(icons(p)) == 2
+end
+
+defn isActionsInTheRow()
+  (* a screen reader finds the actions shown inside their row *)
+  p = page(web.Signal([]))
+  r = row("A", p)
+  p = headless.Move(r.X + 40, r.Y + 10, p)
+  value.Equal([k.Name for k in row("A", p).Kids], ["Add a page", "More"])
+end
+
+defn isTabReachesActions()
+  (* A chosen, the focus in the tree: Tab goes to A's first action, which stays shown *)
+  p = headless.Press("tab", page(web.Signal([]), chosen = "A"))
+  had = value.Len(icons(p))
+  p = headless.Press("tab", p)
+  f = spot("Add a page", web.Semantics(p))
+  had == 4 and value.IsSome(f) and f.Focused and value.Len(icons(p)) == 4
+end

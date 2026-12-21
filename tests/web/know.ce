@@ -2,7 +2,7 @@
    part: /look its palette and its faces, /shadows its shadows, /vector its drawings, /borders its edges, /placement
    its margins and layers, /tracks its columns, /runs the runs of its texts, /marks its faces, tiles, key caps and
    segments, /faces its controls drawn as any widget, /suggest the completions of a formula, /dnd two lists whose cards
-   move. know.html opens the route its address names after #, as #/look; "/" lists the routes. Built by cesia build
+   move, /tree the pages of a sidebar. know.html opens the route its address names after #, as #/look; "/" lists the routes. Built by cesia build
    --target wasm tests/web/know.ce, shot by cesia do pixels shoot tests/web/know.html#/look 1440 900 look.png. *)
 use examples/notes/look
 use src/browser
@@ -316,6 +316,94 @@ end
 
 dndPage(p) = web.Row([taskColumn(1), taskColumn(2)], gap = 24, pad = 24, align = "start")   (* The two lists side by side. *)
 
+(* /tree: the team's pages of a knowledge tool's sidebar, as the boards draw it (Main's Espace d'équipe): each page a
+   tile of its kind, its actions while the mouse is over it, moved by the mouse (before, after, into another held 0.6 s)
+   or by the keys (Space, the arrows, Space). Each page is {Key, Icon, Back, Ink, Kids}. *)
+pg(key, icon, back, ink, kids = []) = {Key: key, Icon: icon, Back: back, Ink: ink, Kids: kids}   (* A page of the tree. *)
+computer(key) = pg(key, "monitor", 0xe6eefb, 0x2f5fb3)   (* A computer of the stock. *)
+pages = web.Signal([pg("Journal", "file-text", 0xfdebe1, 0xb4501c, kids = [pg("Semaine 47", "file-text", 0xfdebe1, 0xb4501c)]),
+  pg("Tableau de bord du parc", "chart-column", 0xe8ebf3, 0x14213d),
+  pg("Matériel", "package", 0xeceef1, 0x4b5563, kids = [pg("Ordinateurs", "monitor", 0xe6eefb, 0x2f5fb3, kids = [computer("MacBook Pro 14 (2024)"),
+    computer("ThinkPad X1 Carbon"), computer("Poste de montage")]), pg("Téléphones", "radio", 0xe6eefb, 0x2f5fb3, kids = [computer("iPhone 15")])]),
+  pg("Ventes", "receipt", 0xfbf0dc, 0x8a5300, kids = [pg("Devis", "receipt", 0xfbf0dc, 0x8a5300)]),
+  pg("Personnes", "users", 0xefe9fb, 0x6a46b8, kids = [pg("Ana Roux", "user", 0xefe9fb, 0x6a46b8)]),
+  pg("Clients", "building", 0xefe9fb, 0x6a46b8, kids = [pg("Rive Droite", "building", 0xefe9fb, 0x6a46b8)]),
+  pg("Projets", "flag", 0xfbe8ee, 0xb03a5b, kids = [pg("Refonte du site", "flag", 0xfbe8ee, 0xb03a5b)]),
+  pg("Lieux", "map-pin", 0xe3f2e8, 0x2e7d4f, kids = [pg("Atelier", "map-pin", 0xe3f2e8, 0x2e7d4f)])])
+
+defn pageItem(p)
+  (* the row of the page p: its tile, its two actions, its pages under it *)
+  acts = [web.IconButton("plus", "Ajouter une page dans $(p.Key)", () -> missing, size = 22),
+    web.IconButton("ellipsis", "Plus d'actions sur $(p.Key)", () -> missing, size = 22)]
+  web.Item(p.Key, mark = web.IconTile(p.Icon, size = 20, back = p.Back, ink = p.Ink), actions = acts, kids = [pageItem(c) for c in p.Kids])
+end
+
+defn pageTaken(key, ps)
+  (* ps without the page of key, and that page: [rest, page] *)
+  out = []
+  got = missing
+  for p in ps
+    if p.Key == key
+      got = p
+    else
+      sub = pageTaken(key, p.Kids)
+      if value.IsSome(sub[2])
+        got = sub[2]
+      end
+      q = p
+      q.Kids = sub[1]
+      out = list.Append(q, out)
+    end
+  end
+  [out, got]
+end
+
+defn pagePut(one, parent, i, ps)
+  (* ps with one put at the place i under the page parent (missing: at the top) *)
+  if value.IsMissing(parent)
+    return list.Concat(list.Concat(list.Take(i - 1, ps), [one]), list.Skip(i - 1, ps))
+  end
+  out = []
+  for p in ps
+    q = p
+    q.Kids = if p.Key == parent list.Concat(list.Concat(list.Take(i - 1, p.Kids), [one]), list.Skip(i - 1, p.Kids)) else pagePut(one, parent, i, p.Kids) end
+    out = list.Append(q, out)
+  end
+  out
+end
+
+defn pageMoved(key, parent, i)
+  (* the page of key put at the place i under parent, i counted among the pages there as they were, its own counted *)
+  ps = web.Get(pages)
+  was = pageTaken(key, ps)
+  sibs = if value.IsMissing(parent) ps else pageKids(parent, ps) end
+  k = indexWhere1(key, [s.Key for s in sibs])
+  at1 = if k > 0 and i > k i - 1 else i end
+  web.Set(pages, pagePut(was[2], parent, at1, was[1]))
+end
+
+defn pageKids(key, ps)
+  (* the pages under the page of key *)
+  for p in ps
+    if p.Key == key
+      return p.Kids
+    end
+    sub = pageKids(key, p.Kids)
+    if not value.IsEmpty(sub)
+      return sub
+    end
+  end
+  []
+end
+
+sideHead(s) = web.Stack([web.Text(s, size = 12, font = "strong", color = k.Faint, lineHeight = 1.5)], pad = [16, 8, 4, 8])   (* A title of the sidebar. *)
+
+(* The sidebar: 248 wide on the paper, a line at its right, the tree of the team's pages under its title. *)
+treePage(p) = web.Row([web.Stack([sideHead("Espace d'équipe"), web.Tree(() -> [pageItem(q) for q in web.Get(pages)], chosen = "MacBook Pro 14 (2024)",
+  closed = ["Journal", "Téléphones", "Ventes", "Personnes", "Clients", "Projets", "Lieux"], label = "Espace d'équipe", move = pageMoved)],
+  width = 248, height = 900, fill = k.Ground, pad = [6, 8, 10, 8], gap = 1, border = k.Divider, borderWidth = [0, 1, 0, 0])], align = "start")
+
+
 routes = [["/look", "Look: the palette and the faces", lookPage], ["/shadows", "Shadows: lifts, a ring, an inset bar", shadowsPage],
   ["/vector", "Vector: the sky banner, a chart, a graph", vectorPage],
   ["/borders", "Borders: widths per side, dashes, round clips", bordersPage],
@@ -325,7 +413,8 @@ routes = [["/look", "Look: the palette and the faces", lookPage], ["/shadows", "
   ["/marks", "Marks: faces, tiles, key caps, segments", marksPage],
   ["/faces", "Faces: controls drawn as any widget, icons as drawings", facesPage],
   ["/suggest", "Suggest: the completions of a formula, a pane about each", suggestPage],
-  ["/dnd", "Drag and drop: two lists of cards, by mouse, finger and keys", dndPage]]
+  ["/dnd", "Drag and drop: two lists of cards, by mouse, finger and keys", dndPage],
+  ["/tree", "Tree: the sidebar's pages, their tiles and actions, moved by mouse or keys", treePage]]
 
 home(p) = web.Stack(list.Concat([web.Title("Know gallery")], [web.Link(r[2], r[1]) for r in routes]), gap = 12, pad = 24)
 

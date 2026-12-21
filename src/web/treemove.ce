@@ -1,0 +1,351 @@
+(* Moving the rows of a web.Tree (its move): a row lifted by the mouse or by the keys, where it would go, and the move
+   once it is dropped, said to a screen reader as web.DropZone says it (src/web/dnd.ce).
+
+   The tree's box keeps the lift in Lift: {Key, Label, Parent, At, Row, Keys, X, Y, Oy, To, Pend}: the key and the
+   label of the item lifted, the item it is under (missing at the top) and its place there, its row, whether the keys
+   lifted it, the pointer in the window and where the row was pressed, where it would go, To {Parent, Index, Into},
+   Into the row it would go into, and Pend, a row the pointer is over the middle of since a time ({Row, Since}), which
+   it goes into once 600 ms passed. Index is the place among the rows under Parent as they are, its own counted. *)
+use std/dict
+use std/list
+use std/math
+use std/value
+
+treeHold = 0.6   (* The seconds the pointer stays over the middle of a row before the row lifted goes into it. *)
+
+defn treeFind(key, items, parent = missing)
+  (** The item of key in items and under them: {Item, Parent, At}, or missing. *)
+  at = 0
+  for one in items
+    at += 1
+    if one.Key == key
+      return {Item: one, Parent: parent, At: at}
+    end
+    got = treeFind(key, one.Kids, parent = one.Key)
+    if value.IsSome(got)
+      return got
+    end
+  end
+  missing
+end
+
+defn treeUnder(key, top, items)
+  (** Is the item of key the item top or under it? *)
+  if value.IsMissing(key)
+    return false
+  end
+  if key == top
+    return true
+  end
+  t = treeFind(top, items)
+  value.IsSome(t) and value.IsSome(treeFind(key, t.Item.Kids))
+end
+
+treeKidsOf(parent, items) = if value.IsMissing(parent) items else dict.GetOr("Kids", [], dict.GetOr("Item", {}, treeFind(parent, items))) end   (* The items under parent (missing: the top). *)
+
+treeOwn(l, to) = same(to.Parent, l.Parent) and (to.Index == l.At or to.Index == l.At + 1)   (* Would the lift l go back where it was? *)
+
+defn treeSpot(l, to, items)
+  (** Where the lift l would be once dropped at to: {I, N}, its place and the rows then, under to.Parent. *)
+  n = value.Len(treeKidsOf(to.Parent, items))
+  if not same(to.Parent, l.Parent)
+    return {I: to.Index, N: n + 1}
+  end
+  {I: if to.Index <= l.At to.Index else to.Index - 1 end, N: n}
+end
+
+defn treeSpoken(id, l, to, items, ui)
+  (** "position i of n in <name>", the name of the item it would be under, or the tree's label at the top. *)
+  say = dict.Get("Say", ui)
+  s = treeSpot(l, to, items)
+  p = if value.IsMissing(to.Parent) missing else treeFind(to.Parent, items) end
+  name = if value.IsSome(p) shown(p.Item.Label) else if ui.Boxes[id].Node.Label != "" ui.Boxes[id].Node.Label else said(say, "the list") end
+  "$(said(say, "position")) $(s.I) $(said(say, "of")) $(s.N) $(said(say, "in")) $name"
+end
+
+treeItems(id, ui) = itemsOf(ui.Boxes[id].Node)   (* The items of the tree id, read without being followed. *)
+
+defn treeLifted(id, k, x, y, keys, ui)
+  (** The tree id with its row k lifted, the pointer at x, y of the window, by the keys or not; said. *)
+  u = ui
+  r = u.Boxes[id].Cache.Rows[k]
+  p = at(id, u)
+  l = {Key: r.Item.Key, Label: shown(r.Item.Label), Parent: r.Parent, At: r.At, Row: k, Keys: keys, X: x, Y: y, Oy: y - p.Y - (k - 1) * u.Boxes[id].Cache.Row,
+    To: {Parent: r.Parent, Index: r.At, Into: 0}, Pend: missing}
+  u.Boxes[id].Lift = l
+  u = touch(id, u)
+  _ = Announce(u, "$(l.Label) $(said(dict.Get("Say", u), "lifted")), $(treeSpoken(id, l, l.To, treeItems(id, u), u))")
+  u
+end
+
+defn treeEnded(id, dropped, ui)
+  (** The tree id once its lift ends: dropped there (its move runs, when the row goes elsewhere), or put back; said. *)
+  u = ui
+  l = dict.Get("Lift", u.Boxes[id])
+  if value.IsMissing(l)
+    return u
+  end
+  u.Boxes[id] = dict.Drop("Lift", u.Boxes[id])
+  u = touch(id, u)
+  say = dict.Get("Say", u)
+  items = treeItems(id, u)
+  to = l.To
+  if dropped and value.IsSome(to) and not treeOwn(l, to)
+    words = "$(l.Label) $(said(say, "dropped")), $(treeSpoken(id, l, to, items, u))"
+    f = u.Boxes[id].Node.Move
+    if value.IsFunction(f)
+      _ = f(l.Key, to.Parent, to.Index)
+    end
+    _ = Announce(u, words)
+    return u
+  end
+  _ = Announce(u, "$(l.Label) $(said(say, "back in its place"))")
+  u
+end
+
+defn treeLiftKept(id, ui)
+  (** The tree id, its lift by the keys put back when the focus left it. *)
+  l = dict.Get("Lift", ui.Boxes[id])
+  if value.IsSome(l) and l.Keys and ui.Focus != id treeEnded(id, false, ui) else ui end
+end
+
+defn treeAimed(id, ui)
+  (** The tree id with where its lift by the mouse would go, from its pointer: the top or the bottom quarter of a row
+      before or after it (the first row under it when it is open), the middle half into it once held 600 ms there
+      (opened then), under the last row after the last at the top; nowhere in the row itself or under it. *)
+  u = ui
+  b = u.Boxes[id]
+  l = b.Lift
+  c = b.Cache
+  rows = c.Rows
+  rh = c.Row
+  items = treeItems(id, u)
+  y = l.Y - at(id, u).Y
+  k = math.Div(y, rh) + 1
+  to = missing
+  pend = missing
+  if y < 0
+    to = missing
+  else if k > value.Len(rows)
+    to = {Parent: missing, Index: value.Len(items) + 1, Into: 0}
+  else
+    r = rows[k]
+    f = y - (k - 1) * rh
+    if f < rh / 4
+      to = {Parent: r.Parent, Index: r.At, Into: 0}
+    else if f >= rh - rh / 4
+      to = if r.Kids and r.Open {Parent: r.Item.Key, Index: 1, Into: 0} else {Parent: r.Parent, Index: r.At + 1, Into: 0} end
+    else
+      pend = if value.IsSome(l.Pend) and l.Pend.Row == k l.Pend else {Row: k, Since: clock(u)} end
+      if clock(u) - pend.Since >= treeHold
+        to = {Parent: r.Item.Key, Index: value.Len(r.Item.Kids) + 1, Into: k}
+        if r.Kids and not r.Open
+          toggleRow(b.Node, r)
+        end
+      else if value.IsSome(u.Plus)
+        (* the row is framed when its time comes, without a move *)
+        u = later("tree-hold$id", treeHold, x -> if id in x.Boxes and value.IsSome(dict.Get("Lift", x.Boxes[id])) treeAimed(id, x) else x end, u)
+      end
+    end
+  end
+  if value.IsSome(to) and treeUnder(to.Parent, l.Key, items)
+    to = missing
+  end
+  l.To = to
+  l.Pend = pend
+  u.Boxes[id].Lift = l
+  touch(id, u)
+end
+
+defn treePressed(id, k, e, ui)
+  (** A press on the row k of a tree that moves its rows: it takes the focus and holds the mouse; the row is chosen
+      when the button comes up without a drag. *)
+  u = focus(id, ui)
+  u.Drag = {Kind: "tree", Box: id, Row: k, X: e.X, Y: e.Y}
+  u
+end
+
+defn treeDragged(d, e, ui)
+  (** The mouse moves with the button held on a row: past 4 pixels the row is lifted, then where it would go follows. *)
+  u = ui
+  if not (d.Box in u.Boxes)
+    return u
+  end
+  if not dict.GetOr("Lifted", false, d)
+    if math.Abs(e.X - d.X) <= 4 and math.Abs(e.Y - d.Y) <= 4
+      return u
+    end
+    u = treeLifted(d.Box, d.Row, d.X, d.Y, false, u)
+    u.Drag.Lifted = true
+  end
+  l = dict.Get("Lift", u.Boxes[d.Box])
+  if value.IsMissing(l)
+    return u
+  end
+  l.X = e.X
+  l.Y = e.Y
+  u.Boxes[d.Box].Lift = l
+  treeAimed(d.Box, u)
+end
+
+defn treeReleased(d, e, ui)
+  (** The button let go on a tree that moves its rows: a row dragged is dropped where it would go; a press without a
+      drag chooses the row, or opens or closes one that only holds others. *)
+  u = ui
+  if not (d.Box in u.Boxes)
+    return u
+  end
+  if dict.GetOr("Lifted", false, d)
+    l = dict.Get("Lift", u.Boxes[d.Box])
+    if value.IsMissing(l) or l.Keys
+      return u
+    end
+    l.X = e.X
+    l.Y = e.Y
+    u.Boxes[d.Box].Lift = l
+    return treeEnded(d.Box, true, treeAimed(d.Box, u))
+  end
+  b = u.Boxes[d.Box]
+  r = b.Cache.Rows[d.Row]
+  if r.Kids and value.IsMissing(r.Item.On) and value.IsMissing(dict.Get("To", r.Item))
+    toggleRow(b.Node, r)
+  else
+    chooseRow(b.Node, r, u)
+  end
+  u
+end
+
+defn treeLiftKey(e, ui)
+  (** A key of a tree that moves its rows: Space lifts the row chosen; lifted, Up and Down move it among the rows of
+      its level, Right puts it under the row above it, last, Left one level out, after the row it was under; Space or
+      Enter drop it, Escape puts it back. missing for a key that goes on as before. *)
+  id = ui.Focus
+  b = ui.Boxes[id]
+  l = dict.Get("Lift", b)
+  bare = not dict.GetOr("Ctrl", false, e) and not dict.GetOr("Alt", false, e)
+  if value.IsMissing(l)
+    if e.Key == "space" and bare
+      k = indexWhere(r -> r.Item.Key == b.Cache.Chosen, b.Cache.Rows)
+      return if value.IsSome(k) treeLifted(id, k, 0, 0, true, ui) else ui end
+    end
+    return missing
+  end
+  if e.Key == "escape" or e.Key == "tab"
+    return treeEnded(id, false, ui)
+  end
+  if e.Key == "space" or e.Key == "enter"
+    return treeEnded(id, true, ui)
+  end
+  if not (e.Key in ["up", "down", "left", "right"]) or not l.Keys
+    return ui
+  end
+  items = treeItems(id, ui)
+  to = if value.IsSome(l.To) l.To else {Parent: l.Parent, Index: l.At, Into: 0} end
+  s = treeSpot(l, to, items)
+  next = missing
+  if e.Key == "down" or e.Key == "up"
+    p = if e.Key == "down" list.Min(s.N, s.I + 1) else list.Max(1, s.I - 1) end
+    next = {Parent: to.Parent, Index: if same(to.Parent, l.Parent) and p >= l.At p + 1 else p end, Into: 0}
+    if same(to.Parent, l.Parent) and p == l.At
+      next.Index = l.At
+    end
+  else if e.Key == "right"
+    (* under the row above where it is, last *)
+    sibs = [x for x in treeKidsOf(to.Parent, items) if x.Key != l.Key]
+    if s.I >= 2
+      above = sibs[s.I - 1]
+      next = {Parent: above.Key, Index: value.Len(above.Kids) + 1, Into: 0}
+    end
+  else if value.IsSome(to.Parent)
+    (* one level out, after the row it is under *)
+    p = treeFind(to.Parent, items)
+    next = {Parent: p.Parent, Index: p.At + 1, Into: 0}
+  end
+  if value.IsMissing(next) or treeUnder(next.Parent, l.Key, items)
+    return ui
+  end
+  u = ui
+  if value.IsSome(next.Parent)
+    (* the row it goes under opens, so that it shows where it is *)
+    pr = indexWhere(r -> r.Item.Key == next.Parent, b.Cache.Rows)
+    if value.IsSome(pr) and b.Cache.Rows[pr].Kids and not b.Cache.Rows[pr].Open
+      toggleRow(b.Node, b.Cache.Rows[pr])
+    end
+  end
+  l.To = next
+  u.Boxes[id].Lift = l
+  _ = Announce(u, treeSpoken(id, l, next, items, u))
+  touch(id, u)
+end
+
+defn treeFaded(own, spans, id, ui)
+  (** The items of the rows of the tree id, the row lifted at 0.4 of its alpha. *)
+  l = dict.Get("Lift", ui.Boxes[id])
+  if value.IsMissing(l) or l.Row > value.Len(spans)
+    return own
+  end
+  s = spans[l.Row]
+  list.Concat(list.Concat(list.Take(s[1] - 1, own), faded(list.Skip(s[1] - 1, list.Take(s[2], own)), 0.4)), list.Skip(s[2], own))
+end
+
+defn treeLiftItems(id, maxW, rows, rh, indent, page, own, spans, ui)
+  (** What a tree draws over its rows while one is lifted: for the mouse, the row under the pointer (its mark and its
+      label), lifted as a menu, at 0.9 of its alpha; over it, a line of 2 in the theme's Chosen where it would go, from
+      the level it would take, or the row it would go into framed. *)
+  l = dict.Get("Lift", ui.Boxes[id])
+  if value.IsMissing(l)
+    return []
+  end
+  t = ui.Theme
+  hh = if page rh - 1 else rh end
+  out = []
+  if not l.Keys and l.Row <= value.Len(spans)
+    s = spans[l.Row]
+    y = l.Y - at(id, ui).Y - l.Oy
+    r = shape("RMenu", t, 4)
+    top = (l.Row - 1) * rh
+    row = [group(0, 0 - top, maxW, hh, false, list.Skip(s[1] - 1, list.Take(s[2], own)))]
+    per = dict.GetOr("Cache0", [], ui.Boxes[id])
+    mark = if l.Row <= value.Len(per) per[l.Row].Mark else 0 end
+    if mark != 0 and mark in ui.Boxes
+      mb = ui.Boxes[mark]
+      row = list.Append(group(mb.X, mb.Y - top, mb.W, mb.H, false, mb.Items), row)
+    end
+    card = list.Concat(lifted("Menu", maxW, hh, r, t, []), [rect(0, 0, maxW, hh, role("Raised", t), r), group(0, 0, maxW, hh, true, row)])
+    out = [group(0, y, maxW, hh, false, faded(card, 0.9))]
+  end
+  to = l.To
+  if value.IsSome(to) and not treeOwn(l, to)
+    if to.Into > 0
+      out = list.Append(frame(0, (to.Into - 1) * rh, maxW, hh, role("Chosen", t), shape("RRow", t, 3)), out)
+    else
+      at1 = treeLineAt(to, rows)
+      x = (8 if page else 4) + (at1.Level - 1) * indent + 14
+      out = list.Append(rect(x, at1.Row * rh - 1, list.Max(0, maxW - x - 4), 2, role("Chosen", t), 1), out)
+    end
+  end
+  out
+end
+
+defn treeLineAt(to, rows)
+  (** The row whose top the line of to is drawn at, from 0, and the level it is drawn from: {Row, Level}: the row
+      whose place it takes, or after the last row under its parent. *)
+  for k in 1..value.Len(rows)
+    r = rows[k]
+    if same(r.Parent, to.Parent) and r.At == to.Index
+      return {Row: k - 1, Level: r.Level}
+    end
+  end
+  if value.IsMissing(to.Parent)
+    return {Row: value.Len(rows), Level: 1}
+  end
+  pk = indexWhere(r -> r.Item.Key == to.Parent, rows)
+  if value.IsMissing(pk)
+    return {Row: value.Len(rows), Level: 1}
+  end
+  j = pk
+  while j < value.Len(rows) and rows[j + 1].Level > rows[pk].Level
+    j += 1
+  end
+  {Row: j, Level: rows[pk].Level + 1}
+end
