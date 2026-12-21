@@ -298,6 +298,10 @@ defn edKey(e, ui)
     return blocksDuplicated(id, here, ui)
   else if ctrl and k == "k" and not n.ReadOnly
     return linkOpened(id, ui)
+  else if k == "enter" and not ctrl and (n.ReadOnly or dict.GetOr("Alt", false, e))
+    (* the link at the caret opened, as the popover's Open does *)
+    href = hrefAt(doc.Find(docOf(n), st.Head.Block), st.Head.Offset)
+    return if value.IsText(href) inNewTab(href, ui) else ui end
   else if ctrl and k == "enter"
     return blockActed(id, st.Head.Block, ui)
   else if ((ctrl and k == "/") or k == "menu" or (k == "f10" and shift)) and not n.ReadOnly
@@ -329,6 +333,24 @@ defn edKey(e, ui)
     return erased(id, k == "backspace", ctrl, ui)
   end
   ui
+end
+
+defn hrefAt(b, at)
+  (** The address of the link at the offset at of the block b (its letters or either end of them), or missing. *)
+  if value.IsMissing(b)
+    return missing
+  end
+  k = 0
+  for r in b.Runs
+    atom = value.IsSome(dict.Get("Atom", r))
+    m = if atom 1 else value.Len(r.Text) end
+    lk = if atom missing else list.FindFirst(x -> x.Kind == "link", r.Marks) end
+    if value.IsSome(lk) and at >= k and at <= k + m and value.IsText(dict.Get("Href", dict.GetOr("Attrs", {}, lk)))
+      return lk.Attrs.Href
+    end
+    k += m
+  end
+  missing
 end
 
 defn caretSet(id, pos, shift, ui, goal = missing)

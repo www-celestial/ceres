@@ -536,7 +536,8 @@
   arrows, Home, End, Enter, Escape back to the text); a screen reader has it as a toolbar. Ctrl+K, or Link, opens the
   popover of a link: an address typed, or a page `suggest("link", query, at)` offers (its `to`), Enter sets it, an
   emptied field takes the link away; with nothing selected the link goes in at the caret. A link under the mouse
-  shows a popover: its address, open, copy, edit, remove. Colours are the roles of the theme's `Palette` (default,
+  shows a popover: its address, open, copy, edit, remove; Alt+Enter (Enter when read only) opens the link at the
+  caret, and a screen reader has each link of the text as a link of its own. Colours are the roles of the theme's `Palette` (default,
   gray, brown, orange, yellow, green, blue, purple, pink, red, each `[text, background]`), never free ones: the marks
   `color {Role}` and `highlight {Role}`. `web.PageLook(palette = ...)` gives a theme its own; without it, Notion's
   light or dark ones; forced colours draw them in the system's text. `cesia do pixels shoot --hover X,Y` moves the

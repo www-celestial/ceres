@@ -139,6 +139,7 @@ defn semItem(b, lvl, c)
   if mine
     li.Kids = list.Append(c.Area, li.Kids)
   end
+  li.Kids = list.Concat(li.Kids, linkNodes(b, c))
   open = k != "toggle" or dict.GetOr("Open", false, b.Attrs)
   if open and not value.IsEmpty(b.Kids)
     li.Kids = list.Concat(li.Kids, semBlocks(b.Kids, lvl + 1, c))
@@ -164,7 +165,31 @@ defn semBlock(b, lvl, c)
   words1 = readOf(b)
   own = if b.Id == c.Caret [c.Area] else if words1 == "" [] else [semAt(c, "b", b.Id, if k == "heading" "heading" else "text" end, words1,
     extra = if k == "heading" {Level: dict.GetOr("Level", 1, b.Attrs)} else {} end)] end
-  list.Concat(own, semBlocks(b.Kids, lvl, c))
+  list.Concat(list.Concat(own, linkNodes(b, c)), semBlocks(b.Kids, lvl, c))
+end
+
+defn linkNodes(b, c)
+  (** The links of the text of the block b for a screen reader, after its text as web.Text gives them: a link node
+      for each, named by its letters, its address its Href (the hidden DOM's <a href>). *)
+  out = []
+  last = missing
+  for r in b.Runs
+    lk = if value.IsSome(dict.Get("Atom", r)) missing else list.FindFirst(m -> m.Kind == "link", r.Marks) end
+    href = if value.IsSome(lk) dict.Get("Href", dict.GetOr("Attrs", {}, lk)) else missing end
+    if value.IsText(href) and value.IsSome(last) and last.Href == href
+      last.Name = text.Str(last.Name, r.Text)
+    else
+      if value.IsSome(last)
+        out = list.Append(last, out)
+      end
+      last = if value.IsText(href) semAt(c, "h", b.Id, "link", r.Text, extra = {Href: href}) else missing end
+    end
+  end
+  if value.IsSome(last)
+    out = list.Append(last, out)
+  end
+  (* each its own id: the block's number, then its place among them *)
+  [dict.Put("Id", text.Str(out[j].Id, "x", j), out[j]) for j in 1..value.Len(out)]
 end
 
 defn semRow(r, j, c)
