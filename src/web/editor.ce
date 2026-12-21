@@ -206,9 +206,11 @@ defn layEditor(id, maxW, ui)
     ph = if value.IsSome(at) and at.Kind == "paragraph" and doc.Length(at) == 0 at.Id else if only blocks[1].Id else missing end
   end
   apps = dict.GetOr("Apps", dict.Dict(), u.Boxes[id])
-  c = {U: u, Items: [], Spots: [], Places: [], Kids: dict.Dict(), Apps: apps, First: true, Y: 0, Id: id, Node: n, Ph: ph, PhText: shown(n.Placeholder)}
+  c = {U: u, Items: [], Spots: [], Places: [], Kids: dict.Dict(), Apps: apps, First: true, Y: 0, Id: id, Node: n, Ph: ph, PhText: shown(n.Placeholder),
+    Memo: dict.GetOr("Memo", dict.Dict(), u.Boxes[id]), Kept: dict.Dict()}
   c = layBlocks(blocks, left, 0, w, c)
   u = c.U
+  u.Boxes[id].Memo = c.Kept
   for k in dict.Keys(apps)
     if not (k in c.Kids) and apps[k].Box in u.Boxes
       u = unmount(apps[k].Box, u)
@@ -284,7 +286,15 @@ defn layEditor(id, maxW, ui)
   u = withEd(id, st, u)
   h = list.Max(lineOf(paraSize, u), c.Y)
   items = list.Concat(list.Concat(under, c.Items), list.Concat(kidGroups(u.Boxes[id], u), over))
-  cached(id, left + w, h, items, {Spots: spots, Places: c.Places, W: w, Left: left, Text: shown(n.Label), Value: ""}, u)
+  u = cached(id, left + w, h, items, {Spots: spots, Places: c.Places, W: w, Left: left, Text: shown(n.Label), Value: ""}, u)
+  (* what a copy of the browser takes (clipOf), made again only when the document or the selection changed, not at
+     each blink or hover *)
+  made = [d0.Version, st.Anchor, st.Head, dict.GetOr("Picked", [], st)]
+  was = dict.Get("ClipMemo", u.Boxes[id])
+  if not (value.IsDict(was) and value.Equal(was.Made, made))
+    u.Boxes[id].ClipMemo = {Made: made, Forms: clipOf(id, u)}
+  end
+  u
 end
 
 defn edCaughtUp(st, d)

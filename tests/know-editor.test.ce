@@ -5,6 +5,7 @@ use examples/notes/look
 use src/doc
 use src/web
 use src/headless
+use std/fiber
 use std/list
 use std/math
 use std/text
@@ -704,6 +705,23 @@ defn isReadOnly()
     onlyOpenCopy()
 end
 
+(* The calls of the measure of a page, counted without being followed (a cell of std/fiber). *)
+calls = fiber.Channel(size = 1)
+_ = fiber.Send(0, calls)
+
+defn counted(s, size, font)
+  (** headless's measure, each call counted in calls. *)
+  n = fiber.Receive(calls, timeout = 0).Value
+  _ = fiber.Send(n + 1, calls)
+  headless.Measure.Width(s, size, font)
+end
+
+defn countNow()
+  (** The calls counted so far. *)
+  n = fiber.Receive(calls, timeout = 0).Value
+  _ = fiber.Send(n, calls)
+  n
+end
 
 defn isTallPageDraws()
   (* a page of 30 paragraphs, taller than the window by a fraction of a pixel (lines of 25.6): its scroll bar drawn *)
@@ -711,4 +729,18 @@ defn isTallPageDraws()
   p = page(d)
   p = headless.Click(200, 300, p)
   has("\"mot30\"", drawn(p)) or has("\"mot1\"", drawn(p))
+end
+
+defn isLinesKept()
+  (* the blocks are broken into lines again only when they, their width or the look changed: a caret moved in a page
+     of 30 paragraphs measures a few letters, not every word of every block *)
+  d = web.Signal(doc.New([doc.Block("b$k", "paragraph", [run(text.Join(" ", ["mot$k$j" for j in 1..8]))]) for k in 1..30]))
+  p = headless.Click(200, 12, page(d))
+  p.Measure = {Width: counted, Line: headless.Measure.Line, Base: headless.Measure.Base}
+  a = countNow()
+  p = web.Handle({Kind: "fonts"}, p)
+  b = countNow()
+  p = headless.Press("right", p)
+  c = countNow()
+  b - a > 240 and c - b < 40
 end
