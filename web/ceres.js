@@ -801,9 +801,9 @@ export function mirror(layer, host) {
       if (!was || o[6] !== e[6]) s.width = e[6] + 'px'
       if (!was || o[7] !== e[7]) s.height = e[7] + 'px'
     }
-    // an item of a list in focus (the row of a chat that the keys walk, web.Chat's tools) takes the browser's focus too,
-    // which a screen reader reads, by its name
-    if (e[8] && tag === 'li' && !el.hasAttribute('tabindex')) el.tabIndex = -1
+    // an item of a list in focus (the row of a chat that the keys walk, web.Chat's tools) or an article of a feed lit by
+    // the keys (web.Feed, a chat with a label) takes the browser's focus too, which a screen reader reads, by its name
+    if (e[8] && (tag === 'li' || tag === 'article') && !el.hasAttribute('tabindex')) el.tabIndex = -1
     k.e = e
     if (e[8]) focus = k
     else if (focus === k) focus = null
