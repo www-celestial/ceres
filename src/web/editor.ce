@@ -47,7 +47,12 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       take it away. Each block has handles at its left, + and ⋮⋮: a block under it with / typed, a drag that moves it
       (or makes columns at a block's side), its menu (delete, duplicate, turn into, colour, a link to it, then
       blockMenu(block)'s items); Escape selects its block whole.
-      readOnly: the text can be selected and copied, not changed.
+      peers, a signal of [{Name, Color, Selection}], are the others who edit: each one's caret a bar of 1.5 in its
+      colour, its name in a flag for 2 seconds after it moves and while the mouse is over it, its selection tinted.
+      Steps that reach d from elsewhere move the selection with the text and leave the history the person's own. A
+      screen reader has a text box of many lines: headings at their level, lists and their items, to-dos as check
+      boxes, toggles as buttons, the block of the caret the text box it types in.
+      readOnly: the text can be selected and copied, links followed; nothing changes.
 
         Editor(Signal(doc.New()), "Page", "me").Is --> "editor" *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
@@ -55,8 +60,8 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
     Fns: editorFns}
 end
 
-editorFns() = {Lay: layEditor, Sem: semEditor, Down: edDown, Drag: edDrag, Up: edUp, Key: edKey, Typed: edTyped, Hover: edHover,
-  From: edFrom, Act: (id, ui) -> ui, Tab: edTab, Open: openSuggest, SugOf: edSugOf, SugSet: edSugSet, SugTake: edTake, SugAt: edSugAt}   (* The functions of
+editorFns() = {Lay: layEditor, Sem: semEditor, Down: edDown, Drag: edDrag, Up: edUp, Key: edKey, Typed: edTyped, Hover: edHover, Act: edAct,
+  From: edFrom, Tab: edTab, Open: openSuggest, SugOf: edSugOf, SugSet: edSugSet, SugTake: edTake, SugAt: edSugAt}   (* The functions of
   an editor. *)
 
 (* ---- What an editor keeps *)
@@ -65,8 +70,13 @@ defn edOf(id, ui)
   (** What an editor keeps between frames: {Anchor, Head, Goal, History, Seen, Comp, Stored, Off}, the ends of its
       selection ({Block, Offset}, Head at the caret), the x that Up and Down keep, its history (doc.History), the
       version of the document it last saw, the text an IME composes ({Block, From, To, Text}), the marks Ctrl+B and
-      the like keep for the letters typed next ({kind: on}), and whether the caret is in the off half of its blink. *)
+      the like keep for the letters typed next ({kind: on}), and whether the caret is in the off half of its blink;
+      caught up with the steps of others the document took since (edCaughtUp), before the page is laid out again. *)
   e = dict.Get(id, dict.GetOr("Editors", dict.Dict(), ui.Plus))
+  if value.IsSome(e) and value.IsSome(e.Seen) and id in ui.Boxes
+    d = docOf(ui.Boxes[id].Node)
+    return if d.Version == e.Seen e else edCaughtUp(e, d) end
+  end
   if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, Comp: missing, Stored: {}, Off: false, Drop: missing, Picked: [], Lift: missing, Sweep: missing, Bar: missing, BarMenu: false, Link: missing, Hov: missing} end
 end
 
@@ -144,7 +154,7 @@ defn layEditor(id, maxW, ui)
       children, again when their block changes; the selection behind its letters, the caret. Cache keeps the spots of
       the texts and the places of the blocks, for the caret, the keys and the mouse. *)
   n = ui.Boxes[id].Node
-  got = watched(id, () -> {Doc: valueOf(n.Doc)}, ui)
+  got = watched(id, () -> {Doc: valueOf(n.Doc), Peers: valueOf(n.Peers)}, ui)
   u = got.Ui
   t = u.Theme
   d0 = if value.IsMissing(got.Value.Doc) doc.New() else got.Value.Doc end
@@ -208,6 +218,12 @@ defn layEditor(id, maxW, ui)
     end
   end
   over = list.Concat(over, liftItems(st, spots, u))
+  (* the others who edit: their selections under the letters, their carets and names over them *)
+  pe = peerItems(id, got.Value.Peers, st, spots, u)
+  st = pe.St
+  u = pe.Ui
+  under = list.Concat(pe.Under, under)
+  over = list.Concat(over, pe.Over)
   if focused and not n.ReadOnly and not u.Less and value.IsMissing(dict.Get("blink$id", u.Plus.Timers))
     u = later("blink$id", blinkHalf, x -> blinked(id, x), u)
   end
@@ -438,10 +454,15 @@ end
 defn edHover(h, ui)
   (** The mouse over an editor: a text's I-beam, a pointer over a to-do's box and a toggle's arrow, the handles of the block under
       it shown, a pointer over them; a link under it told, for its popover. *)
+  (* what it is over, "handle|block|from|to|peer": a handle ("plus", "grip") of a block, a link of that block from
+     to, the number of a peer whose caret it is *)
   part = edHoverPart(h.Id, h.X, h.Y, ui)
   over = edLinkOver(h.Id, h.X, h.Y, ui)
-  if value.IsSome(over)
-    part = "$(if value.IsSome(part) text.Split("|", part)[1] else "" end)|$(over.Block)|$(over.From)|$(over.To)"
+  peer = peerAt(h.Id, h.X, h.Y, ui)
+  if value.IsSome(part) or value.IsSome(over) or value.IsSome(peer)
+    bits = if value.IsSome(part) text.Split("|", part) else ["", ""] end
+    span = if value.IsSome(over) "$(over.Block)|$(over.From)|$(over.To)" else "$(bits[2])||" end
+    part = "$(bits[1])|$(span)|$(if value.IsSome(peer) peer else "" end)"
   end
   if value.IsSome(edHandleAt(h.Id, h.X, h.Y, ui))
     return {Id: h.Id, Part: part, Cursor: "pointer"}
@@ -455,46 +476,6 @@ defn edHover(h, ui)
 end
 
 (* ---- The hidden textarea *)
-
-defn semEditor(b, x, y, ui, inner)
-  (** An editor's node: the hidden text area of the block that holds the caret, over its text, holding it and the
-      selection in it, its letters' size and line for the browser's IME; Editor tells the glue that its keys of Ctrl
-      are the page's. *)
-  n = b.Node
-  st = edOf(b.Id, ui)
-  spots = dict.GetOr("Spots", [], b.Cache)
-  one = semNode("textarea", b.Cache.Text, b, x, y, ui, v = "")
-  k = if value.IsSome(st.Head) spotIndex(spots, st.Head.Block) else 0 end
-  if k > 0
-    sp = spots[k]
-    s = selOf(st, spots)
-    lo = if s.Lo.Block == sp.Id s.Lo.Offset else 0 end
-    hi = if s.Hi.Block == sp.Id s.Hi.Offset else value.Len(sp.Text) end
-    blk = doc.Find(docOf(n), sp.Id)
-    one.Value = if value.IsSome(blk) doc.TextOf(blk) else "" end
-    one.Sel = [lo, hi]
-    one.Font = [sp.Size, sp.Line, 0, 0]
-    one.X = x + sp.X
-    one.Y = y + sp.Y
-    one.W = sp.W
-    one.H = sp.H
-    one.Runs = true
-  end
-  one.Editor = true
-  if value.IsFunction(n.Suggest)
-    one = sugCombo(one, b.Id, dict.Get("Sug", st), ui)
-  end
-  (* what a copy or a cut of the browser puts on the clipboard, in three forms *)
-  forms = clipOf(b.Id, ui)
-  if value.IsSome(forms)
-    one.Clip = [forms.Text, forms.Html, forms.Doc]
-  end
-  if n.ReadOnly
-    one.ReadOnly = true
-  end
-  one.Kids = list.Concat(dict.GetOr("Kids", [], one), inner)
-  [one]
-end
 
 defn edFrom(m, ui)
   (** What the browser's textarea did: ["paste", id, text, html, doc, files] what was pasted; ["cut", id] once the

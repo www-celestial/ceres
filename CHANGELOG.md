@@ -538,6 +538,14 @@
   `color {Role}` and `highlight {Role}`. `web.PageLook(palette = ...)` gives a theme its own; without it, Notion's
   light or dark ones; forced colours draw them in the system's text. `cesia do pixels shoot --hover X,Y` moves the
   mouse without a button. (`tests/know-editor.test.ce`.)
+- The editor reads well to a screen reader: a `textbox` of many lines (`aria-multiline`, a `<div>` in the page)
+  named by its label, holding its blocks: headings at their level, lists and items at theirs, to-dos as check boxes
+  (a screen reader's click ticks them), toggles as buttons that open, tables, separators, an app's block by its
+  widget; the block of the caret is the hidden text area in its place. `peers`, a signal of `[{Name, Color,
+  Selection}]`, draws the others' carets: a bar of 1.5 in their colour, their name in a flag (11, white, radius 2)
+  for 2 seconds after it moves and with the mouse over it, their selection tinted at 0.2. Steps that reach the
+  document from elsewhere move the caret with the text (`doc.MapSince`) before it is drawn. The gallery has the
+  editor's page, `/editor`, which axe-core checks. (`tests/know-editor.test.ce`.)
 
 ### Drag and drop
 

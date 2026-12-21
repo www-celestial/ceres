@@ -1062,10 +1062,11 @@ export function mirror(layer, host) {
     // a heading is h1 to h6 by its level (web.Title's), h2 without one; a combobox that one types in (web.SearchBox's,
     // aria-autocomplete) a real <input role=combobox>, the one of a choice only (web.Select's) a <div>; a text area whose
     // completions show (Area) stays its <textarea>, which ARIA in HTML lets take no role: a textbox that controls their
-    // listbox (aria-autocomplete, aria-controls, aria-activedescendant), without aria-expanded, which a textbox hasn't
-    const role = e[1], area = role === 'combobox' && field(e, 'Area') === true
+    // listbox (aria-autocomplete, aria-controls, aria-activedescendant), without aria-expanded, which a textbox hasn't;
+    // a text box of many lines that holds others (web.Editor's blocks) a <div role=textbox aria-multiline>
+    const role = e[1], area = role === 'combobox' && field(e, 'Area') === true, box = role === 'textbox' && field(e, 'Lines') === true
     const tag = role === 'heading' ? 'h' + Math.min(6, Math.max(1, field(e, 'Level') || 2))
-      : area ? 'textarea' : TAGS[role] || (role === 'combobox' && field(e, 'Auto') ? 'input' : field(e, 'Href') !== undefined ? 'a' : 'div')
+      : area ? 'textarea' : box ? 'div' : TAGS[role] || (role === 'combobox' && field(e, 'Auto') ? 'input' : field(e, 'Href') !== undefined ? 'a' : 'div')
     let o = k.e || NONE, el = k.el
     if (k.tag !== tag) {
       const made = element(tag)
@@ -1074,7 +1075,7 @@ export function mirror(layer, host) {
       el = k.el = made; k.tag = tag; o = NONE
     }
     if (o[1] !== role) {
-      if (!TAGS[role] && role !== 'text' && role !== 'scroller' && !area) el.setAttribute('role', role); else el.removeAttribute('role')
+      if ((!TAGS[role] || box) && role !== 'text' && role !== 'scroller' && !area) el.setAttribute('role', role); else el.removeAttribute('role')
       // a scroller's nodes are in it (place), where the browser scrolls them with what it shows; the mouse is the page's
       // contained: a row that comes or goes in it is laid out alone, nothing around it
       if (role === 'scroller') { el.id = 'ceres-scroller-' + e[0]; el.style.pointerEvents = 'none'; el.style.contain = 'strict' }

@@ -1,0 +1,285 @@
+(* What a screen reader has of web.Editor, and the others who edit with it. The editor is a text box of many lines
+   named by its label, holding its blocks as they read: a heading at its level, a list and its items at their level, a
+   to-do a check box, a toggle a button that opens, a table its rows and cells, a divider a separator, the others
+   their text, an app's block the nodes of its widget; the block that holds the caret is the hidden text area where
+   the browser types, its text and the selection in it. The others' carets (peers) are bars of their colour, their
+   name in a flag a while after they move and while the mouse is over them, their selections tinted. *)
+use src/doc
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+flagFor = 2   (* The seconds a peer's name shows after its caret moved. *)
+flagSize = 11   (* The size of the letters of its name. *)
+peerTint = 51   (* The alpha of a peer's selection: its colour at 0.2. *)
+
+(* ---- For a screen reader *)
+
+defn semEditor(b, x, y, ui, inner)
+  (** An editor for a screen reader: the text box of its blocks (semBlocks), the hidden text area of the block of the
+      caret in that block's place, its letters' size and line for the browser's IME; Editor tells the glue that its
+      keys of Ctrl are the page's. Read only, it says so. *)
+  n = b.Node
+  st = edOf(b.Id, ui)
+  spots = dict.GetOr("Spots", [], b.Cache)
+  area = semNode("textarea", b.Cache.Text, b, x, y, ui, v = "")
+  k = if value.IsSome(st.Head) spotIndex(spots, st.Head.Block) else 0 end
+  d = docOf(n)
+  if k > 0
+    sp = spots[k]
+    s = selOf(st, spots)
+    lo = if s.Lo.Block == sp.Id s.Lo.Offset else 0 end
+    hi = if s.Hi.Block == sp.Id s.Hi.Offset else value.Len(sp.Text) end
+    blk = doc.Find(d, sp.Id)
+    area.Value = if value.IsSome(blk) doc.TextOf(blk) else "" end
+    area.Sel = [lo, hi]
+    area.Font = [sp.Size, sp.Line, 0, 0]
+    area.X = x + sp.X
+    area.Y = y + sp.Y
+    area.W = sp.W
+    area.H = sp.H
+    area.Runs = true
+  else if not value.IsEmpty(spots)
+    area.X = x + spots[1].X
+    area.Y = y + spots[1].Y
+    area.W = spots[1].W
+    area.H = spots[1].H
+  end
+  area.Editor = true
+  if value.IsFunction(n.Suggest)
+    area = sugCombo(area, b.Id, dict.Get("Sug", st), ui)
+  end
+  (* what a copy or a cut of the browser puts on the clipboard, in three forms *)
+  forms = clipOf(b.Id, ui)
+  if value.IsSome(forms)
+    area.Clip = [forms.Text, forms.Html, forms.Doc]
+  end
+  if n.ReadOnly
+    area.ReadOnly = true
+  end
+  places = dict.Dict([{Key: p.Id, Value: p} for p in dict.GetOr("Places", [], b.Cache) if p.Id != ""])
+  c = {B: b, X: x, Y: y, U: ui, Area: area, Caret: if k > 0 spots[k].Id else missing end, Places: places, Index: treeOf(d).Index,
+    Apps: dict.GetOr("Apps", dict.Dict(), b)}
+  kids = semBlocks(d.Blocks, 1, c)
+  if k == 0 or not (spots[k].Id in places)
+    kids = list.Prepend(area, kids)
+  end
+  box = {Id: "$(b.Id)e0", Role: "textbox", Name: b.Cache.Text, Value: missing, X: math.Round(x), Y: math.Round(y), W: math.Round(b.W), H: math.Round(b.H), Focused: false, Lines: true, Kids: kids}
+  if n.ReadOnly
+    box.ReadOnly = true
+  end
+  [box]
+end
+
+defn readOf(b)
+  (** The text of the block b as it reads: its letters, an atom by its label. *)
+  text.Join("", [if value.IsSome(dict.Get("Atom", r)) dict.GetOr("Label", "", dict.GetOr("Attrs", {}, r)) else r.Text end for r in b.Runs])
+end
+
+defn placeOf(c, id)
+  (** Where the block id is in the window: {X, Y, W, H}; none when it isn't drawn (a closed toggle's). *)
+  p = dict.Get(id, c.Places)
+  if value.IsMissing(p) {X: math.Round(c.X), Y: math.Round(c.Y), W: 0, H: 0} else {X: math.Round(c.X + p.X), Y: math.Round(c.Y + p.Y), W: math.Round(p.W), H: math.Round(p.H)} end
+end
+
+defn semAt(c, tag, id, role, name, extra = {})
+  (** A node of the block id of the editor of c, its id the editor's box, tag and the block's number in the document
+      (as the glue tells a screen reader's click back), at the block's place. *)
+  p = placeOf(c, id)
+  dict.Merge({Id: "$(c.B.Id)$tag$(dict.GetOr(id, 0, c.Index))", Role: role, Name: name, Value: missing, X: p.X, Y: p.Y, W: p.W, H: p.H, Focused: false, Kids: []}, extra)
+end
+
+defn semBlocks(blocks, lvl, c)
+  (** The nodes of blocks at the level lvl of lists: the items of a list one after the other in one list. *)
+  out = []
+  i = 1
+  m = value.Len(blocks)
+  while i <= m
+    if blocks[i].Kind in listKinds
+      items = []
+      while i <= m and blocks[i].Kind in listKinds
+        items = list.Append(semItem(blocks[i], lvl, c), items)
+        i += 1
+      end
+      out = list.Append(semList(items, c), out)
+    else
+      out = list.Concat(out, semBlock(blocks[i], lvl, c))
+      i += 1
+    end
+  end
+  out
+end
+
+defn semList(items, c)
+  (** A list of items, as wide and as tall as they are together, each its place in it and their number. *)
+  kids = [dict.Merge(items[j], {Index: j, Count: value.Len(items)}) for j in 1..value.Len(items)]
+  shown = [k for k in kids if k.W > 0]
+  x0 = if value.IsEmpty(shown) c.X else list.Min([k.X for k in shown]) end
+  y0 = if value.IsEmpty(shown) c.Y else list.Min([k.Y for k in shown]) end
+  x1 = if value.IsEmpty(shown) c.X else list.Max([k.X + k.W for k in shown]) end
+  y1 = if value.IsEmpty(shown) c.Y else list.Max([k.Y + k.H for k in shown]) end
+  {Id: "$(items[1].Id)l", Role: "list", Name: "", Value: missing, X: x0, Y: y0, W: x1 - x0, H: y1 - y0, Focused: false, Kids: kids}
+end
+
+defn semItem(b, lvl, c)
+  (** An item of a list at the level lvl: its text, or a check box (a to-do), or a button that opens (a toggle); the
+      text area in it when it holds the caret; the blocks under it, a toggle's while it is open. *)
+  words1 = readOf(b)
+  mine = b.Id == c.Caret
+  k = b.Kind
+  li = semAt(c, "i", b.Id, "listitem", if mine or k == "todo" or k == "toggle" "" else words1 end, extra = {Level: lvl})
+  if k == "todo"
+    li.Kids = [semAt(c, "c", b.Id, "checkbox", words1, extra = {Checked: dict.GetOr("Done", false, b.Attrs)})]
+  else if k == "toggle"
+    li.Kids = [semAt(c, "g", b.Id, "button", words1, extra = {Expanded: dict.GetOr("Open", false, b.Attrs)})]
+  end
+  if mine
+    li.Kids = list.Append(c.Area, li.Kids)
+  end
+  open = k != "toggle" or dict.GetOr("Open", false, b.Attrs)
+  if open and not value.IsEmpty(b.Kids)
+    li.Kids = list.Concat(li.Kids, semBlocks(b.Kids, lvl + 1, c))
+  end
+  li
+end
+
+defn semBlock(b, lvl, c)
+  (** The nodes of a block that isn't an item of a list: a heading, a table, a separator, the blocks of columns, an
+      app's block by its widget, a text; the text area in its place when it holds the caret; then the blocks under it. *)
+  k = b.Kind
+  if k == "columns" or k == "column"
+    return list.FlatMap(one -> semBlocks(if one.Kind == "column" one.Kids else [one] end, lvl, c), b.Kids)
+  else if k == "table"
+    rows = [semRow(b.Kids[j], j, c) for j in 1..value.Len(b.Kids)]
+    return [semAt(c, "t", b.Id, "table", "", extra = {Count: value.Len(rows), Kids: rows})]
+  else if k == "divider"
+    return [semAt(c, "s", b.Id, "separator", "")]
+  else if not doc.HoldsText(b)
+    a = dict.Get(b.Id, c.Apps)
+    return if value.IsSome(a) and a.Box in c.U.Boxes semOf(a.Box, c.X, c.Y, c.U) else [] end
+  end
+  words1 = readOf(b)
+  own = if b.Id == c.Caret [c.Area] else if words1 == "" [] else [semAt(c, "b", b.Id, if k == "heading" "heading" else "text" end, words1,
+    extra = if k == "heading" {Level: dict.GetOr("Level", 1, b.Attrs)} else {} end)] end
+  list.Concat(own, semBlocks(b.Kids, lvl, c))
+end
+
+defn semRow(r, j, c)
+  (** A row of a table, its place among them, its cells each named by its text, the text area in the one of the
+      caret. *)
+  cells = []
+  for cell in r.Kids
+    one = semAt(c, "d", cell.Id, "cell", if cell.Id == c.Caret "" else readOf(cell) end)
+    if cell.Id == c.Caret
+      one.Kids = [c.Area]
+    end
+    cells = list.Append(one, cells)
+  end
+  semAt(c, "r", r.Id, "row", "", extra = {Index: j, Kids: cells})
+end
+
+defn edAct(id, ui, part = missing)
+  (** A screen reader's click on a node of the editor id: on a to-do's check box it is done or not, on a toggle's
+      button it opens or shuts; part is the block's number in the document. *)
+  n = ui.Boxes[id].Node
+  if not value.IsNumber(part) or n.ReadOnly
+    return ui
+  end
+  d = docOf(n)
+  order = treeOf(d).Order
+  if part < 1 or part > value.Len(order)
+    return ui
+  end
+  b = doc.Find(d, order[part])
+  if b.Kind == "todo"
+    return edApply(id, [doc.Set(b.Id, attrs = dict.Put("Done", not dict.GetOr("Done", false, b.Attrs), b.Attrs))], "other", ui)
+  else if b.Kind == "toggle"
+    return edApply(id, [doc.Set(b.Id, attrs = dict.Put("Open", not dict.GetOr("Open", false, b.Attrs), b.Attrs))], "other", ui)
+  end
+  ui
+end
+
+(* ---- The others' carets *)
+
+defn peerEnds(p)
+  (** The ends of the selection of the peer p, {Anchor, Head}: its Selection, either a pair or one place. *)
+  s = dict.Get("Selection", p)
+  if not value.IsDict(s)
+    return missing
+  else if value.IsDict(dict.Get("Head", s))
+    return {Anchor: if value.IsDict(dict.Get("Anchor", s)) s.Anchor else s.Head end, Head: s.Head}
+  else if value.IsSome(dict.Get("Block", s))
+    return {Anchor: s, Head: s}
+  end
+  missing
+end
+
+defn peerItems(id, peers, st, spots, u0)
+  (** The others who edit with the editor id: under the letters, each one's selection tinted in its colour; over them,
+      its caret, a bar of 1.5 in its colour, and its name in a flag (11, white on its colour, radius 2) for 2 seconds
+      after the caret moved and while the mouse is over it. {Under, Over, St, Ui}. *)
+  u = u0
+  out = st
+  seen = dict.GetOr("PeerSeen", dict.Dict(), st)
+  now = clock(u)
+  under = []
+  over = []
+  soon = missing
+  hov = if u.Hover == id and value.IsText(dict.Get("HoverPart", u)) text.Split("|", u.HoverPart) else [] end
+  ps = if value.IsArray(peers) peers else [] end
+  for j in 1..value.Len(ps)
+    p = ps[j]
+    ends = peerEnds(p)
+    k = if value.IsSome(ends) spotIndex(spots, ends.Head.Block) else 0 end
+    if k > 0
+      color = dict.GetOr("Color", u.Theme.Ink, p)
+      name = text.Str(dict.GetOr("Name", "", p))
+      tinted = selItems({Anchor: ends.Anchor, Head: ends.Head}, spots, true, u)
+      under = list.Concat(under, [dict.Merge(one, {Color: color, Alpha: peerTint}) for one in tinted])
+      cb = edCaretAt(spots[k], list.Min(value.Len(spots[k].Text), ends.Head.Offset), u)
+      over = list.Append(rect(cb.X, cb.Y, 1.5, cb.H, color), over)
+      key = "$(ends.Head.Block):$(ends.Head.Offset)"
+      was = dict.Get(name, seen)
+      at1 = if value.IsSome(was) and was.Key == key was.At else now end
+      seen[name] = {Key: key, At: at1}
+      fresh = now - at1 < flagFor
+      if fresh
+        soon = list.Min([if value.IsSome(soon) soon else flagFor end, flagFor - (now - at1)])
+      end
+      if fresh or value.Len(hov) >= 5 and hov[5] == "$j"
+        fw = widthOf(name, flagSize, "body", u) + 8
+        fh = lineOf(flagSize, u) + 2
+        fy = list.Max(0, cb.Y - fh)
+        over = list.Concat(over, [rect(cb.X, fy, fw, fh, color, 2), words(cb.X + 4, fy + 1, name, flagSize, 0xffffff)])
+      end
+    end
+  end
+  out.PeerSeen = seen
+  if value.IsSome(soon)
+    (* drawn again once the newest flag is due to go *)
+    u = later("peer$id", soon + 0.01, v -> if id in v.Boxes touch(id, v) else v end, u)
+  end
+  {Under: under, Over: over, St: out, Ui: u}
+end
+
+defn peerAt(id, x, y, ui)
+  (** The number of the peer whose caret is under x, y of the editor id (3 pixels either side of it), or missing. *)
+  peers = valueOf(ui.Boxes[id].Node.Peers)
+  if not value.IsArray(peers)
+    return missing
+  end
+  spots = edSpots(id, ui)
+  for j in 1..value.Len(peers)
+    ends = peerEnds(peers[j])
+    k = if value.IsSome(ends) spotIndex(spots, ends.Head.Block) else 0 end
+    if k > 0
+      cb = edCaretAt(spots[k], list.Min(value.Len(spots[k].Text), ends.Head.Offset), ui)
+      if math.Abs(x - cb.X) <= 3 and y >= cb.Y and y < cb.Y + cb.H
+        return j
+      end
+    end
+  end
+  missing
+end

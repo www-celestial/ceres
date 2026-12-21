@@ -64,7 +64,7 @@ defn hoverLinkOf(id, n, st, ui)
     return missing
   end
   bits = text.Split("|", ui.HoverPart)
-  if value.Len(bits) < 4
+  if value.Len(bits) < 4 or bits[3] == ""
     return missing
   end
   b = doc.Find(docOf(n), bits[2])
@@ -724,10 +724,11 @@ hovFns() = {Lay: layHov, Sem: semHov, Place: placeHov, Down: toolDown, Up: hovUp
 
 hovTools = [{Is: "open", Icon: "external-link", Name: "Open link"}, {Is: "copy", Icon: "copy", Name: "Copy link"}, {Is: "edit", Icon: "pencil", Name: "Edit link"},
   {Is: "remove", Icon: "trash", Name: "Remove link"}]   (* The tools of the popover of a link under the mouse. *)
+hovToolsOf(a, ui) = if ui.Boxes[a].Node.ReadOnly list.Take(2, hovTools) else hovTools end   (* Those of the editor a: open and copy only when it is read only. *)
 
 defn layHov(id, maxW, ui)
-  (** The popover of a link under the mouse: its address, then open, copy, edit and remove. Once neither the link nor it
-      is under the mouse, its editor is told, to let it go. *)
+  (** The popover of a link under the mouse: its address, then open, copy, edit and remove (open and copy when the
+      editor is read only). Once neither the link nor it is under the mouse, its editor is told, to let it go. *)
   a = ui.Boxes[id].Node.Owner
   hl = if a in ui.Boxes dict.Get("Hov", edOf(a, ui)) else missing end
   if value.IsMissing(hl)
@@ -744,11 +745,12 @@ defn layHov(id, maxW, ui)
   out = [group(10, barIn + math.Div(toolH - lineOf(size, u), 2), hw, lineOf(size, u), true, [words(0, 0, hl.Href, size, role("Link", t))]),
     rect(10 + hw + 8, barIn + 6, 1, toolH - 12, role("Edge", t))]
   lit = if u.Hover == id dict.Get("HoverPart", u) else missing end
-  got = barToolsLaid(hovTools, lit, missing, [], say, u)
+  tools0 = hovToolsOf(a, u)
+  got = barToolsLaid(tools0, lit, missing, [], say, u)
   shift = 10 + hw + 8 + 1 + 2
   tools = [group(shift, 0, got.W, barH, false, got.Items)]
   w = shift + got.W
-  cached(id, w, barH, carded(list.Concat(out, tools), w, barH, u), {Spots: [{I: s.I, X: s.X + shift, W: s.W} for s in got.Spots], Tools: hovTools, Href: hl.Href, HrefW: hw, Label: said(say, "Link")}, u)
+  cached(id, w, barH, carded(list.Concat(out, tools), w, barH, u), {Spots: [{I: s.I, X: s.X + shift, W: s.W} for s in got.Spots], Tools: tools0, Href: hl.Href, HrefW: hw, Label: said(say, "Link")}, u)
 end
 
 defn placeHov(l, ui)
@@ -772,7 +774,7 @@ defn placeHov(l, ui)
 end
 
 defn semHov(b, x, y, ui, inner)
-  (** The popover of a link under the mouse for a screen reader: a toolbar named by the address, its four buttons. *)
+  (** The popover of a link under the mouse for a screen reader: a toolbar named by the address, its buttons. *)
   c = b.Cache
   if value.IsEmpty(c.Spots)
     return inner
@@ -802,10 +804,11 @@ defn hovRun(a, i, ui)
       copied, the link edited (its letters selected, the popover of Ctrl+K on them), or taken away. *)
   st = edOf(a, ui)
   hl = dict.Get("Hov", st)
-  if value.IsMissing(hl) or i < 1 or i > value.Len(hovTools)
+  ts = hovToolsOf(a, ui)
+  if value.IsMissing(hl) or i < 1 or i > value.Len(ts)
     return ui
   end
-  is = hovTools[i].Is
+  is = ts[i].Is
   if is == "open"
     return inNewTab(hl.Href, ui)
   else if is == "copy"

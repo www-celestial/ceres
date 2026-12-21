@@ -35,10 +35,11 @@ defn indexOf(part, lines)
   0
 end
 
-defn page(d, render = missing, placeholder = missing, width = 708, onSteps = missing, readOnly = false, clip = missing, onFiles = missing, suggest = missing)
+defn page(d, render = missing, placeholder = missing, width = 708, onSteps = missing, readOnly = false, clip = missing, onFiles = missing, suggest = missing,
+  peers = missing)
   (** An editor of the signal d in a page of 1000 by 700, the clipboard clip. *)
   ed = web.Editor(d, "Page", "me", render = render, placeholder = placeholder, width = width, onSteps = onSteps, readOnly = readOnly, onFiles = onFiles,
-    suggest = suggest)
+    suggest = suggest, peers = peers)
   headless.Open(web.App([web.Route("/", _ -> web.Stack([ed]))], theme = look.Light), width = 1000, height = 700, clip = clip)
 end
 
@@ -559,4 +560,63 @@ defn isLinkHover()
   stays = has("\"https://exemple.fr\"", drawn(q))
   q = headless.Click(xOf(tr) + 4, yOf(tr) + 4, q)
   shown and stays and list.All([value.IsEmpty(r.Marks) for r in web.Get(d).Blocks[1].Runs]) and not has("\"https://exemple.fr\"", drawn(q))
+end
+
+(* ---- A screen reader, the others' carets, their steps, read only *)
+
+defn isTreeHeadings()
+  tr = [headless.Tree(page(sample()))]
+  has("textbox \"Page\" multiline", tr) and has("heading \"Titre\" level 3", tr) and has("  list", tr) and has("listitem \"un\"", tr) and has("checkbox \"fait\" checked", tr)
+end
+
+nina(block, offset) = web.Signal([{Name: "Nina", Color: 0x7a4fd0, Selection: {Anchor: {Block: block, Offset: offset}, Head: {Block: block, Offset: offset}}}])   (* A peer, Nina, her caret at offset in block. *)
+
+defn isPeerCaret()
+  (* her caret in her colour; her name for 2 seconds after it moved, and again with the mouse over it *)
+  d = three()
+  p = page(d, peers = nina("b2", 2))
+  caret = lineOf(" 1.5x", drawn(p))
+  flag = has("\"Nina\" 11", drawn(p))
+  q = headless.Pass(3, p)
+  gone = not has("\"Nina\" 11", drawn(q))
+  q = headless.Move(xOf(caret) + 1, yOf(caret) + 4, q)
+  text.Contains("#7a4fd0", caret) and flag and gone and has("\"Nina\" 11", drawn(q))
+end
+
+defn isPeerSelection()
+  d = three()
+  ps = web.Signal([{Name: "Nina", Color: 0x7a4fd0, Selection: {Anchor: {Block: "b2", Offset: 0}, Head: {Block: "b2", Offset: 4}}}])
+  p = page(d, peers = ps)
+  has("#7a4fd0 a51", drawn(p))
+end
+
+defn isRemoteKeepsCaret()
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Bonjour monde")])]))
+  p = press(["right", "right", "right", "right", "right"], startOf("Bonjour monde", page(d)))
+  web.Set(d, doc.Apply(web.Get(d), doc.Replace("b1", 1, 1, [run("abc")])).Value)
+  p = headless.Type("X", p)
+  texts(d)[1] == "BabconjoXur monde"
+end
+
+defn onlyOpenCopy()
+  (** A link of a read-only editor under the mouse: its popover opens and copies, no more. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("voir "), doc.Run("ici", [doc.Mark("link", {Href: "https://exemple.fr"})])])]))
+  p = page(d, readOnly = true)
+  l = lineOf("\"ici\"", drawn(p))
+  q = headless.Move(xOf(l) + 6, yOf(l) + 4, p)
+  has("\"copy\"", drawn(q)) and not has("\"trash\"", drawn(q)) and not has("\"pencil\"", drawn(q))
+end
+
+defn isReadOnly()
+  d = three()
+  got = web.Signal(missing)
+  clip = {Put: r -> missing, Write: f -> web.Set(got, f), Read: () -> web.Get(got)}
+  p = whole("deux", page(d, readOnly = true, clip = clip))
+  bar = has("\"bold\"", drawn(p))
+  p = headless.Press("backspace", headless.Type("X", p))
+  p = headless.Press("enter", p)
+  p = headless.Press("k", headless.Press("c", p, ctrl = true), ctrl = true)
+  h = hovered("deux", p)
+  value.Equal(texts(d), ["un", "deux", "trois"]) and web.Get(got).Text == "deux" and not bar and not has("\"grip-vertical\"", drawn(h.Page)) and
+    onlyOpenCopy()
 end

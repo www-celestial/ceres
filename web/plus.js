@@ -14,7 +14,7 @@ const ARIA = { Checked: 'aria-checked', Disabled: 'aria-disabled', Now: 'aria-va
   Desc: 'aria-description', Busy: 'aria-busy', Modal: 'aria-modal', Popup: 'aria-haspopup', Keys: 'aria-keyshortcuts', Multi: 'aria-multiselectable',
   Col: 'aria-colindex', Cols: 'aria-colcount', Sort: 'aria-sort', ReadOnly: 'aria-readonly', Required: 'aria-required', Orientation: 'aria-orientation',
   Live: 'aria-live', Current: 'aria-current', Pressed: 'aria-pressed', Auto: 'aria-autocomplete', Controls: 'aria-controls', Active: 'aria-activedescendant',
-  RoleDesc: 'aria-roledescription' }
+  RoleDesc: 'aria-roledescription', Lines: 'aria-multiline' }
 // The roles whose element takes the focus (the page moves it there) and that a screen reader's click acts on.
 const FOCUS = { checkbox: 1, switch: 1, radio: 1, slider: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, menu: 1, dialog: 1, alertdialog: 1,
   grid: 1, gridcell: 1, row: 1, columnheader: 1, option: 1, listbox: 1, region: 1, group: 0 }
