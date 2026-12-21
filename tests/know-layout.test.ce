@@ -1,0 +1,98 @@
+(* Where Ceres puts the parts of the boards of a knowledge tool: padding per side (web.Stack's pad as CSS's shorthand),
+   margins (web.Margin, negative ones too), opacity, and layers over a box (web.Over and web.At). Each part is laid out
+   at 12,12 in the example look of examples/notes/look, where a letter is 7 pixels wide and a line 21 high. *)
+use examples/notes/look
+use src/web
+use src/headless
+use std/list
+use std/text
+
+page(w) = headless.Open(web.App([web.Route("/", _ -> web.Stack([w], width = 400))], theme = look.Light), width = 800, height = 600)   (* A page of w in the example look. *)
+drawn(w) = text.Split("\n", headless.Draw(page(w)))   (* The lines of the draw list of that page. *)
+has(part, w) = list.Any([text.Contains(part, l) for l in drawn(w)])   (* Does a line of the draw list of w hold part? *)
+white(w = missing, h = missing) = web.Stack([], width = w, height = h, fill = 0xffffff)   (* A white box. *)
+
+defn lineOf(part, lines)
+  (** The first line that holds part, or "". *)
+  for l in lines
+    if text.Contains(part, l)
+      return l
+    end
+  end
+  ""
+end
+
+defn isPadFour()
+  w = web.Stack([web.Text("a")], pad = [16, 8, 4, 6], fill = 0xffffff)
+  has("text 18,28 \"a\" 14 #1e1f22", w) and has("x41 #ffffff", w)
+end
+
+defn isPadThree()
+  w = web.Stack([web.Text("a")], pad = [6, 8, 10], fill = 0xffffff)
+  has("text 20,18 \"a\"", w) and has("x37 #ffffff", w)
+end
+
+defn isPadTwo()
+  w = web.Row([web.Text("a")], pad = [4, 10], fill = 0xffffff)
+  has("text 22,16 \"a\"", w) and has("x29 #ffffff", w)
+end
+
+defn isMarginNegative()
+  w = web.Stack([web.Stack([], height = 200, fill = 0x14213d), web.Margin(white(78, 78), top = -42), web.Text("T")], gap = 0)
+  has("rect 12,170 78x78 #ffffff", w) and has("text 12,248 \"T\"", w)
+end
+
+defn isMarginSides()
+  w = web.Row([web.Margin(white(20, 20), left = 10, right = 6), web.Text("b")], gap = 0, align = "start")
+  has("rect 22,12 20x20 #ffffff", w) and has("text 48,12 \"b\"", w)
+end
+
+defn isOpacity()
+  l = lineOf("text ", drawn(web.Stack([web.Text("x")], opacity = 0.55)))
+  text.EndsWith(" a140", l)
+end
+
+defn isOpacityThrough()
+  (* the alphas of the children multiply: a fill at 0.5 inside a box at 0.5 is at a quarter *)
+  w = web.Row([web.Stack([], width = 10, height = 10, fill = 0xffffff), web.Stack([web.Text("y")], opacity = 0.5)], opacity = 0.5)
+  lines = drawn(w)
+  text.EndsWith(" a128", lineOf(" 10x10 ", lines)) and text.EndsWith(" a64", lineOf("\"y\"", lines))
+end
+
+base() = web.Stack([], width = 400, height = 330)   (* The box the layers are placed against. *)
+
+defn isAtCentred()
+  has("rect 172,97 80x30 #ffffff", web.Over(base(), [web.At(white(80, 30), left = 200, top = 100, anchor = [0.5, 0.5])]))
+end
+
+defn isAtInset()
+  has("rect 12,12 400x330 #ffffff", web.Over(base(), [web.At(white(), left = 0, top = 0, right = 0, bottom = 0)]))
+end
+
+defn isAtRightBottom()
+  (* right and bottom put the item's own right and bottom edges there *)
+  has("rect 362,292 40x40 #ffffff", web.Over(base(), [web.At(white(40, 40), right = 10, bottom = 10)]))
+end
+
+defn isOverTakesTheBase()
+  (* what follows a web.Over comes after its base, whatever its layers *)
+  w = web.Stack([web.Over(base(), [web.At(white(80, 900), left = 0, top = 0)]), web.Text("after")], gap = 0)
+  has("text 12,342 \"after\"", w)
+end
+
+defn isLayerHitFirst()
+  hits = web.Signal("")
+  b = web.Stack([web.Button("Base", () -> web.Set(hits, "base"))], width = 200, height = 100)
+  w = web.Over(b, [web.At(web.Button("Layer", () -> web.Set(hits, "layer")), left = 0, top = 0)])
+  _ = headless.Click(20, 20, page(w))
+  web.Get(hits) == "layer"
+end
+
+defn isLayersAfterBase()
+  (* for a screen reader, the base first, then the layers in their order *)
+  w = web.Over(web.Stack([web.Button("Base", () -> missing)]), [web.At(web.Button("Top", () -> missing), left = 0, top = 0)])
+  t = headless.Tree(page(w))
+  a = text.Find("Base", t)
+  b = text.Find("Top", t)
+  a > 0 and b > a
+end

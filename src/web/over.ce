@@ -1,0 +1,101 @@
+(* Places that the flow of stacks and rows doesn't give: a margin around a widget, negative ones too (a page's icon
+   over its banner), and layers placed over a box (a dialog over its table, a badge at a corner), as CSS's margin and
+   its position: absolute inside a relative box. *)
+use std/dict
+use std/list
+use std/value
+
+defn Margin(item, top = 0, right = 0, bottom = 0, left = 0)
+  (** item laid out with room around it, as CSS's margin: it is shifted by left and top, and in a stack or a row it
+      takes its size plus the margins. A negative margin pulls it over what comes before it, as a page's icon over
+      its banner at top = -42, or pulls what comes after it over it; it is drawn after what comes before it, so on top.
+
+        Margin("a", top = -42).Top --> -42
+        Margin("a", left = 8).Kind --> "margin" *)
+  {Kind: "margin", Kids: [kid(item)], Top: top, Right: right, Bottom: bottom, Left: left}
+end
+
+defn Over(base, layers)
+  (** base with layers over it, as CSS's position: relative box with absolute children: base is laid out as alone,
+      and the whole takes its size; each layer, a web.At, is placed against base's box, drawn after it in their
+      order (the last on top), the mouse reaching the top one first. For a screen reader and Tab, base comes first,
+      then the layers in their order.
+
+        value.Len(Over("a", [At("b", left = 0, top = 0)]).Kids) --> 2 *)
+  {Kind: "over", Kids: list.Concat([kid(base)], [kid(l) for l in layers])}
+end
+
+defn At(item, left = missing, top = missing, right = missing, bottom = missing, width = missing, height = missing, anchor = [0, 0])
+  (** A layer of web.Over: item placed against the box of the base, as CSS's position: absolute. left puts its left
+      edge left pixels from the base's left, right its right edge right pixels from the base's right, top and bottom
+      the same up and down; neither leaves it at the base's left (or top). Both of a pair make it as wide (or high) as
+      the base less both; width and height give it a size of their own, which wins. Without them it takes its own.
+      anchor = [ax, ay] then moves it back by those fractions of its own size, as CSS's translate(-ax * 100%,
+      -ay * 100%): [0.5, 0.5] centers it on the point that left and top give.
+
+        At("a", left = 200, top = 100, anchor = [0.5, 0.5]).Anchor --> [0.5, 0.5]
+        At("a", left = 0, right = 0).Kind --> "at" *)
+  {Kind: "at", Kids: [kid(item)], Left: left, Top: top, Right: right, Bottom: bottom, Width: width, Height: height, Anchor: anchor}
+end
+
+defn layMargin(id, maxW, fit, ui)
+  (** The box of web.Margin: its widget laid out in maxW less the margins across, at left, top; its size the
+      widget's plus the margins, never below 0. *)
+  u = ui
+  b = u.Boxes[id]
+  n = b.Node
+  c = b.Kids[1]
+  given = if value.IsSome(b.Gh) list.Max(0, b.Gh - n.Top - n.Bottom) else missing end
+  u = layout(c, list.Max(0, maxW - n.Left - n.Right), fit, u, h = given)
+  u = place(c, n.Left, n.Top, u)
+  k = u.Boxes[c]
+  sized(id, list.Max(0, k.W + n.Left + n.Right), list.Max(0, k.H + n.Top + n.Bottom), kidGroups(u.Boxes[id], u), u)
+end
+
+defn layOver(id, maxW, fit, ui)
+  (** The box of web.Over: its base laid out as alone, its size the whole's; each layer then laid out against it. *)
+  u = ui
+  b = u.Boxes[id]
+  base = b.Kids[1]
+  u = layout(base, maxW, fit, u, h = b.Gh)
+  u = place(base, 0, 0, u)
+  w = u.Boxes[base].W
+  h = u.Boxes[base].H
+  for c in list.Skip(1, b.Kids)
+    (* a layer is given the base's width as its room and the base's height as the one it is given *)
+    u = layout(c, w, false, u, h = h)
+  end
+  sized(id, w, h, kidGroups(u.Boxes[id], u), u)
+end
+
+defn layAt(id, baseW, ui)
+  (** The box of web.At, a layer of a web.Over whose base is baseW wide and as high as the height given it: its item
+      laid out at the size its pairs or its own width and height give, or its own, then placed in the base by its
+      edges and moved back by its anchor. The box is the item's size, at its place. *)
+  u = ui
+  b = u.Boxes[id]
+  n = b.Node
+  baseH = if value.IsSome(b.Gh) b.Gh else 0 end
+  c = b.Kids[1]
+  w = if value.IsSome(n.Width) n.Width else if value.IsSome(n.Left) and value.IsSome(n.Right) list.Max(0, baseW - n.Left - n.Right) else missing end
+  h = if value.IsSome(n.Height) n.Height else if value.IsSome(n.Top) and value.IsSome(n.Bottom) list.Max(0, baseH - n.Top - n.Bottom) else missing end
+  (* a stack or a row of no height of its own takes the one its pair gives, as a box of CSS stretched by top and
+     bottom: laid out as if given it, then given back its node *)
+  was = u.Boxes[c].Node
+  forced = value.IsSome(h) and was.Kind in ["stack", "row"] and value.IsMissing(dict.Get("Height", was))
+  if forced
+    u.Boxes[c].Node = dict.Put("Height", h, was)
+  end
+  u = layout(c, if value.IsSome(w) w else baseW end, value.IsMissing(w), u, h = h)
+  if forced
+    u.Boxes[c].Node = was
+  end
+  u = place(c, 0, 0, u)
+  k = u.Boxes[c]
+  ax = if value.Len(n.Anchor) >= 1 n.Anchor[1] else 0 end
+  ay = if value.Len(n.Anchor) >= 2 n.Anchor[2] else 0 end
+  x = (if value.IsSome(n.Left) n.Left else if value.IsSome(n.Right) baseW - n.Right - k.W else 0 end) - ax * k.W
+  y = (if value.IsSome(n.Top) n.Top else if value.IsSome(n.Bottom) baseH - n.Bottom - k.H else 0 end) - ay * k.H
+  u = sized(id, k.W, k.H, kidGroups(u.Boxes[id], u), u)
+  place(id, x, y, u)
+end

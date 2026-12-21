@@ -106,6 +106,17 @@
   Plex Mono 500) and `"codeStrong"` (600), which a browser loads the first time it draws one (`web/fonts-code.js`,
   after the first frame). `examples/notes/look` is the look of a notes app made this way
   (`tests/know-look.test.ce`; its palette and faces in `tests/web/know.ce`, route `/look`).
+- A stack's or a row's `pad` takes CSS's shorthand too: `[top and bottom, left and right]`, `[top, sides, bottom]` or
+  `[top, right, bottom, left]`. `web.Margin(item, top, right, bottom, left)` puts room around a widget, negative
+  margins too: a page's icon over its banner at `top = -42`. `web.Over(base, layers)` lays out base as alone and
+  places each `web.At(item, left, top, right, bottom, width, height, anchor)` against its box, as CSS's absolute
+  position: an edge from each side, both of a pair stretching it, `anchor = [0.5, 0.5]` centering it on its point;
+  the layers are drawn over the base in their order, the mouse reaches the top one first, and for a screen reader the
+  base comes first. A stack's or a row's `opacity` (0 to 1) multiplies the alphas of all it draws, its children's
+  too, as `web.Motion` fades. The headless draw list gives a text's alpha (` a140`). A box that clips holds its
+  children in one group, round when it is (op 18), whatever their number. The Main board's icon over its banner and
+  the Formules dialog over its table match Chrome's CSS within the pixel tool's exact zones
+  (`tests/know-layout.test.ce`; `tests/web/know.ce`, route `/placement`).
 
 ### Conversations
 

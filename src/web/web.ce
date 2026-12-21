@@ -106,11 +106,14 @@ defn Title(x, level = 1, lines = missing, spacing = missing, size = missing, lin
 end
 
 defn Stack(items, gap = missing, pad = 0, fill = missing, border = missing, radius = 0, width = missing, height = missing, align = "start", phoneFill = false,
-  to = missing, shadow = missing, borderWidth = missing, borderStyle = "solid", clip = false)
+  to = missing, shadow = missing, borderWidth = missing, borderStyle = "solid", clip = false, opacity = missing)
   (** Widgets one under the other, gap pixels apart, the theme's gap by default, inside a padding of pad. A stack takes
       the width it is given, or width; fill paints its background, border its edge, both 0xRRGGBB, with round corners
       of radius. align places each child across: "start", "center" or "end". Inside a web.Row, a stack is as wide as
       its widest child.
+
+      pad is one number for the four sides or a list as CSS's padding: [top and bottom, left and right], [top, left and
+      right, bottom] or [top, right, bottom, left]. It counts from the box's outer edge: an edge takes no room.
 
       fill, border, radius and pad may each be a function instead, read as the stack is laid out and again as a signal
       it reads changes: a box that looks one way on a phone and another on a desk (web.LookOf(p).Phone) keeps its
@@ -147,9 +150,14 @@ defn Stack(items, gap = missing, pad = 0, fill = missing, border = missing, radi
       clip = true cuts the children to the box inside its edge, round at its corners as CSS's overflow: hidden, the
       radius less the edge's width: a header filled to the edge of a dialog with round corners keeps them.
 
+      opacity, from 0 to 1, multiplies the alpha of all it draws, its fill, its edge and its children's, as
+      web.Motion fades one in: as CSS's opacity where nothing inside overlaps (a tile dimmed, a part turned off).
+
         value.Len(Stack(["a", "b"]).Kids) --> 2
         Stack(["a"], borderWidth = [1, 1, 2, 1]).BorderWidth --> [1, 1, 2, 1]
         Stack(["a"], radius = 6, clip = true).Clip --> true
+        Stack(["a"], pad = [16, 8, 4, 6]).Pad --> [16, 8, 4, 6]
+        Stack(["a"], opacity = 0.55).Opacity --> 0.55
         Stack(["a"], width = 300, phoneFill = true).PhoneFill --> true
         Stack([Link("Ana Martin", "/c/1"), "See you tomorrow"], to = "/c/1").To --> "/c/1"
         value.IsSome(Stack(["a"], radius = () -> 12).Looks) --> true
@@ -165,17 +173,17 @@ defn Stack(items, gap = missing, pad = 0, fill = missing, border = missing, radi
   if value.IsSome(shadow)
     out.Shadow = shadow
   end
-  edged(out, borderWidth, borderStyle, clip)
+  edged(out, borderWidth, borderStyle, clip, opacity)
 end
 
 defn Row(items, gap = missing, pad = 0, fill = missing, border = missing, radius = 0, width = missing, height = missing, align = "center", wrap = false,
-  phoneFill = false, to = missing, shadow = missing, borderWidth = missing, borderStyle = "solid", clip = false)
+  phoneFill = false, to = missing, shadow = missing, borderWidth = missing, borderStyle = "solid", clip = false, opacity = missing)
   (** Widgets side by side, gap pixels apart. Each child is as wide as it needs, and those that web.Grow marks share
       what is left; align places them up and down: "start", "center" or "end". wrap = true puts the children that
       don't fit on the next line, as the fields of a filter on a phone. The other options are those of web.Stack:
       phoneFill = true keeps width on a desk and fills the place given on a phone, to makes the whole row go to a
       route, a row of a list whose title is a web.Link to it, and fill, border, radius and pad may be functions;
-      shadow draws shadows around it, as a stack's; borderWidth, borderStyle and clip are a stack's.
+      shadow draws shadows around it, as a stack's; pad, borderWidth, borderStyle, clip and opacity are a stack's.
 
         Row(["a", Spacer(), "b"]).Kind --> "row"
         Row(["a"], wrap = true).Wrap --> true
@@ -196,11 +204,12 @@ defn Row(items, gap = missing, pad = 0, fill = missing, border = missing, radius
   if value.IsSome(shadow)
     out.Shadow = shadow
   end
-  edged(out, borderWidth, borderStyle, clip)
+  edged(out, borderWidth, borderStyle, clip, opacity)
 end
 
-defn edged(n, borderWidth, borderStyle, clip)
-  (** A stack or a row n with its edge's width and style and its clip, each kept only when not the default. *)
+defn edged(n, borderWidth, borderStyle, clip, opacity)
+  (** A stack or a row n with its edge's width and style, its clip and its opacity, each kept only when not the
+      default. *)
   out = n
   if value.IsSome(borderWidth) and not value.Equal(borderWidth, 1)
     out.BorderWidth = borderWidth
@@ -210,6 +219,9 @@ defn edged(n, borderWidth, borderStyle, clip)
   end
   if clip
     out.Clip = true
+  end
+  if value.IsSome(opacity) and opacity < 1
+    out.Opacity = list.Max(0, opacity)
   end
   out
 end

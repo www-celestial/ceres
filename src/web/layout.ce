@@ -84,7 +84,7 @@ defn looked(id, ui)
   n.Fill = got.Value.Fill
   n.Border = got.Value.Border
   n.Radius = if value.IsNumber(got.Value.Radius) got.Value.Radius else 0 end
-  n.Pad = if value.IsNumber(got.Value.Pad) got.Value.Pad else 0 end
+  n.Pad = if value.IsNumber(got.Value.Pad) or value.IsArray(got.Value.Pad) got.Value.Pad else 0 end
   u.Boxes[id].Node = n
   u
 end
@@ -245,6 +245,9 @@ defn layout(id, maxW, fit, ui, h = missing)
   else if k == "table" layTable(id, maxW, u)
   else if k == "plot" layPlot(id, maxW, u)
   else if k == "vector" layVector(id, maxW, u)
+  else if k == "margin" layMargin(id, maxW, fit, u)
+  else if k == "over" layOver(id, maxW, fit, u)
+  else if k == "at" layAt(id, maxW, u)
   else if k == "toolbar" or k == "statusbar" layRow(id, maxW, fit, u)
   else if k == "spacer" sized(id, 0 if fit else maxW, b.Node.Size, [], u)
   else if k == "divider" sized(id, maxW, 1, [rect(0, 0, maxW, 1, tok("Divider", u.Theme, "Line"))], u)
@@ -423,7 +426,7 @@ end
 defn laidBox(id, w, h, ui)
   (** Gives the stack or the row id its size and its items, its children laid out and placed: its background and its
       edge, its children, and over them, for a box that goes to a route (web.Row's to) whose link has the focus that
-      the keyboard brought, the ring of the focus at its radius. *)
+      the keyboard brought, the ring of the focus at its radius. Its opacity fades them all. *)
   u = ui
   b = u.Boxes[id]
   n = b.Node
@@ -431,8 +434,12 @@ defn laidBox(id, w, h, ui)
     else [] end
   b.W = w
   b.H = h
-  b.Items = list.Concat(list.Concat(decor(id, w, h, u), innerClip(n, w, h, kidGroups(b, u))), ring)
+  items = list.Concat(list.Concat(decor(id, w, h, u), innerClip(n, w, h, kidGroups(b, u))), ring)
+  (* its opacity (web.Stack's) multiplies the alphas of all it draws, its children's inside their groups *)
+  b.Items = if value.IsSome(dict.Get("Opacity", n)) faded(items, n.Opacity) else items end
   b.Over = value.Len(ring)
+  (* a box that clips holds its children's groups in one, which cuts them: as a scroller's (web.Encoded) *)
+  b.Wrap = dict.GetOr("Clip", false, n)
   u.Boxes[id] = b
   u
 end
@@ -513,18 +520,28 @@ phoneFilled(n, u) = dict.GetOr("PhoneFill", false, n) and u.Width < phoneWidth  
 
 widthGiven(n, u) = if phoneFilled(n, u) missing else dict.Get("Width", n) end   (* The width of a stack or a row (web.Stack's width), or missing: none on a phone for phoneFill. *)
 
+defn padsOf(p)
+  (** The padding p of a stack or a row as [top, right, bottom, left]: one number for the four sides, or a list as
+      CSS's padding, [top and bottom, left and right], [top, left and right, bottom] or the four. *)
+  if value.IsNumber(p)
+    return [p, p, p, p]
+  end
+  k = value.Len(p)
+  if k == 0 [0, 0, 0, 0] else if k == 1 [p[1], p[1], p[1], p[1]] else if k == 2 [p[1], p[2], p[1], p[2]] else if k == 3 [p[1], p[2], p[3], p[2]] else [p[1], p[2], p[3], p[4]] end
+end
+
 defn layStack(id, maxW, fit, ui)
   u = ui
   b = u.Boxes[id]
   n = b.Node
-  pad = 0 if id == u.Root and pageFills(u) else dict.GetOr("Pad", 0, n)
+  ps = [0, 0, 0, 0] if id == u.Root and pageFills(u) else padsOf(dict.GetOr("Pad", 0, n))
   gap = u.Theme.Gap if value.IsMissing(n.Gap) else n.Gap
   fixed = widthGiven(n, u)
-  inner = (maxW if value.IsMissing(fixed) else fixed) - 2 * pad
+  inner = (maxW if value.IsMissing(fixed) else fixed) - ps[2] - ps[4]
   given = b.Gh
   growing = if value.IsSome(given) [c for c in b.Kids if grows(c, u)] else [] end
   took = {}
-  y = pad
+  y = ps[1]
   widest = 0
   for c in b.Kids
     if not (c in growing)
@@ -535,7 +552,7 @@ defn layStack(id, maxW, fit, ui)
   end
   if not value.IsEmpty(growing)
     (* the parts that grow share the height that the others leave of the one given *)
-    left = list.Max(0, given - y - pad - gap * value.Len(growing) + gap)
+    left = list.Max(0, given - y - ps[3] - gap * value.Len(growing) + gap)
     shares = list.Sum([u.Boxes[c].Node.Grow for c in growing])
     for c in growing
       share = math.Div(left * u.Boxes[c].Node.Grow, shares)
@@ -546,7 +563,7 @@ defn layStack(id, maxW, fit, ui)
       y += took[c] + gap
     end
   end
-  if y > pad
+  if y > ps[1]
     y -= gap
   end
   (* in a stack as wide as its widest part, a part that is a stack of nothing with a fill and no width of its own (a
@@ -559,16 +576,16 @@ defn layStack(id, maxW, fit, ui)
       end
     end
   end
-  w = if value.IsSome(fixed) fixed else if fit and not phoneFilled(n, u) widest + 2 * pad else maxW end
-  h = if value.IsSome(dict.Get("Height", n)) (list.Max(n.Height, y + pad) if grown(u.Theme) else n.Height) else if value.IsEmpty(growing) y + pad else list.Max(given, y + pad) end
+  w = if value.IsSome(fixed) fixed else if fit and not phoneFilled(n, u) widest + ps[2] + ps[4] else maxW end
+  h = if value.IsSome(dict.Get("Height", n)) (list.Max(n.Height, y + ps[3]) if grown(u.Theme) else n.Height) else if value.IsEmpty(growing) y + ps[3] else list.Max(given, y + ps[3]) end
   align = dict.GetOr("Align", "start", n)
-  room = w - 2 * pad
-  y = pad
+  room = w - ps[2] - ps[4]
+  y = ps[1]
   for c in b.Kids
     cw = u.Boxes[c].W
     (* a paragraph written right to left starts at the right, where one written left to right starts at the left *)
     at = if align == "start" and rtlBox(c, u) "end" else align end
-    x = pad + (0 if at == "start" else math.Div(room - cw, 2) if at == "center" else room - cw)
+    x = ps[4] + (0 if at == "start" else math.Div(room - cw, 2) if at == "center" else room - cw)
     u = place(c, x, y, u)
     y += spaced(dict.GetOr(c, u.Boxes[c].H, took), gap)
   end
@@ -587,11 +604,12 @@ defn layRow(id, maxW, fit, ui)
   gap = u.Theme.Gap if value.IsMissing(n.Gap) else n.Gap
   fixed = widthGiven(n, u)
   w0 = maxW if value.IsMissing(fixed) else fixed
-  inner = w0 - 2 * n.Pad
+  ps = padsOf(n.Pad)
+  inner = w0 - ps[2] - ps[4]
   gaps = gap * list.Max(0, value.Len(b.Kids) - 1)
   (* given a height (by web.Fill, or a stack's growing share), the children that fill take it, inside its padding *)
   filling = if value.IsSome(b.Gh) and value.IsMissing(n.Height) [c for c in b.Kids if fills(c, u)] else [] end
-  given = if value.IsEmpty(filling) missing else list.Max(0, b.Gh - 2 * n.Pad) end
+  given = if value.IsEmpty(filling) missing else list.Max(0, b.Gh - ps[1] - ps[3]) end
   used = 0
   shares = 0
   for c in b.Kids
@@ -624,16 +642,16 @@ defn layRow(id, maxW, fit, ui)
   for c in b.Kids
     tall = list.Max(tall, u.Boxes[c].H)
   end
-  h = if value.IsSome(n.Height) (list.Max(n.Height, tall + 2 * n.Pad) if grown(u.Theme) else n.Height) else if value.IsSome(given) list.Max(b.Gh, tall + 2 * n.Pad) else tall + 2 * n.Pad end
-  room = h - 2 * n.Pad
-  x = n.Pad
+  h = if value.IsSome(n.Height) (list.Max(n.Height, tall + ps[1] + ps[3]) if grown(u.Theme) else n.Height) else if value.IsSome(given) list.Max(b.Gh, tall + ps[1] + ps[3]) else tall + ps[1] + ps[3] end
+  room = h - ps[1] - ps[3]
+  x = ps[4]
   for c in b.Kids
     ch = u.Boxes[c].H
-    y = n.Pad + (0 if n.Align == "start" else math.Div(room - ch, 2) if n.Align == "center" else room - ch)
+    y = ps[1] + (0 if n.Align == "start" else math.Div(room - ch, 2) if n.Align == "center" else room - ch)
     u = place(c, x, y, u)
     x += u.Boxes[c].W + (0 if c in idle else gap)
   end
-  w = if value.IsSome(fixed) fixed else if fit and shares == 0 and not phoneFilled(n, u) used + gaps + 2 * n.Pad else maxW end
+  w = if value.IsSome(fixed) fixed else if fit and shares == 0 and not phoneFilled(n, u) used + gaps + ps[2] + ps[4] else maxW end
   laidBox(id, w, h, u)
 end
 
@@ -645,7 +663,8 @@ defn layFlow(id, maxW, fit, ui)
   n = b.Node
   gap = u.Theme.Gap if value.IsMissing(n.Gap) else n.Gap
   fixed = widthGiven(n, u)
-  inner = (maxW if value.IsMissing(fixed) else fixed) - 2 * n.Pad
+  ps = padsOf(n.Pad)
+  inner = (maxW if value.IsMissing(fixed) else fixed) - ps[2] - ps[4]
   lines = []
   line = []
   x = 0
@@ -662,11 +681,11 @@ defn layFlow(id, maxW, fit, ui)
     x += 0 if idle else cw + gap
   end
   lines = list.Append(line, lines)
-  y = n.Pad
+  y = ps[1]
   widest = 0
   for l in lines
     tall = list.Max(list.Append(0, [u.Boxes[c].H for c in l]))
-    x = n.Pad
+    x = ps[4]
     for c in l
       ch = u.Boxes[c].H
       u = place(c, x, y + (0 if n.Align == "start" else math.Div(tall - ch, 2) if n.Align == "center" else tall - ch), u)
@@ -675,8 +694,8 @@ defn layFlow(id, maxW, fit, ui)
     widest = list.Max(widest, x - gap)
     y += tall + gap
   end
-  h = y - gap + n.Pad
-  w = if fit and not phoneFilled(n, u) widest + n.Pad else maxW end
+  h = y - gap + ps[3]
+  w = if fit and not phoneFilled(n, u) widest + ps[2] else maxW end
   laidBox(id, w, h, u)
 end
 
@@ -942,7 +961,7 @@ defn framedAlone(id, u)
   end
   b = u.Boxes[p]
   n = b.Node
-  if value.IsSome(dict.Get("Border", n)) and value.Equal(b.Kids, [kid]) and dict.GetOr("Pad", 0, n) == 0 n else missing end
+  if value.IsSome(dict.Get("Border", n)) and value.Equal(b.Kids, [kid]) and value.Equal(padsOf(dict.GetOr("Pad", 0, n)), [0, 0, 0, 0]) n else missing end
 end
 
 tok(name, t, fallback) = if value.IsDict(dict.Get("Tokens", t)) and value.IsSome(dict.Get(name, t.Tokens)) t.Tokens[name] else role(fallback, t) end   (* A token of the theme's look, or a role in a theme without. *)
