@@ -94,5 +94,14 @@ for (const raw of ['javascript:alert(1)', 'JavaScript:alert(1)', ' javascript:al
   'vbscript:x', 'file:///etc/passwd', null, undefined])
   check('no href ' + raw, paths(raw), null)
 
+// copied: what Copy puts in the clipboard: a route's address (its own, or the page's with the route after its #), an
+// address of the web or a mail as it is
+const copiedOf = (b, at) => new Function('base', 'location', [cut(/^const addressOf = .*$/m, 'addressOf'), cut(/^const WEB = .*$/m, 'WEB'),
+  cut(/^const copied = .*$/m, 'copied')].join('\n') + '; return copied')(b, at)
+const page = { origin: 'https://app.example', pathname: '/', search: '' }
+check('copied routes', [copiedOf(null, page)('/users/42'), copiedOf('', page)('/users/42')], ['https://app.example/#/users/42', 'https://app.example/users/42'])
+for (const raw of ['https://exemple.fr/a', 'http://exemple.fr', 'mailto:ana@exemple.fr'])
+  check('copied ' + raw, copiedOf(null, page)(raw), raw)
+
 console.log(bad ? 'FAILED' : 'ok ' + count)
 process.exit(bad ? 1 : 0)

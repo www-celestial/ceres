@@ -25,7 +25,8 @@
 //   Mirror(json)             the hidden DOM of the semantics tree, as JSON text (web.Semantics)
 //   Patch(json)              the hidden DOM changed as a patch of the tree says, the JSON text of web.Patch
 //   Check(json)              in a page whose address holds ceres-check: the whole tree, for a test (tests/web/check.js)
-//   Copy(route)              the address of a route, the page's with the route after its #, in the clipboard
+//   Copy(route)              the address of a route, the page's with the route after its #, in the clipboard (an
+//                            address of the web or a mail as it is)
 //   Notify(words, urgent)    words said to a screen reader (web.Announce): document.ariaNotify, high when urgent, or
 //                            the polite region (an alert when urgent) beside the layer
 //   Wake()                   sends "frame" on events at the browser's next frame: the page paints then
@@ -1935,9 +1936,11 @@ export const Held = () => { if (glue && glue.touch) glue.touch.lifted() }
 export const Begin = () => { glue.asked = glue.called = performance.now() }
 let cursor = 'default'
 export const Cursor = name => { const c = text(name); if (c !== cursor) { cursor = c; glue.box.style.cursor = c } }
-// The address of a route in the clipboard (web.CopyLink): its own (data-base), or the page's with the route after its #.
+// The address of a route in the clipboard (web.CopyLink): its own (data-base), or the page's with the route after its #;
+// an address of the web or a mail (a link's, web.Editor's popover) as it is.
+const copied = r => WEB.test(r) ? r : base !== null ? location.origin + addressOf(r) : location.origin + location.pathname + location.search + '#' + r
 export const Copy = route => {
-  const r = text(route), to = base !== null ? location.origin + addressOf(r) : location.origin + location.pathname + location.search + '#' + r
+  const to = copied(text(route))
   try { navigator.clipboard.writeText(to).catch(() => { }) } catch (e) { }
 }
 export const Keep = (name, value) => { try { const k = 'ceres ' + text(name), v = text(value); if (v === '') localStorage.removeItem(k); else localStorage.setItem(k, v) } catch (e) { } }
