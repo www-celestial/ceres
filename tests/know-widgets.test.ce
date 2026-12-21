@@ -1,0 +1,81 @@
+(* The small marks of a knowledge tool, as its boards draw them: the face of a person (web.Avatar), an icon on its tile
+   (web.IconTile), a key cap (web.Keycap) and a choice among a few as segments (web.Segmented). Each is laid out at
+   12,12 in the notes look (examples/notes/look), where a letter is half its size wide. *)
+use examples/notes/look
+use src/web
+use src/headless
+use std/list
+use std/text
+use std/value
+
+app(w) = web.App([web.Route("/", _ -> web.Stack([w], width = 400))], theme = look.Light)   (* An app of w. *)
+page(w) = headless.Open(app(w), width = 800, height = 600)   (* The page of w. *)
+drawn(w) = text.Split("\n", headless.Draw(page(w)))   (* The lines of its draw list. *)
+has(part, lines) = list.Any([text.Contains(part, l) for l in lines])   (* Does a line of lines hold part? *)
+
+defn lineOf(part, lines)
+  (** The first line that holds part, or "". *)
+  for l in lines
+    if text.Contains(part, l)
+      return l
+    end
+  end
+  ""
+end
+
+defn isAvatarInitials()
+  lines = drawn(web.Avatar("Ana Roux"))
+  circle = lineOf("rect 12,12 20x20 ", lines)
+  text.EndsWith(" r10", circle) and has("\"AR\" 9.5 strong #ffffff", lines) and text.Contains("img \"Ana Roux\"", headless.Tree(page(web.Avatar("Ana Roux"))))
+end
+
+defn isAvatarStable()
+  (* one name, one color: the sum of its code points picks one of the look's five *)
+  a = lineOf("rect 12,12 20x20 ", drawn(web.Avatar("Marc Lefèvre")))
+  b = lineOf("rect 12,12 20x20 ", drawn(web.Avatar("Marc Lefèvre")))
+  c = lineOf("rect 12,12 32x32 ", drawn(web.Avatar("Marc Lefèvre", size = 32, color = 0x2e7d4f)))
+  a != "" and a == b and text.Contains("#2e7d4f r16", c) and has("\"ML\" 12 strong", drawn(web.Avatar("Marc Lefèvre", size = 32)))
+end
+
+defn isTileIconSizes()
+  small = drawn(web.IconTile("database", size = 20))
+  big = drawn(web.IconTile("database", size = 78))
+  list.All([text.EndsWith(" r3", lineOf("rect 12,12 20x20 ", small)), text.Contains("\"database\" 13 ", lineOf("icon ", small)),
+    text.EndsWith(" r6", lineOf("rect 12,12 78x78 ", big)), text.Contains("\"database\" 40 ", lineOf("icon ", big))])
+end
+
+defn isTileEmoji()
+  (* a text that names no icon is drawn as text, in the middle of the tile *)
+  lines = drawn(web.IconTile("📒", size = 22))
+  text.Contains("text ", lineOf("\"📒\"", lines)) and not has("icon ", lines)
+end
+
+defn isKeycap()
+  lines = drawn(web.Keycap("Ctrl K"))
+  list.All([text.Contains("frame 12,12 ", lineOf("#d3d8e0 r3 w1,1,2,1", lines)), has("\"Ctrl K\" 11 code ", lines), text.Contains("rect 12,12 ", lineOf("#ffffff r3", lines))])
+end
+
+defn isKeycapInverted()
+  (* on a dark button: white letters, a white edge at half its alpha, no fill *)
+  lines = drawn(web.Keycap("Ctrl ↵", inverted = true))
+  has("#ffffff r3 a128 w1,1,2,1", lines) and has("\"Ctrl ↵\" 11 code #ffffff", lines) and value.Len([l for l in lines if text.StartsWith("rect ", l) and text.Contains("#ffffff r3", l)]) == 0
+end
+
+defn isSegmentedKeys()
+  v = web.Signal("Écrite")
+  p = page(web.Segmented(v, ["Écrite", "Déduite"], o -> o, o -> o))
+  p = headless.Press("tab", p)
+  p = headless.Press("right", p)
+  tree = headless.Tree(p)
+  at = web.Get(v) == "Déduite" and text.Contains("radio \"Déduite\" focused of 2 rows #2 checked", tree)
+  p = headless.Press("home", p)
+  at and web.Get(v) == "Écrite"
+end
+
+defn isSegmentedChosen()
+  (* the chosen one on the card's white, raised, in the strong face; the others on the track, muted *)
+  v = web.Signal("Semaine")
+  lines = drawn(web.Segmented(v, ["Mois", "Semaine"], o -> o, o -> o))
+  list.All([text.Contains("rect 12,12 ", lineOf("#eaedf4 r4", lines)), has("shadow ", lines), has("\"Semaine\" 13 strong #1e1f22", lines),
+    has("\"Mois\" 13 #4f5560", lines)])
+end

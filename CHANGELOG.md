@@ -124,6 +124,16 @@
   default. `web.Span(item, n)` lays an item over n columns and the gaps between them. Tableau's four figures and its
   rows of bars, and OntologiePro's two columns, match Chrome's grid within the pixel tool's exact zones
   (`tests/know-layout.test.ce`; `tests/web/know.ce`, route `/tracks`).
+- Four small marks of a page of notes. `web.Avatar(name, color, size = 20, image)`: a circle, the initials of the
+  first two words in the strong face, white (9.5 at 20, 12 at 32), its color one of the theme's `Avatars` picked by
+  the name's code points, the same each time, or a picture in the circle; a screen reader reads an image of the name.
+  `web.IconTile(icon, size = 20, back, ink, radius)`: an icon of `web.Icons` (or an emoji) on a square tile, the icon
+  13 on 20, 40 on 78, round at 3, 4 or 6 by size, Soft and Accent by default. `web.Keycap(keys, inverted = false)`:
+  the code face at 11 on a card, edged 1, 1, 2, 1 at the radius of a key cap; inverted, white for a dark button.
+  `web.Segmented(v, options, key, label)`: a radio group drawn as segments of a track, the chosen one raised on the
+  card in the strong face; Left and Right, Home and End choose (a radio group takes Home and End too). The side bar's
+  faces, tiles and key cap and the views' segments of the boards sit where Chrome draws them, their letters a shade
+  lighter (`tests/know-widgets.test.ce`; `tests/web/know.ce`, route `/marks`).
 
 ### Conversations
 

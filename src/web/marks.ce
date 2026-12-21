@@ -1,0 +1,161 @@
+(* The small marks of a page of notes: the face of a person (web.Avatar), an icon on its tile (web.IconTile), a key
+   cap (web.Keycap), and a choice among a few drawn as segments (web.Segmented). *)
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn Avatar(name, color = missing, size = 20, image = missing)
+  (** The face of a person: a circle size pixels wide, the initials of the first two words of name in it, in upper
+      case, in the strong face, white, at 9.5 for a circle of 20, 12 for one of 32, else four tenths of its size to
+      the half. Its color, 0xRRGGBB or a role, is by default one of the theme's Avatars (web.PageLook's), the same for
+      a name each time: the sum of its code points picks it. image, a picture as web.Image takes it, fills the circle
+      instead. A screen reader reads an image of that name.
+
+        Avatar("Ana Roux").Kind --> "avatar"
+        Avatar("Ana Roux", size = 32).Size --> 32
+        Avatar("Ana Roux", image = "/faces/ana.jpg").Is --> "image" *)
+  if value.IsSome(image)
+    return Image(image, name, width = size, height = size, radius = size / 2)
+  end
+  {Kind: "avatar", Name: name, Color: color, Size: size, Role: "img"}
+end
+
+defn IconTile(icon, size = 20, back = missing, ink = missing, radius = missing)
+  (** An icon on a square tile size pixels wide, as the boards mark a kind of page: icon a name of web.Icons, drawn at
+      12 on a tile of 18, 13 on 20, 14 on 22, 24 on 40, 40 on 78, else six tenths of the tile; or any other text, an
+      emoji, drawn as text in the middle. back and ink, colors or roles, are the theme's Soft and Accent by default;
+      radius is 3 under 40, 4 up to 63, 6 from 64. It adorns: a screen reader doesn't read it.
+
+        IconTile("database").Size --> 20
+        IconTile("📒", size = 22, back = 0xfdebe1).Back --> 0xfdebe1 *)
+  {Kind: "tile", Icon: icon, Size: size, Back: back, Ink: ink, Radius: radius}
+end
+
+defn Keycap(keys, inverted = false)
+  (** A key cap, the keys of a shortcut as the boards write them ("Ctrl K"): in the code face at 11 on a line of 15, 4
+      pixels each side, on the theme's card at its radius of a key cap (RKey), edged in Line, its bottom edge 2 pixels
+      as a key's. inverted, for a key on a dark button, draws it white, its edge white at half its alpha, unfilled. A
+      screen reader reads its keys.
+
+        Keycap("Ctrl K").Keys --> "Ctrl K"
+        Keycap("Ctrl ↵", inverted = true).Inverted --> true *)
+  {Kind: "keycap", Keys: keys, Inverted: inverted}
+end
+
+defn Segmented(v, options, key, label)
+  (** A choice among a few options drawn side by side as segments of one track, as a view's « Mois | Semaine »: bound
+      to a signal v that holds the key of the chosen one; options a signal of a list or a list, key(o) the key of an
+      option, label(o) its text, as for web.RadioGroup. The track is the theme's Hover at a radius of 4, 2 pixels
+      around and between its segments; each segment 24 high, 10 pixels each side of its text at 13, round at 3; the
+      chosen one on the card's white, raised (the theme's lift "raised"), in the strong face and the text's color, the
+      others on the track in Muted. It is a radio group: one stop of Tab, at its chosen option; Left and Right (Up and
+      Down) choose the one before or after, Home and End the first and the last, Space the one in focus; a screen
+      reader reads a radio group and its radios.
+
+        Segmented(Signal("Mois"), ["Mois", "Semaine"], o -> o, o -> o).Is --> "segmented" *)
+  {Kind: "control", Is: "segmented", Value: v, Options: options, Key: key, Label: label, Name: "", Row: true, Disabled: missing, Note: missing,
+    Cursor: Signal(missing), Pack: "plus", Kit: plus, Fns: segmentFns}
+end
+
+segmentFns() = {Lay: laySegments, Sem: semRadios, Down: radioDown, Up: radioUp, Key: radioKey, Hover: radioHover, Act: radioAct}   (* The functions of segments: a radio group's but its layout. *)
+
+defn initialsOf(name)
+  (** The initials of the first two words of name, in upper case. *)
+  ws = [w for w in text.Split(" ", text.Trim(value.Text(name))) if w != ""]
+  text.Upper(text.Join("", [text.Chars(w)[1] for w in list.Take(2, ws)]))
+end
+
+(* The size of the initials of a face size pixels wide: 9.5 at 20, 12 at 32, else four tenths of it to the half. *)
+initialsSize(size) = 9.5 if size == 20 else 12 if size == 32 else math.Round(size * 0.8) / 2
+
+defn faceColor(name, t)
+  (** The color of a face without one: one of the theme's Avatars, picked by the sum of the code points of name. *)
+  all = dict.GetOr("Avatars", [t.Accent], t)
+  sum = list.Sum([text.Code(c) for c in text.Chars(value.Text(name))])
+  all[math.Mod(sum, value.Len(all)) + 1]
+end
+
+defn layAvatar(id, ui)
+  (** A face: its circle, its initials in the middle. *)
+  u = ui
+  n = u.Boxes[id].Node
+  t = u.Theme
+  s = n.Size
+  fill = if value.IsSome(n.Color) tone(n.Color, t) else faceColor(n.Name, t) end
+  said = initialsOf(n.Name)
+  ts = initialsSize(s)
+  w = widthOf(said, ts, "strong", u)
+  items = [rect(0, 0, s, s, fill, s / 2), words(math.Div(s - w, 2), math.Div(s - lineOf(ts, u), 2), said, ts, 0xffffff, "strong")]
+  cached(id, s, s, items, {Text: value.Text(n.Name)}, u)
+end
+
+(* The size of the icon of a tile size pixels wide. *)
+tileIconSize(size) = 12 if size == 18 else 13 if size == 20 else 14 if size == 22 else 24 if size == 40 else 40 if size == 78 else math.Round(size * 0.6)
+
+defn layIconTile(id, ui)
+  (** A tile: its square, its icon or its text in the middle. *)
+  u = ui
+  n = u.Boxes[id].Node
+  t = u.Theme
+  s = n.Size
+  r = if value.IsSome(n.Radius) n.Radius else 3 if s < 40 else 4 if s < 64 else 6 end
+  ink = if value.IsSome(n.Ink) tone(n.Ink, t) else t.Accent end
+  back = rect(0, 0, s, s, if value.IsSome(n.Back) tone(n.Back, t) else t.Soft end, r)
+  is = tileIconSize(s)
+  mark = if value.IsText(n.Icon) and n.Icon in Icons iconItem(math.Div(s - is, 2), math.Div(s - is, 2), n.Icon, is, ink)
+    else words(math.Div(s - widthOf(value.Text(n.Icon), is, "body", u), 2), math.Div(s - lineOf(is, u), 2), value.Text(n.Icon), is, ink) end
+  cached(id, s, s, [back, mark], {Text: ""}, u)
+end
+
+defn layKeycap(id, ui)
+  (** A key cap: its card, its edge of widths 1, 1, 2, 1, its keys in the code face 4 pixels in. *)
+  u = ui
+  n = u.Boxes[id].Node
+  t = u.Theme
+  keys = value.Text(n.Keys)
+  w = widthOf(keys, 11, "code", u) + 10
+  h = 18
+  r = shape("RKey", t, 3)
+  white = 0xffffff
+  edge = if n.Inverted [dict.Put("Alpha", 128, one) for one in edgeItems(w, h, r, white, [1, 1, 2, 1], "solid", t)] else edgeItems(w, h, r, t.Line, [1, 1, 2, 1], "solid", t) end
+  fill = if n.Inverted [] else [rect(0, 0, w, h, tok("Card", t, "Panel"), r)] end
+  letters = words(5, 1 + math.Div(15 - lineOf(11, u), 2), keys, 11, white if n.Inverted else t.Faint, "code")
+  cached(id, w, h, list.Concat(fill, list.Append(letters, edge)), {Text: keys}, u)
+end
+
+defn laySegments(id, maxW, ui)
+  (** Segments: the track, and each option on it, the chosen one raised on the card; Cache keeps the box of each, its
+      key, its text, the chosen one and the one in focus, as a radio group's. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> {Options: optionsOf(n), Chosen: valueOf(n.Value), Cursor: Get(n.Cursor)}, ui)
+  u = got.Ui
+  t = u.Theme
+  opts = got.Value.Options
+  keys = [n.Key(o) for o in opts]
+  texts = [value.Text(n.Label(o)) for o in opts]
+  chosen = list.IndexOf(got.Value.Chosen, keys)
+  cursor = if value.IsSome(got.Value.Cursor) and got.Value.Cursor <= value.Len(opts) got.Value.Cursor else if value.IsSome(chosen) chosen else 1 end
+  ly = 2 + math.Div(24 - lineOf(13, u), 2)
+  out = []
+  spots = []
+  x = 2
+  for i in 1..value.Len(opts)
+    on = value.IsSome(chosen) and chosen == i
+    face = if on "strong" else "body" end
+    w = widthOf(texts[i], 13, face, u) + 20
+    if on
+      out = list.Concat(out, shadowItems(x, 2, w, 24, 3, shadowsOf("raised", t), false, t))
+      out = list.Append(rect(x, 2, w, 24, tok("Card", t, "Panel"), 3), out)
+    end
+    out = list.Append(words(x + 10, ly, texts[i], 13, t.Ink if on else t.Muted, face), out)
+    if u.Focus == id and u.Ring and i == cursor
+      out = list.Concat(out, [moved1(one, x, 2) for one in ringItems(w, 24, t, r = 3)])
+    end
+    spots = list.Append([x, 2, w, 24], spots)
+    x += w + 2
+  end
+  w = list.Max(4, x)
+  cached(id, w, 28, list.Prepend(rect(0, 0, w, 28, t.Hover, 4), out), {Spots: spots, Keys: keys, Texts: texts, Chosen: chosen, Cursor: cursor}, u)
+end
