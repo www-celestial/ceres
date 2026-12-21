@@ -49,7 +49,7 @@ drawn as before.
 
 A plain text's word wider than its width, as a long address, is broken at the width between two of its letters (an
 emoji, a flag, a letter and its accent stay whole), as CSS's `overflow-wrap: anywhere` does: it never passes its box
-nor the window.
+nor the window. A width that holds not even one letter (a column that closes) breaks no word.
 
 ```cesia
 headless.Draw(one(web.Text("https://exemple.fr/agenda"), 84)) -->

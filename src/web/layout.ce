@@ -94,8 +94,15 @@ given(x) = if value.IsFunction(x) x() else x end   (* What a function of web.Sta
 defn wrapped(s, maxW, size, font, u, most = missing)
   (** The lines of a text broken between words so that each fits in maxW, a word longer than that broken at maxW
       between two of its clusters (a long address, as CSS's overflow-wrap: anywhere), its last part beginning the line
-      the next words go on; with most, no more than most + 1 lines, enough to cut the text at its most-th (clipped). *)
+      the next words go on, unless maxW holds not even one letter; with most, no more than most + 1 lines, enough to
+      cut the text at its most-th (clipped). *)
   if widthOf(s, size, font, u) <= maxW
+    return [s]
+  end
+  (* a line that holds not even one letter (a column that closes, a width growing from 0): no word is broken, each
+     stays whole on its line *)
+  whole = widthOf(head(s, clusterEnd(s, 0)), size, font, u) > maxW
+  if whole and not text.Contains(" ", s)
     return [s]
   end
   out = []
@@ -110,7 +117,7 @@ defn wrapped(s, maxW, size, font, u, most = missing)
       next = w
     end
     line = next
-    if widthOf(line, size, font, u) > maxW
+    if not whole and widthOf(line, size, font, u) > maxW
       (* a word wider than the line: its parts that fill a line each, its last one the line going on *)
       parts = brokenWord(line, maxW, size, font, u)
       out = list.Concat(out, list.DropLast(1, parts))

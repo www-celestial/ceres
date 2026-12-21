@@ -51,7 +51,8 @@ qui reçoit une valeur et non une liste, est mis en page et dessiné comme avant
 
 Un mot d'un texte simple plus large que sa largeur, comme une longue adresse, est coupé à cette largeur entre deux de
 ses lettres (un emoji, un drapeau, une lettre et son accent restent entiers), comme le fait `overflow-wrap: anywhere` en
-CSS : il ne dépasse jamais sa boîte ni la fenêtre.
+CSS : il ne dépasse jamais sa boîte ni la fenêtre. Une largeur qui ne tient pas même une lettre (une colonne qui se
+ferme) ne coupe aucun mot.
 
 ```cesia
 headless.Draw(one(web.Text("https://exemple.fr/agenda"), 84)) -->
