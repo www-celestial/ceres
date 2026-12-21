@@ -54,6 +54,17 @@ palette = {default: [missing, missing], gray: [0x787774, 0xf1f1ef], brown: [0x9f
 
 paletteOf(t) = if value.IsDict(dict.Get("Palette", t)) t.Palette else palette end   (* The roles of colour of a theme. *)
 
+defn roleOf(name, i, t)
+  (** The colour of the role name of the palette, for a text (i 1) or a background (i 2), or missing: no role, the
+      default one, or one the palette doesn't have. *)
+  pal = paletteOf(t)
+  if not value.IsText(name) or not (name in pal)
+    return missing
+  end
+  one = pal[name]
+  if value.IsArray(one) and value.Len(one) >= i one[i] else missing end
+end
+
 defn lookOf(b, t)
   (** How a block of text is drawn: {Size, Line, Font, Color}, its letters, the height of its lines, its face, its ink. *)
   k = b.Kind
@@ -221,11 +232,17 @@ defn layBlock(b, x, w, no, c)
 end
 
 defn layBlockText(b, x, w, no, c)
-  (** A block of text: its box (a callout's fill, a code's), its marker, its lines, its kids. *)
+  (** A block of text: its box (a callout's fill, a code's), its marker, its lines, its kids; in the roles of
+      the palette its Color and its Back name, its text and its background. *)
   u = c.U
   t = u.Theme
   k = b.Kind
   look = lookOf(b, t)
+  tone = roleOf(dict.Get("Color", b.Attrs), 1, t)
+  if value.IsSome(tone)
+    look.Color = tone
+  end
+  back = roleOf(dict.Get("Back", b.Attrs), 2, t)
   top = c.Y
   pad = [0, 0, 0, 0]
   if k in ["bullet", "number", "toggle"]
@@ -305,11 +322,12 @@ defn layBlockText(b, x, w, no, c)
     end
   end
   (* the box of a callout or a code, under all it holds *)
-  if k == "callout" or k == "code"
-    fill = tok("Recessed", t, "Recessed")
-    box = rect(x, top, w, c1.Y - top, fill, shape("RCard", t, 4))
+  if k == "callout" or k == "code" or value.IsSome(back)
+    fill = if value.IsSome(back) back else tok("Recessed", t, "Recessed") end
+    box = if k == "callout" or k == "code" rect(x, top, w, c1.Y - top, fill, shape("RCard", t, 4)) else rect(x - 2, top, w + 4, c1.Y - top, fill, 3) end
     c1.Items = list.Concat(list.Take(boxAt - 1, c1.Items), list.Prepend(box, list.Skip(boxAt - 1, c1.Items)))
-  else if k == "quote"
+  end
+  if k == "quote"
     c1.Items = list.Append(rect(x, top, quoteBar, c1.Y - top, t.Ink), c1.Items)
   end
   c1

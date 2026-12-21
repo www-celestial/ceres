@@ -517,6 +517,16 @@
   popup's listbox. An atom is drawn as a chip with its icon (a mention a user in the mentions' tone, a page a file,
   a date a calendar), counts as one letter for the caret, and Backspace after it selects it before it goes.
   (`tests/know-editor.test.ce`.)
+- The editor's blocks have handles 44 to their left when the mouse is over them: `+` adds a paragraph under the
+  block with `/` typed in it, so the commands open; `⋮⋮` lifts the block once the mouse moves 4 pixels (a line of 2
+  shows where it goes, Escape puts it back), and a click on it opens the block menu: Delete, Duplicate (Ctrl+D), Turn
+  into, Colour (the palette's roles for the text and the background, `Color` and `Back` of the block's attrs, drawn
+  as such), Copy link to block, then the app's `blockMenu(block)` items. A block dropped between two others moves in
+  one step; at the left or the right fifth of a block it makes columns with it, or a column more in its columns, and
+  a column left empty goes. Escape selects the block of the caret whole, as does a drag from the margin, or Shift and
+  a click on a handle; the blocks selected are filled, and Up, Down (with Shift, one more), Delete, Ctrl+C, X, D, Tab
+  and Ctrl+Shift+Up and Down act on them; typing goes back to the caret. Ctrl+Shift+Up and Down move the caret's
+  block too. (`tests/know-editor.test.ce`.)
 
 ### Drag and drop
 

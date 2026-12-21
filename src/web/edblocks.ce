@@ -1,0 +1,594 @@
+(* The blocks of web.Editor as blocks, as Notion's are: the handles at the left of the block under the mouse (+ adds a
+   block under it and opens /, ⋮⋮ drags it, or opens its menu with a click), the block menu (delete, duplicate, turn
+   into, colour, copy a link to it, the app's own items), the blocks selected whole (Escape from the text, a drag from
+   the margin, Shift and a click on a handle) and what the keys do to them, a block moved by the mouse between others
+   or at a block's side, which makes columns. The drag follows Task 11's drag and drop (src/web/dnd.ce): it lifts once
+   the press moved 4 pixels, a line of 2 in the colour of the choice shows where it goes, Escape puts it back. *)
+use src/doc
+use std/dict
+use std/json
+use std/list
+use std/math
+use std/text
+use std/value
+
+handLeft = 44   (* How far at the left of a block its handles start. *)
+handPlusW = 20   (* The width of the handle +. *)
+handGripW = 18   (* The width of the handle ⋮⋮, 2 after the +. *)
+handH = 24   (* The height of the handles. *)
+sideShare = 0.2   (* The share of a block's width at its left and at its right where a drop makes columns. *)
+liftAfter = 4   (* The pixels a press on ⋮⋮ moves before the block lifts. *)
+
+turnKinds = [["Text", "paragraph", {}], ["Heading 1", "heading", {Level: 1}], ["Heading 2", "heading", {Level: 2}], ["Heading 3", "heading", {Level: 3}],
+  ["Bulleted list", "bullet", {}], ["Numbered list", "number", {}], ["To-do list", "todo", {Done: false}], ["Toggle list", "toggle", {Open: false}],
+  ["Quote", "quote", {}], ["Callout", "callout", {Icon: "lightbulb"}], ["Code", "code", {Language: ""}]]   (* The kinds Turn into gives, with their names. *)
+
+roleNames = [["default", "Default"], ["gray", "Gray"], ["brown", "Brown"], ["orange", "Orange"], ["yellow", "Yellow"], ["green", "Green"], ["blue", "Blue"],
+  ["purple", "Purple"], ["pink", "Pink"], ["red", "Red"]]   (* The roles of the palette, in their order, with their names. *)
+
+(* ---- Where the blocks are *)
+
+defn blockRows(places)
+  (** The places of blocks that the handles and the drops know: those of the blocks, not of a column, a row or a cell. *)
+  [p for p in places if p.Id != "" and not (p.Kind in ["column", "row", "cell"])]
+end
+
+defn edRowAt(id, x, y, ui)
+  (** The block under x, y of the editor id, its handles' room at its left counted: its place, the innermost, or
+      missing. *)
+  c = ui.Boxes[id].Cache
+  if not value.IsDict(c)
+    return missing
+  end
+  ps = [p for p in blockRows(dict.GetOr("Places", [], c)) if y >= p.Y and y < p.Y + p.H and x >= p.X - handLeft - 4 and x < p.X + p.W]
+  if value.IsEmpty(ps) missing else list.SortBy(p -> p.H, ps)[1] end
+end
+
+defn handRects(p, spots)
+  (** Where the handles of the block of place p are, by the first line of its text: {Plus, Grip}, each [x, y, w, h]. *)
+  k = spotIndex(spots, p.Id)
+  y0 = if k > 0 math.Round(spots[k].Y + (spots[k].Lines[1].H - handH) / 2) else p.Y end
+  {Plus: [p.X - handLeft, y0, handPlusW, handH], Grip: [p.X - handLeft + handPlusW + 2, y0, handGripW, handH]}
+end
+
+inRect(r, x, y) = x >= r[1] and x < r[1] + r[3] and y >= r[2] and y < r[2] + r[4]   (* Is x, y in the rectangle r? *)
+
+defn edHandleAt(id, x, y, ui)
+  (** The handle under x, y of the editor id: {On: "plus" or "grip", Block}, or missing; none in a read-only one. *)
+  if ui.Boxes[id].Node.ReadOnly
+    return missing
+  end
+  p = edRowAt(id, x, y, ui)
+  if value.IsMissing(p)
+    return missing
+  end
+  r = handRects(p, edSpots(id, ui))
+  if inRect(r.Plus, x, y) {On: "plus", Block: p.Id} else if inRect(r.Grip, x, y) {On: "grip", Block: p.Id} else missing end
+end
+
+defn edHoverPart(id, x, y, ui)
+  (** What the mouse is over in the editor id for its handles: "on|block", on "plus", "grip" or "", or missing. *)
+  p = edRowAt(id, x, y, ui)
+  if value.IsMissing(p)
+    return missing
+  end
+  hd = edHandleAt(id, x, y, ui)
+  "$(if value.IsSome(hd) hd.On else "" end)|$(p.Id)"
+end
+
+defn handItems(part, places, spots, u)
+  (** The handles of the block that part names (edHoverPart's), the one under the mouse lit. *)
+  t = u.Theme
+  bits = text.Split("|", part)
+  p = list.FindFirst(q -> q.Id == bits[2], blockRows(places))
+  if value.IsMissing(p)
+    return []
+  end
+  r = handRects(p, spots)
+  out = []
+  for one in [["plus", r.Plus, "plus"], ["grip", r.Grip, "grip-vertical"]]
+    q = one[2]
+    if bits[1] == one[1]
+      out = list.Append(rect(q[1], q[2], q[3], q[4], role("Hover", t), 4), out)
+    end
+    out = list.Append(iconItem(q[1] + math.Div(q[3] - 16, 2), q[2] + math.Div(q[4] - 16, 2), one[3], 16, role("Faint", t)), out)
+  end
+  out
+end
+
+defn pickedItems(st, places, focused, u)
+  (** The fills of the blocks selected whole, under their text. *)
+  picked = dict.GetOr("Picked", [], st)
+  t = u.Theme
+  color = if focused role("Chosen", t) else role("Soft", t) end
+  out = []
+  for p in blockRows(places)
+    if p.Id in picked
+      out = list.Append({Kind: "rect", X: p.X - 4, Y: p.Y, W: p.W + 8, H: p.H, Color: color, Radius: 3, Alpha: if focused 110 else 255 end}, out)
+    end
+  end
+  out
+end
+
+(* ---- The handle + *)
+
+defn edPlusBlock(id, block, ui)
+  (** The handle + of block: a paragraph after it, "/" typed in it, the caret after the slash, so that the commands
+      open. *)
+  n = ui.Boxes[id].Node
+  d = docOf(n)
+  got = freshIds(id, d, 1, ui)
+  p = doc.Place(d, block)
+  fresh = got.Ids[1]
+  caret = {Block: fresh, Offset: 1}
+  st = edOf(id, got.Ui)
+  st.Picked = []
+  edApply(id, [doc.Insert([doc.Block(fresh, "paragraph", [doc.Run("/")])], parent = p.Parent, after = block)], "other", withEd(id, st, got.Ui), sel = [caret, caret])
+end
+
+(* ---- Lifting a block by ⋮⋮ *)
+
+defn edLiftDown(id, hd, e, ui)
+  (** A press on the handle ⋮⋮ of a block: held, to lift the block once it moves, or to open its menu once the button
+      comes up where it was pressed; with Shift, the block joins the blocks selected, or leaves them. *)
+  u = pressed(id, e, ui, part = "grip")
+  st = edOf(id, u)
+  picked = dict.GetOr("Picked", [], st)
+  if dict.GetOr("Shift", false, e)
+    st.Picked = if hd.Block in picked [k for k in picked if k != hd.Block] else list.Append(hd.Block, picked) end
+    st.Lift = missing
+    return touch(id, withEd(id, st, u))
+  end
+  st.Lift = {Block: hd.Block, X: e.X, Y: e.Y, Moved: false, Target: missing}
+  touch(id, withEd(id, st, u))
+end
+
+defn edLiftDrag(d, e, ui)
+  (** The lifted block follows the mouse: where it would go, between two blocks or at a block's side. *)
+  id = d.Box
+  st = edOf(id, ui)
+  l = st.Lift
+  if not l.Moved and math.Abs(e.X - l.X) <= liftAfter and math.Abs(e.Y - l.Y) <= liftAfter
+    return ui
+  end
+  p = at(id, ui)
+  l.Moved = true
+  l.At = [e.X - p.X, e.Y - p.Y]
+  l.Target = blockDrop(id, e.X - p.X, e.Y - p.Y, l.Block, ui)
+  st.Lift = l
+  u = withEd(id, st, ui)
+  u.Cursor = "grabbing"
+  touch(id, u)
+end
+
+defn edLiftUp(d, e, ui)
+  (** The button comes up: the lifted block goes where it shows; a press that didn't move opens the block menu. *)
+  id = d.Box
+  st = edOf(id, ui)
+  l = st.Lift
+  st.Lift = missing
+  u = touch(id, withEd(id, st, ui))
+  if not l.Moved
+    picked = dict.GetOr("Picked", [], st)
+    ids = if l.Block in picked picked else [l.Block] end
+    p = at(id, u)
+    sp = list.FindFirst(q -> q.Id == l.Block, blockRows(dict.GetOr("Places", [], u.Boxes[id].Cache)))
+    r = handRects(sp, edSpots(id, u))
+    return openBlockMenu(id, ids, p.X + r.Grip[1], p.Y + r.Grip[2] + r.Grip[4] + 2, u)
+  end
+  if value.IsMissing(l.Target)
+    return u
+  end
+  blockDropped(id, l.Block, l.Target, u)
+end
+
+defn blockDrop(id, x, y, block, ui)
+  (** Where the block, lifted, would go at x, y of the editor id: {Kind: "between", Parent, After, X, Y, W}, or {Kind:
+      "side", Block, Side, X, Y, H} at the left or the right fifth of a block, which makes columns; missing over itself. *)
+  d = docOf(ui.Boxes[id].Node)
+  t = treeOf(d)
+  own = list.Prepend(block, beneath(t, block))
+  ps = [p for p in blockRows(dict.GetOr("Places", [], ui.Boxes[id].Cache)) if not (p.Id in own) and p.Id in t.Index]
+  if value.IsEmpty(ps)
+    return missing
+  end
+  hits = [p for p in ps if y >= p.Y and y < p.Y + p.H and x >= p.X - handLeft - 4 and x < p.X + p.W]
+  if value.IsEmpty(hits)
+    top = [p for p in ps if t.Parent[p.Id] == ""]
+    if value.IsEmpty(top)
+      return missing
+    end
+    first = list.SortBy(p -> p.Y, top)[1]
+    last = list.SortBy(p -> 0 - p.Y, top)[1]
+    return if y < first.Y {Kind: "between", Parent: missing, After: missing, X: first.X, Y: first.Y, W: first.W}
+      else {Kind: "between", Parent: missing, After: last.Id, X: last.X, Y: last.Y + last.H, W: last.W} end
+  end
+  p = list.SortBy(q -> q.H, hits)[1]
+  if p.Kind != "columns" and x >= p.X and doc.HoldsText(doc.Find(d, p.Id))
+    if x >= p.X + p.W * (1 - sideShare)
+      return {Kind: "side", Block: p.Id, Side: "right", X: p.X + p.W + 2, Y: p.Y, H: p.H}
+    else if x < p.X + p.W * sideShare and x >= p.X
+      return {Kind: "side", Block: p.Id, Side: "left", X: p.X - 4, Y: p.Y, H: p.H}
+    end
+  end
+  up = parentId(t, p.Id)
+  sibs = t.Kids[t.Parent[p.Id]]
+  i = list.IndexOf(p.Id, sibs)
+  if y < p.Y + p.H / 2
+    after = if i > 1 sibs[i - 1] else missing end
+    return {Kind: "between", Parent: up, After: after, X: p.X, Y: p.Y, W: p.W}
+  end
+  {Kind: "between", Parent: up, After: p.Id, X: p.X, Y: p.Y + p.H, W: p.W}
+end
+
+beneath(t, id) = list.FlatMap(k -> list.Prepend(k, beneath(t, k)), dict.GetOr(id, [], t.Kids))   (* The blocks under id, at every depth. *)
+
+defn liftItems(st, spots, u)
+  (** While a block is lifted: where it would go (a line of 2 in the colour of the choice), and a ghost of its text at
+      the mouse. *)
+  l = dict.Get("Lift", st)
+  if value.IsMissing(l) or not l.Moved
+    return []
+  end
+  t = u.Theme
+  out = []
+  g = l.Target
+  if value.IsSome(g)
+    out = if g.Kind == "side" [rect(g.X, g.Y, 2, g.H, role("Chosen", t), 1)] else [rect(g.X, g.Y - 1, g.W, 2, role("Chosen", t), 1)] end
+  end
+  k = spotIndex(spots, l.Block)
+  words1 = if k > 0 spots[k].Text else "" end
+  shown1 = if value.Len(words1) > 40 "$(text.Slice(1, 40, words1))…" else words1 end
+  gw = list.Max(120, list.Min(320, widthOf(shown1, 14, "body", u) + 24))
+  list.Concat(out, [{Kind: "rect", X: l.At[1] + 12, Y: l.At[2] + 8, W: gw, H: 28, Color: role("Paper", t), Radius: 4, Alpha: 230},
+    frame(l.At[1] + 12, l.At[2] + 8, gw, 28, role("Line", t), 4), words(l.At[1] + 24, l.At[2] + 8 + math.Div(28 - lineOf(14, u), 2), shown1, 14, t.Ink)])
+end
+
+defn blockDropped(id, block, g, ui)
+  (** The block dropped at g (blockDrop's): moved there, or set beside the block of g in columns; a column left empty
+      goes, and columns left with one their blocks. *)
+  n = ui.Boxes[id].Node
+  d = docOf(n)
+  t = treeOf(d)
+  from = t.Parent[block]
+  u = ui
+  steps = []
+  if g.Kind == "between"
+    sibs = t.Kids[if value.IsMissing(g.Parent) "" else g.Parent end]
+    i = list.IndexOf(block, sibs)
+    here = value.IsSome(i) and (if i == 1 value.IsMissing(g.After) else g.After == sibs[i - 1] end)
+    if here or g.After == block
+      return u
+    end
+    steps = [doc.Move(block, parent = g.Parent, after = g.After)]
+  else
+    up = t.Parent[g.Block]
+    if up != "" and doc.Find(d, up).Kind == "column"
+      (* a column more in those columns, beside the one of the block *)
+      cols = t.Parent[up]
+      sibs = t.Kids[cols]
+      j = list.IndexOf(up, sibs)
+      got = freshIds(id, d, 1, u)
+      u = got.Ui
+      after = if g.Side == "right" up else if j > 1 sibs[j - 1] else missing end
+      steps = [doc.Insert([doc.Block(got.Ids[1], "column")], parent = cols, after = after), doc.Move(block, parent = got.Ids[1])]
+    else
+      got = freshIds(id, d, 3, u)
+      u = got.Ui
+      ids = got.Ids
+      mine = if g.Side == "right" ids[3] else ids[2] end
+      theirs = if g.Side == "right" ids[2] else ids[3] end
+      steps = [doc.Insert([doc.Block(ids[1], "columns", kids = [doc.Block(ids[2], "column"), doc.Block(ids[3], "column")])], parent = parentId(t, g.Block), after = g.Block),
+        doc.Move(g.Block, parent = theirs), doc.Move(block, parent = mine)]
+    end
+  end
+  steps = list.Concat(steps, tidied(applied(d, steps), from))
+  edApply(id, steps, "other", u)
+end
+
+defn tidied(d, was)
+  (** The steps that tidy the block was once a block left it, in d: a column left empty goes, and columns left with
+      one column give its blocks to the place of the columns. *)
+  if value.IsMissing(d) or was == ""
+    return []
+  end
+  col = doc.Find(d, was)
+  if value.IsMissing(col) or col.Kind != "column" or not value.IsEmpty(col.Kids)
+    return []
+  end
+  t = treeOf(d)
+  cols = t.Parent[was]
+  left = [k for k in t.Kids[cols] if k != was]
+  if value.Len(left) != 1
+    return [doc.Remove([was])]
+  end
+  out = []
+  after = cols
+  for k in t.Kids[left[1]]
+    out = list.Append(doc.Move(k, parent = parentId(t, cols), after = after), out)
+    after = k
+  end
+  list.Append(doc.Remove([cols]), out)
+end
+
+(* ---- Blocks selected whole *)
+
+defn topmost(d, ids)
+  (** Of the blocks ids, those that aren't under another of them, in the order of the document. *)
+  t = treeOf(d)
+  [k for k in t.Order if k in ids and not list.Any([a in ids for a in ancestors(t, k)])]
+end
+
+defn edPickedKey(e, ui)
+  (** A key while blocks are selected whole: Escape lets them go back to the text, Enter too, at the end of the first;
+      Up and Down select the block before or after, with Shift one more; Delete and Backspace take them out; Ctrl+C,
+      Ctrl+X, Ctrl+D copy, cut, duplicate them; Ctrl+Shift+Up and Down move them; Ctrl+A selects every block. missing for
+      a key they don't take. *)
+  id = ui.Focus
+  n = ui.Boxes[id].Node
+  st = edOf(id, ui)
+  picked = dict.GetOr("Picked", [], st)
+  if value.IsEmpty(picked)
+    return missing
+  end
+  ctrl = dict.GetOr("Ctrl", false, e)
+  shift = dict.GetOr("Shift", false, e)
+  k = e.Key
+  d = docOf(n)
+  ids = topmost(d, picked)
+  order = [p.Id for p in blockRows(dict.GetOr("Places", [], ui.Boxes[id].Cache))]
+  if k == "escape" or k == "enter"
+    st.Picked = []
+    if k == "enter" and not value.IsEmpty(ids)
+      b = doc.Find(d, ids[1])
+      if value.IsSome(b) and doc.HoldsText(b)
+        st.Head = {Block: b.Id, Offset: doc.Length(b)}
+        st.Anchor = st.Head
+      end
+    end
+    return touch(id, withEd(id, st, ui))
+  else if ctrl and shift and (k == "up" or k == "down")
+    return blocksShifted(id, ids, k == "up", ui)
+  else if (k == "up" or k == "down") and not ctrl
+    i = list.IndexOf(if k == "up" picked[1] else list.Last(picked) end, order)
+    j = if value.IsMissing(i) 0 else if k == "up" i - 1 else i + 1 end
+    if j >= 1 and j <= value.Len(order)
+      st.Picked = if shift (if k == "up" list.Prepend(order[j], picked) else list.Append(order[j], picked) end) else [order[j]] end
+    end
+    return touch(id, withEd(id, st, ui))
+  else if ctrl and k == "a"
+    st.Picked = topmost(d, order)
+    return touch(id, withEd(id, st, ui))
+  else if ctrl and k == "c"
+    return blocksCopied(id, ids, false, ui)
+  else if n.ReadOnly
+    return ui
+  else if k == "delete" or k == "backspace"
+    return blocksRemoved(id, ids, ui)
+  else if ctrl and k == "x"
+    return blocksCopied(id, ids, true, ui)
+  else if ctrl and k == "d"
+    return blocksDuplicated(id, ids, ui)
+  end
+  missing
+end
+
+defn blocksForms(d, ids)
+  (** The three forms of the blocks ids of d, whole, as a copy puts them on the clipboard: {Text, Html, Doc}. *)
+  blocks = [doc.Find(d, k) for k in ids]
+  one = doc.New(blocks)
+  {Text: doc.ToText(one), Html: doc.ToHtml(one), Doc: json.Text({Blocks: blocks})}
+end
+
+defn blocksCopied(id, ids, cut, ui)
+  (** The blocks ids copied where the page has a clipboard of its own (in a browser, the copy is the browser's, from
+      the editor's node); cut, then taken out. *)
+  n = ui.Boxes[id].Node
+  clip = if value.IsSome(ui.Router) dict.Get("Clip", ui.Router) else missing end
+  if value.IsDict(clip) and value.IsFunction(dict.Get("Write", clip))
+    clip.Write(blocksForms(docOf(n), ids))
+  end
+  if cut and not n.ReadOnly blocksRemoved(id, ids, ui) else ui end
+end
+
+defn blocksRemoved(id, ids, ui)
+  (** The blocks ids taken out, the caret at the end of the block of text before them, or at the start of the one
+      after. *)
+  n = ui.Boxes[id].Node
+  d = docOf(n)
+  spots = edSpots(id, ui)
+  gone = list.Concat(ids, list.FlatMap(k -> beneath(treeOf(d), k), ids))
+  left = [s for s in spots if not (s.Id in gone)]
+  firstAt = spotIndex(spots, ids[1])
+  before = [s for s in list.Take(list.Max(0, firstAt - 1), spots) if not (s.Id in gone)]
+  caret = if not value.IsEmpty(before) {Block: list.Last(before).Id, Offset: value.Len(list.Last(before).Text)}
+    else if not value.IsEmpty(left) {Block: left[1].Id, Offset: 0} else missing end
+  st = edOf(id, ui)
+  st.Picked = []
+  u = withEd(id, st, ui)
+  if value.IsMissing(caret) edApply(id, [doc.Remove(ids)], "cut", u) else edApply(id, [doc.Remove(ids)], "cut", u, sel = [caret, caret]) end
+end
+
+defn blocksDuplicated(id, ids, ui)
+  (** The blocks ids copied after the last of them, with new ids; the copies selected, or the caret in the copy of
+      its block. *)
+  n = ui.Boxes[id].Node
+  d = docOf(n)
+  got = freshIds(id, d, 1, ui)
+  t = treeOf(d)
+  last = list.Last(ids)
+  copies = renumbered([doc.Find(d, k) for k in ids], got.Ids[1]).Blocks
+  st = edOf(id, got.Ui)
+  sel = missing
+  if not value.IsEmpty(dict.GetOr("Picked", [], st))
+    st.Picked = [b.Id for b in copies]
+  else if value.IsSome(st.Head)
+    i = list.IndexOf(st.Head.Block, ids)
+    if value.IsSome(i)
+      sel = [{Block: copies[i].Id, Offset: st.Head.Offset}, {Block: copies[i].Id, Offset: st.Head.Offset}]
+    end
+  end
+  u = withEd(id, st, got.Ui)
+  step = doc.Insert(copies, parent = parentId(t, last), after = last)
+  if value.IsMissing(sel) edApply(id, [step], "other", u) else edApply(id, [step], "other", u, sel = sel) end
+end
+
+defn blocksShifted(id, ids, up, ui)
+  (** Ctrl+Shift+Up or Down: the blocks ids, one beside the other under the same block, past the block before them or
+      after them: one step that moves that block to their other side. *)
+  d = docOf(ui.Boxes[id].Node)
+  t = treeOf(d)
+  sibs = t.Kids[t.Parent[ids[1]]]
+  mine = [k for k in sibs if k in ids]
+  i = list.IndexOf(mine[1], sibs)
+  j = list.IndexOf(list.Last(mine), sibs)
+  if up and i > 1
+    return edApply(id, [doc.Move(sibs[i - 1], parent = parentId(t, mine[1]), after = list.Last(mine))], "other", ui)
+  else if not up and j < value.Len(sibs)
+    return edApply(id, [doc.Move(sibs[j + 1], parent = parentId(t, mine[1]), after = if i > 1 sibs[i - 1] else missing end)], "other", ui)
+  end
+  ui
+end
+
+defn blocksNested(id, ids, back, ui)
+  (** Tab and Shift+Tab on the blocks ids: each under the block before it, or out after the block it is under. *)
+  d = docOf(ui.Boxes[id].Node)
+  steps = []
+  now = d
+  for k in ids
+    t = treeOf(now)
+    up = parentId(t, k)
+    sibs = t.Kids[t.Parent[k]]
+    i = list.IndexOf(k, sibs)
+    one = missing
+    if not back and i > 1 and not (sibs[i - 1] in ids)
+      kids = t.Kids[sibs[i - 1]]
+      one = doc.Move(k, parent = sibs[i - 1], after = if value.IsEmpty(kids) missing else list.Last(kids) end)
+    else if back and value.IsSome(up)
+      one = doc.Move(k, parent = parentId(t, up), after = up)
+    end
+    if value.IsSome(one)
+      next = applied(now, [one])
+      if value.IsSome(next)
+        steps = list.Append(one, steps)
+        now = next
+      end
+    end
+  end
+  edApply(id, steps, "other", ui)
+end
+
+defn blocksTurned(id, ids, kind, attrs, ui)
+  (** The blocks of text ids turned into kind, its attrs, their colours kept. *)
+  d = docOf(ui.Boxes[id].Node)
+  steps = []
+  for k in ids
+    b = doc.Find(d, k)
+    if value.IsSome(b) and doc.HoldsText(b)
+      keep = dict.Dict()
+      for key in ["Color", "Back"]
+        if value.IsSome(dict.Get(key, b.Attrs))
+          keep[key] = b.Attrs[key]
+        end
+      end
+      steps = list.Append(doc.Set(k, kind, dict.Merge(attrs, keep)), steps)
+    end
+  end
+  edApply(id, steps, "other", ui)
+end
+
+defn blocksColoured(id, ids, key, r, ui)
+  (** The blocks ids in the role r of the palette, for their text (key "Color") or their background ("Back"); "default"
+      takes it off. *)
+  d = docOf(ui.Boxes[id].Node)
+  steps = []
+  for k in ids
+    b = doc.Find(d, k)
+    if value.IsSome(b)
+      steps = list.Append(doc.Set(k, attrs = if r == "default" dict.Drop(key, b.Attrs) else dict.Put(key, r, b.Attrs) end), steps)
+    end
+  end
+  edApply(id, steps, "other", ui)
+end
+
+(* ---- The block menu *)
+
+defn openBlockMenu(id, ids, x, y, ui)
+  (** The menu of the blocks ids opened at x, y of the window, the focus in it. *)
+  u = closeMenus(ui)
+  u = layer("m$id", "menu", id, menuLayer(blockMenuItems(id, ids, u), id, 1), false, u, data = {X: x, Y: y + u.ScrollY})
+  menuFocused(id, 1, u)
+end
+
+defn did(label, f, key = missing, icon = missing, checked = missing)
+  (** An item of the block menu that changes the page: f(ui) runs when it is chosen. *)
+  one = MenuItem(label, () -> missing, key = key, icon = icon, checked = checked)
+  one.Do = f
+  one
+end
+
+defn blockMenuItems(id, ids, ui)
+  (** The items of the menu of the blocks ids: Delete, Duplicate, Turn into, Colour, Copy link to block, then the app's
+      own (its blockMenu, of the first block). *)
+  n = ui.Boxes[id].Node
+  say = dict.Get("Say", ui)
+  d = docOf(n)
+  first = doc.Find(d, ids[1])
+  pal = paletteOf(ui.Theme)
+  turn = [did(said(say, k[1]), u -> blocksTurned(id, ids, k[2], k[3], u)) for k in turnKinds]
+  colours = list.Concat(list.Append(Divider(), [did(said(say, "$(r[2]) text"), u -> blocksColoured(id, ids, "Color", r[1], u), checked = () -> dict.GetOr("Color", "default", first.Attrs) == r[1]) for r in roleNames if r[1] in pal]),
+    [did(said(say, "$(r[2]) background"), u -> blocksColoured(id, ids, "Back", r[1], u), checked = () -> dict.GetOr("Back", "default", first.Attrs) == r[1]) for r in roleNames if r[1] in pal])
+  out = []
+  if not n.ReadOnly
+    out = [did(said(say, "Delete"), u -> blocksRemoved(id, ids, u), key = "Del", icon = "trash"),
+      did(said(say, "Duplicate"), u -> blocksDuplicated(id, ids, u), key = "C-d", icon = "copy"),
+      Submenu(said(say, "Turn into"), turn, icon = "refresh-cw"), Submenu(said(say, "Colour"), colours, icon = "sliders-horizontal")]
+  end
+  out = list.Append(did(said(say, "Copy link to block"), u -> blockLinked(ids[1], u), icon = "link"), out)
+  if value.IsFunction(n.BlockMenu)
+    more = n.BlockMenu(first)
+    if value.IsArray(more) and not value.IsEmpty(more)
+      out = list.Concat(list.Append(Divider(), out), more)
+    end
+  end
+  out
+end
+
+defn blockLinked(block, ui)
+  (** The address of the page with the block's id after a #, put on the clipboard. *)
+  r = ui.Router
+  if value.IsSome(r) and value.IsDict(dict.Get("Clip", r)) and value.IsFunction(dict.Get("Put", r.Clip))
+    r.Clip.Put("$(nowOf(r.Nav))#$block")
+  end
+  ui
+end
+
+(* ---- A drag from the margin *)
+
+defn edSweepDrag(d, e, ui)
+  (** A drag that started in the margin selects the blocks it crosses, whole. *)
+  id = d.Box
+  st = edOf(id, ui)
+  p = at(id, ui)
+  if value.IsEmpty(st.Picked) and math.Abs(e.Y - p.Y - st.Sweep.Y) <= liftAfter and math.Abs(e.X - p.X - st.Sweep.X) <= liftAfter
+    return ui
+  end
+  y0 = st.Sweep.Y
+  y1 = e.Y - p.Y
+  lo = list.Min(y0, y1)
+  hi = list.Max(y0, y1)
+  dd = docOf(ui.Boxes[id].Node)
+  crossed = [q.Id for q in blockRows(dict.GetOr("Places", [], ui.Boxes[id].Cache)) if q.Y < hi and q.Y + q.H > lo]
+  st.Picked = topmost(dd, crossed)
+  touch(id, withEd(id, st, ui))
+end
+
+defn unpicked(id, ui)
+  (** The page with no block of the editor id selected whole. *)
+  st = edOf(id, ui)
+  if value.IsEmpty(dict.GetOr("Picked", [], st))
+    return ui
+  end
+  st.Picked = []
+  withEd(id, st, ui)
+end

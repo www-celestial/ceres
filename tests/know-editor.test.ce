@@ -380,3 +380,103 @@ defn isAtomChips()
   icons = [x for x in l if text.StartsWith("icon ", text.Trim(x))]
   has("user", icons) and has("file-text", icons) and has("\"Ana\"", l) and has("\"Parc\"", l)
 end
+
+(* ---- Blocks: handles, menu, moves, columns, blocks selected *)
+
+three() = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("un")]), doc.Block("b2", "paragraph", [run("deux")]), doc.Block("b3", "paragraph", [run("trois")])]))   (* Three paragraphs. *)
+
+defn hovered(word, p)
+  (** The page with the mouse over the line of word, and the line of its grip in the draw list. *)
+  y = yOf(lineOf("\"$word\"", drawn(p)))
+  q = headless.Move(100, y + 4, p)
+  {Page: q, Grip: lineOf("\"grip-vertical\"", drawn(q)), Plus: lineOf("\"plus\"", drawn(q)), Y: y}
+end
+
+defn isHandlesOnHover()
+  d = three()
+  p = page(d)
+  none = not has("\"grip-vertical\"", drawn(p))
+  h = hovered("deux", p)
+  tx = xOf(lineOf("\"deux\"", drawn(p)))
+  none and xOf(h.Plus) == tx - 44 + 2 and xOf(h.Grip) == tx - 22 + 1 and math.Abs(yOf(h.Grip) - h.Y) <= 8
+end
+
+defn isPlusOpensSlash()
+  d = three()
+  h = hovered("deux", page(d, suggest = offered))
+  p = headless.Click(xOf(h.Plus) + 4, yOf(h.Plus) + 4, h.Page)
+  value.Equal(texts(d), ["un", "deux", "/", "trois"]) and has("\"Titre 3\"", drawn(p))
+end
+
+defn isDragMoves()
+  d = three()
+  got = web.Signal([])
+  p = page(d, onSteps = s -> web.Set(got, list.Append(s, web.Get(got))))
+  y3 = yOf(lineOf("\"trois\"", drawn(p)))
+  h = hovered("un", p)
+  p = headless.Drag(xOf(h.Grip) + 4, yOf(h.Grip) + 4, 300, y3 + 30, h.Page)
+  steps = web.Get(got)
+  value.Equal(texts(d), ["deux", "trois", "un"]) and value.Len(steps) == 1 and value.Len(steps[1]) == 1 and steps[1][1].Step == "move"
+end
+
+defn isDropRightMakesColumns()
+  d = three()
+  p = page(d)
+  y1 = yOf(lineOf("\"un\"", drawn(p)))
+  h = hovered("trois", p)
+  p = headless.Drag(xOf(h.Grip) + 4, yOf(h.Grip) + 4, xOf(lineOf("\"un\"", drawn(p))) + 580, y1 + 8, h.Page)
+  b = web.Get(d).Blocks
+  value.Len(b) == 2 and b[1].Kind == "columns" and value.Len(b[1].Kids) == 2 and b[1].Kids[1].Kids[1].Id == "b1" and b[1].Kids[2].Kids[1].Id == "b3"
+end
+
+defn isCtrlShiftDown()
+  d = three()
+  p = headless.Press("down", startOf("un", page(d)), shift = true, ctrl = true)
+  p = headless.Type("X", p)
+  value.Equal(texts(d), ["deux", "Xun", "trois"])
+end
+
+defn isBlockSelectDelete()
+  (* Escape selects the block of the caret, Shift+Down the next too; Delete takes them out *)
+  d = three()
+  p = headless.Press("escape", startOf("un", page(d)))
+  p = headless.Press("down", p, shift = true)
+  filled = value.Len([l for l in drawn(p) if text.StartsWith("rect ", text.Trim(l)) and text.Contains(" a110", l)]) == 2
+  p = headless.Press("delete", p)
+  filled and value.Equal(texts(d), ["trois"])
+end
+
+defn isTurnInto()
+  d = three()
+  h = hovered("deux", page(d, suggest = offered))
+  p = headless.Click(xOf(h.Grip) + 4, yOf(h.Grip) + 4, h.Page)
+  p = headless.ClickOn("Heading 2", headless.ClickOn("Turn into", p))
+  b = web.Get(d).Blocks[2]
+  b.Kind == "heading" and b.Attrs.Level == 2 and texts(d)[2] == "deux"
+end
+
+defn isBlockColour()
+  d = three()
+  h = hovered("deux", page(d))
+  p = headless.Click(xOf(h.Grip) + 4, yOf(h.Grip) + 4, h.Page)
+  p = headless.ClickOn("Red background", headless.ClickOn("Colour", p))
+  web.Get(d).Blocks[2].Attrs.Back == "red" and has("#fdebec", drawn(p))
+end
+
+defn isDuplicate()
+  d = three()
+  p = headless.Press("d", startOf("un", page(d)), ctrl = true)
+  b = web.Get(d).Blocks
+  value.Equal(texts(d), ["un", "un", "deux", "trois"]) and b[2].Id != "b1"
+end
+
+defn isSweepSelects()
+  (* a drag from the margin at the left selects the blocks it crosses; Tab puts them under the block before *)
+  d = three()
+  p = page(d)
+  x = xOf(lineOf("\"deux\"", drawn(p))) - 47
+  p = headless.Drag(x, yOf(lineOf("\"deux\"", drawn(p))) + 4, x, yOf(lineOf("\"trois\"", drawn(p))) + 4, p)
+  p = headless.Press("tab", p)
+  b = web.Get(d).Blocks
+  value.Len(b) == 1 and value.Equal([k.Id for k in b[1].Kids], ["b2", "b3"])
+end

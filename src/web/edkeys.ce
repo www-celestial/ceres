@@ -53,7 +53,7 @@ defn edApply(id, steps, kind, ui, sel = missing)
   u
 end
 
-edTyped(words, ui) = typedAt(ui.Focus, words, ui)   (* A text typed in the editor in focus. *)
+edTyped(words, ui) = typedAt(ui.Focus, words, unpicked(ui.Focus, ui))   (* A text typed in the editor in focus, at its caret: blocks selected whole let go. *)
 
 defn typedAt(id, words, ui)
   (** words typed in the editor id over its selection, the caret after them, in the marks of the letter before (or
@@ -203,6 +203,10 @@ defn edTab(back, ui)
   (** Tab and Shift+Tab in the editor in focus: the block of the caret under the one before it, after those under it,
       or out after the block it is under; in code, two spaces. A read-only editor lets the focus go on. *)
   id = ui.Focus
+  picked = dict.GetOr("Picked", [], edOf(id, ui))
+  if not value.IsEmpty(picked) and not ui.Boxes[id].Node.ReadOnly
+    return blocksNested(id, topmost(docOf(ui.Boxes[id].Node), picked), back, ui)
+  end
   if not back and sugShows(edSugOf(id, ui))
     return edSugKey({Kind: "key", Key: "tab"}, ui)
   end
@@ -250,9 +254,29 @@ defn edKey(e, ui)
   if value.IsSome(took)
     return took
   end
+  took = edPickedKey(e, ui)
+  if value.IsSome(took)
+    return took
+  end
+  if value.IsSome(dict.Get("Lift", st)) and e.Key == "escape"
+    (* a block lifted goes back where it was *)
+    st.Lift = missing
+    return touch(id, withEd(id, st, ui))
+  end
   ctrl = dict.GetOr("Ctrl", false, e)
   shift = dict.GetOr("Shift", false, e)
   k = e.Key
+  here = [st.Head.Block]
+  if k == "escape"
+    (* the block of the caret selected whole *)
+    st.Picked = here
+    st.Anchor = st.Head
+    return touch(id, withEd(id, st, ui))
+  else if ctrl and shift and (k == "up" or k == "down") and not n.ReadOnly
+    return blocksShifted(id, here, k == "up", ui)
+  else if ctrl and k == "d" and not n.ReadOnly
+    return blocksDuplicated(id, here, ui)
+  end
   if k in ["left", "right", "up", "down", "home", "end", "pageup", "pagedown"]
     return edMoved(id, k, ctrl, shift, ui)
   else if ctrl and k == "a"
