@@ -56,7 +56,7 @@ defn tokensOf(s)
         while j <= n and isNameChar(cs[j])
           j += 1
         end
-        out = list.Append({End: text.Lower(text.Join("", list.Skip(i + 1, list.Take(j - 1, cs))))}, out)
+        out = list.Append({End: text.Lower(chunk(cs, i + 2, j - 1))}, out)
         i = afterText(">", cs, j)
       else if isLetter(cs[i + 1])
         tag = tagAt(cs, i + 1)
@@ -78,7 +78,7 @@ defn tokensOf(s)
       if j == i
         j = i + 1
       end
-      out = list.Append({Text: decoded(text.Join("", list.Skip(i - 1, list.Take(j - 1, cs))))}, out)
+      out = list.Append({Text: decoded(chunk(cs, i, j - 1))}, out)
       i = j
     end
   end
@@ -90,11 +90,16 @@ isNameChar(c) = isLetter(c) or text.Contains(c, "0123456789-:_")   (* May c be i
 
 defn afterText(part, cs, from)
   (** The place after the first part from from on, or after the end. *)
-  w = value.Len(part)
+  ps = text.Chars(part)
+  w = value.Len(ps)
   n = value.Len(cs)
   j = from
   while j + w - 1 <= n
-    if text.Join("", list.Skip(j - 1, list.Take(j + w - 1, cs))) == part
+    k = 1
+    while k <= w and cs[j + k - 1] == ps[k]
+      k += 1
+    end
+    if k > w
       return j + w
     end
     j += 1
@@ -108,7 +113,7 @@ defn afterRaw(name, cs, from)
   w = value.Len(name) + 2
   j = from
   while j + w - 1 <= n
-    if cs[j] == "<" and cs[j + 1] == "/" and text.Lower(text.Join("", list.Skip(j + 1, list.Take(j + w - 1, cs)))) == name
+    if cs[j] == "<" and cs[j + 1] == "/" and text.Lower(chunk(cs, j + 2, j + w - 1)) == name
       return afterText(">", cs, j)
     end
     j += 1
@@ -123,7 +128,7 @@ defn tagAt(cs, from)
   while j <= n and isNameChar(cs[j])
     j += 1
   end
-  name = text.Lower(text.Join("", list.Skip(from - 1, list.Take(j - 1, cs))))
+  name = text.Lower(chunk(cs, from, j - 1))
   attrs = dict.Dict()
   close = false
   while j <= n and cs[j] != ">"
@@ -137,7 +142,7 @@ defn tagAt(cs, from)
       while k <= n and not (cs[k] in spaces) and cs[k] != "=" and cs[k] != ">" and cs[k] != "/"
         k += 1
       end
-      key = text.Lower(text.Join("", list.Skip(j - 1, list.Take(k - 1, cs))))
+      key = text.Lower(chunk(cs, j, k - 1))
       val = ""
       j = k
       while j <= n and cs[j] in spaces
@@ -154,14 +159,14 @@ defn tagAt(cs, from)
           while e <= n and cs[e] != q
             e += 1
           end
-          val = text.Join("", list.Skip(j, list.Take(e - 1, cs)))
+          val = chunk(cs, j + 1, e - 1)
           j = e + 1
         else
           e = j
           while e <= n and not (cs[e] in spaces) and cs[e] != ">"
             e += 1
           end
-          val = text.Join("", list.Skip(j - 1, list.Take(e - 1, cs)))
+          val = chunk(cs, j, e - 1)
           j = e
         end
       end
@@ -189,7 +194,7 @@ defn decoded(s)
       while j <= n and j - i <= 10 and cs[j] != ";" and cs[j] != "&" and not (cs[j] in spaces)
         j += 1
       end
-      name = if j <= n and cs[j] == ";" text.Join("", list.Skip(i, list.Take(j - 1, cs))) else "" end
+      name = if j <= n and cs[j] == ";" chunk(cs, i + 1, j - 1) else "" end
       got = entityOf(name)
       if value.IsSome(got)
         out = list.Append(got, out)
