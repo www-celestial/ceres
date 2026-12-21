@@ -26,7 +26,7 @@ defn semEditor(b, x, y, ui, inner)
   spots = dict.GetOr("Spots", [], b.Cache)
   area = semNode("textarea", b.Cache.Text, b, x, y, ui, v = "")
   k = if value.IsSome(st.Head) spotIndex(spots, st.Head.Block) else 0 end
-  d = docOf(n)
+  d = readerDoc(docOf(n), st, n)
   if k > 0
     sp = spots[k]
     s = selOf(st, spots)
@@ -182,9 +182,10 @@ end
 
 defn edAct(id, ui, part = missing)
   (** A screen reader's click on a node of the editor id: on a to-do's check box it is done or not, on a toggle's
-      button it opens or shuts; part is the block's number in the document. *)
+      button it opens or shuts (read only, for this reader alone, toggled); part is the block's number in the
+      document. *)
   n = ui.Boxes[id].Node
-  if not value.IsNumber(part) or n.ReadOnly
+  if not value.IsNumber(part)
     return ui
   end
   d = docOf(n)
@@ -193,10 +194,12 @@ defn edAct(id, ui, part = missing)
     return ui
   end
   b = doc.Find(d, order[part])
-  if b.Kind == "todo"
+  if n.ReadOnly and b.Kind != "toggle"
+    return ui
+  else if b.Kind == "todo"
     return edApply(id, [doc.Set(b.Id, attrs = dict.Put("Done", not dict.GetOr("Done", false, b.Attrs), b.Attrs))], "other", ui)
   else if b.Kind == "toggle"
-    return edApply(id, [doc.Set(b.Id, attrs = dict.Put("Open", not dict.GetOr("Open", false, b.Attrs), b.Attrs))], "other", ui)
+    return toggled(id, b, ui)
   end
   ui
 end

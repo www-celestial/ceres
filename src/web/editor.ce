@@ -52,7 +52,8 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       Steps that reach d from elsewhere move the selection with the text and leave the history the person's own. A
       screen reader has a text box of many lines: headings at their level, lists and their items, to-dos as check
       boxes, toggles as buttons, the block of the caret the text box it types in.
-      readOnly: the text can be selected and copied, links followed; nothing changes.
+      readOnly: the text can be selected and copied, links followed, toggles opened for the reader alone; nothing
+      changes.
 
         Editor(Signal(doc.New()), "Page", "me").Is --> "editor" *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
@@ -150,6 +151,38 @@ defn shownDoc(d, st)
   if result.IsOk(got) got.Value else d end
 end
 
+defn readerDoc(d, st, n)
+  (** The document as this reader sees it: read only, with the toggles it opened or shut itself (its editor keeps
+      them, Opened), which are no step. *)
+  opened = dict.GetOr("Opened", dict.Dict(), st)
+  if not n.ReadOnly or value.IsEmpty(dict.Keys(opened))
+    return d
+  end
+  out = d
+  for k in dict.Keys(opened)
+    b = doc.Find(out, k)
+    if value.IsSome(b)
+      got = doc.Apply(out, doc.Set(k, attrs = dict.Put("Open", opened[k], b.Attrs)))
+      out = if result.IsOk(got) got.Value else out end
+    end
+  end
+  out
+end
+
+defn toggled(id, b, ui)
+  (** The toggle b of the editor id opened or shut, by its arrow or a screen reader's click: a step, or, read only,
+      for this reader alone. *)
+  n = ui.Boxes[id].Node
+  open = dict.GetOr("Open", false, b.Attrs)
+  if n.ReadOnly
+    st = edOf(id, ui)
+    opened = dict.GetOr("Opened", dict.Dict(), st)
+    st.Opened = dict.Put(b.Id, not dict.GetOr(b.Id, open, opened), opened)
+    return touch(id, withEd(id, st, ui))
+  end
+  edApply(id, [doc.Set(b.Id, attrs = dict.Put("Open", not open, b.Attrs))], "other", ui)
+end
+
 defn layEditor(id, maxW, ui)
   (** An editor: its blocks laid out in its column (blocks.ce), the widgets of the app's blocks mounted as its
       children, again when their block changes; the selection behind its letters, the caret. Cache keeps the spots of
@@ -160,7 +193,7 @@ defn layEditor(id, maxW, ui)
   t = u.Theme
   d0 = if value.IsMissing(got.Value.Doc) doc.New() else got.Value.Doc end
   st = edCaughtUp(edOf(id, u), d0)
-  d = shownDoc(d0, st)
+  d = shownDoc(readerDoc(d0, st, n), st)
   phone = dict.GetOr("Phone", false, t)
   left = if phone 0 else gutter end
   w = list.Max(40, list.Min(maxW - left, if value.IsNumber(n.Width) n.Width else maxW - left end))
@@ -399,7 +432,7 @@ defn edDown(h, e, ui)
     if sp.Kind == "todo" and not n.ReadOnly
       return edApply(id, [doc.Set(sp.Id, attrs = dict.Put("Done", not dict.GetOr("Done", false, b.Attrs), b.Attrs))], "other", pressed(id, e, ui1))
     else if sp.Kind == "toggle"
-      return edApply(id, [doc.Set(sp.Id, attrs = dict.Put("Open", not dict.GetOr("Open", false, b.Attrs), b.Attrs))], "other", pressed(id, e, ui1))
+      return toggled(id, b, pressed(id, e, ui1))
     end
   end
   u = pressed(id, e, ui1)

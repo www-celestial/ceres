@@ -201,6 +201,18 @@ defn isUndoRedo()
   typed and undone and texts(d)[1] == "Bonjourabc"
 end
 
+defn named(role, name, n)
+  (** The first node of role named name in the semantics tree n, or missing. *)
+  if n.Role == role and n.Name == name
+    return n
+  end
+  for c in n.Kids
+    got = named(role, name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
 defn area(n)
   (** The node of the editor's hidden text area in the semantics tree n, or missing. *)
   if n.Role == "textarea"
@@ -638,6 +650,23 @@ defn onlyOpenCopy()
   l = lineOf("\"ici\"", drawn(p))
   q = headless.Move(xOf(l) + 6, yOf(l) + 4, p)
   has("\"copy\"", drawn(q)) and not has("\"trash\"", drawn(q)) and not has("\"pencil\"", drawn(q))
+end
+
+defn isReadOnlyTogglesForItsReader()
+  (* read only: the arrow of a toggle opens it for this reader, its kid shown, and sends no step; Escape and
+     Ctrl+Shift+Down move no block *)
+  d = web.Signal(doc.New([doc.Block("t1", "toggle", [run("Plus")], {Open: false}, [doc.Block("k1", "paragraph", [run("cach")])]),
+    doc.Block("b2", "paragraph", [run("deux")])]))
+  log = web.Signal([])
+  p = page(d, readOnly = true, onSteps = kept(log))
+  l = lineOf("chevron-right", drawn(p))
+  p = headless.Click(xOf(l) + 4, yOf(l) + 4, p)
+  shown = has("\"cach\"", drawn(p)) and has("chevron-down", drawn(p))
+  (* a screen reader's click on its button shuts it again *)
+  p = headless.Tell(["act", named("button", "Plus", web.Semantics(p)).Id], p)
+  shut = not has("\"cach\"", drawn(p))
+  p = headless.Press("down", headless.Press("escape", startOf("Plus", p)), shift = true, ctrl = true)
+  shown and shut and value.IsEmpty(web.Get(log)) and not web.Get(d).Blocks[1].Attrs.Open and value.Equal(texts(d), ["Plus", "deux"])
 end
 
 defn isReadOnly()
