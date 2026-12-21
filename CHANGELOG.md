@@ -467,6 +467,14 @@
   undoes it; `doc.MapPos(pos, step, bias)` and `doc.MapSince(pos, d, version)` carry a position `{Block, Offset}`
   through steps. Its design follows ProseMirror's (MIT); the code is our own. (`tests/doc.test.ce`,
   `src/doc/steps.test.ce`.)
+- `doc.History(limit)` keeps what a person did in groups, to undo and redo: `doc.Record(h, steps, before, at, kind)`
+  joins letters typed one after the other within 0.5 s into one group; `doc.Undo(h, d)` and `doc.Redo(h, d)` give
+  the document, the history and the steps to send to the others. `doc.Others(h, steps)` maps the history over a
+  colleague's steps, so an undo takes away only one's own text. `doc.Rebase(local, over)` replays steps not yet
+  confirmed over those confirmed first (after prosemirror-collab, MIT; our own code); a step whose block went is
+  dropped. `doc.Rules(d, pos)` gives the steps of the Markdown shortcut that ends at the caret: `# ` to `### `,
+  `- `, `* `, `1. `, `[] `, `> `, three backquotes and `---` at a block's start, `**bold**`, `*italic*`, `_italic_`,
+  `` `code` `` and `~~strike~~` in the text, none in code. (`tests/doc.test.ce`.)
 
 ### Drag and drop
 

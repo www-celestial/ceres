@@ -138,3 +138,135 @@ defn isMarksSorted()
   r = doc.Run("a", [doc.Mark("italic"), doc.Mark("color", {Role: "red"}), doc.Mark("bold"), doc.Mark("color", {Role: "blue"})])
   value.Equal([m.Kind for m in r.Marks], ["bold", "italic", "color"]) and r.Marks[3].Attrs.Role == "blue"
 end
+
+(* ---- History, rebase, shortcuts *)
+
+defn typed(e, h, at, offsets)
+  (** e and h once "a" was typed at each offset of b1 in offsets, the first at the time at, 0.2 s apart. *)
+  t = at
+  for o in offsets
+    s = doc.Replace("b1", o, o, [doc.Run("a")])
+    h = doc.Record(h, [s], e, t)
+    e = ok(doc.Apply(e, s))
+    t += 0.2
+  end
+  {Doc: e, History: h}
+end
+
+defn isUndoGroupsTyping()
+  got = typed(d, doc.History(), 0, [7, 8, 9, 10, 11])
+  u = doc.Undo(got.History, got.Doc)
+  textOf(doc.Find(got.Doc, "b1")) == "Bonjouraaaaa" and textOf(doc.Find(u.Doc, "b1")) == "Bonjour" and value.IsMissing(doc.Undo(u.History, u.Doc))
+end
+
+defn isUndoBreaksAfterPause()
+  h = doc.History()
+  s1 = doc.Replace("b1", 7, 7, [doc.Run("a")])
+  h = doc.Record(h, [s1], d, 0)
+  e = ok(doc.Apply(d, s1))
+  s2 = doc.Replace("b1", 8, 8, [doc.Run("b")])
+  h = doc.Record(h, [s2], e, 1.2)
+  e = ok(doc.Apply(e, s2))
+  u = doc.Undo(h, e)
+  u2 = doc.Undo(u.History, u.Doc)
+  textOf(doc.Find(u.Doc, "b1")) == "Bonjoura" and textOf(doc.Find(u2.Doc, "b1")) == "Bonjour"
+end
+
+defn isUndoBreaksWhenNotFollowing()
+  (* typing that jumps elsewhere starts a group, however quick *)
+  got = typed(d, doc.History(), 0, [7, 0])
+  u = doc.Undo(got.History, got.Doc)
+  textOf(doc.Find(u.Doc, "b1")) == "Bonjoura"
+end
+
+defn isRedo()
+  got = typed(d, doc.History(), 0, [7, 8])
+  u = doc.Undo(got.History, got.Doc)
+  r = doc.Redo(u.History, u.Doc)
+  textOf(doc.Find(r.Doc, "b1")) == "Bonjouraa" and not value.IsEmpty(r.Steps) and value.IsMissing(doc.Redo(r.History, r.Doc))
+end
+
+defn isUndoSkipsRemote()
+  (* own "abc" at 0, then a colleague's X at 0: undo takes "abc" away, X stays *)
+  s = doc.Replace("b1", 0, 0, [doc.Run("abc")])
+  h = doc.Record(doc.History(), [s], d, 0)
+  e = ok(doc.Apply(d, s))
+  x = doc.Replace("b1", 0, 0, [doc.Run("X")])
+  e = ok(doc.Apply(e, x))
+  h = doc.Others(h, [e.Log[value.Len(e.Log)].Step])
+  u = doc.Undo(h, e)
+  textOf(doc.Find(e, "b1")) == "XabcBonjour" and textOf(doc.Find(u.Doc, "b1")) == "XBonjour"
+end
+
+defn isRebaseOverInsert()
+  got = doc.Rebase([doc.Replace("b1", 5, 5, [doc.Run("!")])], [doc.Replace("b1", 1, 1, [doc.Run("xy")])])
+  value.Len(got) == 1 and got[1].From == 7 and got[1].To == 7
+end
+
+defn isRebaseKeepsOrder()
+  (* two own steps, the second made after the first, over another's: both land where they meant *)
+  mine = [doc.Replace("b1", 7, 7, [doc.Run("!")]), doc.Replace("b1", 8, 8, [doc.Run("?")])]
+  theirs = [doc.Replace("b1", 0, 0, [doc.Run(">> ")])]
+  e = ok(doc.Apply(d, theirs[1]))
+  for s in doc.Rebase(mine, theirs)
+    e = ok(doc.Apply(e, s))
+  end
+  textOf(doc.Find(e, "b1")) == ">> Bonjour!?"
+end
+
+defn isRebaseDropsGone()
+  value.IsEmpty(doc.Rebase([doc.Replace("b1", 1, 1, [doc.Run("x")])], [ok(doc.Apply(d, doc.Remove(["b1"]))).Log[1].Step]))
+end
+
+defn ruled(words, kind = "paragraph")
+  (** The document of one block b1 of kind holding words, and its steps of Rules at the end of words. *)
+  e = doc.New([doc.Block("b1", kind, [doc.Run(words)])])
+  for s in doc.Rules(e, {Block: "b1", Offset: value.Len(words)})
+    e = ok(doc.Apply(e, s))
+  end
+  e
+end
+
+defn isRuleHeading()
+  e = ruled("# ")
+  b = doc.Find(e, "b1")
+  b.Kind == "heading" and b.Attrs.Level == 1 and doc.Length(b) == 0 and doc.Find(ruled("### "), "b1").Attrs.Level == 3
+end
+
+defn isRuleLists()
+  value.Equal([doc.Find(ruled(w), "b1").Kind for w in ["- ", "* ", "1. ", "[] ", "[ ] ", "> ", "```"]], ["bullet", "bullet", "number", "todo", "todo", "quote", "code"])
+end
+
+defn isRuleDivider()
+  e = ruled("---")
+  value.Equal([b.Kind for b in e.Blocks], ["divider", "paragraph"]) and doc.Length(e.Blocks[2]) == 0
+end
+
+defn isRuleBold()
+  b = doc.Find(ruled("le **gras**"), "b1")
+  value.Equal(b.Runs, [doc.Run("le "), doc.Run("gras", [doc.Mark("bold")])])
+end
+
+defn isRuleInline()
+  ita = doc.Find(ruled("un *mot*"), "b1").Runs
+  und = doc.Find(ruled("un _mot_"), "b1").Runs
+  co = doc.Find(ruled("un `mot`"), "b1").Runs
+  st = doc.Find(ruled("un ~~mot~~"), "b1").Runs
+  ita[2].Marks[1].Kind == "italic" and und[2].Marks[1].Kind == "italic" and co[2].Marks[1].Kind == "code" and st[2].Marks[1].Kind == "strike"
+end
+
+defn isRuleNotInCode()
+  e = doc.New([doc.Block("b1", "code", [doc.Run("le **gras**")])])
+  c = doc.New([doc.Block("b1", "paragraph", [doc.Run("le **gras**", [doc.Mark("code")])])])
+  value.IsEmpty(doc.Rules(e, {Block: "b1", Offset: 11})) and value.IsEmpty(doc.Rules(c, {Block: "b1", Offset: 11})) and
+    value.IsEmpty(doc.Rules(doc.New([doc.Block("b1", "code", [doc.Run("# ")])]), {Block: "b1", Offset: 2}))
+end
+
+defn isRuleOnlyAtStart()
+  value.IsEmpty(doc.Rules(doc.New([doc.Block("b1", "paragraph", [doc.Run("a # ")])]), {Block: "b1", Offset: 4}))
+end
+
+defn isRuleNotInWord()
+  (* an underscore inside a word is no sign of italic *)
+  value.IsEmpty(doc.Rules(doc.New([doc.Block("b1", "paragraph", [doc.Run("un snake_case_")])]), {Block: "b1", Offset: 14}))
+end

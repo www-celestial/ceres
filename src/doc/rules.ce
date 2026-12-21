@@ -1,0 +1,110 @@
+(* The shortcuts of Markdown as one types: "# " at the start of a block makes it a heading, "**gras**" makes "gras"
+   bold as its second "**" is typed. doc.Rules gives the steps of the one that ends at the caret, which the editor
+   applies after the letter that ended it, as one group with it. *)
+use std/list
+use std/text
+use std/value
+
+(* The shortcuts at the start of a block, each [what is typed, kind, attrs]. *)
+blockRules = [["# ", "heading", {Level: 1}], ["## ", "heading", {Level: 2}], ["### ", "heading", {Level: 3}], ["- ", "bullet", {}],
+  ["* ", "bullet", {}], ["1. ", "number", {}], ["[] ", "todo", {Done: false}], ["[ ] ", "todo", {Done: false}], ["> ", "quote", {}],
+  ["```", "code", {Language: ""}]]
+
+(* The shortcuts inside the text, each [the sign around it, the mark], the longer signs first. *)
+inlineRules = [["**", "bold"], ["~~", "strike"], ["*", "italic"], ["_", "italic"], ["`", "code"]]
+
+atomSign = "\u{fffc}"   (* What an atom is in a block's plain text: one character, as it counts. *)
+
+plainOf(b) = text.Join("", [if isAtom(r) atomSign else r.Text end for r in b.Runs])   (* The text of a block's runs, an atom one sign. *)
+
+defn Rules(d, pos)
+  (** The steps of the shortcut of Markdown that ends at pos ({Block, Offset}) in the document d, or [] when none
+      does: at the start of a block "# ", "## ", "### " a heading, "- " or "* " a bulleted item, "1. " a numbered one,
+      "[] " or "[ ] " a to-do, "> " a quote, three backquotes code, "---" a divider with an empty paragraph after it;
+      in the text **x** bold, *x* or _x_ italic, `x` code, ~~x~~ struck through. None in a block of code or a run of
+      code.
+
+        Rules(New([Block("b1", "paragraph", [Run("# ")])]), {Block: "b1", Offset: 2})[2].Kind --> "heading"
+        Rules(New([Block("b1", "paragraph", [Run("a")])]), {Block: "b1", Offset: 1}) --> [] *)
+  b = Find(d, pos.Block)
+  if value.IsMissing(b) or not isText(b) or b.Kind == "code" or pos.Offset < 1
+    return []
+  end
+  if inCode(b, pos.Offset)
+    return []
+  end
+  before = text.Slice(1, pos.Offset, plainOf(b))
+  for rule in blockRules
+    if before == rule[1]
+      return if b.Kind == rule[2] and value.Equal(b.Attrs, rule[3]) [] else [Replace(b.Id, 0, pos.Offset, []), Set(b.Id, kind = rule[2], attrs = rule[3])] end
+    end
+  end
+  if before == "---"
+    id = freeId(d, "$(b.Id)-$(d.Version)")
+    return [Replace(b.Id, 0, 3, []), Split(b.Id, 0, id, kind = "paragraph"), Set(b.Id, kind = "divider", attrs = {})]
+  end
+  inlineSteps(b, before)
+end
+
+defn freeId(d, id)
+  (** id, or id with a number after it, that no block of d has. *)
+  k = 1
+  one = id
+  while value.IsSome(Find(d, one))
+    k += 1
+    one = "$id-$k"
+  end
+  one
+end
+
+defn inCode(b, offset)
+  (** Is the character before offset in b in a run of code? *)
+  p = 0
+  for r in b.Runs
+    p += runLength(r)
+    if p >= offset
+      return not isAtom(r) and list.Any([m.Kind == "code" for m in r.Marks])
+    end
+  end
+  false
+end
+
+defn inlineSteps(b, before)
+  (** The steps of an inline shortcut whose closing sign ends before (the text up to the caret), or []. *)
+  n = value.Len(before)
+  for rule in inlineRules
+    sign = rule[1]
+    w = value.Len(sign)
+    if n >= 2 * w + 1 and text.Slice(n - w + 1, n, before) == sign
+      (* the opening sign: the last one before the closing, not part of a longer sign *)
+      close = n - w
+      open = lastSign(sign, before, close - 1)
+      if open > 0
+        inner = text.Slice(open + w, close, before)
+        ok = inner != "" and text.Trim(inner) == inner and not text.Contains(atomSign, inner)
+        lone = w == 2 or ((open == 1 or text.Slice(open - 1, open - 1, before) != sign) and text.Slice(close, close, before) != sign)
+        (* an underscore inside a word, as in snake_case, is no sign *)
+        lone = lone and (sign != "_" or open == 1 or text.Slice(open - 1, open - 1, before) == " ")
+        if ok and lone
+          from = open - 1
+          return [Replace(b.Id, close, n, []), Replace(b.Id, from, from + w, []), AddMark(b.Id, from, close - w, Mark(rule[2]))]
+        end
+      end
+      return []
+    end
+  end
+  []
+end
+
+defn lastSign(sign, s, upto)
+  (** The place, from 1, of the last sign in s that ends at or before upto, or 0. *)
+  w = value.Len(sign)
+  k = upto - w + 1
+  while k >= 1
+    if text.Slice(k, k + w - 1, s) == sign
+      return k
+    end
+    k -= 1
+  end
+  0
+end

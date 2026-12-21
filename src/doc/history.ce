@@ -1,0 +1,219 @@
+(* What a person did to a document, to undo and redo it, in groups: the letters typed one after the other quickly are
+   one group. Their steps are kept as their inverses, mapped over the steps of others that came in between (doc.Others),
+   so an undo takes away only the person's own work. And the steps of a person not yet confirmed by the server, replayed
+   over those confirmed first (doc.Rebase), after the model of prosemirror-collab (MIT), our own code.
+
+   A history is {Undo, Redo, Limit}: two lists of groups, the last the next to undo or redo, each {Steps, Kind, At,
+   Last}: the steps that undo the group, in their order, its kind, the time of its last steps and the last of them. *)
+use std/dict
+use std/list
+use std/result
+use std/value
+
+joinWithin = 0.5   (* The seconds within which typing joins the group before. *)
+
+defn History(limit = 200)
+  (** An empty history that keeps the last limit groups.
+
+        History().Limit --> 200 *)
+  {Undo: [], Redo: [], Limit: limit}
+end
+
+defn Record(h, steps, before, at, kind = "type")
+  (** The history h once steps were applied to the document before, at the time at in seconds: they join the group
+      before when both are of kind "type", they follow on from it (typed or deleted where its last step ended) and
+      less than 0.5 s passed since it; else they start a group. The redo list empties.
+
+        value.Len(Record(History(), [Replace("b1", 0, 0, [Run("a")])], New([Block("b1", "paragraph")]), 0).Undo) --> 1 *)
+  if value.IsEmpty(steps)
+    return h
+  end
+  back = inverted(steps, before)
+  out = h
+  out.Redo = []
+  n = value.Len(h.Undo)
+  if n > 0 and kind == "type"
+    g = h.Undo[n]
+    if g.Kind == "type" and at - g.At < joinWithin and followsOn(g.Last, steps[1])
+      one = {Steps: list.Concat(back, g.Steps), Kind: kind, At: at, Last: steps[value.Len(steps)]}
+      out.Undo = list.Append(one, list.Take(n - 1, h.Undo))
+      return out
+    end
+  end
+  groups = list.Append({Steps: back, Kind: kind, At: at, Last: steps[value.Len(steps)]}, h.Undo)
+  out.Undo = if value.Len(groups) > h.Limit list.Skip(value.Len(groups) - h.Limit, groups) else groups end
+  out
+end
+
+defn inverted(steps, before)
+  (** The steps that undo steps applied to before, in the order to apply them: the last undone first. *)
+  back = []
+  d = before
+  for s in steps
+    got = Apply(d, s)
+    if result.IsErr(got)
+      break
+    end
+    back = list.Prepend(Invert(s, d), back)
+    d = got.Value
+  end
+  back
+end
+
+defn followsOn(last, next)
+  (** Does the step next go on from last: text typed or deleted where last left the caret, in the same block? *)
+  if dict.Get("Step", last) != "replace" or dict.Get("Step", next) != "replace" or last.Block != next.Block
+    return false
+  end
+  caret = last.From + runsLength(last.Runs)
+  next.From == caret or next.To == last.From or next.From == last.From and value.IsEmpty(next.Runs)
+end
+
+defn Undo(h, d)
+  (** The last group of h undone on the document d: {Doc, History, Steps}, Steps those applied, to send to the others;
+      or missing when there is nothing to undo. A step that no longer applies (its block went) is left out.
+
+        Undo(History(), New()) --> missing *)
+  moved(h, d, "Undo", "Redo")
+end
+
+defn Redo(h, d)
+  (** The last group undone, done again on the document d: {Doc, History, Steps}, or missing when there is none.
+
+        Redo(History(), New()) --> missing *)
+  moved(h, d, "Redo", "Undo")
+end
+
+defn moved(h, d, from, to)
+  (** The last group of h's list from applied to d, its inverse put on the list to. *)
+  groups = h[from]
+  n = value.Len(groups)
+  if n == 0
+    return missing
+  end
+  g = groups[n]
+  now = d
+  done = []
+  back = []
+  for s in g.Steps
+    got = Apply(now, s)
+    if result.IsOk(got)
+      back = list.Prepend(Invert(s, now), back)
+      now = got.Value
+      done = list.Append(now.Log[value.Len(now.Log)].Step, done)
+    end
+  end
+  out = h
+  out[from] = list.Take(n - 1, groups)
+  out[to] = list.Append({Steps: back, Kind: g.Kind, At: g.At, Last: {}}, h[to])
+  {Doc: now, History: out, Steps: done}
+end
+
+defn Others(h, steps)
+  (** The history h once steps of others were applied after it, each as Apply logged it: the steps of every group,
+      to undo and to redo, mapped over them.
+
+        Others(History(), []).Undo --> [] *)
+  if value.IsEmpty(steps)
+    return h
+  end
+  out = h
+  out.Undo = [dict.Put("Steps", Rebase(g.Steps, steps), g) for g in h.Undo]
+  out.Redo = [dict.Put("Steps", Rebase(g.Steps, steps), g) for g in h.Redo]
+  out
+end
+
+defn Rebase(local, over)
+  (** The steps local, made one after the other on a document, replayed over the steps over applied to it first (each
+      as Apply logged it): each mapped over the steps of over, those mapped over the local ones before it. A step whose
+      block went is left out; text put in at one place by both comes after that of over.
+
+        Rebase([Replace("b1", 5, 5, [Run("!")])], [Replace("b1", 1, 1, [Run("xy")])])[1].From --> 7 *)
+  mine = local
+  for r in over
+    next = []
+    rr = r
+    for s in mine
+      if value.IsSome(rr)
+        m = stepOver(s, rr, 1)
+        if value.IsSome(m)
+          rr = stepOver(rr, s, 0 - 1)
+          next = list.Append(m, next)
+        end
+      else
+        next = list.Append(s, next)
+      end
+    end
+    mine = next
+  end
+  mine
+end
+
+defn goneBy(r)
+  (** The ids of the blocks the step r took away. *)
+  k = dict.Get("Step", r)
+  if k == "remove"
+    return dict.GetOr("Gone", r.Ids, r)
+  else if k == "join"
+    return [r.Block]
+  else if k == "steps"
+    return list.FlatMap(goneBy, r.Steps)
+  end
+  []
+end
+
+defn stepOver(s, r, bias)
+  (** The step s mapped over the step r applied before it: its places moved, or missing when its block went. Text
+      put in where r put its own goes after it with bias 1, before it with -1. *)
+  k = dict.Get("Step", s)
+  gone = goneBy(r)
+  if k in ["replace", "addMark", "removeMark", "marks"]
+    if s.From == s.To
+      p = MapPos({Block: s.Block, Offset: s.From}, r, bias = bias)
+      if value.IsMissing(p)
+        return missing
+      end
+      return dict.Merge(s, {Block: p.Block, From: p.Offset, To: p.Offset})
+    end
+    a = MapPos({Block: s.Block, Offset: s.From}, r, bias = 1)
+    b = MapPos({Block: s.Block, Offset: s.To}, r, bias = 0 - 1)
+    if value.IsMissing(a) or value.IsMissing(b) or a.Block != b.Block
+      return missing
+    end
+    to = list.Max(a.Offset, b.Offset)
+    if k != "replace" and (to == a.Offset or k == "marks" and to - a.Offset != s.To - s.From)
+      return missing
+    end
+    return dict.Merge(s, {Block: a.Block, From: a.Offset, To: to})
+  else if k == "split"
+    p = MapPos({Block: s.Block, Offset: s.At}, r, bias = 0 - 1)
+    return if value.IsMissing(p) missing else dict.Merge(s, {Block: p.Block, At: p.Offset}) end
+  else if k == "join"
+    if s.Block in gone
+      return missing
+    end
+    if value.IsSome(dict.Get("Into", s))
+      p = MapPos({Block: s.Into, Offset: s.At}, r, bias = 1)
+      return if value.IsMissing(p) dict.Drop("Into", s) else dict.Merge(s, {Into: p.Block, At: p.Offset}) end
+    end
+    return s
+  else if k == "remove"
+    ids = [i for i in s.Ids if not (i in gone)]
+    return if value.IsEmpty(ids) missing else dict.Merge(s, {Ids: ids, Gone: [i for i in dict.GetOr("Gone", s.Ids, s) if not (i in gone)]}) end
+  else if k == "insert"
+    if value.IsSome(s.Parent) and s.Parent in gone
+      return missing
+    end
+    return if value.IsSome(s.After) and s.After in gone dict.Put("After", missing, s) else s end
+  else if k == "move" or k == "set"
+    id = s.Id
+    if id in gone or k == "move" and value.IsSome(s.Parent) and s.Parent in gone
+      return missing
+    end
+    return if k == "move" and value.IsSome(s.After) and s.After in gone dict.Put("After", missing, s) else s end
+  else if k == "steps"
+    inner = Rebase(s.Steps, [r])
+    return if value.IsEmpty(inner) missing else dict.Put("Steps", inner, s) end
+  end
+  s
+end
