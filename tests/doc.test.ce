@@ -270,3 +270,108 @@ defn isRuleNotInWord()
   (* an underscore inside a word is no sign of italic *)
   value.IsEmpty(doc.Rules(doc.New([doc.Block("b1", "paragraph", [doc.Run("un snake_case_")])]), {Block: "b1", Offset: 14}))
 end
+
+(* ---- In and out: Markdown, HTML, text, slices *)
+
+sample = "# T\n\nUn **b** *i* `c` [l](https://x.fr) fin\n\n- un\n  - deux\n    - trois\n- quatre\n- [x] fait\n- [ ] pas fait\n\n1. premier\n2. second\n\n> q\n\n```cesia\nx = 1\n```\n\n---\n\n| a | b |\n| --- | --- |\n| 1 | 2 |"   (* The canonical Markdown. *)
+
+kinds(blocks) = list.FlatMap(b -> list.Prepend(b.Kind, kinds(b.Kids)), blocks)   (* The kinds of blocks and those under them, in order. *)
+
+defn isMarkdownRoundTrip()
+  e = doc.FromMarkdown(sample, "m")
+  doc.ToMarkdown(e) == sample and e.Blocks[1].Id == "m-1"
+end
+
+defn isMarkdownKinds()
+  e = doc.FromMarkdown(sample, "m")
+  p = e.Blocks[2]
+  value.Equal([b.Kind for b in e.Blocks], ["heading", "paragraph", "bullet", "bullet", "todo", "todo", "number", "number", "quote", "code", "divider", "table"]) and
+    value.Equal([r.Text for r in p.Runs], ["Un ", "b", " ", "i", " ", "c", " ", "l", " fin"]) and p.Runs[8].Marks[1].Attrs.Href == "https://x.fr" and
+    e.Blocks[3].Kids[1].Kids[1].Kind == "bullet" and e.Blocks[5].Attrs.Done and not e.Blocks[6].Attrs.Done and e.Blocks[10].Attrs.Language == "cesia"
+end
+
+defn isMarkdownApp()
+  (* an app's block is written by other, or left out *)
+  e = doc.New([doc.Block("a", "paragraph", [doc.Run("a")]), doc.Block("f", "formula", attrs = {Text: "=1+1"})])
+  doc.ToMarkdown(e) == "a" and doc.ToMarkdown(e, other = b -> "`$(b.Attrs.Text)`") == "a\n\n`=1+1`"
+end
+
+notion = "<html><head><title>P</title><style>p{color:red}</style></head><body><h1>Parc</h1><figure class=\"callout\"><div><span class=\"icon\">💡</span></div><div>Pensez au stock</div></figure><ul class=\"toggle\"><li><details open=\"\"><summary>Détails</summary><p>Caché</p></details></li></ul><ul><li>Un<ul><li>Deux</li></ul></li></ul><ul class=\"to-do-list\"><li><div class=\"checkbox checkbox-on\"></div> <span class=\"to-do-children-checked\">Fait</span></li></ul></body></html>"   (* A page as Notion exports it. *)
+
+defn isHtmlNotion()
+  e = doc.FromHtml(notion, "h")
+  value.Equal([b.Kind for b in e.Blocks], ["heading", "callout", "toggle", "bullet", "todo"]) and e.Blocks[2].Attrs.Icon == "💡" and
+    textOf(e.Blocks[2]) == "Pensez au stock" and textOf(e.Blocks[3]) == "Détails" and e.Blocks[3].Attrs.Open and textOf(e.Blocks[3].Kids[1]) == "Caché" and
+    e.Blocks[4].Kids[1].Kind == "bullet" and e.Blocks[5].Attrs.Done and textOf(e.Blocks[5]) == "Fait"
+end
+
+defn isHtmlDropsScript()
+  e = doc.FromHtml("<script>alert(1)</script><p onclick=\"x()\" style=\"color:red\">a</p>", "h")
+  value.Len(e.Blocks) == 1 and e.Blocks[1].Kind == "paragraph" and value.Equal(e.Blocks[1].Runs, [doc.Run("a")]) and value.Equal(e.Blocks[1].Attrs, {})
+end
+
+defn isHtmlBadLink()
+  bad = doc.FromHtml("<a href=\"javascript:x()\">a</a>", "h")
+  good = doc.FromHtml("<p><a href=\"https://x.fr\" onclick=\"y()\">a</a> &amp; <b>b<i>c</i></b><br>d<!-- no --></p>", "h")
+  r = good.Blocks[1].Runs
+  value.Equal(bad.Blocks[1].Runs, [doc.Run("a")]) and r[1].Marks[1].Attrs.Href == "https://x.fr" and r[2].Text == " & " and
+    value.Equal([m.Kind for m in r[4].Marks], ["bold", "italic"]) and r[5].Text == "\nd"
+end
+
+defn isHtmlNestedList()
+  e = doc.FromHtml("<ol><li>a<ol><li>b<ul><li>c</li></ul></li></ol></li></ol>", "h")
+  value.Equal(kinds(e.Blocks), ["number", "number", "bullet"]) and textOf(e.Blocks[1].Kids[1].Kids[1]) == "c"
+end
+
+defn isHtmlTolerant()
+  (* tags left open, entities, white space, a table, code with its language *)
+  e = doc.FromHtml("<p>un   <b>deux\n trois<p>x&lt;y &#233;t&#xE9;<table><tr><th>A<td>B<tr><td>1<td>2</table><pre><code class=\"language-js\">a  =\n 1</code></pre><h5>Bas</h5><hr><img src=\"https://x.fr/i.png\" alt=\"Un chat\">", "h")
+  b = e.Blocks
+  value.Equal([x.Kind for x in b], ["paragraph", "paragraph", "table", "code", "heading", "divider", "image"]) and textOf(b[1]) == "un deux trois" and
+    textOf(b[2]) == "x<y été" and value.Equal([textOf(c) for c in b[3].Kids[2].Kids], ["1", "2"]) and textOf(b[4]) == "a  =\n 1" and b[4].Attrs.Language == "js" and
+    b[5].Attrs.Level == 3 and b[7].Attrs.Src == "https://x.fr/i.png" and b[7].Attrs.Alt == "Un chat"
+end
+
+defn isHtmlOut()
+  e = doc.FromMarkdown("# T\n\n- a <b>\n- [x] c\n\nUn [l](https://x.fr) **b**", "m")
+  doc.ToHtml(e) == "<h1>T</h1>\n<ul>\n<li>a &lt;b&gt;</li>\n<li><input type=\"checkbox\" checked disabled> c</li>\n</ul>\n<p>Un <a href=\"https://x.fr\">l</a> <strong>b</strong></p>"
+end
+
+defn isSliceAcross()
+  s = doc.Slice(d, {Block: "b1", Offset: 3}, {Block: "b2", Offset: 2})
+  e = d
+  for st in doc.PasteSteps(d, {Block: "b2", Offset: 5}, s, "p")
+    e = ok(doc.Apply(e, st))
+  end
+  value.Equal([textOf(b) for b in s.Blocks], ["jour", "Ti"]) and value.Equal([textOf(b) for b in e.Blocks], ["Bonjour", "Titrejour", "Ti"])
+end
+
+defn isPasteMiddle()
+  (* three blocks pasted inside a word: the first joins its start, the last its end, the middle one between *)
+  s = {Blocks: [doc.Block("x", "paragraph", [doc.Run("A")]), doc.Block("y", "quote", [doc.Run("B")]), doc.Block("z", "paragraph", [doc.Run("C")])]}
+  e = d
+  for st in doc.PasteSteps(d, {Block: "b1", Offset: 3}, s, "p")
+    e = ok(doc.Apply(e, st))
+  end
+  value.Equal([textOf(b) for b in e.Blocks], ["BonA", "B", "Cjour", "Titre"]) and e.Blocks[2].Kind == "quote" and e.Blocks[2].Id == "p-2"
+end
+
+defn isPasteOneBlock()
+  s = doc.Slice(d, {Block: "b2", Offset: 1}, {Block: "b2", Offset: 3})
+  e = d
+  for st in doc.PasteSteps(d, {Block: "b1", Offset: 0}, s, "p")
+    e = ok(doc.Apply(e, st))
+  end
+  textOf(e.Blocks[1]) == "itBonjour" and value.Len(e.Blocks) == 2
+end
+
+defn isTextOut()
+  doc.ToText(doc.FromMarkdown(sample, "m")) == "T\nUn b i c l fin\n- un\n  - deux\n    - trois\n- quatre\n- [x] fait\n- [ ] pas fait\n1. premier\n2. second\nq\nx = 1\n---\na\tb\n1\t2"
+end
+
+defn isHtmlGoogleDocs()
+  (* Google Docs's copy: all in a b that is not bold, the marks in the style of spans *)
+  g = "<meta charset=\"utf-8\"><b style=\"font-weight:normal;\" id=\"docs-internal-guid-1a2b\"><p dir=\"ltr\"><span style=\"font-weight:400\">Un </span><span style=\"font-weight:700;font-style:italic\">mot</span></p></b>"
+  r = doc.FromHtml(g, "g").Blocks[1].Runs
+  value.Equal(r, [doc.Run("Un "), doc.Run("mot", [doc.Mark("bold"), doc.Mark("italic")])])
+end

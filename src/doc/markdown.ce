@@ -1,0 +1,476 @@
+(* A document read from Markdown and written as Markdown, CommonMark with GitHub's task lists and tables: the blocks as
+   std/markdown's Parse finds them, the marks of their text read here: **bold**, *italic*, `code`, ~~strike~~, links.
+   And the plain text of a document. *)
+use std/dict
+use std/list
+use std/markdown
+use std/text
+use std/value
+
+punctuation = "!\"#$$%&'()*+,-./:;<=>?@[\\]^_`{|}~"   (* What a backslash keeps as itself. *)
+mdSigns = "\\`*_[]~<"   (* What the text of a run writes after a backslash. *)
+listKinds = ["bullet", "todo", "number", "toggle"]   (* The kinds of block written as items of a list. *)
+
+defn FromMarkdown(words, prefix)
+  (** The document of a Markdown text, its blocks' ids prefix-1, prefix-2... in their order: headings (# to ###, the
+      others of level 3), paragraphs, lists and their items under items, task lists ([ ] and [x]) as to-dos, quotes,
+      code fenced with its language, rules, tables, and a paragraph that is only an image as an "image" block {Src,
+      Alt}. A link leads only to http, https or mailto, else its text stays.
+
+        FromMarkdown("# Ti\n\n- a", "m").Blocks[2].Kind --> "bullet"
+        FromMarkdown("**b**", "m").Blocks[1].Runs[1].Marks[1].Kind --> "bold" *)
+  New(numbered(list.FlatMap(mdBlock, markdown.Parse(words)), prefix).Blocks)
+end
+
+defn numbered(blocks, prefix, n = 0)
+  (** blocks with the ids prefix-(n + 1), prefix-(n + 2)... in their order, those under each after it: {Blocks, N}, N
+      the last number given. *)
+  out = []
+  k = n
+  for b in blocks
+    k += 1
+    one = b
+    one.Id = "$prefix-$k"
+    got = numbered(b.Kids, prefix, n = k)
+    one.Kids = got.Blocks
+    k = got.N
+    out = list.Append(one, out)
+  end
+  {Blocks: out, N: k}
+end
+
+defn mdBlock(pb)
+  (** The blocks of a block of std/markdown's Parse. *)
+  k = pb.Kind
+  if k == "heading"
+    return [Block("", "heading", mdRuns(pb.Text), {Level: list.Min(3, pb.Level)})]
+  else if k == "paragraph"
+    img = imageOnly(pb.Text)
+    return [if value.IsSome(img) img else Block("", "paragraph", mdRuns(pb.Text)) end]
+  else if k == "code"
+    body = if text.EndsWith("\n", pb.Text) text.Slice(1, value.Len(pb.Text) - 1, pb.Text) else pb.Text end
+    lang = if pb.Info == "" "" else text.Split(" ", text.Trim(pb.Info))[1] end
+    return [Block("", "code", [Run(body)], {Language: lang})]
+  else if k == "quote"
+    inner = list.FlatMap(mdBlock, pb.Blocks)
+    if not value.IsEmpty(inner) and inner[1].Kind == "paragraph"
+      return [Block("", "quote", inner[1].Runs, kids = list.Skip(1, inner))]
+    end
+    return [Block("", "quote", kids = inner)]
+  else if k == "list"
+    return [mdItem(item, pb.Ordered) for item in pb.Items]
+  else if k == "table"
+    rows = list.Prepend(pb.Head, pb.Rows)
+    return [Block("", "table", kids = [Block("", "row", kids = [Block("", "cell", mdRuns(c)) for c in r]) for r in rows])]
+  else if k == "rule"
+    return [Block("", "divider")]
+  end
+  []
+end
+
+defn mdItem(item, ordered)
+  (** The block of an item of a list: its first paragraph its text (a to-do when it starts with [ ] or [x]), what
+      follows under it. *)
+  if value.IsEmpty(item) or item[1].Kind != "paragraph"
+    return Block("", if ordered "number" else "bullet" end, kids = list.FlatMap(mdBlock, item))
+  end
+  t = item[1].Text
+  kids = list.FlatMap(mdBlock, list.Skip(1, item))
+  if not ordered
+    for box in [["[ ] ", false], ["[x] ", true], ["[X] ", true]]
+      if text.StartsWith(box[1], t)
+        return Block("", "todo", mdRuns(text.Slice(5, value.Len(t), t)), {Done: box[2]}, kids = kids)
+      end
+    end
+  end
+  Block("", if ordered "number" else "bullet" end, mdRuns(t), kids = kids)
+end
+
+defn imageOnly(t)
+  (** The "image" block of a paragraph that is only ![alt](src), or missing. *)
+  s = text.Trim(t)
+  if not text.StartsWith("![", s) or not text.EndsWith(")", s) or not text.Contains("](", s)
+    return missing
+  end
+  cut = text.Find("](", s)
+  alt = text.Slice(3, cut - 1, s)
+  src = text.Trim(text.Slice(cut + 2, value.Len(s) - 1, s))
+  if text.Contains("]", alt) or text.Contains(" ", src) or not safeSrc(src)
+    return missing
+  end
+  Block("", "image", attrs = {Src: src, Alt: alt})
+end
+
+safeHref(h) = list.Any([text.StartsWith(p, text.Lower(h)) for p in ["http://", "https://", "mailto:"]])   (* May a link lead to h? *)
+safeSrc(h) = list.Any([text.StartsWith(p, text.Lower(h)) for p in ["http://", "https://"]])   (* May an image come from h? *)
+
+defn mdRuns(s, marks = [])
+  (** The runs of a Markdown text: its marks read, a backslash keeping the sign after it, a line end a space (a hard
+      break, two spaces or a backslash before it, a line end in the run). *)
+  cs = text.Chars(s)
+  n = value.Len(cs)
+  out = []
+  buf = []
+  on = marks
+  i = 1
+  while i <= n
+    c = cs[i]
+    if c == "\\" and i < n and (cs[i + 1] == "\n" or text.Contains(cs[i + 1], punctuation))
+      buf = list.Append(cs[i + 1], buf)
+      i += 2
+    else if c == "\n"
+      hard = value.Len(buf) >= 2 and buf[value.Len(buf)] == " " and buf[value.Len(buf) - 1] == " "
+      while not value.IsEmpty(buf) and buf[value.Len(buf)] == " "
+        buf = list.Take(value.Len(buf) - 1, buf)
+      end
+      buf = list.Append(if hard "\n" else " " end, buf)
+      i += 1
+      while i <= n and cs[i] == " "
+        i += 1
+      end
+    else if c == "`"
+      k = runOf(c, cs, i)
+      j = closingTicks(cs, i + k, k)
+      if j > 0
+        out = flushed(buf, on, out)
+        buf = []
+        code = text.Replace("\n", " ", text.Join("", list.Skip(i + k - 1, list.Take(j - 1, cs))))
+        if value.Len(code) > 2 and text.StartsWith(" ", code) and text.EndsWith(" ", code) and text.Trim(code) != ""
+          code = text.Slice(2, value.Len(code) - 1, code)
+        end
+        out = list.Append(Run(code, list.Append(Mark("code"), on)), out)
+        i = j + k
+      else
+        buf = list.Concat(buf, list.Take(k, list.Skip(i - 1, cs)))
+        i += k
+      end
+    else if c == "*" or c == "_" or c == "~" and i < n and cs[i + 1] == "~"
+      k = runOf(c, cs, i)
+      pieces = if c == "~" [[2, "strike"]] else if k >= 3 [[2, "bold"], [1, "italic"]] else if k == 2 [[2, "bold"]] else [[1, "italic"]] end
+      before = if i > 1 cs[i - 1] else " " end
+      after = if i + k <= n cs[i + k] else " " end
+      used = 0
+      for p in pieces
+        w = p[1]
+        kind = p[2]
+        if list.Any([m.Kind == kind for m in on]) and before != " "
+          out = flushed(buf, on, out)
+          buf = []
+          on = [m for m in on if m.Kind != kind]
+          used += w
+        else if after != " " and after != "\n" and (c != "_" or not isWordChar(before)) and closerAfter(cs, i + k, c, w)
+          out = flushed(buf, on, out)
+          buf = []
+          on = list.Append(Mark(kind), on)
+          used += w
+        end
+      end
+      buf = list.Concat(buf, list.Take(k - used, list.Skip(i - 1, cs)))
+      i += k
+    else if c == "[" or c == "!" and i < n and cs[i + 1] == "["
+      img = c == "!"
+      start = if img i + 2 else i + 1 end
+      link = linkAt(cs, start)
+      if value.IsMissing(link)
+        buf = list.Append(c, buf)
+        i += 1
+      else
+        out = flushed(buf, on, out)
+        buf = []
+        inner = text.Join("", list.Skip(start - 1, list.Take(link.Close - 1, cs)))
+        if img
+          out = list.Append(Run(inner, on), out)
+        else
+          out = list.Concat(out, mdRuns(inner, marks = if safeHref(link.Href) list.Append(Mark("link", {Href: link.Href}), on) else on end))
+        end
+        i = link.End + 1
+      end
+    else if c == "<"
+      j = i + 1
+      while j <= n and cs[j] != ">" and cs[j] != " " and cs[j] != "<"
+        j += 1
+      end
+      url = text.Join("", list.Skip(i, list.Take(j - 1, cs)))
+      if j <= n and cs[j] == ">" and safeHref(url)
+        out = flushed(buf, on, out)
+        buf = []
+        out = list.Append(Run(url, list.Append(Mark("link", {Href: url}), on)), out)
+        i = j + 1
+      else
+        buf = list.Append(c, buf)
+        i += 1
+      end
+    else
+      buf = list.Append(c, buf)
+      i += 1
+    end
+  end
+  flushed(buf, on, out)
+end
+
+defn flushed(buf, on, out)
+  (** out with the characters of buf as a run of the marks on. *)
+  if value.IsEmpty(buf) out else list.Append(Run(text.Join("", buf), on), out) end
+end
+
+isWordChar(c) = c != " " and not text.Contains(c, punctuation) and c != "\n"   (* Is c a letter or a digit of a word? *)
+
+defn runOf(c, cs, i)
+  (** How many c follow from i on. *)
+  k = 0
+  while i + k <= value.Len(cs) and cs[i + k] == c
+    k += 1
+  end
+  k
+end
+
+defn closingTicks(cs, from, k)
+  (** Where a run of exactly k backquotes starts from from on, or 0. *)
+  j = from
+  n = value.Len(cs)
+  while j <= n
+    if cs[j] == "`"
+      m = runOf("`", cs, j)
+      if m == k
+        return j
+      end
+      j += m
+    else
+      j += 1
+    end
+  end
+  0
+end
+
+defn closerAfter(cs, from, c, w)
+  (** Is there from from on a run of w or more c after a character that isn't a space, which may close a sign? *)
+  j = from
+  n = value.Len(cs)
+  while j <= n
+    if cs[j] == c and runOf(c, cs, j) >= w and j > 1 and cs[j - 1] != " "
+      return true
+    end
+    j += 1
+  end
+  false
+end
+
+defn linkAt(cs, start)
+  (** The link whose text starts at start, after its [: {Close, Href, End}, Close the place of its ], End that of its ),
+      or missing. *)
+  n = value.Len(cs)
+  depth = 1
+  j = start
+  while j <= n
+    if cs[j] == "\\"
+      j += 1
+    else if cs[j] == "["
+      depth += 1
+    else if cs[j] == "]"
+      depth -= 1
+      if depth == 0
+        break
+      end
+    end
+    j += 1
+  end
+  if j > n or j + 1 > n or cs[j + 1] != "("
+    return missing
+  end
+  e = j + 2
+  while e <= n and cs[e] != ")"
+    e += 1
+  end
+  if e > n
+    return missing
+  end
+  url = text.Trim(text.Join("", list.Skip(j + 1, list.Take(e - 1, cs))))
+  if text.Contains(" ", url)
+    url = text.Split(" ", url)[1]
+  end
+  if text.StartsWith("<", url) and text.EndsWith(">", url)
+    url = text.Slice(2, value.Len(url) - 1, url)
+  end
+  {Close: j, Href: url, End: e}
+end
+
+(* ---- Out *)
+
+defn ToMarkdown(d, other = missing)
+  (** The Markdown of the document d, as FromMarkdown reads it: blocks a blank line apart, the items of a list one
+      under the other and those under an item indented under its text. A to-do is a task (- [ ] or - [x]), a toggle an
+      item, a callout a quote, columns their blocks one after the other; underline, colors, highlights and comments
+      have no Markdown and are left out. other(block) writes an app's block, left out without it.
+
+        ToMarkdown(New([Block("a", "heading", [Run("T")], {Level: 2}), Block("b", "bullet", [Run("x")])])) --> "## T\n\n- x" *)
+  blocksMd(d.Blocks, other)
+end
+
+defn blocksMd(blocks, other)
+  (** The Markdown of blocks side by side. *)
+  out = []
+  was = ""
+  no = 0
+  for b in blocks
+    no = if b.Kind == "number" no + 1 else 0 end
+    s = blockMd(b, other, no)
+    if value.IsSome(s)
+      (* items of one list, bulleted or numbered, one under the other; anything else a blank line apart *)
+      family = if b.Kind == "number" "ol" else if b.Kind in listKinds "ul" else "" end
+      out = list.Append(if value.IsEmpty(out) s else text.Str(if family != "" and family == was "\n" else "\n\n" end, s) end, out)
+      was = family
+    end
+  end
+  text.Join("", out)
+end
+
+defn blockMd(b, other, no)
+  (** The Markdown of one block, no its number in a numbered list. *)
+  k = b.Kind
+  if k == "heading"
+    return text.Str(text.Repeat(dict.GetOr("Level", 1, b.Attrs), "#"), " ", runsMd(b.Runs))
+  else if k == "paragraph" or k == "cell"
+    return startEscaped(runsMd(b.Runs))
+  else if k == "bullet" or k == "toggle"
+    return text.Str("- ", runsMd(b.Runs), kidsMd(b, 2, other))
+  else if k == "todo"
+    return text.Str(if dict.GetOr("Done", false, b.Attrs) "- [x] " else "- [ ] " end, runsMd(b.Runs), kidsMd(b, 2, other))
+  else if k == "number"
+    head = "$no. "
+    return text.Str(head, runsMd(b.Runs), kidsMd(b, value.Len(head), other))
+  else if k == "quote" or k == "callout"
+    icon = dict.Get("Icon", b.Attrs)
+    first = text.Str(if k == "callout" and value.IsSome(icon) "$icon " else "" end, runsMd(b.Runs))
+    inner = if value.IsEmpty(b.Kids) first else text.Str(first, "\n\n", blocksMd(b.Kids, other)) end
+    return text.Join("\n", [if l == "" ">" else "> $l" end for l in text.Split("\n", inner)])
+  else if k == "code"
+    return text.Str("```", dict.GetOr("Language", "", b.Attrs), "\n", plainOf(b), "\n```")
+  else if k == "divider"
+    return "---"
+  else if k == "table"
+    rows = [text.Str("| ", text.Join(" | ", [runsMd(c.Runs) for c in r.Kids]), " |") for r in b.Kids]
+    if value.IsEmpty(rows)
+      return missing
+    end
+    rule = text.Str("| ", text.Join(" | ", ["---" for c in b.Kids[1].Kids]), " |")
+    return text.Join("\n", list.Concat([rows[1], rule], list.Skip(1, rows)))
+  else if k == "columns" or k == "column"
+    s = blocksMd(b.Kids, other)
+    return if s == "" missing else s end
+  end
+  if value.IsFunction(other) other(b) else missing end
+end
+
+defn kidsMd(b, w, other)
+  (** The blocks under an item, indented by w: right under its text when they are items, after a blank line else. *)
+  if value.IsEmpty(b.Kids)
+    return ""
+  end
+  pad = text.Repeat(w, " ")
+  inner = text.Join("\n", [if l == "" l else text.Str(pad, l) end for l in text.Split("\n", blocksMd(b.Kids, other))])
+  text.Str(if b.Kids[1].Kind in listKinds "\n" else "\n\n" end, inner)
+end
+
+defn startEscaped(s)
+  (** s, with a backslash before a sign at its start that would make it a heading, an item or a quote. *)
+  for p in ["#", ">", "- ", "+ ", "* "]
+    if text.StartsWith(p, s)
+      return "\\$s"
+    end
+  end
+  s
+end
+
+mdMarks = ["link", "bold", "italic", "strike", "code"]   (* The marks Markdown writes. *)
+
+defn runsMd(runs)
+  (** The Markdown of runs: each mark opened where it starts and closed where it ends, the text after a backslash where
+      Markdown would read it as a sign, a line end in a run a hard break. *)
+  out = []
+  stack = []
+  for r in runs
+    want = if isAtom(r) [] else [m for m in r.Marks if m.Kind in mdMarks] end
+    (* close from the top down to the lowest mark open that this run hasn't *)
+    low = 0
+    for j in 1..value.Len(stack)
+      if low == 0 and not list.Any([value.Equal(stack[j], m) for m in want])
+        low = j
+      end
+    end
+    if low > 0
+      j = value.Len(stack)
+      while j >= low
+        out = list.Append(closeMd(stack[j]), out)
+        j -= 1
+      end
+      stack = list.Take(low - 1, stack)
+    end
+    for m in want
+      if not list.Any([value.Equal(m, s) for s in stack])
+        out = list.Append(openMd(m), out)
+        stack = list.Append(m, stack)
+      end
+    end
+    code = list.Any([m.Kind == "code" for m in stack])
+    out = list.Append(if isAtom(r) atomText(r) else if code r.Text else escapedMd(r.Text) end, out)
+  end
+  j = value.Len(stack)
+  while j >= 1
+    out = list.Append(closeMd(stack[j]), out)
+    j -= 1
+  end
+  text.Join("", out)
+end
+
+openMd(m) = if m.Kind == "link" "[" else signMd(m.Kind) end   (* What opens a mark in Markdown. *)
+closeMd(m) = if m.Kind == "link" "]($(m.Attrs.Href))" else signMd(m.Kind) end   (* What closes it. *)
+signMd(kind) = if kind == "bold" "**" else if kind == "italic" "*" else if kind == "strike" "~~" else "`" end   (* The sign of a mark. *)
+
+defn escapedMd(s)
+  (** s with a backslash before each sign of Markdown, a line end a hard break. *)
+  out = []
+  for c in text.Chars(s)
+    out = list.Append(if c == "\n" "\\\n" else if text.Contains(c, mdSigns) "\\$c" else c end, out)
+  end
+  text.Join("", out)
+end
+
+atomText(r) = dict.GetOr("Label", dict.GetOr("Text", "", r.Attrs), r.Attrs)   (* The words of an atom. *)
+
+(* ---- Text *)
+
+defn ToText(d)
+  (** The plain text of the document d: one line or more for each block, an item after "- ", "1. " or its task box,
+      those under it indented, the cells of a table a tab apart, an atom its label.
+
+        ToText(New([Block("a", "number", [Run("x")]), Block("b", "number", [Run("y")])])) --> "1. x\n2. y" *)
+  text.Join("\n", blocksText(d.Blocks))
+end
+
+defn blocksText(blocks)
+  (** The lines of blocks. *)
+  out = []
+  no = 0
+  for b in blocks
+    no = if b.Kind == "number" no + 1 else 0 end
+    k = b.Kind
+    head = if k == "bullet" or k == "toggle" "- " else if k == "todo" (if dict.GetOr("Done", false, b.Attrs) "- [x] " else "- [ ] " end) else if k == "number" "$no. " else "" end
+    if k == "divider"
+      out = list.Append("---", out)
+    else if k == "table"
+      out = list.Concat(out, [text.Join("\t", [plainText(c) for c in r.Kids]) for r in b.Kids])
+    else if isText(b)
+      out = list.Concat(out, text.Split("\n", text.Str(head, plainText(b))))
+    end
+    if not value.IsEmpty(b.Kids) and k != "table"
+      pad = if head == "" "" else text.Repeat(value.Len(head), " ") end
+      if k in ["bullet", "todo", "toggle"]
+        pad = "  "
+      end
+      out = list.Concat(out, [text.Str(pad, l) for l in blocksText(b.Kids)])
+    end
+  end
+  out
+end
+
+plainText(b) = text.Join("", [if isAtom(r) atomText(r) else r.Text end for r in b.Runs])   (* The words of a block, an atom its label. *)

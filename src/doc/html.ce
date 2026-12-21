@@ -1,0 +1,742 @@
+(* A document read from HTML, as a page pasted from Notion, Word or Google Docs, or a file exported from them, and
+   written as HTML. The reading is tolerant: tags left open close where HTML closes them, an end tag that closes
+   nothing is let go, an unknown tag gives its text. Scripts, styles, the head and comments go; of the attributes only
+   href, src and alt give a value, and checked, open, type, a class (a language, Notion's callout and checkbox), a
+   span's style (Google Docs's bold and italic) and Google Docs's id say a kind or a mark; a link leads only to http,
+   https or mailto. *)
+use std/dict
+use std/list
+use std/text
+use std/value
+
+voidTags = ["br", "hr", "img", "input", "meta", "link", "col", "area", "base", "wbr", "source", "track", "embed", "param"]   (* Tags without an end. *)
+rawTags = ["script", "style", "title", "noscript", "template", "textarea", "iframe", "object", "svg", "math"]   (* Tags whose inside goes whole. *)
+skipTags = ["head", "select", "button", "canvas", "audio", "video", "map"]   (* Tags left out with what they hold. *)
+(* Tags that make a block of their own: an open p closes before each. *)
+blockTags = ["p", "div", "section", "article", "main", "header", "footer", "nav", "body", "html", "center", "form", "fieldset", "address", "dl", "dt",
+  "dd", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "pre", "hr", "table", "thead", "tbody", "tfoot", "tr", "td",
+  "th", "caption", "details", "summary", "aside", "figure"]
+markTags = {strong: "bold", b: "bold", em: "italic", i: "italic", u: "underline", ins: "underline", s: "strike", del: "strike", strike: "strike", code: "code",
+  kbd: "code", samp: "code", tt: "code", mark: "highlight"}   (* The tags of marks. *)
+spaces = [" ", "\t", "\n", "\r", "\u{c}"]   (* What HTML counts as white space. *)
+(* The named entities read, each [name, text]; the others by their number. *)
+entities = {amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: "\u{a0}", copy: "©", reg: "®", trade: "™", hellip: "…", mdash: "—", ndash: "–",
+  lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", laquo: "«", raquo: "»", euro: "€", middot: "·", bull: "•", deg: "°", times: "×", shy: ""}
+
+defn FromHtml(html, prefix)
+  (** The document of an HTML text, its blocks' ids prefix-1, prefix-2... in their order: p and div bound paragraphs;
+      h1 to h3 headings (h4 to h6 of level 3); ul, ol and li lists, nested; an item with a checkbox a to-do (checked:
+      Done); blockquote a quote; pre a block of code (its language from a class language-x); hr a divider; a table its
+      rows and cells; strong and b bold, em and i italic, u underline, s, del and strike struck, code code, mark a
+      highlight; a href a link; br a line end in the run; img an "image" block {Src, Alt}; details and its summary a
+      toggle; aside, or a figure of class callout, a callout. White space collapses as HTML does.
+
+        FromHtml("<h2>T</h2><p>a <b>b</b></p>", "h").Blocks[2].Runs[2].Marks[1].Kind --> "bold"
+        FromHtml("<script>x()</script>", "h").Blocks --> [] *)
+  tree = domOf(tokensOf(html))
+  New(numbered(blocksIn(tree, []), prefix).Blocks)
+end
+
+(* ---- Tokens *)
+
+defn tokensOf(s)
+  (** The tokens of HTML: {Text}, {Start, Attrs, Close} or {End}, comments and the inside of raw tags gone. *)
+  cs = text.Chars(s)
+  n = value.Len(cs)
+  out = []
+  i = 1
+  while i <= n
+    if cs[i] == "<" and i < n
+      if cs[i + 1] == "!" and i + 3 <= n and cs[i + 2] == "-" and cs[i + 3] == "-"
+        i = afterText("-->", cs, i + 4)
+      else if cs[i + 1] == "!" or cs[i + 1] == "?"
+        i = afterText(">", cs, i + 2)
+      else if cs[i + 1] == "/"
+        j = i + 2
+        while j <= n and isNameChar(cs[j])
+          j += 1
+        end
+        out = list.Append({End: text.Lower(text.Join("", list.Skip(i + 1, list.Take(j - 1, cs))))}, out)
+        i = afterText(">", cs, j)
+      else if isLetter(cs[i + 1])
+        tag = tagAt(cs, i + 1)
+        out = list.Append({Start: tag.Name, Attrs: tag.Attrs, Close: tag.Close}, out)
+        i = tag.End
+        if tag.Name in rawTags and not tag.Close
+          i = afterRaw(tag.Name, cs, i)
+          out = list.Append({End: tag.Name}, out)
+        end
+      else
+        out = list.Append({Text: "<"}, out)
+        i += 1
+      end
+    else
+      j = i
+      while j <= n and cs[j] != "<"
+        j += 1
+      end
+      if j == i
+        j = i + 1
+      end
+      out = list.Append({Text: decoded(text.Join("", list.Skip(i - 1, list.Take(j - 1, cs))))}, out)
+      i = j
+    end
+  end
+  out
+end
+
+isLetter(c) = text.Contains(text.Lower(c), "abcdefghijklmnopqrstuvwxyz")   (* Is c a letter of a tag's name? *)
+isNameChar(c) = isLetter(c) or text.Contains(c, "0123456789-:_")   (* May c be in a tag's or an attribute's name? *)
+
+defn afterText(part, cs, from)
+  (** The place after the first part from from on, or after the end. *)
+  w = value.Len(part)
+  n = value.Len(cs)
+  j = from
+  while j + w - 1 <= n
+    if text.Join("", list.Skip(j - 1, list.Take(j + w - 1, cs))) == part
+      return j + w
+    end
+    j += 1
+  end
+  n + 1
+end
+
+defn afterRaw(name, cs, from)
+  (** The place of the end tag of name from from on (its own place, read as a token), or after the end. *)
+  n = value.Len(cs)
+  w = value.Len(name) + 2
+  j = from
+  while j + w - 1 <= n
+    if cs[j] == "<" and cs[j + 1] == "/" and text.Lower(text.Join("", list.Skip(j + 1, list.Take(j + w - 1, cs)))) == name
+      return afterText(">", cs, j)
+    end
+    j += 1
+  end
+  n + 1
+end
+
+defn tagAt(cs, from)
+  (** The start tag whose name starts at from: {Name, Attrs, Close, End}, End the place after its >. *)
+  n = value.Len(cs)
+  j = from
+  while j <= n and isNameChar(cs[j])
+    j += 1
+  end
+  name = text.Lower(text.Join("", list.Skip(from - 1, list.Take(j - 1, cs))))
+  attrs = dict.Dict()
+  close = false
+  while j <= n and cs[j] != ">"
+    if cs[j] == "/"
+      close = true
+      j += 1
+    else if cs[j] in spaces
+      j += 1
+    else
+      k = j
+      while k <= n and not (cs[k] in spaces) and cs[k] != "=" and cs[k] != ">" and cs[k] != "/"
+        k += 1
+      end
+      key = text.Lower(text.Join("", list.Skip(j - 1, list.Take(k - 1, cs))))
+      val = ""
+      j = k
+      while j <= n and cs[j] in spaces
+        j += 1
+      end
+      if j <= n and cs[j] == "="
+        j += 1
+        while j <= n and cs[j] in spaces
+          j += 1
+        end
+        if j <= n and (cs[j] == "\"" or cs[j] == "'")
+          q = cs[j]
+          e = j + 1
+          while e <= n and cs[e] != q
+            e += 1
+          end
+          val = text.Join("", list.Skip(j, list.Take(e - 1, cs)))
+          j = e + 1
+        else
+          e = j
+          while e <= n and not (cs[e] in spaces) and cs[e] != ">"
+            e += 1
+          end
+          val = text.Join("", list.Skip(j - 1, list.Take(e - 1, cs)))
+          j = e
+        end
+      end
+      if key != "" and key in ["href", "src", "alt", "checked", "class", "open", "type", "id", "style"]
+        attrs[key] = decoded(val)
+      end
+      close = false
+    end
+  end
+  {Name: name, Attrs: attrs, Close: close or name in voidTags, End: j + 1}
+end
+
+defn decoded(s)
+  (** s with its entities written as their characters: &amp;, &#233;, &#xE9;... An unknown one stays as it is. *)
+  if not text.Contains("&", s)
+    return s
+  end
+  cs = text.Chars(s)
+  n = value.Len(cs)
+  out = []
+  i = 1
+  while i <= n
+    if cs[i] == "&"
+      j = i + 1
+      while j <= n and j - i <= 10 and cs[j] != ";" and cs[j] != "&" and not (cs[j] in spaces)
+        j += 1
+      end
+      name = if j <= n and cs[j] == ";" text.Join("", list.Skip(i, list.Take(j - 1, cs))) else "" end
+      got = entityOf(name)
+      if value.IsSome(got)
+        out = list.Append(got, out)
+        i = j + 1
+      else
+        out = list.Append("&", out)
+        i += 1
+      end
+    else
+      out = list.Append(cs[i], out)
+      i += 1
+    end
+  end
+  text.Join("", out)
+end
+
+defn entityOf(name)
+  (** The character of an entity's name (amp, #233, #xE9), or missing. *)
+  if name == ""
+    return missing
+  end
+  if text.StartsWith("#", name)
+    hex = text.StartsWith("#x", text.Lower(name))
+    digits = text.Slice(if hex 3 else 2 end, value.Len(name), name)
+    code = numberOf(digits, if hex 16 else 10 end)
+    return if value.IsMissing(code) or code <= 0 or code > 1114111 missing else text.Char(code) end
+  end
+  dict.Get(name, entities)
+end
+
+defn numberOf(digits, base)
+  (** The number written in digits in base 10 or 16, or missing. *)
+  if digits == ""
+    return missing
+  end
+  n = 0
+  for c in text.Chars(text.Lower(digits))
+    k = text.Find(c, "0123456789abcdef") - 1
+    if k < 0 or k >= base
+      return missing
+    end
+    n = n * base + k
+  end
+  n
+end
+
+(* ---- The tree *)
+
+defn domOf(tokens)
+  (** The elements of tokens, each {Name, Attrs, Kids} or {Text}, the tags left open closed as HTML closes them. *)
+  stack = [{Name: "#root", Attrs: {}, Kids: []}]
+  for t in tokens
+    if value.IsSome(dict.Get("Text", t))
+      stack = withKid({Text: t.Text}, stack)
+    else if value.IsSome(dict.Get("Start", t))
+      name = t.Start
+      if name in blockTags
+        stack = closedBefore(name, stack)
+      end
+      one = {Name: name, Attrs: t.Attrs, Kids: []}
+      stack = if t.Close withKid(one, stack) else list.Append(one, stack) end
+    else
+      at = openAt(t.End, stack)
+      if at > 1
+        stack = closedTo(at, stack)
+      end
+    end
+  end
+  stack = closedTo(2, stack)
+  stack[1].Kids
+end
+
+defn withKid(kid, stack)
+  (** stack with kid last under the element on its top. *)
+  n = value.Len(stack)
+  top = stack[n]
+  top.Kids = list.Append(kid, top.Kids)
+  list.Append(top, list.Take(n - 1, stack))
+end
+
+defn closedTo(at, stack)
+  (** stack with its elements from at to the top closed, each put under the one below it. *)
+  s = stack
+  while value.Len(s) >= at and value.Len(s) > 1
+    n = value.Len(s)
+    s = withKid(s[n], list.Take(n - 1, s))
+  end
+  s
+end
+
+defn openAt(name, stack)
+  (** The place in stack of the nearest open element of name, or 0. *)
+  k = value.Len(stack)
+  while k > 1
+    if stack[k].Name == name
+      return k
+    end
+    k -= 1
+  end
+  0
+end
+
+defn closedBefore(name, stack)
+  (** stack with what a start tag of name closes closed: a p open in its block, an item before an item, a cell before
+      a cell, a row before a row, a term or a definition before another. *)
+  bounds = if name in ["li"] ["ul", "ol"] else if name in ["td", "th"] ["tr", "table"] else if name == "tr" ["table", "thead", "tbody", "tfoot"] else if name in ["dt", "dd"] ["dl"] else [] end
+  closes = if name == "li" ["li"] else if name in ["td", "th"] ["td", "th"] else if name == "tr" ["tr"] else if name in ["dt", "dd"] ["dt", "dd"] else [] end
+  s = stack
+  (* an open p closes before any block *)
+  k = value.Len(s)
+  while k > 1 and not (s[k].Name in ["div", "li", "td", "th", "blockquote", "body", "details", "aside", "figure", "section", "article"])
+    if s[k].Name == "p"
+      s = closedTo(k, s)
+      break
+    end
+    k -= 1
+  end
+  if value.IsEmpty(closes)
+    return s
+  end
+  k = value.Len(s)
+  while k > 1 and not (s[k].Name in bounds)
+    if s[k].Name in closes
+      return closedTo(k, s)
+    end
+    k -= 1
+  end
+  s
+end
+
+(* ---- Blocks *)
+
+classOf(n) = text.Split(" ", dict.GetOr("class", "", n.Attrs))   (* The classes of an element. *)
+isElement(n) = value.IsSome(dict.Get("Name", n))   (* Is the node n an element, not a text? *)
+
+defn blocksIn(nodes, marks)
+  (** The blocks of nodes, their texts with marks: the texts and the marks side by side a paragraph, each element of a
+      block its blocks. *)
+  acc = walked(nodes, marks, {Out: [], Runs: []})
+  flushedPara(acc).Out
+end
+
+defn flushedPara(acc)
+  (** acc with its runs a paragraph after its blocks, when they hold more than white space. *)
+  runs = trimmedRuns(acc.Runs)
+  out = if value.IsEmpty(runs) acc.Out else list.Append(Block("", "paragraph", runs), acc.Out) end
+  {Out: out, Runs: []}
+end
+
+defn walked(nodes, marks, acc)
+  (** acc, {Out, Runs}, with the nodes read: texts and marks into Runs, blocks into Out after a paragraph of Runs. *)
+  a = acc
+  for n in nodes
+    if not isElement(n)
+      a.Runs = list.Append(Run(collapsed(n.Text), marks), a.Runs)
+    else
+      name = n.Name
+      if name == "br"
+        a.Runs = list.Append(Run("\n", marks), a.Runs)
+      else if name == "b" and text.StartsWith("docs-internal-guid", dict.GetOr("id", "", n.Attrs))
+        (* Google Docs wraps what it copies in a b that is not bold *)
+        a = walked(n.Kids, marks, a)
+      else if name in markTags
+        a = walked(n.Kids, list.Append(Mark(markTags[name], if name == "mark" {Role: "yellow"} else {} end), marks), a)
+      else if name == "span" and dict.GetOr("style", "", n.Attrs) != ""
+        a = walked(n.Kids, list.Concat(marks, styleMarks(n.Attrs.style)), a)
+      else if name == "a"
+        href = text.Trim(dict.GetOr("href", "", n.Attrs))
+        a = walked(n.Kids, if safeHref(href) list.Append(Mark("link", {Href: href}), marks) else marks end, a)
+      else if name == "img"
+        a = flushedPara(a)
+        src = text.Trim(dict.GetOr("src", "", n.Attrs))
+        if safeSrc(src)
+          a.Out = list.Append(Block("", "image", attrs = {Src: src, Alt: dict.GetOr("alt", "", n.Attrs)}), a.Out)
+        end
+      else if name in blockTags
+        a = flushedPara(a)
+        a.Out = list.Concat(a.Out, blockOf(n, marks))
+      else if not (name in skipTags or name in rawTags or name == "input")
+        a = walked(n.Kids, marks, a)
+      end
+    end
+  end
+  a
+end
+
+defn blockOf(n, marks)
+  (** The blocks of an element of a block. *)
+  name = n.Name
+  if name in ["h1", "h2", "h3", "h4", "h5", "h6"]
+    return [Block("", "heading", inlineOf(n.Kids, marks), {Level: list.Min(3, text.Number(text.Slice(2, 2, name)))})]
+  else if name == "ul" or name == "ol"
+    out = []
+    for k in n.Kids
+      if isElement(k) and k.Name == "li"
+        out = list.Concat(out, itemOf(k, name == "ol", marks))
+      else if isElement(k)
+        out = list.Concat(out, blocksIn([k], marks))
+      end
+    end
+    return out
+  else if name == "li"
+    return itemOf(n, false, marks)
+  else if name == "blockquote"
+    return [led("quote", {}, blocksIn(n.Kids, marks))]
+  else if name == "aside" or name == "figure" and "callout" in classOf(n)
+    icon = iconIn(n)
+    inner = blocksIn(withoutIcon(n.Kids), marks)
+    return [led("callout", if value.IsSome(icon) {Icon: icon} else {} end, inner)]
+  else if name == "pre"
+    lang = languageIn(n)
+    body = rawText(n.Kids)
+    if text.StartsWith("\n", body)
+      body = text.Slice(2, value.Len(body), body)
+    end
+    if text.EndsWith("\n", body)
+      body = text.Slice(1, value.Len(body) - 1, body)
+    end
+    return [Block("", "code", [Run(body)], {Language: lang})]
+  else if name == "hr"
+    return [Block("", "divider")]
+  else if name == "table"
+    rows = [Block("", "row", kids = [Block("", "cell", inlineOf(c.Kids, marks)) for c in r.Kids if isElement(c) and c.Name in ["td", "th"]]) for r in rowsIn(n.Kids)]
+    return if value.IsEmpty(rows) [] else [Block("", "table", kids = rows)] end
+  else if name == "details"
+    return [toggleOf(n, marks)]
+  end
+  blocksIn(n.Kids, marks)
+end
+
+defn led(kind, attrs, inner)
+  (** A block of kind whose text is the first of inner when it is a paragraph, the others under it. *)
+  if not value.IsEmpty(inner) and inner[1].Kind == "paragraph"
+    return Block("", kind, inner[1].Runs, attrs, kids = list.Skip(1, inner))
+  end
+  Block("", kind, [], attrs, kids = inner)
+end
+
+defn itemOf(li, ordered, marks)
+  (** The blocks of an item of a list: a toggle when it holds details first, a to-do when it holds a checkbox. *)
+  els = [k for k in li.Kids if isElement(k) or text.Trim(k.Text) != ""]
+  if not value.IsEmpty(els) and isElement(els[1]) and els[1].Name == "details"
+    return list.Concat([toggleOf(els[1], marks)], blocksIn(list.Skip(1, els), marks))
+  end
+  box = boxIn(li)
+  inner = blocksIn(li.Kids, marks)
+  if value.IsSome(box)
+    return [led("todo", {Done: box}, inner)]
+  end
+  [led(if ordered "number" else "bullet" end, {}, inner)]
+end
+
+defn boxIn(n)
+  (** Whether the checkbox in the element n is checked, or missing when it holds none: an input of type checkbox, or a
+      div of class checkbox (Notion's, checkbox-on when checked); not inside a list under it. *)
+  for k in n.Kids
+    if isElement(k)
+      if k.Name == "input" and text.Lower(dict.GetOr("type", "", k.Attrs)) == "checkbox"
+        return value.IsSome(dict.Get("checked", k.Attrs))
+      end
+      if "checkbox" in classOf(k)
+        return "checkbox-on" in classOf(k)
+      end
+      if not (k.Name in ["ul", "ol"])
+        got = boxIn(k)
+        if value.IsSome(got)
+          return got
+        end
+      end
+    end
+  end
+  missing
+end
+
+defn toggleOf(n, marks)
+  (** The toggle of a details element: its summary the text, the rest under it. *)
+  sum = list.FindFirst(k -> isElement(k) and k.Name == "summary", n.Kids)
+  rest = [k for k in n.Kids if not (isElement(k) and k.Name == "summary")]
+  Block("", "toggle", if value.IsSome(sum) inlineOf(sum.Kids, marks) else [] end, {Open: value.IsSome(dict.Get("open", n.Attrs))}, kids = blocksIn(rest, marks))
+end
+
+defn inlineOf(nodes, marks)
+  (** The runs of nodes, their blocks' texts one after the other, a line end between them. *)
+  got = blocksIn(nodes, marks)
+  out = []
+  for b in got
+    if not value.IsEmpty(out)
+      out = list.Append(Run("\n"), out)
+    end
+    out = list.Concat(out, b.Runs)
+  end
+  trimmedRuns(out)
+end
+
+defn rowsIn(nodes)
+  (** The rows of a table, inside thead, tbody and tfoot too. *)
+  out = []
+  for k in nodes
+    if isElement(k)
+      if k.Name == "tr"
+        out = list.Append(k, out)
+      else if k.Name in ["thead", "tbody", "tfoot"]
+        out = list.Concat(out, rowsIn(k.Kids))
+      end
+    end
+  end
+  out
+end
+
+defn iconIn(n)
+  (** The text of the element of class icon in n, Notion's callout's, or missing. *)
+  for k in n.Kids
+    if isElement(k)
+      if "icon" in classOf(k)
+        t = text.Trim(rawText(k.Kids))
+        return if t == "" missing else t end
+      end
+      got = iconIn(k)
+      if value.IsSome(got)
+        return got
+      end
+    end
+  end
+  missing
+end
+
+defn withoutIcon(nodes)
+  (** nodes without the elements of class icon. *)
+  out = []
+  for k in nodes
+    if not isElement(k)
+      out = list.Append(k, out)
+    else if not ("icon" in classOf(k))
+      out = list.Append(dict.Put("Kids", withoutIcon(k.Kids), k), out)
+    end
+  end
+  out
+end
+
+defn languageIn(n)
+  (** The language of a pre, from a class language-x on it or on the code in it, or "". *)
+  for c in classOf(n)
+    if text.StartsWith("language-", c)
+      return text.Slice(10, value.Len(c), c)
+    end
+  end
+  for k in n.Kids
+    if isElement(k)
+      got = languageIn(k)
+      if got != ""
+        return got
+      end
+    end
+  end
+  ""
+end
+
+defn rawText(nodes)
+  (** The text of nodes as written, white space kept, a br a line end. *)
+  out = []
+  for k in nodes
+    if not isElement(k)
+      out = list.Append(k.Text, out)
+    else if k.Name == "br"
+      out = list.Append("\n", out)
+    else
+      out = list.Append(rawText(k.Kids), out)
+    end
+  end
+  text.Join("", out)
+end
+
+defn collapsed(s)
+  (** s, each run of white space one space. *)
+  out = []
+  was = false
+  for c in text.Chars(s)
+    if c in spaces
+      if not was
+        out = list.Append(" ", out)
+      end
+      was = true
+    else
+      out = list.Append(c, out)
+      was = false
+    end
+  end
+  text.Join("", out)
+end
+
+defn trimmedRuns(runs)
+  (** runs without the white space at their ends, around a line end, nor two spaces side by side across runs. *)
+  out = []
+  space = true
+  for r in runs
+    if isAtom(r)
+      out = list.Append(r, out)
+      space = false
+    else
+      t = r.Text
+      if space and text.StartsWith(" ", t)
+        t = text.Slice(2, value.Len(t), t)
+      end
+      t = text.Replace(" \n", "\n", text.Replace("\n ", "\n", t))
+      if t != ""
+        if text.StartsWith("\n", t) and not value.IsEmpty(out) and not isAtom(out[value.Len(out)]) and text.EndsWith(" ", out[value.Len(out)].Text)
+          last = out[value.Len(out)]
+          out = list.Append(Run(text.Slice(1, value.Len(last.Text) - 1, last.Text), last.Marks), list.Take(value.Len(out) - 1, out))
+        end
+        out = list.Append(Run(t, r.Marks), out)
+        space = text.EndsWith(" ", t) or text.EndsWith("\n", t)
+      end
+    end
+  end
+  (* the end *)
+  while not value.IsEmpty(out) and not isAtom(out[value.Len(out)]) and (text.EndsWith(" ", out[value.Len(out)].Text) or text.EndsWith("\n", out[value.Len(out)].Text))
+    last = out[value.Len(out)]
+    t = text.Slice(1, value.Len(last.Text) - 1, last.Text)
+    out = list.Take(value.Len(out) - 1, out)
+    if t != ""
+      out = list.Append(Run(t, last.Marks), out)
+    end
+  end
+  mergedRuns(out)
+end
+
+(* ---- Out *)
+
+defn ToHtml(d, other = missing)
+  (** The HTML of the document d: p, h1 to h3, ul and ol (a to-do an item with a checkbox), details for a toggle,
+      blockquote, aside for a callout, pre and code, hr, table, a div for columns; its texts escaped, a link only to
+      http, https or mailto. other(block) writes an app's block, left out without it.
+
+        ToHtml(New([Block("a", "paragraph", [Run("a<b", [Mark("bold")])])])) --> "<p><strong>a&lt;b</strong></p>" *)
+  blocksHtml(d.Blocks, other)
+end
+
+defn blocksHtml(blocks, other)
+  (** The HTML of blocks side by side, items of a list in their list. *)
+  out = []
+  open = ""
+  for b in blocks
+    tag = if b.Kind in ["bullet", "todo"] "ul" else if b.Kind == "number" "ol" else "" end
+    if tag != open
+      if open != ""
+        out = list.Append("</$open>", out)
+      end
+      if tag != ""
+        out = list.Append("<$tag>", out)
+      end
+      open = tag
+    end
+    s = blockHtml(b, other)
+    if value.IsSome(s)
+      out = list.Append(s, out)
+    end
+  end
+  if open != ""
+    out = list.Append("</$open>", out)
+  end
+  text.Join("\n", out)
+end
+
+defn blockHtml(b, other)
+  (** The HTML of one block. *)
+  k = b.Kind
+  inner = runsHtml(b.Runs)
+  kids = if value.IsEmpty(b.Kids) "" else text.Str("\n", blocksHtml(b.Kids, other)) end
+  if k == "heading"
+    l = list.Min(3, dict.GetOr("Level", 1, b.Attrs))
+    return "<h$l>$inner</h$l>"
+  else if k == "paragraph" or k == "cell"
+    return "<p>$inner</p>$kids"
+  else if k == "bullet" or k == "number"
+    return "<li>$inner$kids</li>"
+  else if k == "todo"
+    box = if dict.GetOr("Done", false, b.Attrs) "<input type=\"checkbox\" checked disabled>" else "<input type=\"checkbox\" disabled>" end
+    return "<li>$box $inner$kids</li>"
+  else if k == "toggle"
+    o = if dict.GetOr("Open", false, b.Attrs) " open" else "" end
+    return "<details$o><summary>$inner</summary>$kids</details>"
+  else if k == "quote"
+    return "<blockquote>$inner$kids</blockquote>"
+  else if k == "callout"
+    icon = dict.Get("Icon", b.Attrs)
+    return text.Str("<aside>", if value.IsSome(icon) text.Str(escapedHtml(icon), " ") else "" end, inner, kids, "</aside>")
+  else if k == "code"
+    lang = dict.GetOr("Language", "", b.Attrs)
+    return text.Str("<pre><code", if lang == "" "" else text.Str(" class=\"language-", escapedHtml(lang), "\"") end, ">", escapedHtml(plainText(b)), "</code></pre>")
+  else if k == "divider"
+    return "<hr>"
+  else if k == "table"
+    rows = [text.Str("<tr>", text.Join("", [text.Str("<td>", runsHtml(c.Runs), "</td>") for c in r.Kids]), "</tr>") for r in b.Kids]
+    return text.Join("\n", list.Concat(list.Prepend("<table>", rows), ["</table>"]))
+  else if k == "columns" or k == "column"
+    return text.Str("<div>", blocksHtml(b.Kids, other), "</div>")
+  end
+  if value.IsFunction(other) other(b) else missing end
+end
+
+htmlTags = {bold: "strong", italic: "em", underline: "u", strike: "s", code: "code", highlight: "mark"}   (* The tag of each mark. *)
+
+defn runsHtml(runs)
+  (** The HTML of runs, each in the tags of its marks, a line end a br. *)
+  out = []
+  for r in runs
+    if isAtom(r)
+      out = list.Append(escapedHtml(atomText(r)), out)
+    else
+      opens = []
+      closes = []
+      for m in r.Marks
+        if m.Kind == "link" and safeHref(dict.GetOr("Href", "", m.Attrs))
+          opens = list.Append(text.Str("<a href=\"", escapedHtml(m.Attrs.Href), "\">"), opens)
+          closes = list.Prepend("</a>", closes)
+        else if m.Kind in htmlTags
+          opens = list.Append("<$(htmlTags[m.Kind])>", opens)
+          closes = list.Prepend("</$(htmlTags[m.Kind])>", closes)
+        end
+      end
+      body = text.Replace("\n", "<br>", escapedHtml(r.Text))
+      out = list.Append(text.Str(text.Join("", opens), body, text.Join("", closes)), out)
+    end
+  end
+  text.Join("", out)
+end
+
+escapedHtml(s) = text.Replace("\"", "&quot;", text.Replace(">", "&gt;", text.Replace("<", "&lt;", text.Replace("&", "&amp;", s))))   (* s written in HTML. *)
+
+defn styleMarks(style)
+  (** The marks a span's style gives, as Google Docs and Word write them: a weight of 600 or more or bold, italic, an
+      underline, a line through. *)
+  s = text.Replace(" ", "", text.Lower(style))
+  out = []
+  for w in ["font-weight:600", "font-weight:700", "font-weight:800", "font-weight:900", "font-weight:bold"]
+    if text.Contains(w, s) and value.IsEmpty(out)
+      out = [Mark("bold")]
+    end
+  end
+  if text.Contains("font-style:italic", s)
+    out = list.Append(Mark("italic"), out)
+  end
+  if text.Contains("underline", s)
+    out = list.Append(Mark("underline"), out)
+  end
+  if text.Contains("line-through", s)
+    out = list.Append(Mark("strike"), out)
+  end
+  out
+end

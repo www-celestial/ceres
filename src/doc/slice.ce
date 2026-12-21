@@ -1,0 +1,99 @@
+(* A part of a document, from one position to another, as it is copied, and the steps that paste one at a position. *)
+use std/dict
+use std/list
+use std/value
+
+defn Slice(d, from, to)
+  (** The part of the document d from the position from to the position to ({Block, Offset}): {Blocks}, the blocks
+      between them in their order, the first from its offset on, the last up to its offset; a block under another
+      stays under it when both are in the part, else it comes up a level.
+
+        Slice(New([Block("b1", "paragraph", [Run("Bonjour")])]), {Block: "b1", Offset: 3}, {Block: "b1", Offset: 5}).Blocks[1].Runs[1].Text --> "jo" *)
+  order = dict.Dict()
+  ids = idsIn(d.Blocks)
+  for k in 1..value.Len(ids)
+    order[ids[k]] = k
+  end
+  if not (from.Block in order) or not (to.Block in order)
+    return {Blocks: []}
+  end
+  a = from
+  b = to
+  if order[a.Block] > order[b.Block] or a.Block == b.Block and a.Offset > b.Offset
+    a = to
+    b = from
+  end
+  {Blocks: sliced(d.Blocks, order, a, b)}
+end
+
+defn sliced(blocks, order, a, b)
+  (** The blocks of the part from a to b among blocks. *)
+  out = []
+  lo = order[a.Block]
+  hi = order[b.Block]
+  for x in blocks
+    k = order[x.Id]
+    inner = sliced(x.Kids, order, a, b)
+    if k >= lo and k <= hi
+      one = x
+      one.Kids = inner
+      if isText(x)
+        s = if x.Id == a.Block a.Offset else 0 end
+        e = if x.Id == b.Block b.Offset else Length(x) end
+        one.Runs = slicedRuns(x.Runs, s, e)
+      end
+      out = list.Append(one, out)
+    else
+      out = list.Concat(out, inner)
+    end
+  end
+  out
+end
+
+defn PasteSteps(d, at, slice, prefix)
+  (** The steps that put the part slice (doc.Slice's) at the position at of the document d, its blocks' ids prefix-1,
+      prefix-2... in their order. One block of text gives its runs to the block at at; more, the first joins the text
+      before at, the last the text after it, of the last's kind, and the others go between; blocks that hold no text
+      go after the block at at, cut there when at is inside its text.
+
+        PasteSteps(New([Block("b1", "paragraph", [Run("ab")])]), {Block: "b1", Offset: 1}, {Blocks: [Block("x", "paragraph", [Run("X")])]}, "p")[1].Step --> "replace" *)
+  got = numbered(slice.Blocks, prefix)
+  blocks = got.Blocks
+  n = value.Len(blocks)
+  target = Find(d, at.Block)
+  if n == 0 or value.IsMissing(target)
+    return []
+  end
+  p = placeOf(at.Block, d.Blocks)
+  first = blocks[1]
+  last = blocks[n]
+  if not isText(target)
+    return [Insert(blocks, parent = p.Parent, after = at.Block)]
+  end
+  if n == 1 and isText(first)
+    out = [Replace(at.Block, at.Offset, at.Offset, first.Runs)]
+    return if value.IsEmpty(first.Kids) out else list.Append(Insert(first.Kids, parent = p.Parent, after = at.Block), out) end
+  end
+  if n >= 2 and isText(first) and isText(last)
+    tail = "$prefix-$(got.N + 1)"
+    middle = list.Concat(first.Kids, list.Take(n - 2, list.Skip(1, blocks)))
+    out = [{Step: "split", Block: at.Block, At: at.Offset, Id: tail, Kind: last.Kind, Attrs: last.Attrs}, Replace(at.Block, at.Offset, at.Offset, first.Runs)]
+    if not value.IsEmpty(middle)
+      out = list.Append(Insert(middle, parent = p.Parent, after = at.Block), out)
+    end
+    out = list.Append(Replace(tail, 0, 0, last.Runs), out)
+    if not value.IsEmpty(last.Kids)
+      out = list.Append(Insert(last.Kids, parent = p.Parent, after = tail), out)
+    end
+    return out
+  end
+  (* blocks without text at an end: after the block, before it at its start, or between its two halves *)
+  len = Length(target)
+  if at.Offset >= len or len == 0
+    return [Insert(blocks, parent = p.Parent, after = at.Block)]
+  end
+  if at.Offset == 0
+    return [Insert(blocks, parent = p.Parent, after = afterOf(p, d.Blocks))]
+  end
+  [Split(at.Block, at.Offset, "$prefix-$(got.N + 1)"), Insert(blocks, parent = p.Parent, after = at.Block)]
+end
