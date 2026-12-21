@@ -1226,20 +1226,25 @@ function keyName(ev, typing) {
 // A finger on the canvas: a tap is a press and its release where it was; a drag of more than 8 pixels scrolls what is
 // under it, as the wheel does (Touch), and goes on after the finger leaves, slower each frame (the fling of a phone's
 // list). A drag more across than down also sends its part across, with Across, which only a line of chips that the
-// window cuts takes (a page ignores it elsewhere); its part down is sent first, as before Across.
+// window cuts takes (a page ignores it elsewhere); its part down is sent first, as before Across. A finger held still
+// 300 ms presses there (Hold: a widget that can be dragged lifts at once, web.Draggable), and from then on it is the
+// mouse with its button held, which drags and lets go where it leaves; the browser pans nothing under it any more.
 function touch(canvas, at, send, scrolls) {
-  let start = null, last = null, panning = false, across = false, vx = 0, vy = 0, fling = 0, native = false
+  let start = null, last = null, panning = false, across = false, vx = 0, vy = 0, fling = 0, native = false, hold = 0, held = null
   const wheel = (x, y, d, side) => send(side ? { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true, Across: true }
     : { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true })
+  const mouse = (action, p, more) => send(Object.assign({ Kind: 'mouse', Action: action, X: p[0], Y: p[1], Button: 1, Amount: 0 }, more))
   canvas.addEventListener('pointerdown', ev => {
     if (ev.pointerType !== 'touch') return
-    cancelAnimationFrame(fling); start = last = [...at(ev), performance.now()]; panning = false; across = false; vx = vy = 0
+    cancelAnimationFrame(fling); clearTimeout(hold); start = last = [...at(ev), performance.now()]; panning = false; across = false; vx = vy = 0; held = null
     native = !!scrolls.at(ev.target) // a scroller pans by itself, and a pan there ends the tap (pointercancel)
+    hold = setTimeout(() => { if (start && !panning) { held = start; scrolls.sync(); mouse('down', start, { Touch: true, Hold: true }) } }, 300)
   })
   canvas.addEventListener('pointermove', ev => {
     if (ev.pointerType !== 'touch' || !start) return
     const p = at(ev), now = performance.now()
-    if (!panning && Math.abs(p[1] - start[1]) + Math.abs(p[0] - start[0]) > 8) { panning = true; across = Math.abs(p[0] - start[0]) > Math.abs(p[1] - start[1]) }
+    if (held) { held = p; mouse('move', p); return }
+    if (!panning && Math.abs(p[1] - start[1]) + Math.abs(p[0] - start[0]) > 8) { panning = true; clearTimeout(hold); across = Math.abs(p[0] - start[0]) > Math.abs(p[1] - start[1]) }
     if (panning && !native) {
       const dx = across ? p[0] - last[0] : 0, dy = p[1] - last[1], dt = Math.max(1, now - last[2])
       if (dy) wheel(start[0], start[1], dy, false)
@@ -1247,10 +1252,14 @@ function touch(canvas, at, send, scrolls) {
       vx = dx / dt; vy = dy / dt; last = [...p, now]
     }
   })
+  // held, the finger pans nothing: its moves are the page's
+  canvas.addEventListener('touchmove', ev => { if (held && ev.cancelable) ev.preventDefault() }, { passive: false })
   canvas.addEventListener('pointerup', ev => {
     if (ev.pointerType !== 'touch' || !start) return
+    clearTimeout(hold)
     const [x, y] = start
     start = null
+    if (held) { mouse('up', held); held = null; return }
     if (!panning) { scrolls.sync(); send({ Kind: 'mouse', Action: 'down', X: x, Y: y, Button: 1, Amount: 0 }); send({ Kind: 'mouse', Action: 'up', X: x, Y: y, Button: 1, Amount: 0 }); return }
     if (native) return
     let t = performance.now()
@@ -1264,7 +1273,11 @@ function touch(canvas, at, send, scrolls) {
     }
     fling = requestAnimationFrame(step)
   })
-  canvas.addEventListener('pointercancel', () => { start = null })
+  // the browser took the finger away: what it held is put back (Escape), the button let go
+  canvas.addEventListener('pointercancel', () => {
+    clearTimeout(hold); start = null
+    if (held) { send({ Kind: 'key', Key: 'escape', Ctrl: false, Alt: false, Shift: false }); mouse('up', held); held = null }
+  })
 }
 
 // The scrollers of a page: a region that the browser scrolls by itself, on its compositor, as it scrolls a page of
@@ -1562,7 +1575,7 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 
 // Sets up the canvas of the page (the first <canvas> of the document): it fills its parent, the events go to the page
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
-const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount, e.Touch === true, e.Across === true, e.Ctrl === true, e.Shift === true] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
+const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount, e.Touch === true, e.Across === true, e.Ctrl === true, e.Shift === true, ...(e.Hold === true ? [true] : [])] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
   : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
   : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'motion' ? ['motion', e.Still] : e.Kind === 'prefs' ? ['prefs', e.Contrast, e.Colors, e.Text] : ['resize', e.Width, e.Height]
 // Where the routes are in the address. A page whose canvas says data-base, the path of the page in its site ("" at the

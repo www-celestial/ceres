@@ -457,6 +457,21 @@
   (`aria-autocomplete`, `aria-controls`, `aria-activedescendant`). (`tests/know-suggest.test.ce`; `tests/web/know.ce`,
   route `/suggest`, the formula line of the Formules board.)
 
+### Drag and drop
+
+- `web.Draggable(item, data, label, handle = missing)` and `web.DropZone(list, accept, onDrop, axis = "y", label)`
+  move a widget to another place of a list, or to another list. The mouse lifts it once a press on it (or on its
+  handle) moved more than 4 pixels, a finger once it was held still 300 ms; a ghost of it, lifted as a menu, follows
+  the pointer and its place stays faded; a zone that accepts what it carries shows a line of 2 pixels where it would
+  go (an empty one fills); the scroll under the pointer, or the page, scrolls near its edge. Let go, the zone's
+  `onDrop(data, index)` runs, index from 1 to n + 1 among its places as they are; over its own place, nothing runs.
+  The keys: Space lifts the widget in focus, the arrows move it in its list or to the list before or after, Space or
+  Enter drop it, Escape puts it back. A screen reader hears each step ("Row 1 lifted, position 1 of 5 in Tasks",
+  "position 3 of 5 in Tasks", "Row 1 dropped…", "Row 1 back in its place"), in the app's words, and the widget is a
+  button that says it can be dragged. (`tests/know-dnd.test.ce`; `tests/web/know.ce`, route `/dnd`.)
+- In a browser a finger held still 300 ms presses where it is (a long press), and from then on it is the mouse with
+  its button held, which drags; a tap and a quick drag that scrolls are as before.
+
 ### Tools
 
 - `cesia do pixels` shoots a page in headless Chrome and compares it with a reference, zone by zone:

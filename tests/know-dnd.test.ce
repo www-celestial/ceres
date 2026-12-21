@@ -1,0 +1,164 @@
+(* Drag and drop (web.Draggable, web.DropZone): five rows of 30 pixels in a zone, moved by the mouse, a finger held
+   still, and the keys; what a screen reader hears of it; a zone that refuses; a scroll that follows the pointer near
+   its edge. In the notes look (examples/notes/look), whose blue (the choice, the focus) is 0x2f6be0. *)
+use examples/notes/look
+use src/web
+use src/headless
+use std/list
+use std/math
+use std/text
+use std/value
+
+has(part, lines) = list.Any([text.Contains(part, l) for l in lines])   (* Does a line of lines hold part? *)
+drawn(p) = text.Split("\n", headless.Draw(p))   (* The lines of the draw list of the page p. *)
+said(p) = [s.Words for s in headless.Said(p)]   (* What the page p said to a screen reader. *)
+count(part, lines) = value.Len([l for l in lines if text.Contains(part, l)])   (* How many lines hold part. *)
+
+defn page(drops, accept = missing, n = 5, height = missing)
+  (** A page of n rows of 30, each a web.Draggable of its number, in a zone named Rows that keeps what was dropped in
+      drops: [data, index]; in a web.Scroll of height when there is one. *)
+  rows = [web.Draggable(web.Stack([web.Text("Row $i")], height = 30, pad = 6), i, "Row $i") for i in 1..n]
+  zone = web.DropZone(web.Stack(rows, gap = 0), accept = accept, onDrop = (d, i) -> web.Set(drops, list.Append([d, i], web.Get(drops))), label = "Rows")
+  inner = if value.IsSome(height) web.Scroll(zone, height = height) else zone end
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([inner], width = 300, pad = 20))], theme = look.Light), width = 600, height = 400)
+end
+
+defn spot(name, n)
+  (** The node of the semantics tree n named name: {X, Y, W, H}, or missing. *)
+  if n.Name == name and n.W > 0
+    return n
+  end
+  for c in n.Kids
+    got = spot(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+row(i, p) = spot("Row $i", web.Semantics(p))   (* The place of row i. *)
+mid(r) = r.Y + math.Div(r.H, 2)   (* The middle of a place, down. *)
+down(x, y, p) = web.Handle({Kind: "mouse", Action: "down", X: x, Y: y, Button: 1, Amount: 0}, p)   (* A press of the left button. *)
+up(x, y, p) = web.Handle({Kind: "mouse", Action: "up", X: x, Y: y, Button: 1, Amount: 0}, p)   (* The left button let go. *)
+
+defn isRowsTall()
+  (* the rows are 30 high, one under the other *)
+  p = page(web.Signal([]))
+  row(1, p).H == 30 and row(2, p).Y == row(1, p).Y + 30
+end
+
+defn isMouseDropIndex()
+  drops = web.Signal([])
+  p = page(drops)
+  r1 = row(1, p)
+  _ = headless.Drag(r1.X + 20, mid(r1), r1.X + 20, row(4, p).Y, p)
+  value.Equal(web.Get(drops), [[1, 4]])
+end
+
+defn isIndicator()
+  (* mid-drag, a line of 2 in the look's blue at row 4's top *)
+  p = page(web.Signal([]))
+  r1 = row(1, p)
+  r4 = row(4, p)
+  p = headless.Move(r1.X + 20, r4.Y, down(r1.X + 20, mid(r1), p))
+  lines = [l for l in drawn(p) if text.Contains("x2 #2f6be0 r1", l)]
+  ys = [text.Number(text.Split(",", text.Split(" ", text.Trim(l))[2])[2]) for l in lines]
+  value.Len(ys) == 1 and math.Abs(ys[1] + 1 - r4.Y) <= 1
+end
+
+defn isGhost()
+  (* mid-drag the row is drawn twice: in its place, faded, and under the pointer over the page; once after *)
+  drops = web.Signal([])
+  p = page(drops)
+  r1 = row(1, p)
+  p = headless.Move(r1.X + 20, mid(r1) + 50, down(r1.X + 20, mid(r1), p))
+  twice = count("\"Row 1\"", drawn(p)) == 2 and has("a102", [l for l in drawn(p) if text.Contains("\"Row 1\"", l)])
+  p = up(r1.X + 20, mid(r1) + 50, p)
+  twice and count("\"Row 1\"", drawn(p)) == 1
+end
+
+defn isKeyboardMove()
+  drops = web.Signal([])
+  p = headless.Press("tab", page(drops))
+  for k in ["space", "down", "down", "space"]
+    p = headless.Press(k, p)
+  end
+  s = said(p)
+  value.Equal(web.Get(drops), [[1, 4]]) and has("Row 1 lifted, position 1 of 5 in Rows", s) and has("position 3 of 5", s) and has("Row 1 dropped, position 3 of 5 in Rows", s)
+end
+
+defn isEscapeCancels()
+  drops = web.Signal([])
+  p = headless.Press("tab", page(drops))
+  before = headless.Draw(p)
+  p = headless.Press("escape", headless.Press("down", headless.Press("space", p)))
+  value.IsEmpty(web.Get(drops)) and has("Row 1 back in its place", said(p)) and headless.Draw(p) == before
+end
+
+defn isMouseEscapeCancels()
+  (* Escape while the mouse drags: back, and the button let go drops nothing *)
+  drops = web.Signal([])
+  p = page(drops)
+  r1 = row(1, p)
+  p = headless.Press("escape", headless.Move(r1.X + 20, row(4, p).Y, down(r1.X + 20, mid(r1), p)))
+  p = up(r1.X + 20, row(4, p).Y, p)
+  value.IsEmpty(web.Get(drops)) and count("\"Row 1\"", drawn(p)) == 1
+end
+
+defn isDropOnOwnPlaceQuiet()
+  drops = web.Signal([])
+  p = page(drops)
+  r2 = row(2, p)
+  _ = headless.Drag(r2.X + 20, mid(r2), r2.X + 30, mid(r2) + 8, p)
+  value.IsEmpty(web.Get(drops))
+end
+
+defn isRefused()
+  drops = web.Signal([])
+  p = page(drops, accept = d -> false)
+  r1 = row(1, p)
+  p = headless.Move(r1.X + 20, row(4, p).Y, down(r1.X + 20, mid(r1), p))
+  none = not has("x2 #2f6be0 r1", drawn(p))
+  p = up(r1.X + 20, row(4, p).Y, p)
+  none and value.IsEmpty(web.Get(drops))
+end
+
+defn isSmallMoveClicks()
+  (* a move of 4 pixels or less lifts nothing: the press is a press *)
+  drops = web.Signal([])
+  p = page(drops)
+  r1 = row(1, p)
+  p = headless.Move(r1.X + 23, mid(r1) + 2, down(r1.X + 20, mid(r1), p))
+  count("\"Row 1\"", drawn(p)) == 1 and value.IsEmpty(said(p))
+end
+
+defn isHoldLifts()
+  (* a finger held still (Hold, after 300 ms) lifts at once, without a move of 4 pixels *)
+  drops = web.Signal([])
+  p = page(drops)
+  r1 = row(1, p)
+  p = web.Handle({Kind: "mouse", Action: "down", X: r1.X + 20, Y: mid(r1), Button: 1, Amount: 0, Touch: true, Hold: true}, p)
+  lifted = has("Row 1 lifted, position 1 of 5 in Rows", said(p))
+  p = headless.Move(r1.X + 21, row(5, p).Y + 29, p)
+  p = up(r1.X + 21, row(5, p).Y + 29, p)
+  lifted and value.Equal(web.Get(drops), [[1, 6]])
+end
+
+defn isAutoScroll()
+  (* ten rows in a scroll of 100: the pointer 10 pixels above its bottom edge scrolls it, more as time passes *)
+  drops = web.Signal([])
+  p = page(drops, n = 10, height = 100)
+  r1 = row(1, p)
+  edge = r1.Y + 100
+  p = headless.Move(r1.X + 20, edge - 10, down(r1.X + 20, mid(r1), p))
+  a = row(1, p).Y
+  p = headless.Pass(0.1, p)
+  b = row(1, p).Y
+  a < r1.Y and b < a and r1.Y - a <= 16
+end
+
+defn isTreeNode()
+  (* for a screen reader a row is a button that says it can be dragged, and how *)
+  p = page(web.Signal([]))
+  tree = text.Split("\n", headless.Tree(p))
+  has("button \"Row 1\"", tree)
+end

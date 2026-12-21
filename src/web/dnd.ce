@@ -1,0 +1,499 @@
+(* Drag and drop: a widget lifted from its place (web.Draggable) and put down in a place of a list that takes it
+   (web.DropZone), by the mouse, by a finger, or by the keys, and said to a screen reader at each step.
+
+   The mouse lifts it once a press on it has moved more than 4 pixels (a finger once it was held still 300 ms, which
+   the browser's glue tells with Hold); a ghost of it, at 0.9 of its alpha, lifted as a menu is, follows the pointer
+   over the page, and its place stays drawn at 0.4. A zone under the pointer that accepts what it carries shows where
+   it would go: a line of 2 pixels in the theme's color of the choice (Chosen), round at 1, before the place it would
+   come before; an empty zone fills with Soft. The nearest web.Scroll under the pointer, or else the page, scrolls
+   when the pointer is within 40 pixels of its edge, up to 16 pixels a frame, more the nearer. The button let go
+   drops it there: the zone's onDrop(data, index) runs, index from 1 to n + 1, the place it comes before among the n
+   places of the zone as they are (its own counted); let go over its own place, over no zone or over one that refuses,
+   nothing runs. Escape puts it back.
+
+   The keys: Space lifts the widget in focus; the arrows of its zone's axis move it a place, the other two to the zone
+   before or after that accepts it, in the order of the page; Space or Enter drops it, Escape puts it back. Each step
+   is said (web.Announce), in English unless the app's say changes Ceres's words: "<label> lifted, position i of n in
+   <zone>", "position i of n in <zone>", "<label> dropped, position i of n in <zone>", "<label> back in its place";
+   i is the place it would have once dropped, n the places then.
+
+   ui.Plus.Lift keeps what is lifted: {Src, Data, Label, Home: {Zone, I}, Zone, I, Ok, X, Y, Ox, Oy, Keys}, the box of
+   the widget, what it carries, its label, its zone and its place there (0 for none), the zone where it would go and
+   the index it would take there, whether that zone takes it, the pointer in the window, where it was pressed in the
+   widget, and whether the keys lifted it. A tree's rows use the same lift (src/web/dock.ce). *)
+use std/dict
+use std/list
+use std/math
+use std/value
+
+dndMove = 4   (* The pixels a press moves before it lifts. *)
+dndEdge = 40   (* The pixels from the edge of a scroll where the pointer scrolls it. *)
+dndStep = 16   (* The most pixels a frame scrolls. *)
+
+defn Draggable(item, data, label = "", handle = missing)
+  (** item, which the mouse, a finger or the keys move to another place of a web.DropZone: data is what it carries,
+      which the zone's onDrop gets, label its name for a screen reader. handle, a widget drawn before item (a grip, ⋮⋮),
+      is then the only part a press lifts it by; item keeps its own presses. The widget, or its handle, takes the focus,
+      where Space lifts it. For a screen reader it is a button that says it can be dragged.
+
+        Draggable(Text("Row 1"), 1, "Row 1").Is --> "draggable" *)
+  face = if value.IsSome(handle) Row([handle, item], gap = 4) else item end
+  {Kind: "control", Is: "draggable", Face: kid(face), Data: data, Label: label, Handle: value.IsSome(handle), Pack: "plus", Kit: plus, Fns: dragFns}
+end
+
+defn DropZone(item, accept = missing, onDrop = missing, axis = "y", label = "")
+  (** item, a list whose widgets are the places where a web.Draggable can be put (a web.Stack of them, axis "y", or
+      a web.Row, axis "x"): accept(data) says whether it takes what a widget carries (any by default); onDrop(data,
+      index) puts it there, index from 1 to n + 1, the place it comes before among the n places as they are. label
+      names the zone in what a screen reader hears ("position 2 of 5 in Tasks").
+
+        DropZone(Stack([]), label = "Done").Is --> "dropzone" *)
+  {Kind: "area", Is: "dropzone", Kids: [kid(item)], Accept: accept, OnDrop: onDrop, Axis: if axis == "x" "x" else "y" end, Label: label, Pack: "plus", Kit: plus,
+    Fns: zoneFns}
+end
+
+dragFns() = {Lay: layDraggable, Sem: semDraggable, Down: dragDown, Drag: dragMoved, Up: dragUp, Key: dragKey, Hover: dragHover, Act: (id, ui, part = missing) -> ui,
+  Tabs: (id, ui) -> true}   (* The functions of a widget that can be dragged. *)
+
+zoneFns() = {Lay: layZone, Sem: (b, x, y, ui, inner) -> inner}   (* The functions of a zone where it can be dropped. *)
+
+ghostFns() = {Lay: layGhost, Sem: (b, x, y, ui, inner) -> [], Place: placeGhost}   (* The functions of the ghost over the page. *)
+
+liftOf(ui) = if value.IsSome(ui.Plus) dict.Get("Lift", ui.Plus) else missing end   (* What is lifted in the page, or missing. *)
+
+zoneSaid(z, ui) = if ui.Boxes[z].Node.Label != "" ui.Boxes[z].Node.Label else said(dict.Get("Say", ui), "the list") end   (* The name of the zone z, as said. *)
+
+defn placesOf(z, ui)
+  (** The boxes of the places of the zone z: its list's widgets. *)
+  ks = ui.Boxes[z].Kids
+  if value.IsEmpty(ks) [] else ui.Boxes[ks[1]].Kids end
+end
+
+defn placeIn(id, z, ui)
+  (** The place of the zone z that holds the box id, from 1, or 0. *)
+  ps = placesOf(z, ui)
+  k = id
+  while k != 0 and k in ui.Boxes
+    i = indexWhere(p -> p == k, ps)
+    if value.IsSome(i)
+      return i
+    end
+    k = ui.Boxes[k].Parent
+  end
+  0
+end
+
+defn accepts(z, data, ui)
+  (** Does the zone z take data? *)
+  f = ui.Boxes[z].Node.Accept
+  if value.IsMissing(f)
+    return true
+  end
+  got = f(data)
+  value.IsBool(got) and got
+end
+
+defn indexAt(z, x, y, ui)
+  (** The index where the pointer at x, y of the window would put a widget in the zone z: 1 and the places whose
+      middle, along the zone's axis, is before it. *)
+  across = ui.Boxes[z].Node.Axis == "x"
+  i = 1
+  for p in placesOf(z, ui)
+    q = at(p, ui)
+    b = ui.Boxes[p]
+    if across and q.X + b.W / 2 < x or not across and q.Y + b.H / 2 < y
+      i += 1
+    end
+  end
+  i
+end
+
+defn spotOf(l, ui)
+  (** Where the lift l would go: {I, N}, the place it would have once dropped and the places then; I 0 for no zone. *)
+  if l.Zone == 0 or not (l.Zone in ui.Boxes)
+    return {I: 0, N: 0}
+  end
+  n = value.Len(placesOf(l.Zone, ui))
+  if l.Zone != l.Home.Zone
+    return {I: l.I, N: n + 1}
+  end
+  {I: if l.I <= l.Home.I l.I else l.I - 1 end, N: n}
+end
+
+ownPlace(l) = l.Zone == l.Home.Zone and (l.I == l.Home.I or l.I == l.Home.I + 1)   (* Would the lift l go back where it was? *)
+
+defn spoken(l, ui)
+  (** "position i of n in <zone>" for the lift l, in the app's words. *)
+  say = dict.Get("Say", ui)
+  s = spotOf(l, ui)
+  "$(said(say, "position")) $(s.I) $(said(say, "of")) $(s.N) $(said(say, "in")) $(zoneSaid(l.Zone, ui))"
+end
+
+defn liftedAt(id, x, y, keys, ui)
+  (** The page with the widget id lifted, the pointer at x, y of the window (where it was pressed), by the keys or not:
+      its place faded, a ghost over the page for the pointer, and what a screen reader hears. *)
+  u = ui
+  n = u.Boxes[id].Node
+  z = upTo(u.Boxes[id].Parent, "area", "dropzone", u)
+  home = if z != 0 {Zone: z, I: placeIn(id, z, u)} else {Zone: 0, I: 0} end
+  p = at(id, u)
+  l = {Src: id, Data: n.Data, Label: n.Label, Home: home, Zone: home.Zone, I: home.I, Ok: z != 0 and accepts(z, n.Data, u), X: x, Y: y, Ox: x - p.X, Oy: y - p.Y,
+    Keys: keys}
+  u.Plus.Lift = l
+  u = touch(id, u)
+  if z != 0
+    u = touch(z, u)
+  end
+  if not keys
+    u = layer("lift", "ghost", id, {Kind: "layer", Is: "ghost", Owner: id, Kids: [], Pack: "plus", Kit: plus, Fns: ghostFns}, false, u)
+  end
+  words = if z != 0 "$(n.Label) $(said(dict.Get("Say", u), "lifted")), $(spoken(l, u))" else "$(n.Label) $(said(dict.Get("Say", u), "lifted"))" end
+  _ = Announce(u, words)
+  u
+end
+
+defn liftEnded(dropped, ui)
+  (** The page once the lift ends: dropped there (its zone's onDrop runs, when it takes it and it moved), or put back;
+      what a screen reader hears; the widget drawn in its place again. *)
+  u = ui
+  l = liftOf(u)
+  if value.IsMissing(l)
+    return u
+  end
+  u.Plus.Lift = missing
+  u = closeLayer("lift", cancel("lift-scroll", u), back = false)
+  for k in [l.Src, l.Zone, l.Home.Zone]
+    if k != 0 and k in u.Boxes
+      u = touch(k, u)
+    end
+  end
+  say = dict.Get("Say", u)
+  if dropped and l.Ok and l.Zone in u.Boxes and l.I > 0 and not ownPlace(l)
+    words = "$(l.Label) $(said(say, "dropped")), $(spoken(l, u))"
+    f = u.Boxes[l.Zone].Node.OnDrop
+    if value.IsFunction(f)
+      _ = f(l.Data, l.I)
+    end
+    _ = Announce(u, words)
+    return u
+  end
+  _ = Announce(u, "$(l.Label) $(said(say, "back in its place"))")
+  u
+end
+
+defn retarget(ui)
+  (** The page with the lift's zone and index where its pointer is: the zone under it, in the page under its layers. *)
+  u = ui
+  l = liftOf(u)
+  root = u.Boxes[u.Root]
+  k = if l.Y < seenHeight(u) hitIn(u.Root, l.X - root.X, l.Y + u.ScrollY - root.Y, u) else 0 end
+  z = if k != 0 upTo(k, "area", "dropzone", u) else 0 end
+  ok = z != 0 and accepts(z, l.Data, u)
+  i = if ok indexAt(z, l.X, l.Y, u) else 0 end
+  if z == l.Zone and i == l.I and ok == l.Ok
+    return u
+  end
+  for one in [l.Zone, z]
+    if one != 0 and one in u.Boxes
+      u = touch(one, u)
+    end
+  end
+  l.Zone = z
+  l.I = i
+  l.Ok = ok
+  u.Plus.Lift = l
+  u
+end
+
+(* ---- The mouse and a finger *)
+
+defn onGrip(h, ui)
+  (** Is the press h ({Id, X, Y}, in the widget's own coordinates) on the widget's handle, or on it when it has none? *)
+  b = ui.Boxes[h.Id]
+  if not b.Node.Handle
+    return true
+  end
+  row = ui.Boxes[b.Kids[1]]
+  g = ui.Boxes[row.Kids[1]]
+  h.X >= g.X and h.X < g.X + g.W
+end
+
+defn dragDown(h, e, ui)
+  (** A press takes the focus and holds the mouse; on the widget's handle it may lift it, at once for a finger held
+      still (Hold). *)
+  u = pressed(h.Id, e, ui)
+  if not onGrip(h, u)
+    u.Drag.Off = true
+    return u
+  end
+  if dict.GetOr("Hold", false, e)
+    u.Drag.Lifted = true
+    return retarget(liftedAt(h.Id, e.X, e.Y, false, u))
+  end
+  u
+end
+
+defn dragMoved(d, e, ui)
+  (** The mouse moves with the button held: past 4 pixels it lifts the widget, then the ghost and the place it would
+      go follow it, and the scroll under it moves near its edge. *)
+  u = ui
+  if dict.GetOr("Off", false, d) or dict.GetOr("Done", false, d)
+    return u
+  end
+  if not dict.GetOr("Lifted", false, d)
+    if math.Abs(e.X - d.X) <= dndMove and math.Abs(e.Y - d.Y) <= dndMove
+      return u
+    end
+    u = liftedAt(d.Box, d.X, d.Y, false, u)
+    u.Drag.Lifted = true
+  end
+  l = liftOf(u)
+  if value.IsMissing(l)
+    return u
+  end
+  l.X = e.X
+  l.Y = e.Y
+  u.Plus.Lift = l
+  g = layerOf("lift", u)
+  if value.IsSome(g) and g.Root in u.Boxes
+    u = touch(g.Root, u)
+  end
+  edgeScrolled(retarget(u))
+end
+
+defn dragUp(d, e, ui)
+  (** The button let go: what was lifted by the mouse is dropped where it would go. *)
+  l = liftOf(ui)
+  if dict.GetOr("Lifted", false, d) and not dict.GetOr("Done", false, d) and value.IsSome(l) and not l.Keys and l.Src == d.Box
+    return liftEnded(true, ui)
+  end
+  ui
+end
+
+defn dragHover(h, ui)
+  (** The mouse over the widget, or its handle: the hand that grabs. *)
+  {Id: 0, Part: missing, Cursor: if onGrip(h, ui) "grab" else "default" end}
+end
+
+defn edgeBy(y, h)
+  (** The pixels a scroll h high moves for a pointer y pixels from its top: up to 16, the nearer its edge the more,
+      within 40 of it; 0 elsewhere. *)
+  if y < 0 or y >= h
+    return 0
+  end
+  if y < dndEdge
+    return 0 - math.Ceil(dndStep * (dndEdge - y) / dndEdge)
+  end
+  if y > h - dndEdge
+    return math.Ceil(dndStep * (y - (h - dndEdge)) / dndEdge)
+  end
+  0
+end
+
+defn edgeScrolled(ui)
+  (** The page once the scroll under the lift's pointer moved, when it is near its edge, and a frame later again while
+      it stays there: the nearest web.Scroll that has more than it shows, or else the page. *)
+  u = ui
+  l = liftOf(u)
+  if value.IsMissing(l) or l.Keys
+    return cancel("lift-scroll", u)
+  end
+  root = u.Boxes[u.Root]
+  k = if l.Y < seenHeight(u) hitIn(u.Root, l.X - root.X, l.Y + u.ScrollY - root.Y, u) else 0 end
+  s = if k != 0 scrollAbove(k, u) else 0 end
+  moved = false
+  if s != 0
+    p = at(s, u)
+    by = edgeBy(l.Y - p.Y, u.Boxes[s].H)
+    n = u.Boxes[s].Node
+    was = Get(n.Offset)
+    now = list.Max(0, list.Min(u.Boxes[s].Cache.Most, was + by))
+    if now != was
+      Set(n.Offset, now)
+      moved = true
+    end
+  else
+    by = edgeBy(l.Y, seenHeight(u))
+    was = u.ScrollY
+    u = if by != 0 scrolled(u.ScrollY + by, u) else u end
+    moved = u.ScrollY != was
+  end
+  if moved later("lift-scroll", 1 / 60, x -> edgeScrolled(retarget(x)), u) else cancel("lift-scroll", u) end
+end
+
+(* ---- The keys *)
+
+defn dragKey(e, ui)
+  (** A key for the widget in focus: Space lifts it. *)
+  if e.Key == "space" and not dict.GetOr("Ctrl", false, e) and not dict.GetOr("Alt", false, e)
+    p = at(ui.Focus, ui)
+    return liftedAt(ui.Focus, p.X, p.Y, true, ui)
+  end
+  ui
+end
+
+defn dropZonesIn(id, data, ui)
+  (** The zones under the box id that take data, in the order of the page. *)
+  b = ui.Boxes[id]
+  own = if b.Node.Kind == "area" and dict.Get("Is", b.Node) == "dropzone" and accepts(id, data, ui) [id] else [] end
+  list.Concat(own, list.FlatMap(k -> dropZonesIn(k, data, ui), b.Kids))
+end
+
+defn liftKey(e, ui)
+  (** A key while a widget is lifted, before the page's: Escape puts it back; lifted by the keys, the arrows move it,
+      Space or Enter drop it, Tab puts it back. missing for a key that goes on. *)
+  l = liftOf(ui)
+  u = ui
+  if e.Key == "escape"
+    if not l.Keys and value.IsSome(u.Drag)
+      u.Drag.Done = true
+    end
+    return liftEnded(false, u)
+  end
+  if not l.Keys
+    return missing
+  end
+  if e.Key == "space" or e.Key == "enter"
+    return liftEnded(true, u)
+  end
+  if e.Key == "tab"
+    return liftEnded(false, u)
+  end
+  if not (e.Key in ["up", "down", "left", "right"]) or l.Zone == 0
+    return u
+  end
+  across = u.Boxes[l.Zone].Node.Axis == "x"
+  along = if across e.Key == "left" or e.Key == "right" else e.Key == "up" or e.Key == "down" end
+  forth = e.Key == "down" or e.Key == "right"
+  s = spotOf(l, u)
+  z = l.Zone
+  i = s.I
+  if along
+    i = if forth list.Min(s.N, s.I + 1) else list.Max(1, s.I - 1) end
+  else
+    zs = dropZonesIn(u.Root, l.Data, u)
+    at1 = indexWhere(k -> k == l.Zone, zs)
+    j = if value.IsMissing(at1) 1 else at1 + (if forth 1 else -1 end) end
+    if j < 1 or j > value.Len(zs)
+      return u
+    end
+    z = zs[j]
+    m = value.Len(placesOf(z, u)) + (if z == l.Home.Zone 0 else 1 end)
+    i = list.Max(1, list.Min(m, s.I))
+  end
+  (* the place it would have, as the index of the zone as it is: after its own place, one more *)
+  k = if z == l.Home.Zone and i > l.Home.I i + 1 else i end
+  if z == l.Zone and k == l.I and not (z == l.Home.Zone and i == l.Home.I)
+    return u
+  end
+  for one in [l.Zone, z]
+    u = touch(one, u)
+  end
+  l.Zone = z
+  l.I = if z == l.Home.Zone and i == l.Home.I l.Home.I else k end
+  l.Ok = true
+  u.Plus.Lift = l
+  _ = Announce(u, spoken(l, u))
+  u
+end
+
+(* ---- Drawing *)
+
+defn layDraggable(id, maxW, ui)
+  (** The widget: its item (after its handle), as big as it; faded to 0.4 while it is lifted; the ring of the focus
+      around it, or around its handle, when the keys brought the focus there. *)
+  u = ui
+  f = u.Boxes[id].Kids[1]
+  u = layout(f, maxW, u.Boxes[id].Fit, u)
+  u = place(f, 0, 0, u)
+  fb = u.Boxes[f]
+  n = u.Boxes[id].Node
+  l = liftOf(u)
+  up1 = value.IsSome(l) and l.Src == id
+  (* its fading, which web.Encoded reads in its node as a stack's opacity *)
+  if up1 and dict.Get("Opacity", n) != 0.4
+    u.Boxes[id].Node = dict.Put("Opacity", 0.4, n)
+  else if not up1 and value.IsSome(dict.Get("Opacity", n))
+    u.Boxes[id].Node = dict.Drop("Opacity", n)
+  end
+  g = if n.Handle u.Boxes[fb.Kids[1]] else {X: 0, Y: 0, W: fb.W, H: fb.H} end
+  ring = if u.Focus == id and u.Ring [group(g.X, g.Y, g.W, g.H, false, ringItems(g.W, g.H, u.Theme, r = 3))] else [] end
+  kids = kidGroups(u.Boxes[id], u)
+  items = if up1 faded(kids, 0.4) else kids end
+  boxed(id, fb.W, fb.H, list.Concat(items, ring), {Text: n.Label}, u, over = value.Len(ring))
+end
+
+defn semDraggable(b, x, y, ui, inner)
+  (** The widget for a screen reader: a button named by its label that says it is dragged by Space, holding its item's
+      nodes; with a handle, the handle's button, the item's nodes after it. *)
+  say = dict.Get("Say", ui)
+  one = node("button", b.Cache.Text, b, x, y, ui)
+  one.RoleDesc = said(say, "draggable")
+  one.Desc = said(say, "Space lifts it, the arrows move it, Space drops it, Escape puts it back")
+  if not b.Node.Handle
+    one.Kids = inner
+    return [one]
+  end
+  g = ui.Boxes[ui.Boxes[b.Kids[1]].Kids[1]]
+  one.X = x + g.X
+  one.Y = y + g.Y
+  one.W = g.W
+  one.H = g.H
+  list.Prepend(one, inner)
+end
+
+defn layZone(id, maxW, ui)
+  (** The zone: its list, and while a widget that it takes is over it, the line where it would go (2 pixels in the
+      theme's Chosen, round at 1, across the place it would come before, or after the last), or for an empty list its
+      fill in Soft. *)
+  u = ui
+  b = u.Boxes[id]
+  k = b.Kids[1]
+  u = layout(k, maxW, b.Fit, u)
+  u = place(k, 0, 0, u)
+  kb = u.Boxes[k]
+  t = u.Theme
+  l = liftOf(u)
+  mine = []
+  over = []
+  if value.IsSome(l) and l.Zone == id and l.Ok and l.I > 0
+    ps = kb.Kids
+    across = b.Node.Axis == "x"
+    if value.IsEmpty(ps)
+      mine = [rect(0, 0, kb.W, kb.H, role("Soft", t), dict.GetOr("Radius", 4, t))]
+    else
+      last = l.I > value.Len(ps)
+      p = u.Boxes[ps[if last value.Len(ps) else l.I end]]
+      over = if across [rect((p.X + p.W if last else p.X) - 1, p.Y, 2, p.H, role("Chosen", t), 1)]
+        else [rect(p.X, (p.Y + p.H if last else p.Y) - 1, p.W, 2, role("Chosen", t), 1)] end
+    end
+  end
+  boxed(id, kb.W, kb.H, list.Concat(list.Concat(mine, kidGroups(u.Boxes[id], u)), over), {}, u, over = value.Len(over))
+end
+
+defn layGhost(id, maxW, ui)
+  (** The ghost of what is lifted: its item on a card of the menus' fill, lifted as a menu, at 0.9 of its alpha. *)
+  u = ui
+  l = liftOf(u)
+  if value.IsMissing(l) or not (l.Src in u.Boxes)
+    return cached(id, 0, 0, [], {}, u)
+  end
+  src = u.Boxes[l.Src]
+  t = u.Theme
+  w = src.W
+  h = src.H
+  r = shape("RMenu", t, dict.GetOr("Radius", 4, t))
+  face = u.Boxes[src.Kids[1]]
+  card = list.Concat(lifted("Menu", w, h, r, t, [{Kind: "rect", X: 1, Y: 3, W: w, H: h, Color: 0x000000, Radius: r, Alpha: liftShade(60, t)}]),
+    [rect(0, 0, w, h, role("Raised", t), r), group(0, 0, w, h, false, face.Items)])
+  cached(id, w, h, faded(card, 0.9), {}, u)
+end
+
+defn placeGhost(g, ui)
+  (** The ghost under the pointer, where it was pressed in the widget. *)
+  l = liftOf(ui)
+  if value.IsMissing(l)
+    return ui
+  end
+  place(g.Root, l.X - l.Ox, l.Y - l.Oy + ui.ScrollY, ui)
+end

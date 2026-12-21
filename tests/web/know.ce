@@ -1,9 +1,9 @@
 (* The gallery of what Ceres draws for a knowledge tool, in the notes look (examples/notes/look), one route for each
    part: /look its palette and its faces, /shadows its shadows, /vector its drawings, /borders its edges, /placement
    its margins and layers, /tracks its columns, /runs the runs of its texts, /marks its faces, tiles, key caps and
-   segments, /faces its controls drawn as any widget, /suggest the completions of a formula. know.html opens the route its address names after #, as #/look;
-   "/" lists the routes. Built by cesia build --target wasm tests/web/know.ce, shot by cesia do pixels shoot
-   tests/web/know.html#/look 1440 900 look.png. *)
+   segments, /faces its controls drawn as any widget, /suggest the completions of a formula, /dnd two lists whose cards
+   move. know.html opens the route its address names after #, as #/look; "/" lists the routes. Built by cesia build
+   --target wasm tests/web/know.ce, shot by cesia do pixels shoot tests/web/know.html#/look 1440 900 look.png. *)
 use examples/notes/look
 use src/browser
 use src/web
@@ -276,6 +276,46 @@ defn suggestPage(p)
   web.Stack([web.Text("Formule de Total TTC", size = 13, color = 0x4f5560), web.Stack([line], width = 640)], gap = 8, pad = 24)
 end
 
+(* Two lists of tasks: a card moved in one or to the other by the mouse, a finger held still, or Space and the arrows;
+   what a screen reader hears of it. *)
+taskLists = [["À faire", web.Signal(["Relire la facture C-2043", "Appeler Ana Roux", "Mettre à jour le taux de TVA", "Classer les devis"])],
+  ["Fait", web.Signal(["Envoyer le contrat", "Commander le portable"])]]
+
+defn taskDropped(j, d, i)
+  (* the card d.Name, from the list d.From, put before the place i of the list j as it is *)
+  src = taskLists[d.From][2]
+  was = web.Get(src)
+  k = indexWhere1(d.Name, was)
+  rest = [n for n in was if n != d.Name]
+  at1 = if j == d.From and i > k i - 1 else i end
+  into = if j == d.From rest else web.Get(taskLists[j][2]) end
+  now = list.Concat(list.Concat(list.Take(at1 - 1, into), [d.Name]), list.Skip(at1 - 1, into))
+  if j != d.From
+    web.Set(src, rest)
+  end
+  web.Set(taskLists[j][2], now)
+end
+
+defn indexWhere1(x, xs)
+  (* the place of x in xs, from 1 *)
+  for k in 1..value.Len(xs)
+    if xs[k] == x
+      return k
+    end
+  end
+  0
+end
+
+defn taskColumn(j)
+  (* the list j: its title, then its cards in a zone that takes any card, as high as the room under them *)
+  title = taskLists[j][1]
+  card = name -> web.Draggable(web.Stack([web.Text(name, size = 14)], pad = 10, fill = 0xffffff, border = 0xe6e8ec, radius = 4, width = 300), {Name: name, From: j}, name)
+  cards = () -> web.DropZone(web.Stack([card(name) for name in web.Get(taskLists[j][2])], gap = 6, height = 260), onDrop = (d, i) -> taskDropped(j, d, i), label = title)
+  web.Stack([web.Text(title, size = 12, font = "strong", color = 0x7c828c), cards], gap = 8, width = 300)
+end
+
+dndPage(p) = web.Row([taskColumn(1), taskColumn(2)], gap = 24, pad = 24, align = "start")   (* The two lists side by side. *)
+
 routes = [["/look", "Look: the palette and the faces", lookPage], ["/shadows", "Shadows: lifts, a ring, an inset bar", shadowsPage],
   ["/vector", "Vector: the sky banner, a chart, a graph", vectorPage],
   ["/borders", "Borders: widths per side, dashes, round clips", bordersPage],
@@ -284,7 +324,8 @@ routes = [["/look", "Look: the palette and the faces", lookPage], ["/shadows", "
   ["/runs", "Runs: tints, links on their rule, marks, chips", runsPage],
   ["/marks", "Marks: faces, tiles, key caps, segments", marksPage],
   ["/faces", "Faces: controls drawn as any widget, icons as drawings", facesPage],
-  ["/suggest", "Suggest: the completions of a formula, a pane about each", suggestPage]]
+  ["/suggest", "Suggest: the completions of a formula, a pane about each", suggestPage],
+  ["/dnd", "Drag and drop: two lists of cards, by mouse, finger and keys", dndPage]]
 
 home(p) = web.Stack(list.Concat([web.Title("Know gallery")], [web.Link(r[2], r[1]) for r in routes]), gap = 12, pad = 24)
 
