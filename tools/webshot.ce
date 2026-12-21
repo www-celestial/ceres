@@ -60,14 +60,16 @@ defn opened(chrome)
   result.Ok({Proc: proc, Conn: websocket.Dial(page["webSocketDebuggerUrl"])?})
 end
 
-defn played(chrome, url, scheme, shot)
-  (** Opens url in a Chrome of its own, the system's colors dark or light as scheme says, waits until the page's title
-      starts with "done", and writes the picture of the page at shot unless it is missing: an Ok of the title. *)
+defn played(chrome, url, scheme, shot, keys = [], media = [])
+  (** Opens url in a Chrome of its own, the system's colors dark or light as scheme says (and the media features of
+      media, as [{name: "forced-colors", value: "active"}]), waits until the page's title starts with "done", and
+      writes the picture of the page at shot unless it is missing: an Ok of the title. With keys, once the title
+      starts with "ready" it presses them, one after the other, as the keyboard sends them ("F6", "Shift+F6"). *)
   b = opened(chrome)?
   proc = b.Proc
   conn = b.Conn
   start = sys.Now()
-  _ = ask(conn, 1, "Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: scheme}]})?
+  _ = ask(conn, 1, "Emulation.setEmulatedMedia", {features: list.Concat([{name: "prefers-color-scheme", value: scheme}], media)})?
   _ = ask(conn, 2, "Page.navigate", {url: url})?
   title = ""
   n = 2
@@ -75,6 +77,10 @@ defn played(chrome, url, scheme, shot)
     sys.Sleep(0.2)
     n += 1
     title = ask(conn, n, "Runtime.evaluate", {expression: "document.title"})?["result"]["value"]
+    if not value.IsEmpty(keys) and text.StartsWith("ready", title)
+      n = pressed(conn, n, keys)?
+      keys = []
+    end
   end
   if value.IsSome(shot)
     got = ask(conn, n + 1, "Page.captureScreenshot", {format: "png"})?
@@ -82,6 +88,22 @@ defn played(chrome, url, scheme, shot)
   end
   sys.Stop(proc)
   result.Ok(title)
+end
+
+defn pressed(conn, n, keys)
+  (** Presses keys in the page of conn, as the keyboard sends them, each a key of codes or "Shift+" one: an Ok of the
+      last number of command sent. *)
+  m = n
+  for k in keys
+    shift = text.StartsWith("Shift+", k)
+    key = if shift text.ByteSlice(7, text.ByteLength(k), k) else k end
+    for kind in ["rawKeyDown", "keyUp"]
+      m += 1
+      _ = ask(conn, m, "Input.dispatchKeyEvent", {type: kind, key: key, code: key, windowsVirtualKeyCode: codes[key], modifiers: if shift 8 else 0 end})?
+    end
+    sys.Sleep(0.3)
+  end
+  result.Ok(m)
 end
 
 (* What the hidden DOM of the search box must hold once "brun" was typed in it and Down pressed twice: a real input,
@@ -101,7 +123,7 @@ kitPages = [["checkbox", [], "[role=checkbox]"], ["switch", [], "[role=switch]"]
   ["image", [], "[role=img]"], ["selectable", [], "h1"],
   ["searchbox", ["Tab", "text:brun", "ArrowDown", "ArrowDown"], text.Str("js:", searchHeld)]]
 
-codes = {Tab: 9, Enter: 13, ArrowDown: 40}   (** The key codes of the keys the gallery's pages are given. *)
+codes = {Tab: 9, Enter: 13, ArrowDown: 40, F6: 117}   (** The key codes of the keys the gallery's pages are given. *)
 
 (* The rules axe-core runs: WCAG 2.2 A and AA, and its good practices. *)
 axeRun = text.Str("axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']}})",
@@ -156,8 +178,14 @@ defn audited(chrome, at, route, keys, want, axe)
 end
 
 (* The pages of tests/web that check themselves, each opened with what its title must say once it is done: what a screen
-   reader hears (tests/web/announce.ce), a feed (tests/web/feed.ce). *)
-selfChecks = [["announce.html?ceres-check", "done announced"], ["feed.html?ceres-check", "done feed"]]
+   reader hears (tests/web/announce.ce), a feed (tests/web/feed.ce), F6 between zones (tests/web/zone.ce); a page that waits for keys says
+   "ready" first. *)
+selfChecks = [["announce.html?ceres-check", "done announced"], ["feed.html?ceres-check", "done feed"], ["zone.html?ceres-check", "done zones", ["F6", "F6", "Shift+F6"]]]
+
+(* A page of tests/web that checks itself, at the server at, played as its entry says: [page, want], with the keys it is
+   given once ready and the media features it is opened with when the entry has them: an Ok of its title. *)
+selfPlayed(chrome, at, one) = played(chrome, "$at/tests/$(one[1])", "light", missing, keys = if value.Len(one) >= 3 one[3] else [] end,
+  media = if value.Len(one) >= 4 one[4] else [] end)
 
 (* The title of a page that must say want: itself, or want and what it said instead, off. *)
 wants(want, title) = title if title == want else "$want, off: $title"
@@ -200,7 +228,7 @@ defn main()
   realOld = played(chrome, "$at/paths#/second", "light", missing)?
   own = []
   for one in selfChecks
-    own = list.Append(wants(one[2], played(chrome, "$at/tests/$(one[1])", "light", missing)?), own)
+    own = list.Append(wants(one[2], selfPlayed(chrome, at, one)?), own)
   end
   audits = kitAudits(chrome, kitPages)?
   result.Ok(list.Concat(list.Concat([page, dark, light, emojiDark, emojiLight, pickerDark, pickerLight, fonts, bare, routes, deep, real, realDeep, realOld], own), audits))
@@ -214,7 +242,7 @@ defn onlyThose(chrome, only)
   own = []
   for one in selfChecks
     if text.Contains(only, one[1])
-      own = list.Append(wants(one[2], played(chrome, "http://127.0.0.1:$(net.Port(l))/tests/$(one[1])", "light", missing)?), own)
+      own = list.Append(wants(one[2], selfPlayed(chrome, "http://127.0.0.1:$(net.Port(l))", one)?), own)
     end
   end
   result.Ok(list.Concat(own, kitAudits(chrome, [one for one in kitPages if text.Contains(only, one[1])])?))

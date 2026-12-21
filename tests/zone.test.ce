@@ -1,0 +1,57 @@
+(* Zones (web.Zone): the named parts of a page, a region or a navigation for a screen reader, and F6 and Shift+F6 from
+   one to the next, the focus landing where it was last in each. *)
+use src/web
+use src/headless
+use std/text
+use std/list
+use std/value
+
+defn zones(middle = missing)
+  (** A page of three zones of two buttons each, « One », « Two » and « Three »; middle, when given, is zone Two's
+      content. *)
+  two = if value.IsSome(middle) middle else web.Row([web.Button("B1", () -> missing), web.Button("B2", () -> missing)]) end
+  page = p -> web.Stack([web.Zone(web.Row([web.Button("A1", () -> missing), web.Button("A2", () -> missing)]), "One"), web.Zone(two, "Two"),
+    web.Zone(web.Row([web.Button("C1", () -> missing), web.Button("C2", () -> missing)]), "Three")])
+  headless.Open(web.App([web.Route("/", page)]), width = 400, height = 300)
+end
+
+focused(name, p) = text.Contains("button \"$name\" focused", headless.Tree(p))   (* Is the button of this name in focus? *)
+f6(p) = headless.Press("f6", p)   (* F6 pressed. *)
+
+defn isZoneARegion()
+  page = p -> web.Stack([web.Zone(web.Text("Hello"), "Conversations"), web.Zone(web.Button("Home", () -> missing), "Spaces", role = "navigation")])
+  tree = headless.Tree(headless.Open(web.App([web.Route("/", page)])))
+  text.Contains("region \"Conversations\"", tree) and text.Contains("navigation \"Spaces\"", tree) and text.Contains("  text \"Hello\"", tree)
+end
+
+defn isF6ToTheNextZone()
+  p = headless.Press("tab", zones())
+  one = focused("A1", p)
+  p = f6(p)
+  two = focused("B1", p)
+  p = f6(p)
+  three = focused("C1", p)
+  list.All([one, two, three, focused("A1", f6(p))])
+end
+
+defn isShiftF6Back()
+  p = headless.Press("tab", zones())
+  focused("C1", headless.Press("f6", p, shift = true))
+end
+
+defn isF6BackToTheLastFocused()
+  p = f6(headless.Press("tab", zones()))
+  p = headless.Press("tab", p)
+  b2 = focused("B2", p)
+  p = f6(f6(p))
+  list.All([b2, focused("A1", p), focused("B2", f6(p))])
+end
+
+defn isF6WithNoFocusToTheFirstZone()
+  focused("A1", f6(zones()))
+end
+
+defn isEmptyZoneSkipped()
+  p = headless.Press("tab", zones(middle = web.Text("Nothing to press")))
+  focused("C1", f6(p))
+end

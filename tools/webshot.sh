@@ -23,6 +23,7 @@ cesia build --target wasm tests/web/picker.ce
 cesia build --target wasm tests/web/route.ce
 cesia build --target wasm tests/web/announce.ce
 cesia build --target wasm tests/web/feed.ce
+cesia build --target wasm tests/web/zone.ce
 cesia build --target wasm tools/docshots/kit.ce
 axe=/tmp/ceres-webshot/axe-core.js
 version=4.14.1

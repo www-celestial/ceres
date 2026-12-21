@@ -78,6 +78,27 @@ Right show the panel before or after, and Alt+Shift with an arrow moves the pane
 drag of its tab does. In an outliner, Up and Down choose a row, Left and Right close and open, Enter runs it. Ctrl+J
 folds or opens the bottom panels.
 
+## Zones
+
+A page without a dock is still made of parts: a sidebar, a list, the page itself, a panel. `web.Zone(item, label, role =
+"region")` names one. A screen reader lists it among the page's landmarks, a region, or with `role = "navigation"` a
+navigation (a `<section>` or a `<nav>` in the browser's hidden DOM), and F6 and Shift+F6 go from zone to zone in
+reading order, wrapping around, after a dock's own areas. The focus lands where it was last in that zone, else on its
+current item (the tab of the route shown in a `web.TabBar`), else on its first widget that takes the focus; a zone
+with nothing that takes the focus is skipped. A zone takes no room: `item` is laid out and drawn as without it.
+
+```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+use std/text
+
+none = () -> missing
+page = p -> web.Row([web.Zone(web.Stack([web.Button("Inbox", none), web.Button("Sent", none)]), "Folders", role = "navigation"),
+  web.Zone(web.Stack([web.Button("Reply", none)]), "Message")])
+s = headless.Press("f6", headless.Press("f6", headless.Open(web.App([web.Route("/", page)]))))
+text.Contains("button \"Reply\" focused", headless.Tree(s)) --> true
+```
+
 ## Themes
 
 `web.Dark`, the default of a desktop tool, and `web.Light` are its themes; `web.System()` follows the system and

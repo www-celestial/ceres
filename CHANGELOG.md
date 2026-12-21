@@ -4,6 +4,10 @@
 
 ### Accessibility
 
+- `web.Zone(item, label, role = "region")` names a part of a page, a region or a navigation (`<section>`, `<nav>`), and F6
+  and Shift+F6 go from zone to zone after a dock's own areas, the focus landing where it was last in the zone, else on
+  its current item, else on its first widget; an empty zone is skipped. A `web.TabBar`'s navigation is now a `<nav>`
+  in the hidden DOM (`tests/zone.test.ce`, `tests/patch.test.ce`, `tests/web/zone.ce`).
 - A feed for a screen reader: `web.Feed(rows, key, item, label, title, place, count, more, height, gap)`, a list of rows
   anchored at its start (comments, a page's history, search hits), and `web.Chat(…, label, title, place, count)`, a chat
   that is a feed. A feed of `article`s, each named by who and when then its text, with `aria-posinset` and

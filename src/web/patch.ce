@@ -92,7 +92,29 @@ defn kept(id, at, loose, sids, node, ui, kids = missing, rows = missing, head = 
 end
 
 defn semWalk(id, ax, ay, x0, y0, since, ui)
-  (** The patch of the box id, whose parent is at x0, y0 in the window and the nearest node above it that has a width
+  (** The patch of the box id, its zone (web.Zone) around its nodes: a region or a navigation without a place of its
+      own, sent when it is new, and its kids when they changed; the box's Sids are then the zone's alone. *)
+  before = ui.Boxes[id].Sem
+  u = semOwnWalk(id, ax, ay, x0, y0, since, ui)
+  z = dict.Get("Zone", u.Boxes[id].Node)
+  s = u.Boxes[id].Sem
+  if value.IsMissing(z) or value.Equal(s.Sids, ["z$id"])
+    return u
+  end
+  node = json.Text(["z$id", z.Role, z.Label, missing, 0, 0, 0, 0, false, missing])
+  zk = json.Text(["z$id", s.Sids])
+  sent(node, if value.IsDict(before) dict.Get("ZoneNode", before) else missing end)
+  if not value.IsDict(before) or zk != dict.Get("ZoneKids", before)
+    fiber.Send(zk, semKids)
+  end
+  u.Boxes[id].Sem.Sids = ["z$id"]
+  u.Boxes[id].Sem.ZoneNode = node
+  u.Boxes[id].Sem.ZoneKids = zk
+  u
+end
+
+defn semOwnWalk(id, ax, ay, x0, y0, since, ui)
+  (** The patch of the box id, its zone left aside, whose parent is at x0, y0 in the window and the nearest node above it that has a width
       at ax, ay: its nodes and lists of kids that changed sent, and what was sent of it kept in its Sem. *)
   b = ui.Boxes[id]
   x = x0 + b.X

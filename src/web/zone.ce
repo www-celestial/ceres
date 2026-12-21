@@ -1,0 +1,88 @@
+(* Zones: the named parts of a page (a sidebar, a list, the page itself, a panel), each a landmark for a screen reader,
+   and F6 and Shift+F6 from one to the next, as a desktop program goes from pane to pane. *)
+use std/dict
+use std/list
+use std/math
+use std/value
+
+defn Zone(item, label, role = "region")
+  (** A part of a page with a name, label, that a screen reader lists among the page's landmarks: a region, or with
+      role = "navigation" a navigation. It takes no room and changes nothing of how item is laid out and drawn. F6 goes
+      to the next zone in reading order and Shift+F6 to the one before, wrapping around, after a web.Dock's own panes;
+      the focus lands on the widget last focused in that zone, else on its current item (a node marked current, as a
+      web.TabBar's tab), else on its first widget that takes the focus. A zone with nothing that takes the focus is
+      skipped.
+
+        Zone(Text("Hi"), "Conversations").Zone.Label --> "Conversations"
+        Zone(Text("Hi"), "Spaces", role = "navigation").Zone.Role --> "navigation" *)
+  n = kid(item)
+  if value.IsSome(dict.Get("Zone", n))
+    (* a zone made of a zone: one of its own around it *)
+    n = Stack([n])
+  end
+  n.Zone = {Label: label, Role: if role == "navigation" "navigation" else "region" end}
+  n
+end
+
+isZone(n) = value.IsDict(dict.Get("Zone", n))   (* Is the node a zone (web.Zone)? *)
+
+defn zonesIn(id, ui)
+  (** The zones in the box id and under it that show, in reading order: a zone before the zones inside it. *)
+  b = ui.Boxes[id]
+  k = b.Node.Kind
+  if k == "narrow" and b.W == 0 or k == "side" and b.X < 0
+    return []
+  end
+  own = if isZone(b.Node) [id] else [] end
+  list.Concat(own, list.FlatMap(c -> zonesIn(c, ui), b.Kids))
+end
+
+defn zoneTo(back, ui)
+  (** F6 (or Shift+F6, back) among the zones of the page: the focus to the next zone that holds a widget that takes
+      it, or the one before, wrapping around; from no zone, to the first (or the last). The page after, or missing
+      when it has no such zone. *)
+  stops = [z for z in zonesIn(ui.Root, ui) if not value.IsEmpty(focusables(z, ui))]
+  if value.IsEmpty(stops)
+    return missing
+  end
+  n = value.Len(stops)
+  here = missing
+  for k in 1..n
+    if ui.Focus != 0 and ui.Focus in ui.Boxes and within(ui.Focus, stops[k], ui)
+      here = k
+    end
+  end
+  j = if value.IsMissing(here) (n if back else 1) else math.Mod(here - 1 + (-1 if back else 1) + n, n) + 1 end
+  focus(landing(stops[j], ui), ui, ring = true)
+end
+
+defn landing(z, ui)
+  (** Where F6 puts the focus in the zone z: the widget last focused in it, else its current item, else its first
+      widget that takes the focus. *)
+  inside = focusables(z, ui)
+  last = dict.Get(z, ui.ZoneLast)
+  if value.IsSome(last) and value.IsSome(list.IndexOf(last, inside))
+    return last
+  end
+  cur = list.FindFirst(k -> isCurrent(k, ui), inside)
+  if value.IsSome(cur) cur else inside[1] end
+end
+
+defn isCurrent(k, ui)
+  (** Is the box k a zone's current item: the tab of a bar of tabs of the route shown? *)
+  b = ui.Boxes[k]
+  b.Node.Kind == "link" and dict.GetOr("Tab", false, b.Node) and value.IsDict(b.Cache) and dict.GetOr("Current", false, b.Cache) == true
+end
+
+defn zoneKept(id, ui)
+  (** The page with the box id kept as the widget last focused in every zone around it. *)
+  u = ui
+  up = id
+  while up != 0 and up in u.Boxes
+    if isZone(u.Boxes[up].Node)
+      u.ZoneLast[up] = id
+    end
+    up = u.Boxes[up].Parent
+  end
+  u
+end

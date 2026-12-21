@@ -682,7 +682,7 @@ export function painter(canvas) {
 // {Level}, {Selected}, {Pressed}, {Current}, {Disabled}) or null, X and Y those of the tree less those of the nearest
 // node above it that has a width (an element sits in the element of that node), as they are when W is 0; a list of kids
 // is [Id, [Ids of its kids, in order]], and a kid that leaves it leaves the tree, with its own kids.
-export const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li', article: 'article' }
+export const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li', article: 'article', region: 'section', navigation: 'nav' }
 const NAMED = { text: true, heading: true, cell: true, columnheader: true } // roles whose element holds its name as text
 export const EXTRAS = ['Href', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current', 'Disabled']
 const FOCUSED = { tree: true, tablist: true, table: true } // roles of widgets that take the focus, on a <div>

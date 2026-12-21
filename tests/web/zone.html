@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ceres zone test</title>
+<style>html, body { margin: 0; } #page { width: 480px; height: 240px; }</style>
+<div id="page"><canvas></canvas></div>
+<script type="module" src="/tests/zone.js"></script>
+<script type="module">
+// The zones of tests/web/zone.ce in a browser, opened with ceres-check in its address: the hidden DOM holds a <nav> and
+// two <section>s named by their zones; once the title says "ready", tools/webshot.ce presses F6, F6 and Shift+F6 through
+// the DevTools protocol, and the browser's focus goes to A1, then B1, then back to A1, never out of the page; the hidden
+// DOM checked after every frame (check.js) has no mistake. Writes in the title "done zones", or "done off: " and what
+// is off.
+import { Tree } from '/tests/ceres.js'
+await import('/tests/check.js?glue=/tests/ceres.js')
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const until = async (f, ms = 10000) => { for (let t = 0; t < ms && !f(); t += 50) await wait(50); return f() }
+const bad = [], seen = []
+await until(() => Tree() && document.querySelector('section[aria-label="Page"] button'))
+await wait(200)
+if (!document.querySelector('nav[aria-label="Spaces"] button[aria-label="A1"]')) bad.push('no nav named Spaces holding A1')
+if (!document.querySelector('section[aria-label="List"] button[aria-label="B2"]')) bad.push('no section named List holding B2')
+addEventListener('keyup', ev => { if (ev.key === 'F6') setTimeout(() => seen.push(document.activeElement && document.activeElement.getAttribute('aria-label')), 150) })
+document.title = 'ready'
+if (!await until(() => seen.length >= 3, 8000)) bad.push('the focus went to ' + JSON.stringify(seen))
+else if (seen.join() !== 'A1,B1,A1') bad.push('the focus went to ' + seen.join())
+await wait(300)
+const c = globalThis.ceresChecks
+if (!c || c.frames === 0) bad.push('no frame checked')
+else if (c.bad > 0) bad.push(c.bad + ' frames with mistakes: ' + c.first.join('; '))
+document.title = 'done ' + (bad.length ? 'off: ' + bad.join('; ') : 'zones')
+</script>
