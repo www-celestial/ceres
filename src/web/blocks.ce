@@ -60,26 +60,30 @@ defn roleOf(name, i, t)
 end
 
 defn lookOf(b, t)
-  (** How a block of text is drawn: {Size, Line, Font, Color}, its letters, the height of its lines, its face, its ink. *)
+  (** How a block of text is drawn: {Size, Line, Font, Color}, its letters, the height of its lines, its face, its ink, grown with the person's text
+      (grownBy). *)
   k = b.Kind
   ink = t.Ink
   if k == "heading"
     l = dict.GetOr("Level", 1, b.Attrs)
     if l >= 3
-      return {Size: head3Size, Line: math.Round(head3Size * head3Line), Font: "strong", Color: ink}
+      s3 = grownBy(head3Size, t)
+      return {Size: s3, Line: math.Round(s3 * head3Line), Font: "strong", Color: ink}
     end
-    s = if l == 2 head2Size else head1Size end
+    s = grownBy(if l == 2 head2Size else head1Size end, t)
     return {Size: s, Line: math.Round(s * headLine), Font: "title", Color: ink}
   else if k == "code"
-    return {Size: codeSize, Line: codeLine, Font: "code", Color: ink}
+    return {Size: grownBy(codeSize, t), Line: math.Round(grownBy(codeLine, t)), Font: "code", Color: ink}
   else if k == "cell"
-    return {Size: cellSize, Line: math.Round(cellSize * 1.5), Font: "body", Color: ink}
+    return {Size: grownBy(cellSize, t), Line: math.Round(grownBy(cellSize, t) * 1.5), Font: "body", Color: ink}
   else if k in listKinds
     done = k == "todo" and dict.GetOr("Done", false, b.Attrs)
-    return {Size: paraSize, Line: math.Round(paraSize * listLine), Font: "body", Color: if done t.Muted else ink end}
+    return {Size: grownBy(paraSize, t), Line: math.Round(grownBy(paraSize, t) * listLine), Font: "body", Color: if done t.Muted else ink end}
   end
-  {Size: paraSize, Line: paraSize * paraLine, Font: "body", Color: ink}
+  {Size: grownBy(paraSize, t), Line: grownBy(paraSize, t) * paraLine, Font: "body", Color: ink}
 end
+
+markOf(s, t) = math.Round(grownBy(s, t))   (* A marker's size or room (a disc, a to-do's box, an arrow), grown with the text. *)
 
 defn topOf(b, prev)
   (** The room above the block b after the block prev (missing: it is the first). *)
@@ -239,13 +243,13 @@ defn layBlockText(b, x, w, no, c)
   top = c.Y
   pad = [0, 0, 0, 0]
   if k in ["bullet", "number", "toggle"]
-    pad = [0, 0, 0, listPad]
+    pad = [0, 0, 0, markOf(listPad, t)]
   else if k == "todo"
-    pad = [0, 0, 0, todoPad]
+    pad = [0, 0, 0, markOf(todoPad, t)]
   else if k == "quote"
     pad = [0, 0, 0, quoteBar + quotePad]
   else if k == "callout"
-    pad = [calloutPad[1], calloutPad[2], calloutPad[3], calloutPad[4] + calloutIcon + 8]
+    pad = [calloutPad[1], calloutPad[2], calloutPad[3], calloutPad[4] + markOf(calloutIcon, t) + 8]
   else if k == "code"
     pad = codePad
   end
@@ -265,37 +269,38 @@ defn layBlockText(b, x, w, no, c)
   if k == "bullet"
     (* a disc of 5, 17 before the text, its bottom 3 over the baseline, as a browser draws a list's disc *)
     base = ty + dict.GetOr("Top", (l1.H - lineOf(look.Size, u)) / 2, firstPart(l1)) + baseOf(look.Size, "body", u)
-    c1.Items = list.Append(rect(tx - discAt, math.Round(base - 3 - disc), disc, disc, look.Color, disc / 2), c1.Items)
+    c1.Items = list.Append(rect(tx - markOf(discAt, t), math.Round(base - 3 - markOf(disc, t)), markOf(disc, t), markOf(disc, t), look.Color, markOf(disc, t) / 2), c1.Items)
   else if k == "number"
     (* « 1. » right-aligned before the text, a space between, as a browser draws a list's decimal marker *)
     label = "$no."
     c1.Items = list.Append(words(tx - widthOf("$no. ", look.Size, "body", u), math.Round(ty + dict.GetOr("Top", (l1.H - lineOf(look.Size, u)) / 2, firstPart(l1))), label, look.Size, look.Color), c1.Items)
   else if k == "todo"
     bx = x + 1
-    by = mid - math.Div(todoBox, 2)
+    box = markOf(todoBox, t)
+    by = mid - math.Div(box, 2)
     if dict.GetOr("Done", false, b.Attrs)
-      c1.Items = list.Append(rect(bx, by, todoBox, todoBox, role("Chosen", t), 3), c1.Items)
-      c1.Items = list.Append(iconItem(bx + 2, by + 2, "check", 12, 0xffffff), c1.Items)
+      c1.Items = list.Append(rect(bx, by, box, box, role("Chosen", t), 3), c1.Items)
+      c1.Items = list.Append(iconItem(bx + math.Div(box - markOf(12, t), 2), by + math.Div(box - markOf(12, t), 2), "check", markOf(12, t), 0xffffff), c1.Items)
     else
-      c1.Items = list.Append(frame(bx, by, todoBox, todoBox, tok("InputLineHover", t, "Muted"), 3), c1.Items)
+      c1.Items = list.Append(frame(bx, by, box, box, tok("InputLineHover", t, "Muted"), 3), c1.Items)
     end
   else if k == "toggle"
     open = dict.GetOr("Open", false, b.Attrs)
-    c1.Items = list.Append(iconItem(x + 2, mid - math.Div(toggleArrow, 2), if open "chevron-down" else "chevron-right" end, toggleArrow, t.Muted), c1.Items)
+    c1.Items = list.Append(iconItem(x + 2, mid - math.Div(markOf(toggleArrow, t), 2), if open "chevron-down" else "chevron-right" end, markOf(toggleArrow, t), t.Muted), c1.Items)
   else if k == "callout"
     icon = dict.Get("Icon", b.Attrs)
     if value.IsSome(icon)
       ix = x + calloutPad[4]
       if icon in Icons
-        c1.Items = list.Append(iconItem(ix + 2, mid - 10, icon, 20, t.Muted), c1.Items)
+        c1.Items = list.Append(iconItem(ix + 2, mid - math.Div(markOf(20, t), 2), icon, markOf(20, t), t.Muted), c1.Items)
       else
-        c1.Items = list.Append(words(ix + 2, mid - math.Div(lineOf(20, u), 2), icon, 20, t.Ink), c1.Items)
+        c1.Items = list.Append(words(ix + 2, mid - math.Div(lineOf(markOf(20, t), u), 2), icon, markOf(20, t), t.Ink), c1.Items)
       end
     end
   end
   c1.Items = list.Concat(c1.Items, linesItems(spot, u))
   if s == "" and c1.Ph == b.Id
-    c1.Items = list.Append(words(tx, math.Round(ty + (l1.H - lineOf(phSize, u)) / 2), c1.PhText, look.Size, role("Faint", t)), c1.Items)
+    c1.Items = list.Append(words(tx, math.Round(ty + (l1.H - lineOf(grownBy(phSize, t), u)) / 2), c1.PhText, look.Size, role("Faint", t)), c1.Items)
   end
   c1.Spots = list.Append(spot, c1.Spots)
   c1.Y = ty + th + pad[3]
@@ -376,7 +381,7 @@ defn layBlockTable(b, x, w, c)
   cx = c
   y = top
   for r in rows
-    low = y + 2 * cellPad[1] + math.Round(cellSize * 1.5)
+    low = y + 2 * cellPad[1] + math.Round(grownBy(cellSize, t) * 1.5)
     for i in 1..value.Len(r.Kids)
       cell = r.Kids[i]
       at = x + (i - 1) * cw

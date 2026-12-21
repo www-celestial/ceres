@@ -16,6 +16,7 @@ toolH = 28   (* The height of a tool, and the width of one drawn by an icon. *)
 sepW = 9   (* The room of the line between two groups of tools. *)
 linkW = 360   (* The width of the popover of a link. *)
 linkRow = 32   (* The height of its field, and of each row under it. *)
+barSz(s, t) = math.Round(grownBy(s, t))   (* A size of the bars and the popovers (barH, toolH, linkW, linkRow, an icon), grown with the text. *)
 linkMost = 6   (* The most pages it offers. *)
 hrefMost = 260   (* The widest an address shows in the popover of a link under the mouse. *)
 
@@ -193,36 +194,43 @@ defn toolWidth(o, say, ui)
   if o.Is == "sep"
     return sepW
   else if o.Is == "turn"
-    return 8 + widthOf(said(say, o.Label), 14, "body", ui) + 4 + 12 + 6
+    return 8 + widthOf(said(say, o.Label), grownBy(14, ui.Theme), "body", ui) + 4 + barSz(12, ui.Theme) + 6
   else if o.Is == "colour"
-    return 8 + widthOf("A", 14, "strong", ui) + 4 + 12 + 6
+    return 8 + widthOf("A", grownBy(14, ui.Theme), "strong", ui) + 4 + barSz(12, ui.Theme) + 6
   end
-  toolH
+  barSz(toolH, ui.Theme)
 end
 
 defn toolItems(o, x, w, ink, say, ui)
   (** The drawing of the tool o of a bar at x, w wide: its icon, its letter, or its name, and an arrow for a menu. *)
   t = ui.Theme
-  ty = barIn + math.Div(toolH - lineOf(14, ui), 2)
+  (* the boards' 14 and 15 for the letters, 16 and 12 for the icons, 28 for a tool, grown with the text *)
+  th = barSz(toolH, t)
+  fs = grownBy(14, t)
+  ch = barSz(12, t)
+  ic = barSz(16, t)
+  ty = barIn + math.Div(th - lineOf(fs, ui), 2)
   if o.Is == "turn" or o.Is == "colour"
     label = if o.Is == "turn" said(say, o.Label) else "A" end
-    out = [words(x + 8, ty, label, 14, ink, if o.Is == "turn" "body" else "strong" end), iconItem(x + w - 18, barIn + 8, "chevron-down", 12, t.Muted)]
+    out = [words(x + 8, ty, label, fs, ink, if o.Is == "turn" "body" else "strong" end), iconItem(x + w - 6 - ch, barIn + math.Div(th - ch, 2), "chevron-down", ch, t.Muted)]
     if o.Is == "colour"
-      out = list.Append(rect(x + 7, barIn + toolH - 7, widthOf("A", 14, "strong", ui) + 2, 2, ink, 1), out)
+      out = list.Append(rect(x + 7, barIn + th - 7, widthOf("A", fs, "strong", ui) + 2, 2, ink, 1), out)
     end
     return out
   else if value.IsText(dict.Get("Glyph", o))
-    gw = widthOf(o.Glyph, 15, "body", ui)
+    gs = grownBy(15, t)
+    gw = widthOf(o.Glyph, gs, "body", ui)
     gx = x + math.Div(w - gw, 2)
-    return [words(gx, barIn + math.Div(toolH - lineOf(15, ui), 2), o.Glyph, 15, ink), rect(gx, barIn + toolH - 8, gw, 1, ink)]
+    return [words(gx, barIn + math.Div(th - lineOf(gs, ui), 2), o.Glyph, gs, ink), rect(gx, barIn + th - 8, gw, 1, ink)]
   end
-  [iconItem(x + math.Div(w - 16, 2), barIn + math.Div(toolH - 16, 2), o.Icon, 16, ink)]
+  [iconItem(x + math.Div(w - ic, 2), barIn + math.Div(th - ic, 2), o.Icon, ic, ink)]
 end
 
 defn barToolsLaid(tools, lit, keyed, ons, say, ui)
   (** The tools of a bar laid out from its left: {Items, Spots, W}, each spot {I, X, W}; the tool lit by the mouse and
       the one the keys are on filled, the latter framed; those on (ons) in the colour of a link. *)
   t = ui.Theme
+  th = barSz(toolH, t)
   out = []
   spots = []
   x = barIn
@@ -230,20 +238,20 @@ defn barToolsLaid(tools, lit, keyed, ons, say, ui)
     o = tools[i]
     w = toolWidth(o, say, ui)
     if o.Is == "sep"
-      out = list.Append(rect(x + 4, barIn + 6, 1, toolH - 12, role("Edge", t)), out)
+      out = list.Append(rect(x + 4, barIn + 6, 1, th - 12, role("Edge", t)), out)
     else
       if lit == i or keyed == i
-        out = list.Append(rect(x, barIn, w, toolH, role("Hover", t), 3), out)
+        out = list.Append(rect(x, barIn, w, th, role("Hover", t), 3), out)
       end
       if keyed == i
-        out = list.Append(frame(x, barIn, w, toolH, role("Link", t), 3), out)
+        out = list.Append(frame(x, barIn, w, th, role("Link", t), 3), out)
       end
       out = list.Concat(out, toolItems(o, x, w, if i in ons role("Link", t) else t.Ink end, say, ui))
       spots = list.Append({I: i, X: x, W: w}, spots)
     end
     x += w
   end
-  {Items: out, Spots: spots, W: x + barIn}
+  {Items: out, Spots: spots, W: x + barIn, H: th + 2 * barIn}
 end
 
 defn carded(items, w, h, ui)
@@ -276,7 +284,7 @@ defn layBar(id, maxW, ui)
   ons = [i for i in 1..value.Len(tools) if tools[i].Is == "mark" and not value.IsEmpty(parts) and list.All([hasMark(doc.Find(d, p.Block), p.From, p.To, tools[i].Kind) for p in parts])]
   lit = if ui.Hover == id dict.Get("HoverPart", ui) else missing end
   got = barToolsLaid(tools, lit, dict.Get("Bar", st), ons, say, ui)
-  cached(id, got.W, barH, carded(got.Items, got.W, barH, ui), {Spots: got.Spots, Tools: tools, Ons: ons, Label: said(say, "Format")}, ui)
+  cached(id, got.W, got.H, carded(got.Items, got.W, got.H, ui), {Spots: got.Spots, Tools: tools, Ons: ons, Label: said(say, "Format")}, ui)
 end
 
 defn semBar(b, x, y, ui, inner)
@@ -290,7 +298,7 @@ defn semBar(b, x, y, ui, inner)
   kids = []
   for s in c.Spots
     o = c.Tools[s.I]
-    k = {Id: "$(b.Id)t$(s.I)", Role: "button", Name: said(say, o.Name), Value: missing, X: x + s.X, Y: y + barIn, W: s.W, H: toolH, Focused: false, Kids: []}
+    k = {Id: "$(b.Id)t$(s.I)", Role: "button", Name: said(say, o.Name), Value: missing, X: x + s.X, Y: y + barIn, W: s.W, H: barSz(toolH, ui.Theme), Focused: false, Kids: []}
     if o.Is == "mark"
       k.Pressed = s.I in c.Ons
     else if o.Is == "turn" or o.Is == "colour"
@@ -378,7 +386,7 @@ defn barRun(a, i, ui)
   sp = list.FindFirst(x -> x.I == i, c.Spots)
   st.BarMenu = true
   u = closeMenus(withEd(a, st, ui))
-  u = layer("m$a", "menu", a, menuLayer(items, a, 1), false, u, data = {X: q.X + sp.X, Y: q.Y + barH + 4 + u.ScrollY})
+  u = layer("m$a", "menu", a, menuLayer(items, a, 1), false, u, data = {X: q.X + sp.X, Y: q.Y + barSz(barH, u.Theme) + 4 + u.ScrollY})
   menuFocused(a, 1, u)
 end
 
@@ -628,10 +636,13 @@ defn layLinkPop(id, maxW, ui)
   say = dict.Get("Say", ui)
   size = t.Size
   lh = lineOf(size, ui)
+  lw = barSz(linkW, t)
+  lr = if grown(t) list.Max(linkRow, lh + 12) else linkRow end
+  ic = barSz(16, t)
   fx = 8
-  fw = linkW - 16
-  out = [rect(fx, 8, fw, linkRow, role("Well", t), shape("RControl", t, 4)), frame(fx, 8, fw, linkRow, role("Link", t), shape("RControl", t, 4))]
-  ty = 8 + math.Div(linkRow - lh, 2)
+  fw = lw - 16
+  out = [rect(fx, 8, fw, lr, role("Well", t), shape("RControl", t, 4)), frame(fx, 8, fw, lr, role("Link", t), shape("RControl", t, 4))]
+  ty = 8 + math.Div(lr - lh, 2)
   if lk.Text == ""
     out = list.Append(words(fx + 10, ty, said(say, "Paste a link, or search pages"), size, role("Faint", t)), out)
   else
@@ -641,22 +652,22 @@ defn layLinkPop(id, maxW, ui)
   out = list.Append(rect(list.Min(cx, fx + fw - 8), ty, 1.5, lh, t.Ink), out)
   rows = []
   names = dict.Dict()
-  y = 8 + linkRow + 6
+  y = 8 + lr + 6
   for r in linkRows(lk)
     o = if r == 0 missing else lk.Got[r] end
     name = if r == 0 lk.Text else o.Label end
     names["$r"] = name
     if r == lk.Active
-      out = list.Append(rect(4, y, linkW - 8, linkRow, pickFill(t), shape("RRow", t, 4)), out)
+      out = list.Append(rect(4, y, lw - 8, lr, pickFill(t), shape("RRow", t, 4)), out)
     end
     icon = if r == 0 "link" else if value.IsText(dict.Get("Icon", o)) o.Icon else "file-text" end
-    out = list.Append(iconItem(16, y + math.Div(linkRow - 16, 2), icon, 16, role("Faint", t)), out)
-    out = list.Append(group(40, y + math.Div(linkRow - lh, 2), linkW - 56, lh, true, [words(0, 0, name, size, if r == lk.Active role("Link", t) else t.Ink end)]), out)
-    rows = list.Append({R: r, Y: y, H: linkRow}, rows)
-    y += linkRow
+    out = list.Append(iconItem(16, y + math.Div(lr - ic, 2), icon, ic, role("Faint", t)), out)
+    out = list.Append(group(24 + ic, y + math.Div(lr - lh, 2), lw - 40 - ic, lh, true, [words(0, 0, name, size, if r == lk.Active role("Link", t) else t.Ink end)]), out)
+    rows = list.Append({R: r, Y: y, H: lr}, rows)
+    y += lr
   end
   h = y + (if value.IsEmpty(rows) 2 else 6 end)
-  cached(id, linkW, h, carded(out, linkW, h, ui), {Rows: rows, Label: said(say, "Link"), Text: lk.Text, Names: names, Active: lk.Active}, ui)
+  cached(id, lw, h, carded(out, lw, h, ui), {Rows: rows, Label: said(say, "Link"), Text: lk.Text, Names: names, Active: lk.Active, FieldH: lr}, ui)
 end
 
 defn semLink(b, x, y, ui, inner)
@@ -666,11 +677,11 @@ defn semLink(b, x, y, ui, inner)
   if c.Label == ""
     return inner
   end
-  box = {Id: "$(b.Id)f", Role: "textbox", Name: c.Label, Value: c.Text, X: x + 8, Y: y + 8, W: linkW - 16, H: linkRow, Focused: false, Kids: []}
+  box = {Id: "$(b.Id)f", Role: "textbox", Name: c.Label, Value: c.Text, X: x + 8, Y: y + 8, W: b.W - 16, H: dict.GetOr("FieldH", linkRow, c), Focused: false, Kids: []}
   opts = [linkOption(b, c, r, x, y) for r in c.Rows]
   kids = [box]
   if not value.IsEmpty(opts)
-    lb = {Id: "$(b.Id)l", Role: "listbox", Name: c.Label, Value: missing, X: x, Y: y + 8 + linkRow, W: linkW, H: b.H - 8 - linkRow, Focused: false, Kids: opts}
+    lb = {Id: "$(b.Id)l", Role: "listbox", Name: c.Label, Value: missing, X: x, Y: y + 8 + dict.GetOr("FieldH", linkRow, c), W: b.W, H: b.H - 8 - dict.GetOr("FieldH", linkRow, c), Focused: false, Kids: opts}
     kids = list.Append(lb, kids)
   end
   one = node("dialog", c.Label, b, x, y, ui)
@@ -679,7 +690,7 @@ defn semLink(b, x, y, ui, inner)
   list.Prepend(one, inner)
 end
 
-linkOption(b, c, r, x, y) = {Id: "$(b.Id)r$(r.R)", Role: "option", Name: c.Names["$(r.R)"], Value: missing, X: x, Y: y + r.Y, W: linkW, H: r.H, Focused: false, Kids: [], Selected: r.R == c.Active}   (* A row of the popover of a link for a screen reader. *)
+linkOption(b, c, r, x, y) = {Id: "$(b.Id)r$(r.R)", Role: "option", Name: c.Names["$(r.R)"], Value: missing, X: x, Y: y + r.Y, W: b.W, H: r.H, Focused: false, Kids: [], Selected: r.R == c.Active}   (* A row of the popover of a link for a screen reader. *)
 
 linkRowAt(c, y) = list.FindFirst(r -> y >= r.Y and y < r.Y + r.H, dict.GetOr("Rows", [], c))   (* The row at y in the popover of a link, or missing. *)
 
@@ -741,16 +752,17 @@ defn layHov(id, maxW, ui)
   t = u.Theme
   say = dict.Get("Say", u)
   size = t.Size - 1
-  hw = list.Min(hrefMost, widthOf(hl.Href, size, "body", u))
-  out = [group(10, barIn + math.Div(toolH - lineOf(size, u), 2), hw, lineOf(size, u), true, [words(0, 0, hl.Href, size, role("Link", t))]),
-    rect(10 + hw + 8, barIn + 6, 1, toolH - 12, role("Edge", t))]
+  th = barSz(toolH, t)
+  hw = list.Min(barSz(hrefMost, t), widthOf(hl.Href, size, "body", u))
+  out = [group(10, barIn + math.Div(th - lineOf(size, u), 2), hw, lineOf(size, u), true, [words(0, 0, hl.Href, size, role("Link", t))]),
+    rect(10 + hw + 8, barIn + 6, 1, th - 12, role("Edge", t))]
   lit = if u.Hover == id dict.Get("HoverPart", u) else missing end
   tools0 = hovToolsOf(a, u)
   got = barToolsLaid(tools0, lit, missing, [], say, u)
   shift = 10 + hw + 8 + 1 + 2
-  tools = [group(shift, 0, got.W, barH, false, got.Items)]
+  tools = [group(shift, 0, got.W, got.H, false, got.Items)]
   w = shift + got.W
-  cached(id, w, barH, carded(list.Concat(out, tools), w, barH, u), {Spots: [{I: s.I, X: s.X + shift, W: s.W} for s in got.Spots], Tools: tools0, Href: hl.Href, HrefW: hw, Label: said(say, "Link")}, u)
+  cached(id, w, got.H, carded(list.Concat(out, tools), w, got.H, u), {Spots: [{I: s.I, X: s.X + shift, W: s.W} for s in got.Spots], Tools: tools0, Href: hl.Href, HrefW: hw, Label: said(say, "Link")}, u)
 end
 
 defn placeHov(l, ui)
@@ -780,7 +792,7 @@ defn semHov(b, x, y, ui, inner)
     return inner
   end
   say = dict.Get("Say", ui)
-  kids = [{Id: "$(b.Id)t$(s.I)", Role: "button", Name: said(say, c.Tools[s.I].Name), Value: missing, X: x + s.X, Y: y + barIn, W: s.W, H: toolH, Focused: false, Kids: []} for s in c.Spots]
+  kids = [{Id: "$(b.Id)t$(s.I)", Role: "button", Name: said(say, c.Tools[s.I].Name), Value: missing, X: x + s.X, Y: y + barIn, W: s.W, H: barSz(toolH, ui.Theme), Focused: false, Kids: []} for s in c.Spots]
   one = node("toolbar", "$(c.Label) $(c.Href)", b, x, y, ui)
   one.Focused = false
   one.Kids = kids
