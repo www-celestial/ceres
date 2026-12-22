@@ -568,7 +568,10 @@ defn wentWith(ch, docs, steps, all)
   blocks = list.Unique([now[ch].Block for now in [lettersOf(e) for e in docs] if ch in now])
   held = list.FlatMap(e -> list.FlatMap(b -> if value.IsSome(findIn(b, e.Blocks)) chain(b, e) else [] end, blocks), docs)
   ids = reach(held, edges({Steps: all}), back)
-  list.Any([id in ids for id in gonesOf(steps)])
+  gone = gonesOf(steps)
+  (* a piece the steps cut and removed takes what another typed in it, in the block its source was joined to too *)
+  pieces = [s.Block for s in steps if s.Step == "split" and s.Id in gone]
+  list.Any([id in ids for id in gone]) or list.Any([list.Any([b in blocks for b in dict.Keys(reach([p], edges({Steps: all}), dict.Dict()))]) for p in pieces])
 end
 
 defn eachDoc(e, steps)
@@ -617,16 +620,43 @@ defn replayedWell(c, base, doc, over, r)
   ""
 end
 
-defn orderKept(from, to, settled)
+defn cutFirst(id, steps)
+  (** The block that id was cut from by one of steps, or id. *)
+  from = list.FindFirst(s -> s.Step == "split" and s.Id == id, steps)
+  if value.IsMissing(from) id else from.Block end
+end
+
+defn isJoinedByBoth(local, over)
+  (** Did both join one block to another, or two blocks (or pieces cut from them) one to the other the other way round? *)
+  all = list.Concat(local, over)
+  joins = (steps) -> [s for s in steps if s.Step == "join"]
+  list.Any([list.Any([o.Block == s.Block or cutFirst(o.Block, all) == cutFirst(s.Into, all) and cutFirst(o.Into, all) == cutFirst(s.Block, all) for o in joins(over)]) for s in joins(local)])
+end
+
+defn lettersPut(steps)
+  (** The letters that steps put in, as a dict: one there before, put again by another who took it away and undid that, is
+      in the place that person gives it. *)
+  out = dict.Dict()
+  for s in steps
+    for s1 in (if s.Step == "steps" s.Steps else [s] end)
+      for ch in textIn(s1)
+        out[ch] = true
+      end
+    end
+  end
+  out
+end
+
+defn orderKept(from, to, settled, again = {})
   (** What is off when two letters of one block of the document from are in one block of to the other way round, but two
-      of settled, whose order was said by another; "" when none are. *)
+      of settled, whose order was said by another, and those of again, put anew by another; "" when none are. *)
   a = lettersOf(from)
   for x in flat(to.Blocks, missing)
     if isText(x.B)
       lastAt = dict.Dict()   (* By block of from, the last place passed... *)
       ownAt = dict.Dict()   (* ... and that of the last letter not in settled. *)
       for ch in text.Chars(TextOf(x.B))
-        if ch in a
+        if ch in a and not (ch in again)
           p = a[ch]
           if p.At < dict.GetOr(p.Block, 0, if ch in settled ownAt else lastAt end)
             return "order broken: $ch"
@@ -650,8 +680,9 @@ defn blockKept(c, over, r)
   end
   a = lettersOf(c.Doc)
   b = lettersOf(r.Doc)
+  again = lettersPut(over)
   for ch in dict.Keys(a)
-    if ch in b and a[ch].Block != b[ch].Block
+    if ch in b and a[ch].Block != b[ch].Block and not (ch in again)
       return "block changed: $ch"
     end
   end
@@ -683,11 +714,11 @@ defn received(c, server, upTo)
   confirmed = applyAll(c.Base, list.Take(value.Len(c.Local) - value.Len(local), c.Local))
   r = Rebase(base, local, over)
   why = replayedWell({Base: confirmed, Doc: c.Doc, Local: local}, base, r.Doc, over, r)
-  if not list.Any([s.Step == "join" and list.Any([o.Step == "join" and o.Block == s.Block for o in over]) for s in local])
-    (* a block both joined, to two others, is where the first put it *)
-    why = if why == "" orderKept(c.Doc, r.Doc, lettersOf(base)) else why end
+  if not isJoinedByBoth(local, over)
+    (* where both joined them, the first says their order *)
+    why = if why == "" orderKept(c.Doc, r.Doc, lettersOf(base), again = lettersPut(over)) else why end
+    why = if why == "" orderKept(base, r.Doc, dict.Dict(), again = lettersPut(local)) else why end
   end
-  why = if why == "" orderKept(base, r.Doc, dict.Dict()) else why end
   why = if why == "" blockKept({Doc: c.Doc, Local: local}, over, r) else why end
   out.Base = base
   out.Local = r.Steps
@@ -1103,6 +1134,26 @@ defn isJoinedTypedReplaced()
     end
   end
   true
+end
+
+defn isUndoneOnceOnly()
+  (* h1 removed while another joined three blocks to it, typed XY there, replaced it all and undid that: the undo of the
+     removal gives ABC back, without a second XY, which is in l3 *)
+  base = New([put("h1", "ABC"), put("l1", "def"), put("l3", "ghi"), put("t1", "jkl")])
+  b = does(base, [Join("l3"), Join("l1"), Join("t1"), Replace("h1", 9, 9, [Run("XY")]), Replace("h1", 3, 12, [Run("Z")]), Replace("h1", 3, 4, [Run("defghiXYj")])])
+  a = does(base, [Remove(["h1"])])
+  r = Rebase(b.Doc, a.Steps, b.Steps)
+  u = Undo(Replayed(a.History, r), r.Doc)
+  treeOf(u.Doc.Blocks) == "h1:ABC l1:def l3:ghiXY t1:jkl"
+end
+
+defn isCutInRemovedText()
+  (* l3 joined to l1, cut in its text, XY typed after the cut, while another removes l3: XY has its place beside l1 *)
+  base = New([put("l1", "abc"), put("l3", "def")])
+  t = does(base, [Remove(["l3"])])
+  m = does(base, [Join("l3"), Split("l1", 5, "n"), Replace("n", 0, 0, [Run("XY")])])
+  r = Rebase(t.Doc, m.Steps, t.Steps)
+  value.IsEmpty(r.Dropped) and treeOf(r.Doc.Blocks) == "l1:abc n:XY"
 end
 
 defn isDocumentSet()

@@ -250,7 +250,7 @@ defn surviving(w, tx, e)
           at.I -= 1
         end
       end
-      return {W: w, At: at}
+      return {W: w, At: at, Follows: true}
     end
   end
   {W: w, At: missing}
@@ -455,6 +455,17 @@ defn settled(w, id, items, by)
   {W: w, Came: came, Went: went}
 end
 
+defn placed(w, tx, e, after)
+  (** Where the letter of the anchor after of e is (anchored); in a rebase, when its block is no longer in the document, or
+      is another block of that name, beside the nearest letter of e.Near that is (surviving): {W, At}. *)
+  at = anchored(w, tx, after)
+  if w.All and (value.IsMissing(at) or at.B in w.Held)
+    got = surviving(w, tx, e)
+    return if value.IsSome(got.At) got else {W: got.W, At: at} end
+  end
+  {W: w, At: at}
+end
+
 defn textDone(w, e, by, bias)
   (** w once the letters of e.Hide went, those of e.Show came back and the text e.Put, {O, K, N, Runs, After, Near}, came
       after its anchor After, or beside the nearest letter of Near when the block of that is gone. *)
@@ -463,12 +474,9 @@ defn textDone(w, e, by, bias)
   put = dict.Get("Put", e)
   if value.IsSome(put)
     w = wovenFor(w, put.After)
-    at = anchored(w, tx, put.After)
-    if value.IsSome(at) and at.B in w.Held
-      got = surviving(w, tx, put)
-      w = got.W
-      at = if value.IsSome(got.At) got.At else at end
-    end
+    got = placed(w, tx, put, put.After)
+    w = got.W
+    at = got.At
     if value.IsSome(at)
       j = at.I
       if w.All and bias > 0
@@ -1019,7 +1027,7 @@ defn insertRead(w, s, by)
       w.Next += 2
     end
   end
-  {W: w, E: {Do: "insert", Blocks: s.Blocks, Key: got.Key, After: got.After, Names: names}}
+  {W: w, E: {Do: "insert", Blocks: s.Blocks, Key: got.Key, After: got.After, Names: names, Ups: joinedTos(w, got.Key)}}
 end
 
 asRemoved(w, b) = value.Equal(dict.Put("Kids", [], b), w.Held[b.Id]) and value.Equal([k.Id for k in b.Kids], keptUnder(w, b.Id)) and list.All([asRemoved(w, k) for k in b.Kids])   (* Is b as it was when it was removed? *)
@@ -1091,6 +1099,16 @@ defn forgotten(w, id)
   w
 end
 
+defn joinedTos(w, key)
+  (** The blocks that key was joined to, the nearest first. *)
+  out = []
+  while key != 0 and isJoined(w, key)
+    key = w.Groups[key]
+    out = list.Append(key, out)
+  end
+  out
+end
+
 defn insertDone(w, e, by, bias)
   (** w once the blocks of e are after their place; held, unseen, when what it is under is gone. *)
   ids = idsIn(e.Blocks)
@@ -1102,6 +1120,17 @@ defn insertDone(w, e, by, bias)
   real = realOf(w, p.Key)
   seen = holds(w, real)
   return w0 if not seen and not w.All
+  if not seen
+    (* it stood under a block joined to one that stays, itself taken away by the other: under the one that stays *)
+    up = list.FindFirst(k -> holds(w, realOf(w, k)), e.Ups)
+    if value.IsSome(up)
+      w = wovenKids(w, up)
+      own = [k for k in w.Kids[up] if not k.G]   (* Its own, before those of the blocks joined to it. *)
+      p = {W: w, Key: up, I: value.Len(own)}
+      real = realOf(w, up)
+      seen = true
+    end
+  end
   if seen
     w = emitted(w, Insert(e.Blocks, parent = parentOf(real), after = blockBefore(w, p.Key, p.I)))
     return w0 if value.IsMissing(w)
@@ -1455,7 +1484,7 @@ defn cutRead(w, s)
     w = got.W
     at = {Key: got.Key, After: got.After}
   end
-  {W: w, E: {Do: "cut", Id: s.Id, After: letterAt(w.Text[s.Block], s.At, s.Block), Kind: kind, Attrs: attrs, Kids: kids, Place: at}}
+  {W: w, E: {Do: "cut", Id: s.Id, After: letterAt(w.Text[s.Block], s.At, s.Block), Near: w.Text[s.Block], Kind: kind, Attrs: attrs, Kids: kids, Place: at}}
 end
 
 defn isPlace(w, pl, block, kids)
@@ -1488,7 +1517,15 @@ defn cutDone(w, e, by, bias)
   return w if x in w.Gone or x in w.Held or value.IsSome(findIn(x, w.Blocks))
   w0 = w
   w = wovenFor(w, e.After)
-  at = anchored(w, dict.Dict(), e.After)
+  (* the text cut was joined to a block that stays, its own block taken away by the other: the cut goes beside it, so that
+     what is typed after it has its place *)
+  got = placed(w, dict.Dict(), e, e.After)
+  if "Follows" in got
+    (* only what follows the cut stays, at the start of its own block: nothing to cut *)
+    got = {W: w, At: anchored(w, dict.Dict(), e.After)}
+  end
+  w = got.W
+  at = got.At
   return w0 if value.IsMissing(at)
   c = at.B
   j = at.I
@@ -1664,6 +1701,7 @@ defn unjoinDone(w, x, by, any, stay)
   w.Text[c] = list.Take(j, items)
   w.Text[x] = rest
   w = linked(w, c, x)
+  w = if w.All pieceOf(w, c, x) else w end
   if not held
     got = shownAt(w, x)
     if value.IsMissing(got)
@@ -1764,13 +1802,10 @@ defn joinDone(w, e, by, bias)
   end
   w0 = w
   w = wovenFor(wovenText(w, x), e.After)
-  at = anchored(w, dict.Dict(), e.After)
+  got = if x in w.Held {W: w, At: anchored(w, dict.Dict(), e.After)} else placed(w, dict.Dict(), e, e.After) end
+  w = got.W
+  at = got.At
   return w0 if value.IsMissing(at) or not (x in w.Text)
-  if at.B in w.Held and not (x in w.Held) and w.All
-    got = surviving(w, dict.Dict(), e)
-    w = got.W
-    at = if value.IsSome(got.At) got.At else at end
-  end
   c = at.B
   if w.All
     y = nextPiece(w, c, by)
@@ -1821,7 +1856,9 @@ defn joinDone(w, e, by, bias)
         w = groupedAt(w, p)
       end
     end
-    for k in kids
+    (* in the order they stand in, so that the one before each is in its place first *)
+    there = [id for id in standingIds(w, realOf(w, x)) if id in kids]
+    for k in list.Concat(there, [id for id in kids if not (id in there)])
       got = shownAt(w, k)
       w = if value.IsMissing(got) w else got end
     end
@@ -2253,19 +2290,26 @@ defn twinOf(w, o, twin)
   w
 end
 
+defn twinsMade(w, o)
+  (** w with the twins of the letters of the block o, which the person did nothing in since: before what the other does
+      there, or to it, changes them. *)
+  if o in w.Twins
+    return w
+  end
+  w = wovenText(w, o)
+  n = shownIn(dict.GetOr(o, [], w.Text))
+  w.Twins[o] = []
+  twinned(w, o, if n > 0 [item(o, 0, n, 0)] else [] end)
+end
+
 defn spansAs(w, s)
   (** The span s of another woven document as spans of w: {W, Spans}. *)
   if value.IsNumber(s.O)
     return {W: w, Spans: [dict.Put("O", s.O + w.Far, s)]}
   end
+  w = twinsMade(w, s.O)
   if s.K < 0
     return {W: w, Spans: [s]}
-  end
-  if not (s.O in w.Twins)
-    (* a block the person did nothing in since *)
-    w = wovenText(w, s.O)
-    n = shownIn(dict.GetOr(s.O, [], w.Text))
-    w = twinned(w, s.O, if n > 0 [item(s.O, 0, n, 0)] else [] end)
   end
   out = []
   for t in dict.GetOr(s.O, [], w.Twins)
@@ -2346,7 +2390,7 @@ defn asKnown(w, e, one)
     w = got.W
     e.Texts = got.Spans
   else if k == "join"
-    got = letterAs(w, e.After)
+    got = letterAs(twinsMade(w, e.Id), e.After)
     w = got.W
     e.After = got.A
     e.Near = []
@@ -2354,6 +2398,7 @@ defn asKnown(w, e, one)
     got = letterAs(w, e.After)
     w = got.W
     e.After = got.A
+    e.Near = []
     if value.IsSome(e.Place)
       at = placeAs(w, e.Place.Key, e.Place.After, one)
       w = at.W
@@ -2368,6 +2413,7 @@ defn asKnown(w, e, one)
       e.S = e.S + w.Far
     else
       e.Names = dict.MapValues(n -> n + w.Far, e.Names)
+      e.Ups = []
     end
   end
   {W: w, E: e}
