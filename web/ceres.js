@@ -1145,12 +1145,13 @@ export function mirror(layer, host) {
     if (focus === k) focus = null
   }
   function drop(k) { forget(k); k.el.remove(); if (k.ph) k.ph.remove() }
-  // The kids of a kept node, in order: their elements are put in its element where they aren't yet, those that left
-  // are dropped.
+  // The kids of a kept node, in order: their elements are put in its element where they aren't yet. Gives the ids of
+  // those that left it, which the patch drops once all its lists are placed, unless one of them holds it now.
   function place(k, ids) {
+    const left = []
     if (k.kids.length) {
       const now = new Set(ids)
-      for (const id of k.kids) { const c = kept.get(id); if (!now.has(id) && c && c.up === k) drop(c) }
+      for (const id of k.kids) if (!now.has(id)) left.push(id)
     }
     let prev = null
     for (const id of ids) {
@@ -1171,6 +1172,7 @@ export function mirror(layer, host) {
       prev = el
     }
     k.kids = ids
+    return left
   }
   // The browser's focus that comes to an element from outside the page, as a screen reader, a script or a program
   // that drives the browser gives it (WebDriver's Element Send Keys, Ceti's Type), moves the page's focus to its
@@ -1178,7 +1180,13 @@ export function mirror(layer, host) {
   layer.addEventListener('focusin', ev => { const k = ev.target._kept; if (k && k !== focus && k.e && kept.get(k.e[0]) === k) host.event({ Kind: 'focus', Id: k.e[0] }) })
   function patch(p) {
     for (const e of p[0]) { let k = kept.get(e[0]); if (!k) { k = { e: null, el: null, tag: null, kids: [], up: null }; kept.set(e[0], k) } put(k, e) }
-    for (const [id, ids] of p[1]) { const k = kept.get(id); if (k) place(k, ids) }
+    // every list placed first, then only the kids no list holds dropped: a node that goes from one parent to another
+    // in one patch (the hidden textarea as the caret goes into a list item, a to-do, a toggle or a cell) keeps its
+    // element and the browser's focus
+    const held = new Set(), left = []
+    for (const [, ids] of p[1]) for (const id of ids) held.add(id)
+    for (const [id, ids] of p[1]) { const k = kept.get(id); if (k) for (const c of place(k, ids)) left.push([k, c]) }
+    for (const [k, id] of left) { const c = kept.get(id); if (c && c.up === k && !held.has(id)) drop(c) }
     if (focus && document.activeElement !== focus.el) focus.el.focus({ preventScroll: true })
   }
   // The whole tree, as web.Semantics gives it, as a patch of all its nodes.

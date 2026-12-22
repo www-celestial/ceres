@@ -1,0 +1,23 @@
+(* The page whose editor tests/web/nesting.html types in through the browser, its caret in blocks under others: a
+   web.Editor whose first block is an open toggle, « Titre », with « dedans » under it, then a list item « liste » with
+   « sous » under it, a to-do « faire » and a table of one row, « case » and « deux »; under it a text of the texts of
+   its blocks in the order of the page, doc[Titre|dedans|liste|sous|faire|case|deux], which the page reads from its
+   hidden DOM. tools/webshot.sh builds it (cesia build --target wasm tests/web/nesting.ce). *)
+use src/browser
+use src/doc
+use src/web
+use std/list
+use std/text
+
+d = web.Signal(doc.New([doc.Block("t1", "toggle", [doc.Run("Titre")], {Open: true}, [doc.Block("t2", "paragraph", [doc.Run("dedans")])]),
+  doc.Block("l1", "bullet", [doc.Run("liste")], {}, [doc.Block("l2", "bullet", [doc.Run("sous")])]),
+  doc.Block("d1", "todo", [doc.Run("faire")], {Done: false}),
+  doc.Block("tb", "table", kids = [doc.Block("r1", "row", kids = [doc.Block("c1", "cell", [doc.Run("case")]), doc.Block("c2", "cell", [doc.Run("deux")])])])]))
+
+texts(blocks) = list.FlatMap(b -> list.Concat(if doc.HoldsText(b) [doc.TextOf(b)] else [] end, texts(b.Kids)), blocks)   (* The texts of blocks and of those under them, in order. *)
+
+said() = text.Str("doc[", text.Join("|", texts(web.Get(d).Blocks)), "]")   (* The texts of the blocks. *)
+
+nesting(p) = web.Stack([web.Editor(d, "Page", "web", width = 420), web.Text(said)], gap = 12, pad = 8)
+
+browser.Run(web.App([web.Route("/", nesting)], title = "Nesting — Ceres"))
