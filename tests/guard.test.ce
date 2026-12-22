@@ -8,6 +8,7 @@ use std/fiber
 use std/list
 use std/math
 use std/result
+use std/sys
 use std/text
 use std/value
 
@@ -589,3 +590,58 @@ defn isManyKeptAtDrawing()
   again = web.Shown(q)
   value.IsText(again.Bytes) and times(quiet, again.Ui) == 2 and has("above", again.Ui) and has("c", again.Ui)
 end
+
+(* ---- Parts that keep setting each other's signals *)
+
+(* ---- The title of a dialog, the labels of a menu, a tip *)
+
+(* ---- What an update does beside the parts *)
+
+defn isRouteLeftBetweenPixels()
+  (** A page scrolled to a part of a pixel, as a browser does on a fine screen, is left for another route and found again
+      where it was. *)
+  p = shown(web.App([web.Route("/", _ -> web.Stack([web.Stack([], height = 3000), web.Text("one")])), web.Route("/two", _ -> web.Text("two"))]))
+  p = web.Handle({Kind: "scrolled", Id: 0, Y: 100.5}, p)
+  web.Set(p.Nav, "/two")
+  p = web.Update(p)
+  bug.Assert(has("two", p), headless.Tree(p))
+  web.Set(p.Nav, "/")
+  p = web.Update(p)
+  has("one", p) and math.Abs(p.ScrollY - 100.5) <= 1
+end
+
+defn isLookTakenThoughNotKept()
+  (** A machine that can't keep the look a person chose: the page takes it all the same, and tries once. *)
+  tries = fiber.Channel()
+  store = {Get: _ -> missing, Names: _ -> [], Put: defn (name, words)
+    fiber.Send(1, tries)
+    math.Div(1.5, 1)
+  end}
+  k = web.Signal(0)
+  p = headless.Open(one(() -> web.Text("k $(web.Get(k))")), store = store, guard = true)
+  web.SetLook({Path: "/", Router: p.Router}, theme = "light")
+  p = web.Update(p)
+  bug.Assert(p.Theme.Name == "light", "$(p.Theme.Name)")
+  _ = taken(tries)
+  web.Set(k, 1)
+  p = web.Update(p)
+  has("k 1", p) and value.IsEmpty(taken(tries))
+end
+
+defn isAnnouncedAlone()
+  (** A back-end that can't say one announcement says the next, and the page goes on. *)
+  heard = fiber.Channel()
+  k = web.Signal(0)
+  p = shown(one(() -> web.Text("k $(web.Get(k))")))
+  p.Notify = defn (words, _)
+    fiber.Send(words, heard)
+    math.Div(if words == "one" 1.5 else 1 end, 1)
+  end
+  web.Announce({Path: "/", Router: p.Router}, "one")
+  web.Announce({Path: "/", Router: p.Router}, "two")
+  web.Set(k, 1)
+  p = web.Update(p)
+  has("k 1", p) and value.Equal(taken(heard), ["one", "two"])
+end
+
+(* ---- Drawing *)

@@ -160,7 +160,7 @@ defn routeMoved(ui)
   put(scrolls, r.Scrolls)
   put({Shown: path, Back: if h.Going h.Back else list.Append(h.Shown, h.Back) end, Forward: if h.Going h.Forward else [] end, Going: false}, r.Hist)
   u = ui
-  u.ScrollY = math.Div(dict.GetOr(path, 0, scrolls), 1)
+  u.ScrollY = math.Round(dict.GetOr(path, 0, scrolls))   (* a browser's page may stand between two pixels *)
   u.Changed = true
   u
 end
@@ -444,12 +444,24 @@ defn Wider(p, w)
 end
 
 defn relooked(ui)
-  (** The page in the look its router holds now: drawn again in it, and the look kept on the machine. *)
+  (** The page in the look its router holds now: drawn again in it. *)
   u = ui
   l = nowOf(u.Router.Look)
-  u.LookSeen = version(u.Router.Look)
   u.Choice = l.Theme
   u.Theme = drawnTheme(l.Theme, l.Density, u.Width, u)
+  wanted = dict.GetOr("Motion", "system", l)
+  if wanted != u.Motion
+    u.Motion = wanted
+    return remotioned(u)
+  end
+  u.Less = lessWanted(u)
+  restyled(u)
+end
+
+defn lookKept(ui)
+  (** The look that the page's router holds, kept on the machine. *)
+  u = ui
+  l = nowOf(u.Router.Look)
   wanted = dict.GetOr("Motion", "system", l)
   if value.IsSome(u.Store)
     name = nameOf(l.Theme)
@@ -471,12 +483,7 @@ defn relooked(ui)
       u.Store.Put("look keys", if dict.GetOr("SingleKeys", true, l) == false "off" else "on" end)
     end
   end
-  if wanted != u.Motion
-    u.Motion = wanted
-    return remotioned(u)
-  end
-  u.Less = lessWanted(u)
-  restyled(u)
+  u
 end
 
 defn CopyLink(p, done = "Link copied")
@@ -696,9 +703,13 @@ defn Update(ui)
   end
   u = flushed(u)
   if value.IsSome(u.Router)
-    u = routeMoved(u)
+    (* each stops alone when it fails: a machine that can't keep the look leaves it taken *)
+    if nowOf(u.Router.Nav) != peek(u.Router.Hist).Shown
+      u = told(routeMoved, u, held = false)
+    end
     if version(u.Router.Look) != dict.GetOr("LookSeen", 0, u)
-      u = relooked(u)
+      u.LookSeen = version(u.Router.Look)
+      u = told(lookKept, told(relooked, u, held = false), held = false)
     end
   end
   u = laidKept(u)
