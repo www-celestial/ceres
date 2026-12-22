@@ -221,7 +221,7 @@ defn Guarded(ui)
   if value.IsMissing(ui.Router)
     return false
   end
-  if not ui.Guard or value.IsMissing(peek(ui.Router.Guard))
+  if value.IsMissing(ui.Guard) or value.IsMissing(peek(ui.Router.Guard))
     return value.IsSome(guardOf(ui.Router))
   end
   r = attempt(() -> value.IsSome(guardOf(ui.Router)))
@@ -645,15 +645,13 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   ui.Screens = if value.IsSome(screen) [screen] else [] end
   page = routed(app, router, screen)
   framer = dict.Get("Frame", app)
-  ui.Guard = guard
-  ui.Broken = dict.Get("Broken", app)
+  if guard
+    ui.Guard = {Careful: false, Done: dict.Dict(), Retry: dict.Dict(), Broken: dict.Get("Broken", app)}
+  end
   start = ui
   root = defn (u, w)
-    page = u
-    page.Loose[0] = true
-    got = mount(Stack([w], pad = u.Theme.Page), 0, page)
+    got = mount(Stack([w], pad = u.Theme.Page), 0, u)
     v = got.Ui
-    v.Loose = dict.Drop(0, dict.Drop(got.Id, v.Loose))
     v.Root = got.Id
     v
   end
@@ -693,8 +691,8 @@ defn Update(ui)
     (* what a widget asked of the back-end (web.Emojis's file), before the parts that read what it sets *)
     u = told(f, u)
   end
-  if not value.IsEmpty(u.Done)
-    u.Done = dict.Dict()
+  if value.IsSome(u.Guard) and not value.IsEmpty(u.Guard.Done)
+    u.Guard.Done = dict.Dict()
   end
   u = flushed(u)
   if value.IsSome(u.Router)
@@ -706,7 +704,7 @@ defn Update(ui)
   u = laidKept(u)
   if value.IsSome(u.Plus)
     (* the timers that are due, and the dialogs, menus and tips over the page, opened, closed and laid out *)
-    if u.Guard
+    if value.IsSome(u.Guard)
       u = laidKept(flushed(u.Kit.Timers(u)))   (* each timer apart *)
       u = turned(u.Kit.Placed, turned(u.Kit.Opened, u))
     else
@@ -719,7 +717,7 @@ defn Update(ui)
     calls = u.Later
     u.Later = []
     for f in calls
-      if u.Guard
+      if value.IsSome(u.Guard)
         _ = attempt(f)
       else
         f()
@@ -771,12 +769,13 @@ end
 defn flushed(ui)
   (** The page once the live parts whose signals changed ran (flush), in a guarded one an error kept to its part; no work
       when nothing changed. *)
-  if not ui.Guard
+  if value.IsMissing(ui.Guard)
     return flush(ui)
   end
+  _ = takenBack(ui)
   ids = drain(dirty)
   news = drain(born)
-  if value.IsEmpty(ids) and value.IsEmpty(news) and value.IsEmpty(ui.Retry)
+  if value.IsEmpty(ids) and value.IsEmpty(news) and value.IsEmpty(ui.Guard.Retry)
     return ui
   end
   for s in ids
@@ -785,9 +784,13 @@ defn flushed(ui)
   for m in news
     fiber.Send(m, born)
   end
-  u = safely(flush, ui)
+  start = ui
+  if not value.IsEmpty(start.Guard.Done)
+    start.Guard.Done = dict.Dict()   (* a part that failed earlier in this update has a change of its own now: a timer's *)
+  end
+  u = safely(flush, start)
   tries = 3   (* two parts that answer each other's signals would never rest *)
-  while value.IsSome(u) and not value.IsEmpty(u.Retry) and tries > 0
+  while value.IsSome(u) and (takenBack(u) or not value.IsEmpty(u.Guard.Retry)) and tries > 0
     v = safely(flush, calm(u))
     if value.IsMissing(v)
       tries = 0
@@ -800,7 +803,9 @@ defn flushed(ui)
     _ = drain(dirty)   (* an error in no part of the page: not again at each update *)
     return ui
   end
-  u.Retry = dict.Dict()
+  if not value.IsEmpty(u.Guard.Retry)
+    u.Guard.Retry = dict.Dict()
+  end
   calm(u)
 end
 
@@ -836,7 +841,7 @@ defn Shown(ui, items = false)
     sem = Patch(got.Ui)
     {Ui: sem.Ui, Bytes: got.Bytes, Patch: sem.Text}
   end
-  out = safely(drawn, ui)
+  out = safely(drawn, ui, drawing = true)
   if value.IsMissing(out)
     return if items {Ui: ui, Items: missing} else {Ui: ui, Bytes: missing, Patch: ""} end
   end

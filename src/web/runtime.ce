@@ -18,7 +18,7 @@ defn newUi(width, height, measure, theme)
     Foldable: 0, Plus: missing, Due: missing, Now: missing, Host: missing, BarHot: 0, Spans: dict.Dict(), Takers: dict.Dict(), Native: false, Bar: 0, Narrow: false, ScrollAsk: 0, Ahead: false, SemScroll: "", SemScrollKids: "", Later: [], Chats: dict.Dict(), Disk: missing,
     Moves: dict.Dict(), Still: false, Calm: false, ZoneLast: dict.Dict(), RoveLast: dict.Dict(), Lost: 0,
     Prefs: {Contrast: missing, Colors: missing, Text: missing, Motion: missing}, Less: false, Motion: "system",
-    Guard: false, Careful: false, Loose: dict.Dict(), Retry: dict.Dict(), Done: dict.Dict(), Broken: missing}
+    Guard: missing}
 end
 
 defn spilling(id, ui)
@@ -45,9 +45,6 @@ defn mount(node, parent, ui)
   u.Boxes[id] = {Id: id, Parent: parent, Node: n, Kids: [], W: 0, H: 0, X: 0, Y: 0, Cw: -1, Fit: false, Dirty: true, Items: [], Cache: missing, Laid: 0, Sem: missing, Enc: missing,
     Gh: missing, Over: 0, Wrap: false, Spills: false}
   k = n.Kind
-  if u.Guard and k != "live" and parent in u.Loose
-    u.Loose[id] = true   (* in the frame, in no live part (guard.ce) *)
-  end
   if k in spills
     u = spilling(parent, u)
   end
@@ -74,14 +71,14 @@ defn mount(node, parent, ui)
     end
     u.Boxes[id].Kids = ids
   else if k == "live"
-    u = remount(id, u)
+    u = remount(id, missing, u)
   else if value.IsDict(dict.Get("Face", n))
     (* a control drawn as any widget (web.Menu's face): that widget, its one kid *)
     got = mount(n.Face, id, u)
     u = got.Ui
     u.Boxes[id].Kids = [got.Id]
   else if k == "each"
-    u = if id in u.Loose guarded(id, u) else rediff(id, u) end
+    u = if value.IsSome(u.Guard) and isLoose(id, u) guarded(id, u) else rediff(id, u) end
   end
   {Id: id, Ui: u}
 end
@@ -101,30 +98,60 @@ defn partNode(v)
   end
 end
 
-remount(id, ui) = if ui.Guard guarded(id, ui) else remounted(id, ui) end   (* The live part of box id run again, an error in it kept to it when the page is guarded. *)
-
-defn remounted(id, ui)
+defn remount(id, at, ui)
   (** Runs the live part of box id again, and mounts what it gives in place of what it gave before; the same web.Dock
-      as before, as each route of an app may give, stays mounted as it is. *)
+      as before, as each route of an app may give, stays mounted as it is. at, where the page's work is, or missing
+      for where it was written down (workAt); the work done again after an error runs the part by itself (guard.ce). *)
+  if value.IsSome(ui.Guard) and ui.Guard.Careful
+    if value.IsSome(at)
+      put(at, workAt)
+    end
+    return guarded(id, ui)
+  end
   b = ui.Boxes[id]
   if value.Len(b.Kids) == 1 and ui.Boxes[b.Kids[1]].Node.Kind in ["dock", "shell"]
-    again = gave(() -> track(b.Node.Fn), ui)
-    n = partNode(again.Value)
-    if n.Kind == ui.Boxes[b.Kids[1]].Node.Kind and n.State.Id == ui.Boxes[b.Kids[1]].Node.State.Id
-      return follow(id, "part", again.Reads, ui)
-    end
-    return mounted(id, again, dropKids(id, ui))
+    return dockKept(id, ranPart(b.Node.Fn, at), ui)
   end
   u = dropKids(id, ui)
-  if u.Careful
-    return mounted(id, gave(() -> track(b.Node.Fn), u), u)
+  mounted(id, ranPart(b.Node.Fn, at), u)
+end
+
+defn dockKept(id, got, ui)
+  (** The live part id, which showed a web.Dock or a web.Shell, with what it gives now, got: the same one stays mounted. *)
+  n = partNode(got.Value)
+  old = ui.Boxes[ui.Boxes[id].Kids[1]].Node
+  if n.Kind == old.Kind and n.State.Id == old.State.Id
+    partDone(got.Was)
+    return follow(id, "part", got.Reads, ui)
   end
-  got = track(b.Node.Fn)
-  if u.Guard
-    at = peek(workAt)
-    put([at[1], at[2], got, at[4]], workAt)
+  mounted(id, got, dropKids(id, ui))
+end
+
+defn remounted(id, ui)
+  (** remount after an error, where guarded wrote the part down: what the parts around the one that failed gave is kept. *)
+  b = ui.Boxes[id]
+  got = dict.Put("Was", missing, gave(() -> track(b.Node.Fn)))
+  if value.Len(b.Kids) == 1 and ui.Boxes[b.Kids[1]].Node.Kind in ["dock", "shell"] dockKept(id, got, ui) else mounted(id, got, dropKids(id, ui)) end
+end
+
+defn ranPart(f, at)
+  (** What the live part's function f gives, {Value, Reads, Was}, and the page's work written down as in that part (workAt)
+      until partDone puts it back to Was: at, or where it was written down. *)
+  was = lift(workAt)
+  if value.IsSome(at)
+    was = at
   end
-  mounted(id, got, u)
+  k = -was[4] - 1
+  got = trackAt(f, [k, was, missing, 0, true], was)
+  put([k, was, got, 0, false], workAt)
+  got
+end
+
+defn partDone(was)
+  (** The page's work back around the live part that ranPart began. *)
+  if value.IsSome(was)
+    put([was[1], was[2], was[3], was[4] + 1, false], workAt)
+  end
 end
 
 defn mounted(id, got, ui)
@@ -134,6 +161,7 @@ defn mounted(id, got, ui)
   made = mount(partNode(got.Value), id, u)
   u = made.Ui
   u.Boxes[id].Kids = [made.Id]
+  partDone(got.Was)
   touch(id, u)
 end
 
@@ -149,6 +177,8 @@ defn rediff(id, ui)
   keys = dict.Dict()
   rows = dict.Dict()
   ids = []
+  was = peek(workAt)
+  careful = isCareful(u)
   for row in got.Value
     k = n.Key(row)
     if k in keys
@@ -158,13 +188,16 @@ defn rediff(id, ui)
     if value.IsSome(kept) and value.Equal(old.Rows[k], row)
       keys[k] = kept
     else
-      made = if u.Guard rowMade(k, row, id, u) else mount(n.Item(row), id, u) end
+      item = if careful itemAgain(k, row, was, n.Item) else n.Item(row) end
+      put([["row", k], was, item, 0, false], workAt)
+      made = mount(item, id, u)
       u = made.Ui
       keys[k] = made.Id
     end
     rows[k] = row
     ids = list.Append(keys[k], ids)
   end
+  put(was, workAt)
   for k in dict.Keys(old.Keys)
     if not (k in keys) or keys[k] != old.Keys[k]
       u = unmount(old.Keys[k], u)
@@ -175,17 +208,17 @@ defn rediff(id, ui)
   touch(id, u)
 end
 
-defn rowMade(k, row, id, ui)
-  (** The row of key k of the web.Each id mounted, where a guarded page is written down (workAt). *)
-  was = peek(workAt)
-  put([["row", k], was, missing, 0], workAt)
-  made = mount(gave(() -> ui.Boxes[id].Node.Item(row), ui), id, ui)
-  put(was, workAt)
-  made
+defn itemAgain(k, row, was, item)
+  (** What item gives for the row of key k, done again after an error: what it gave when the part that failed is in it. *)
+  put([["row", k], was, missing, 0, false], workAt)
+  gave(() -> item(row))
 end
 
 defn dropKids(id, ui)
   (** Unmounts the children of a box. *)
+  if value.IsEmpty(ui.Boxes[id].Kids)
+    return ui
+  end
   u = ui
   for c in u.Boxes[id].Kids
     u = unmount(c, u)
@@ -228,9 +261,6 @@ defn unmount(id, ui)
     end
   end
   u.Boxes = dict.Drop(id, u.Boxes)
-  if id in u.Loose
-    u.Loose = dict.Drop(id, u.Loose)
-  end
   u
 end
 
@@ -240,9 +270,6 @@ defn follow(id, kind, ids, ui)
   u = unfollow(id, ui)
   u.Comps[id] = kind
   u.Deps[id] = ids
-  if u.Guard and value.IsSome(peek(orphans))
-    takenBack(ids)
-  end
   for s in ids
     u.Subs[s] = dict.Put(id, true, dict.GetOr(s, dict.Dict(), u.Subs))
   end
@@ -251,6 +278,9 @@ end
 
 defn unfollow(id, ui)
   (** Forgets what the part id read. *)
+  if not (id in ui.Comps)
+    return ui
+  end
   u = ui
   for s in dict.GetOr(id, [], u.Deps)
     if s in u.Subs
@@ -276,9 +306,12 @@ end
 
 defn adopt(ui)
   (** Follows the memos made since the last update. *)
-  u = ui
   news = drain(born)
-  if u.Guard and not value.IsEmpty(news)
+  if value.IsEmpty(news)
+    return ui
+  end
+  u = ui
+  if value.IsSome(u.Guard)
     put(list.Concat(peek(bornHere), news), bornHere)
   end
   for m in news
@@ -302,7 +335,7 @@ end
 defn taken(ui)
   (** The signals set since they were last taken; a guarded page writes them down, to give them back after an error. *)
   ids = drain(dirty)
-  if ui.Guard and not value.IsEmpty(ids)
+  if not value.IsEmpty(ids) and value.IsSome(ui.Guard)
     put(list.Concat(peek(heardIds), ids), heardIds)
   end
   ids
@@ -316,26 +349,28 @@ defn flush(ui)
   for c in subsOf(taken(u), u)
     work[c] = true
   end
-  if not value.IsEmpty(u.Retry)
+  if value.IsSome(u.Guard) and not value.IsEmpty(u.Guard.Retry)
     (* parts that failed before their signal was put right, in the same update *)
-    for c in dict.Keys(u.Retry)
+    for c in dict.Keys(u.Guard.Retry)
       work[c] = true
-      u.Done = dict.Drop(c, u.Done)
+      u.Guard.Done = dict.Drop(c, u.Guard.Done)
     end
-    u.Retry = dict.Dict()
+    u.Guard.Retry = dict.Dict()
   end
   turns = 0
+  careful = isCareful(u)
   while not value.IsEmpty(work)
     c = list.Min(dict.Keys(work))
     work = dict.Drop(c, work)
     kind = dict.Get(c, u.Comps)
-    if u.Guard
-      put([if kind == "memo" ["memo", c] else c end, missing, missing, 0], workAt)
-      if u.Careful and c in u.Done
-        kind = missing   (* a part that failed in this update is tried again at the next change *)
-      end
+    if careful and c in u.Guard.Done
+      kind = missing   (* a part that failed in this update is tried again at the next change *)
     end
-    if kind == "memo" and u.Careful
+    place = [if kind == "memo" ["memo", c] else c end, missing, missing, 0, false]
+    if kind != "part"
+      put(place, workAt)
+    end
+    if kind == "memo" and careful
       one = peek(spoilt)
       m = u.Memos[c]
       r = if value.IsSome(one) and value.Equal(one.At[1], ["memo", c]) one else attempt(() -> track(m.Fn)) end
@@ -347,7 +382,7 @@ defn flush(ui)
     end
     if kind == "memo"
       m = u.Memos[c]
-      got = if u.Careful r.Value else track(m.Fn) end
+      got = if careful r.Value else track(m.Fn) end
       u = follow(c, "memo", got.Reads, u)
       old = peek(m.Cell)
       mended = dict.Get("Failed", m) == true
@@ -356,28 +391,28 @@ defn flush(ui)
       end
       if mended or not same(old.Value, got.Value)
         put({Value: got.Value, Version: old.Version + 1}, m.Cell)
-        if u.Guard
+        if value.IsSome(u.Guard)
           put(list.Append(c, peek(heardIds)), heardIds)
         end
         for d in subsOf([c], u)
           work[d] = true
-          if u.Careful and d in u.Done
-            u.Retry[d] = true
+          if careful and d in u.Guard.Done
+            u.Guard.Retry[d] = true
           end
         end
       end
     else if kind == "part"
-      u = remount(c, u)
+      u = remount(c, place, u)
     else if kind == "each"
-      u = if c in u.Loose guarded(c, u) else rediff(c, u) end
+      u = if value.IsSome(u.Guard) and isLoose(c, u) guarded(c, u) else rediff(c, u) end
     else if kind == "box"
       u = touch(c, u)
     end
     u = adopt(u)
     for d in subsOf(taken(u), u)
       work[d] = true
-      if u.Careful and d != c and d in u.Done
-        u.Retry[d] = true   (* set by another part than itself: tried again once this work is done (flushed) *)
+      if careful and d != c and d in u.Guard.Done
+        u.Guard.Retry[d] = true   (* set by another part than itself: tried again once this work is done (flushed) *)
       end
     end
     turns += 1

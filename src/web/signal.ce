@@ -27,6 +27,8 @@ defn put(v, c)
   fiber.Send(v, c)
 end
 
+lift(c) = fiber.Receive(c, timeout = 0).Value   (* The value of a cell taken out of it: the caller sends another at once. *)
+
 defn drain(ch)
   (** The values waiting in a channel, oldest first, taken out of it. *)
   out = []
@@ -40,7 +42,13 @@ defn drain(ch)
 end
 
 counter = cell(0)   (* The last id given to a signal, a live part or a box. *)
-tracking = cell(false)   (* Does a live part run, whose reads count? *)
+(* Where the page's work is, the innermost first, as [at, around, gave, count, on]: at, the id of a box or of a part, -k for the
+   k-th live part run there (its box may not be in the page before it), ["row", key] for a row of a web.Each, or ["memo",
+   id]; gave, what the part's function (ranPart) or the row's gave, once it did; count, how many live parts ran in it;
+   on, whether a function runs there whose reads count. One cell for all of it, written as such a function starts and
+   ends, so that where an error was raised costs next to nothing to know (guard.ce). *)
+nowhere = [0, missing, missing, 0, false]   (* In no box yet. *)
+workAt = cell(nowhere)
 reads = fiber.Channel()   (* The ids of the signals read while a live part runs. *)
 dirty = fiber.Channel()   (* The ids of the signals set since the last update. *)
 outer = cell(missing)   (* The reads of the parts around the one that runs, [ids, those around], for an error's (guard.ce). *)
@@ -83,7 +91,7 @@ defn Get(s)
   if not isSignal(s)
     bug.Panic("web.Get takes a signal, as web.Signal, web.Memo or web.Live make one, not $s.")
   end
-  if peek(tracking)
+  if peek(workAt)[5]
     fiber.Send(s.Id, reads)
   end
   v = peek(s.Cell)
@@ -137,23 +145,30 @@ end
 defn track(f)
   (** f() with the signals it read: {Value, Reads}, the ids without repeats. The reads of a part that runs around it
       stay its own. *)
+  was = lift(workAt)
+  got = trackAt(f, [was[1], was[2], was[3], was[4], true], was)
+  put(was, workAt)
+  got
+end
+
+defn trackAt(f, place, was)
+  (** track, f run where place says, put in the cell workAt, which the caller emptied (lift); he then puts back was, where
+      the work was, kept in Was. *)
   before = drain(reads)
-  was = peek(tracking)
-  around = missing
-  nested = not value.IsEmpty(before)
-  if nested
-    around = peek(outer)
-    put([before, around], outer)
+  if value.IsEmpty(before)
+    fiber.Send(place, workAt)
+    v = f()
+    mine = drain(reads)
+    return {Was: was, Value: v, Reads: if value.Len(mine) < 2 mine else list.Unique(mine) end}
   end
-  put(true, tracking)
+  around = peek(outer)
+  put([before, around], outer)
+  fiber.Send(place, workAt)
   v = f()
-  put(was, tracking)
-  if nested
-    put(around, outer)
-  end
+  put(around, outer)
   mine = drain(reads)
   for id in before
     fiber.Send(id, reads)
   end
-  {Value: v, Reads: list.Unique(mine)}
+  {Was: was, Value: v, Reads: list.Unique(mine)}
 end

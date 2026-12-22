@@ -3,6 +3,7 @@
    its way to the root, and their children are not looked at again. *)
 use std/bug
 use std/dict
+use std/fiber
 use std/list
 use std/math
 use std/text
@@ -69,8 +70,16 @@ end
 
 defn watched(id, f, u)
   (** f() read for the box id, its signals followed: {Value, Ui}. *)
-  got = track(f)
+  got = trackBox(id, f)
   {Value: got.Value, Ui: if value.IsEmpty(got.Reads) unfollow(id, u) else follow(id, "box", got.Reads, u) end}
+end
+
+defn trackBox(id, f)
+  (** track, f run for the box id: an error in it is kept to the part around that box (guard.ce). *)
+  was = lift(workAt)
+  got = trackAt(f, [id, was, missing, 0, true], was)
+  put(was, workAt)
+  got
 end
 
 defn looked(id, ui)
@@ -223,9 +232,6 @@ defn layout(id, maxW, fit, ui, h = missing)
   if not b.Dirty and b.Cw == maxW and b.Fit == fit and same(b.Gh, h)
     return ui
   end
-  if ui.Guard and id in ui.Loose and not isIn(id)
-    return layLoose(id, maxW, fit, ui, h)
-  end
   u = ui
   if not same(b.Gh, h)
     u.Boxes[id].Gh = h
@@ -269,27 +275,6 @@ defn layout(id, maxW, fit, ui, h = missing)
   done.Laid = fresh()
   u.Boxes[id] = done
   laidMove(id, was, u)
-end
-
-defn isIn(id)
-  (** Is the page's work written down as in the box id, innermost? *)
-  value.Equal(peek(workAt)[1], id)
-end
-
-defn layLoose(id, maxW, fit, ui, h)
-  (** A widget of the frame, in no live part, laid out where the page is written down, an error in it kept to it
-      (guard.ce). *)
-  was = peek(workAt)
-  put([id, was, missing, 0], workAt)   (* so that layout goes on with it (isIn) *)
-  u = ui
-  if not ui.Careful
-    u = layout(id, maxW, fit, ui, h = h)
-  else
-    r = attempt(() -> layout(id, maxW, fit, ui, h = h))
-    u = if failed(r) layout(id, maxW, fit, broken(id, r, ui), h = h) else r.Value end
-  end
-  put(was, workAt)
-  u
 end
 
 defn fitOf(id, fit, ui)
@@ -742,16 +727,13 @@ end
 
 defn layLive(id, maxW, fit, ui)
   (** The live part id laid out as its one child is; in a guarded page, an error in it kept to it (guard.ce). *)
-  if not ui.Guard
-    return laidLive(id, maxW, fit, ui)
-  end
+  if value.IsSome(ui.Guard) and ui.Guard.Careful layCarefully(id, maxW, fit, ui) else laidLive(id, maxW, fit, ui) end
+end
+
+defn layCarefully(id, maxW, fit, ui)
+  (** The live part id laid out again after an error, one in it kept to it. *)
   was = peek(workAt)
-  put([id, was, missing, 0], workAt)
-  if not ui.Careful
-    v = laidLive(id, maxW, fit, ui)
-    put(was, workAt)
-    return v
-  end
+  put([id, was, missing, 0, false], workAt)
   u = ui
   tries = 2
   done = false
@@ -770,11 +752,15 @@ defn layLive(id, maxW, fit, ui)
 end
 
 defn laidLive(id, maxW, fit, ui)
+  (** The live part id laid out, where the page's work is written down (workAt). *)
+  was = lift(workAt)
+  fiber.Send([id, was, missing, 0, false], workAt)
   u = ui
   b = u.Boxes[id]
   c = b.Kids[1]
   u = layout(c, maxW, fit, u, h = b.Gh if fills(c, u) else missing)
   u = place(c, 0, 0, u)
+  put(was, workAt)
   sized(id, u.Boxes[c].W, u.Boxes[c].H, kidGroups(u.Boxes[id], u), u)
 end
 

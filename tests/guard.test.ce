@@ -549,3 +549,43 @@ defn isSearchKept()
   p = headless.Pass(1, web.Update(p))
   web.Get(other) and has("fine", p)
 end
+
+defn isMendedByTimer()
+  (** A part fails, then a timer of the same update puts its signal right while another part fails on the new value: the
+      first comes back. *)
+  n = web.Signal(2)
+  find = web.SearchBox(defn (q)
+    web.Set(n, 8)
+    []
+  end, label = "Find")
+  p = shown(one(web.Stack([find, () -> web.Text("half $(half(n))"), () -> web.Text(if web.Get(n) == 8 "$(math.Div(1.5, 1))" else "other" end)])))
+  p = headless.Type("ab", headless.ClickOn("Find", p))
+  web.Set(n, 2.5)
+  p = headless.Pass(1, p)
+  has("half 4", p) and times(quiet, p) == 1
+end
+
+(* ---- Errors whose place no part writes down *)
+
+defn isWrongValueKept()
+  (** A widget given a value that it can't show is replaced alone, in a part or in the frame, two of them at once too. *)
+  bad = () -> web.Stack([web.Text("bad")], gap = "big")
+  p = shown(one(web.Stack([() -> web.Stack([() -> web.Text("good"), bad()]), () -> web.Text("beside"), web.Text("under")])))
+  bug.Assert(times(quiet, p) == 1 and has("beside", p) and has("under", p), headless.Tree(p))
+  p = shown(framed(web.Row([bad(), web.Text("top"), bad()]), () -> web.Text("page")))
+  times(quiet, p) == 2 and has("top", p) and has("page", p)
+end
+
+defn isManyKeptAtDrawing()
+  (** Two parts whose drawing fails are each replaced alone, in one frame. *)
+  p = shown(one(web.Stack([web.Text("above"), () -> web.Stack([web.Text("a")]), () -> web.Stack([web.Text("b")]), () -> web.Text("c")])))
+  q = web.Shown(p).Ui
+  lives = [id for id in ids(q) if q.Boxes[id].Node.Kind == "live"]
+  for id in lives[(value.Len(lives) - 2)..(value.Len(lives) - 1)]
+    kid = q.Boxes[id].Kids[1]
+    q.Boxes[kid].Items = [{Kind: "nothing"}]
+    q = up(kid, q)
+  end
+  again = web.Shown(q)
+  value.IsText(again.Bytes) and times(quiet, again.Ui) == 2 and has("above", again.Ui) and has("c", again.Ui)
+end

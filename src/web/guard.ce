@@ -5,14 +5,17 @@
    replacement (web.Part's broken, web.App's, or a line of words), follows all that it had read, and is tried again when
    one of them changes. As React's error boundaries and SolidJS's ErrorBoundary, but every live part is one.
 
-   A page without an error pays a fiber for each work, not for each part: a part only writes where it is (workAt).
-   After an error the work is done once more from the page before it, carefully: the part known to fail isn't run again,
-   and each other one runs in a fiber of its own, so that several errors are each kept to their part and written once.
+   A page without an error pays a fiber for each work, not for each part: a part only writes where it is, in the one cell
+   that says whether reads count (workAt, signal.ce). After an error the work is done once more from the page before it,
+   carefully (Guard.Careful): the part known to fail isn't run again, and each other one runs in a fiber of its own, so
+   that several errors are each kept to their part and written once. An error whose place isn't written down, in the
+   drawing or in a widget of the frame given a value that it can't show, is looked for box by box (swept), which writes it
+   again.
    The part is known by its way: which one it is among those that each part around it gave, those around it not run
    again either but giving what they gave, so that no other part is ever taken for it.
 
    What web.App's frame puts around the pages is in no live part, nor is a dialog's body given as a widget. Their widgets
-   are Loose: one that fails, a function text or a web.Each, becomes a live part that gives it, replaced and tried again
+   are loose (isLoose): one that fails, a function text or a web.Each, becomes a live part that gives it, replaced and tried again
    as any. *)
 use std/bug
 use std/dict
@@ -21,11 +24,6 @@ use std/list
 use std/result
 use std/value
 
-(* Where the page's work is, the innermost first, as [at, around, gave, count]: the id of a box or of a part, -k for the k-th live
-   part run there (its box may not be in the page before it), ["row", key] for a row of a web.Each, or ["memo", id];
-   gave, what the part's function (track) or the row's gave, once it did; count, how many live parts ran in it. *)
-nowhere = [0, missing, missing, 0]   (* In no box yet. *)
-workAt = cell(nowhere)
 spoilt = cell(missing)   (* The part that failed when the work was first done, {At, Message, Reads}, At its way (workAt): not run again. *)
 workTask = cell(missing)   (* The task of the innermost attempt. *)
 memoWords = cell(missing)   (* The words of the failed memo that stopped it, or missing. *)
@@ -50,7 +48,6 @@ defn attempt(f, keep = false)
       done again makes its own: two that follow one another's signals would never rest. keep = true keeps them, for a
       handler, which isn't done again. *)
   at = peek(workAt)
-  was = peek(tracking)
   around = peek(outer)
   before = peek(heardIds)
   bornBefore = peek(bornHere)
@@ -96,7 +93,6 @@ defn attempt(f, keep = false)
   end
   there = peek(workAt)
   put(at, workAt)
-  put(was, tracking)
   put(around, outer)
   said = peek(memoWords)
   put(missing, memoWords)
@@ -106,7 +102,7 @@ end
 defn memoFailed(words)
   (** Stops what reads a memo that failed, its error words. A part stops without a word, since the memo's error was
       written once; a handler, which would seem to do nothing, says why. *)
-  if not peek(tracking) or value.IsMissing(peek(workTask))
+  if not peek(workAt)[5] or value.IsMissing(peek(workTask))
     bug.Panic("This web.Memo has no value now, it raised an error: $words")
   end
   put(words, memoWords)
@@ -123,15 +119,12 @@ defn sameWay(a, b)
   value.Equal(a[1], b[1]) and sameWay(a[2], b[2])
 end
 
-defn gave(make, ui)
+defn gave(make)
   (** make(), what a live part or a row at workAt gives, written down there; the one around the part known to fail isn't
       run again: it gives what it gave. *)
-  if not ui.Guard
-    return make()
-  end
   at = peek(workAt)
   got = missing
-  if ui.Careful and value.IsSome(peek(spoilt))
+  if value.IsSome(peek(spoilt))
     one = peek(spoilt).At
     while value.IsSome(one) and not sameWay(one, at)
       one = one[2]
@@ -141,7 +134,7 @@ defn gave(make, ui)
   if value.IsMissing(got)
     got = make()
   end
-  put([at[1], at[2], got, at[4]], workAt)
+  put([at[1], at[2], got, at[4], false], workAt)
   got
 end
 
@@ -154,27 +147,35 @@ defn partOf(m)
   one
 end
 
-defn takenBack(ids)
-  (** The memos of works that failed among ids, which a part reads all the same, followed again and made again. *)
+defn takenBack(ui)
+  (** The memos of works that failed which the page reads all the same, followed again and made again at the next flush:
+      is there one? *)
   lost = peek(orphans)
-  for s in ids
-    if s in lost
+  if value.IsMissing(lost)
+    return false
+  end
+  some = false
+  for s in dict.Keys(lost)
+    if s in ui.Subs and not value.IsEmpty(ui.Subs[s])
       fiber.Send(lost[s], born)
       for r in lost[s].Reads
         fiber.Send(r, dirty)
       end
       lost = dict.Drop(s, lost)
+      some = true
     end
   end
   put(if value.IsEmpty(lost) missing else lost end, orphans)
+  some
 end
 
 failed(r) = "Message" in r   (* Did an attempt raise an error? *)
 
-defn safely(f, ui)
+defn safely(f, ui, drawing = false)
   (** f(ui), the page's work of an update, a layout or a drawing, done again when a part of the page raises an error,
-      with that part replaced; missing when the error is in no part. The page it gives may be Careful, which calm ends. *)
-  if not ui.Guard
+      with that part replaced; missing when the error is in no part. The page it gives may be Careful, which calm ends. drawing says that f draws
+      it, where errors are looked for box by box. *)
+  if value.IsMissing(ui.Guard)
     return f(ui)
   end
   put(missing, spoilt)
@@ -185,17 +186,24 @@ defn safely(f, ui)
     if not failed(r)
       return r.Value
     end
-    u.Careful = true
+    u.Guard.Careful = true
     at = partOf(r.Marks)
     if value.IsSome(at) and (value.IsArray(at[1]) or at[1] < 0)
       put({At: at, Message: r.Message, Reads: r.Reads}, spoilt)
     else
       id = blamed(r.Marks, u)
-      if id == 0
-        return missing
-      end
       put(missing, spoilt)
-      u = broken(id, r, u)
+      if id != 0
+        u = broken(id, r, u)
+      else
+        (* in no live part, nor in a function: a widget of the frame or of a dialog given a value that it can't show, or
+           an error of the drawing, which writes down no place *)
+        v = swept(u, drawing)
+        if value.IsMissing(v)
+          return missing
+        end
+        u = v
+      end
     end
     put(nowhere, workAt)
     page = u
@@ -204,28 +212,81 @@ defn safely(f, ui)
   if failed(r) missing else r.Value end
 end
 
+defn swept(ui, drawing)
+  (** The page after an error whose place isn't written down, each widget that raises one replaced, or missing when none
+      does: the loose ones (isLoose) laid out one by one, those inside a widget before it, and with drawing each box drawn. *)
+  u = ui
+  some = false
+  roots = list.Append(ui.Root, if value.IsSome(ui.Plus) [l.Root for l in ui.Plus.Layers] else [] end)
+  tops = list.FlatMap(r -> if r in ui.Boxes ui.Boxes[r].Kids else [] end, roots)
+  for id in list.FlatMap(k -> looseIn(k, ui), tops)
+    if id in u.Boxes and u.Boxes[id].Dirty
+      page = u
+      r = attempt(() -> layout(id, if page.Boxes[id].Cw > 0 page.Boxes[id].Cw else page.Width end, false, page))
+      if failed(r)
+        u = broken(id, r, u)
+        some = true
+      end
+    end
+  end
+  for id in if drawing list.FlatMap(k -> boxesIn(k, ui), tops) else [] end
+    if id in u.Boxes and not u.Boxes[id].Dirty
+      page = u
+      r = attempt(() -> drawnAlone(id, page))
+      over = if failed(r) liveOver(id, u) else 0 end
+      if over != 0
+        u = broken(over, r, u)
+        some = true
+      else if not failed(r)
+        u = r.Value
+      end
+    end
+  end
+  if some u else missing end
+end
+
+defn drawnAlone(id, ui)
+  (** The page with the bytes of the box id made (chunked), and what a screen reader is told of it, made and left. *)
+  u = chunked(id, ui)
+  _ = semOwnWalk(id, 0, 0, 0, 0, 0, u)
+  u
+end
+
+defn boxesIn(id, ui)
+  (** The boxes in the box id, then itself. *)
+  list.Append(id, list.FlatMap(k -> boxesIn(k, ui), ui.Boxes[id].Kids))
+end
+
+defn looseIn(id, ui)
+  (** The loose widgets at the box id and in it, the innermost first. *)
+  if ui.Boxes[id].Node.Kind == "live" [] else list.Append(id, list.FlatMap(k -> looseIn(k, ui), ui.Boxes[id].Kids)) end
+end
+
 defn calm(ui)
   (** The page once a work is done: no longer careful. *)
-  if not ui.Careful
+  if not isCareful(ui)
     return ui
   end
   u = ui
-  u.Careful = false
+  u.Guard.Careful = false
   put(missing, spoilt)
   u
 end
 
 defn liveOver(id, ui)
-  (** The nearest live part at the box id or over it, or Loose widget (the frame's, a dialog's), or 0. *)
+  (** The nearest live part at the box id or over it; for a loose widget (isLoose), itself; or 0. *)
   at = id
   while at != 0 and at in ui.Boxes
-    if ui.Boxes[at].Node.Kind == "live" or at in ui.Loose
+    if ui.Boxes[at].Node.Kind == "live"
       return at
     end
     at = ui.Boxes[at].Parent
   end
-  0
+  if id in ui.Boxes and ui.Boxes[id].Parent != 0 id else 0 end
 end
+
+isCareful(ui) = value.IsSome(ui.Guard) and ui.Guard.Careful   (* Is the page's work done again after an error? *)
+isLoose(id, ui) = ui.Boxes[id].Node.Kind != "live" and liveOver(id, ui) == id   (* Is the box id in no live part, nor the root of the page or of a layer? *)
 
 defn blamed(from, ui)
   (** The live part that an error raised at from (workAt) is kept to: the nearest over the innermost box of the page,
@@ -234,7 +295,7 @@ defn blamed(from, ui)
   while value.IsSome(m)
     if value.IsNumber(m[1]) and m[1] in ui.Boxes
       id = liveOver(m[1], ui)
-      while id != 0 and dict.GetOr(id, 0, ui.Done) >= 2
+      while id != 0 and dict.GetOr(id, 0, ui.Guard.Done) >= 2
         id = liveOver(ui.Boxes[id].Parent, ui)
       end
       return id
@@ -269,11 +330,11 @@ defn broken(id, r, ui)
       u.Shell = 0
     end
   end
-  times = dict.GetOr(id, 0, u.Done) + 1
-  u.Done[id] = times
-  u.Careful = true
+  times = dict.GetOr(id, 0, u.Guard.Done) + 1
+  u.Guard.Done[id] = times
+  u.Guard.Careful = true
   n = u.Boxes[id].Node
-  show = if value.IsSome(dict.Get("Broken", n)) n.Broken else if value.IsSome(u.Broken) u.Broken else quietLine end
+  show = if value.IsSome(dict.Get("Broken", n)) n.Broken else if value.IsSome(u.Guard.Broken) u.Guard.Broken else quietLine end
   page = u
   got = if times > 1 r
     else attempt(() -> mount(partNode(show({Message: r.Message, Again: () -> Set(again, nowOf(again) + 1), Say: dict.Get("Say", page)})), id, page)) end
@@ -291,24 +352,27 @@ defn guarded(id, ui)
       the part known to fail replaced without running it, any other that fails replaced too. *)
   was = peek(workAt)
   k = was[4] + 1
-  mine = [-k, was, missing, 0]
+  mine = [-k, was, missing, 0, false]
   put(mine, workAt)
-  made = if ui.Boxes[id].Node.Kind == "each" rediff else remounted end
   u = ui
-  if not ui.Careful
-    u = made(id, ui)
+  one = peek(spoilt)
+  if not ui.Guard.Careful
+    u = rediff(id, u)
+  else if value.IsSome(one) and sameWay(one.At, mine)
+    put(missing, spoilt)
+    u = broken(id, one, u)
   else
-    one = peek(spoilt)
-    if value.IsSome(one) and sameWay(one.At, mine)
-      put(missing, spoilt)
-      u = broken(id, one, ui)
-    else
-      r = attempt(() -> made(id, ui))
-      u = if failed(r) broken(id, r, ui) else r.Value end
-    end
+    u = partAlone(id, u)
   end
-  put([was[1], was[2], was[3], k], workAt)
+  put([was[1], was[2], was[3], k, false], workAt)
   u
+end
+
+defn partAlone(id, ui)
+  (** The live part or the web.Each id run again in a fiber of its own, replaced when it fails. *)
+  made = if ui.Boxes[id].Node.Kind == "each" rediff else remounted end
+  r = attempt(() -> made(id, ui))
+  if failed(r) broken(id, r, ui) else r.Value end
 end
 
 defn unmade(c, r, ui)
@@ -324,7 +388,7 @@ defn unmade(c, r, ui)
       u = unmade(d, r, u)
     else if value.IsSome(kind) and kind != "memo"
       id = liveOver(d, u)
-      if id != 0 and not (id in u.Done)
+      if id != 0 and not (id in u.Guard.Done)
         u = broken(id, r, u)
       end
     end
@@ -335,7 +399,7 @@ end
 defn told(f, ui, held = true)
   (** f(ui), what an event does to the page (a handler, a key), or the page as it was when it raised an error, nothing
       held down or dragged any more; held = false leaves that, for a timer. *)
-  if not ui.Guard
+  if value.IsMissing(ui.Guard)
     return f(ui)
   end
   put(nowhere, workAt)

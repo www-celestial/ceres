@@ -105,7 +105,9 @@ request that must be sent once is sent by a handler. One error stops the whole p
 itself without end.
 
 The error is written once each time it happens, with its place in the code and its calls, in the browser's console and
-in the page's [telemetry](backends.md#what-a-page-tells-its-app); on a desktop, in the program's errors.
+in the page's [telemetry](backends.md#what-a-page-tells-its-app); on a desktop, in the program's errors. Two are written
+twice, once more as their place is looked for: one raised as the page is drawn, and one of a widget of the frame or of a
+dialog that is given a value it can't show, as `gap = "big"`.
 
 ## In a test
 
@@ -115,7 +117,7 @@ keeps errors to their parts, to test what shows then, as above.
 ## What it costs
 
 A page that works runs each update in a fiber of its own, a few microseconds, and notes where it is as it makes or lays
-out a part, some ten microseconds for each part made. Only after an error is the update done again with each part apart.
+out a part, about a microsecond for each. Only after an error is the update done again with each part apart.
 
 ## Sources
 
