@@ -593,8 +593,9 @@
   (the page tells the glue it lifted something, `Held`).
 - `web.Tree(items, indent = missing, move = missing)` and `web.Item(..., mark = missing, actions = [])`: a row takes
   a mark before its label (a `web.IconTile`) and actions at its right (`web.IconButton`s), shown while the mouse is
-  over it or it is chosen with the focus in the tree, always on a phone, inside its treeitem for a screen reader and
-  reached by Tab. A level goes in by `indent`, the theme's `TreeIndent` (a page look's token), else 14. With
+  over it or it is chosen with the focus in the tree, always on a phone and once a finger touched the page (a tablet,
+  a touch laptop: the glue says a finger's press with `Touch`), inside its treeitem for a screen reader and reached
+  by Tab. A level goes in by `indent`, the theme's `TreeIndent` (a page look's token), else 14. With
   `move(key, parent, index)` the rows move: the mouse drags one before or after another (the top or bottom quarter of
   a row), or into one (its middle held 600 ms, which opens it); the keys lift the row chosen with Space, move it with
   Up and Down, put it under the row above with Right and one level out with Left, drop it with Space, put it back

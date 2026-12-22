@@ -1238,7 +1238,8 @@ function touch(canvas, at, send, scrolls) {
   let asked = null, late = null
   const wheel = (x, y, d, side) => send(side ? { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true, Across: true }
     : { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true })
-  const mouse = (action, p, more) => send(Object.assign({ Kind: 'mouse', Action: action, X: p[0], Y: p[1], Button: 1, Amount: 0 }, more))
+  // a finger's press, move and release say so (Touch): the page then shows what a mouse would find by hovering
+  const mouse = (action, p, more) => send(Object.assign({ Kind: 'mouse', Action: action, X: p[0], Y: p[1], Button: 1, Amount: 0, Touch: true }, more))
   canvas.addEventListener('pointerdown', ev => {
     if (ev.pointerType !== 'touch') return
     cancelAnimationFrame(fling); clearTimeout(hold); start = last = [...at(ev), performance.now()]; panning = false; across = false; vx = vy = 0; held = null
@@ -1268,7 +1269,7 @@ function touch(canvas, at, send, scrolls) {
     start = null
     if (held) { mouse('up', held); held = null; return }
     if (asked) { late = asked; asked = null }
-    if (!panning) { scrolls.sync(); send({ Kind: 'mouse', Action: 'down', X: x, Y: y, Button: 1, Amount: 0 }); send({ Kind: 'mouse', Action: 'up', X: x, Y: y, Button: 1, Amount: 0 }); return }
+    if (!panning) { scrolls.sync(); mouse('down', [x, y]); mouse('up', [x, y]); return }
     if (native) return
     let t = performance.now()
     const step = now => {

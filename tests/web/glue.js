@@ -55,6 +55,8 @@ check('finger across flings its down as before', across.flung.filter(e => !e.Acr
 // a finger that barely moves is a tap: a press and its release where it went down
 const tap = dragged([[100, 30], [103, 32]])
 check('tap', tap.moved.map(e => e.Action), ['down', 'up'])
+// a finger's press and release say so (Touch): the page shows a finger what a mouse finds by hovering
+check('tap says a finger', tap.moved.every(e => e.Touch === true), true)
 
 // a finger held still 300 ms asks the page (a press with Hold); only when the page says it lifted something (lifted) is
 // the finger the mouse; else it still pans, and a lift said after the pan is put back (Escape, the button let go)

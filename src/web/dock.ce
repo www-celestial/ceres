@@ -228,7 +228,7 @@ defn Item(label, icon = missing, kids = [], on = missing, count = missing, key =
       app, makes the row a link to it: choosing it goes there, as web.Go does, and in a browser Ctrl or the middle
       button opens it in a new tab. In a web.Tree, mark is a widget drawn before the label in place of the icon (a
       web.IconTile), and actions are widgets (web.IconButton) shown at the row's right while the mouse is over it or
-      it is chosen with the focus in the tree, always on a phone.
+      it is chosen with the focus in the tree, always on a phone and once a finger touched the page (a tablet).
 
         Item("Users", icon = "person", count = 7).Count --> 7
         Item("Users", to = "/users").To --> "/users" *)
@@ -1191,7 +1191,8 @@ defn layTree(id, maxW, ui)
   (* the row of an action that has the focus keeps its actions shown, wherever the mouse goes *)
   had = dict.GetOr("RowKids", dict.Dict(), b)
   fr = indexWhere(r -> u.Focus in dict.GetOr(text.Str(r.Item.Key), {Tools: []}, had).Tools, rows)
-  acts = if value.IsSome(lift) [] else if dict.GetOr("Phone", false, t) [k for k in 1..value.Len(rows)] else list.Concat(if value.IsSome(hov) [hov] else [] end,
+  (* every row's actions shown on a phone and once a finger touched the page (no hover there) *)
+  acts = if value.IsSome(lift) [] else if dict.GetOr("Phone", false, t) or dict.GetOr("Touched", false, u) [k for k in 1..value.Len(rows)] else list.Concat(if value.IsSome(hov) [hov] else [] end,
     list.Concat(if holdsFocus(id, u) and value.IsSome(ci) and ci != hov [ci] else [] end, if value.IsSome(fr) [fr] else [] end)) end
   u = treeKidsMounted(id, rows, acts, u)
   kids = u.Boxes[id].Cache0
@@ -2112,4 +2113,16 @@ defn restored(st, ui)
     end
   end
   ui
+end
+
+defn touchedTrees(ui)
+  (** The page with each web.Tree laid out again: the pointer went from a mouse to a finger or back, which shows or
+      hides the actions of its rows. *)
+  u = ui
+  for k in dict.Keys(u.Boxes)
+    if u.Boxes[k].Node.Kind == "tree"
+      u = touch(k, u)
+    end
+  end
+  u
 end
