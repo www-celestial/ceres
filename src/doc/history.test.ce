@@ -225,15 +225,13 @@ defn seenBy(p)
 end
 
 defn edges(p)
-  (** The blocks a person's steps cut from or joined to others: a dict of a block's id to those its letters may go to:
-      the one cut from it, the one it was joined to, and back (a Join lost or undone gives the block back). *)
+  (** The blocks a person's steps cut from or joined to others: a dict of a block's id to those its letters may go to. *)
   out = dict.Dict()
   for s in p.Steps
     if s.Step == "split"
       out[s.Block] = list.Append(s.Id, dict.GetOr(s.Block, [], out))
     else if s.Step == "join"
       out[s.Block] = list.Append(s.Into, dict.GetOr(s.Block, [], out))
-      out[s.Into] = list.Append(s.Block, dict.GetOr(s.Into, [], out))
     end
   end
   out
@@ -425,13 +423,12 @@ end
 defn undoneAmong(seed)
   (** One case drawn from the state seed: my steps (each its own group) and others', all kinds, one after the other;
       then every group of mine undone: the first letters and those of the others stay, less those the others took away
-      and those they put in a block I put in (or one cut from it); then every group done again: the document as it was before the undoing.
-      {Why, S}: Why "" when so, else what is off (the case printed); S the next state. *)
+      and those they put in a block I put in; then every group done again: the document as
+      it was before the undoing.       {Why, S}: Why "" when so, else what is off (the case printed); S the next state. *)
   base = start()
   s = seed
   e = base
   h = History()
-  cuts = []
   mine = []
   k = 3000
   c = pick(s, 7)
@@ -450,9 +447,6 @@ defn undoneAmong(seed)
         e = Apply(e, one.Step).Value
         h = Others(h, [list.Last(e.Log).Step])
       end
-      if list.Last(e.Log).Step.Step == "split"
-        cuts = list.Append(list.Last(e.Log).Step, cuts)
-      end
     end
   end
   before = e
@@ -469,7 +463,7 @@ defn undoneAmong(seed)
     h = r.History
     r = Redo(h, e)
   end
-  why = wantedAfterUndo(base, mine, cuts, before, undone)
+  why = wantedAfterUndo(base, mine, before, undone)
   if why == "" and not value.Equal(e.Blocks, before.Blocks)
     why = "done again, not as it was"
   end
@@ -504,10 +498,10 @@ isConvergeSeeds() = list.All([converged(s).Why == "" for s in convergeSeeds])   
 
 isUndoSeeds() = list.All([undoneAmong(s).Why == "" for s in undoSeeds])   (* The cases of undo among others that once failed. *)
 
-defn wantedAfterUndo(base, mine, cuts, before, undone)
+defn wantedAfterUndo(base, mine, before, undone)
   (** What the document undone, all my steps undone from before, lacks or has too much of: "" when right. The letters
       there: the first ones and those the others put in, less those the others took away (not there before and not mine)
-      and those the others put in blocks I put in, or cut from one I put in (cuts, the Splits of both, in order). *)
+      and those the others put in blocks I put in. *)
   got = lettersOf(undone)
   was = lettersOf(before)
   first = lettersOf(base)
@@ -529,11 +523,6 @@ defn wantedAfterUndo(base, mine, cuts, before, undone)
           minePut[ch] = true
         end
       end
-    end
-  end
-  for s in cuts
-    if s.Block in myBlocks
-      myBlocks[s.Id] = true
     end
   end
   for ch in dict.Keys(got)
