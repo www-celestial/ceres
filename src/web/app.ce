@@ -645,8 +645,11 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   ui.Broken = dict.Get("Broken", app)
   start = ui
   root = defn (u, w)
-    got = mount(Stack([w], pad = u.Theme.Page), 0, u)
+    page = u
+    page.Loose[0] = true
+    got = mount(Stack([w], pad = u.Theme.Page), 0, page)
     v = got.Ui
+    v.Loose = dict.Drop(0, dict.Drop(got.Id, v.Loose))
     v.Root = got.Id
     v
   end
@@ -699,17 +702,30 @@ defn Update(ui)
   if u.Boxes[u.Root].Dirty
     v = safely(laid, u)
     if value.IsMissing(v)
-      (* an error in no part of the page: it stays as it was drawn *)
-      u.Boxes[u.Root].Dirty = false
+      (* an error in no part of the page: it stays as it was drawn, until the next change *)
+      for id in dict.Keys(u.Boxes)
+        if u.Boxes[id].Dirty
+          u.Boxes[id].Dirty = false
+        end
+      end
     else
       u = calm(v)
     end
   end
   if value.IsSome(u.Plus)
     (* the timers that are due, and the dialogs, menus and tips over the page, opened, closed and laid out *)
-    turn = u.Kit.Turn
+    turn = if u.Guard u.Kit.Layers else u.Kit.Turn end
+    if u.Guard
+      u = u.Kit.Timers(u)   (* each apart, and run once whatever the layers do *)
+    end
     v = safely(x -> turn(x), u)
-    u = if value.IsMissing(v) u.Kit.Shut(u) else calm(v) end
+    if value.IsMissing(v)
+      page = u
+      shut = attempt(() -> page.Kit.Shut(page))
+      u = if failed(shut) u else shut.Value end
+    else
+      u = calm(v)
+    end
   end
   u.Calm = false
   if not value.IsEmpty(u.Later)
@@ -736,7 +752,7 @@ defn flushed(ui)
   end
   ids = drain(dirty)
   news = drain(born)
-  if value.IsEmpty(ids) and value.IsEmpty(news)
+  if value.IsEmpty(ids) and value.IsEmpty(news) and value.IsEmpty(ui.Retry)
     return ui
   end
   for s in ids
@@ -746,7 +762,22 @@ defn flushed(ui)
     fiber.Send(m, born)
   end
   u = safely(flush, ui)
-  if value.IsMissing(u) ui else calm(u) end
+  tries = 3   (* two parts that answer each other's signals would never rest *)
+  while value.IsSome(u) and not value.IsEmpty(u.Retry) and tries > 0
+    v = safely(flush, calm(u))
+    if value.IsMissing(v)
+      tries = 0
+    else
+      u = v
+    end
+    tries -= 1
+  end
+  if value.IsMissing(u)
+    _ = drain(dirty)   (* an error in no part of the page: not again at each update *)
+    return ui
+  end
+  u.Retry = dict.Dict()
+  calm(u)
 end
 
 defn laid(ui)
@@ -1101,7 +1132,7 @@ defn semOwn(id, x0, y0, ui)
   x = x0 + b.X
   y = y0 + b.Y
   k = n.Kind
-  if k == "narrow" and b.W == 0
+  if b.Laid == 0 or k == "narrow" and b.W == 0
     return []
   end
   if k == "scroll" and value.IsDict(b.Cache) and dict.GetOr("Native", false, b.Cache)

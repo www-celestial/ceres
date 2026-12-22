@@ -18,7 +18,7 @@ defn newUi(width, height, measure, theme)
     Foldable: 0, Plus: missing, Due: missing, Now: missing, Host: missing, BarHot: 0, Spans: dict.Dict(), Takers: dict.Dict(), Native: false, Bar: 0, Narrow: false, ScrollAsk: 0, Ahead: false, SemScroll: "", SemScrollKids: "", Later: [], Chats: dict.Dict(), Disk: missing,
     Moves: dict.Dict(), Still: false, Calm: false, ZoneLast: dict.Dict(), RoveLast: dict.Dict(), Lost: 0,
     Prefs: {Contrast: missing, Colors: missing, Text: missing, Motion: missing}, Less: false, Motion: "system",
-    Guard: false, Careful: false, Done: dict.Dict(), Broken: missing}
+    Guard: false, Careful: false, Loose: dict.Dict(), Retry: dict.Dict(), Done: dict.Dict(), Broken: missing}
 end
 
 defn spilling(id, ui)
@@ -37,14 +37,20 @@ end
 cutKinds = ["scroll", "split", "tabs", "fill", "dock", "control"]   (* The kinds of boxes that cut their children to their boxes: panes, scrollers, the controls that hold others (a dialog). *)
 cuts(n) = n.Kind in cutKinds or value.IsBool(dict.Get("Clip", n)) and n.Clip   (* Does a box of the node n cut its children to it (web.Stack's clip too)? *)
 
+(* The box id of the widget n, not laid out yet. *)
+boxOf(id, parent, n) = {Id: id, Parent: parent, Node: n, Kids: [], W: 0, H: 0, X: 0, Y: 0, Cw: -1, Fit: false, Dirty: true, Items: [], Cache: missing, Laid: 0, Sem: missing, Enc: missing,
+  Gh: missing, Over: 0, Wrap: false, Spills: false}
+
 defn mount(node, parent, ui)
   (** Mounts a widget under the box parent: {Id, Ui}. A live part runs once here, its reads followed. *)
   n = kid(node)
   id = fresh()
   u = ui
-  u.Boxes[id] = {Id: id, Parent: parent, Node: n, Kids: [], W: 0, H: 0, X: 0, Y: 0, Cw: -1, Fit: false, Dirty: true, Items: [], Cache: missing, Laid: 0, Sem: missing, Enc: missing,
-    Gh: missing, Over: 0, Wrap: false, Spills: false}
+  u.Boxes[id] = boxOf(id, parent, n)
   k = n.Kind
+  if u.Guard and k != "live" and parent in u.Loose
+    u.Loose[id] = true   (* in the frame, in no live part (guard.ce) *)
+  end
   if k in spills
     u = spilling(parent, u)
   end
@@ -78,7 +84,7 @@ defn mount(node, parent, ui)
     u = got.Ui
     u.Boxes[id].Kids = [got.Id]
   else if k == "each"
-    u = rediff(id, u)
+    u = if id in u.Loose guarded(id, u) else rediff(id, u) end
   end
   {Id: id, Ui: u}
 end
@@ -105,7 +111,7 @@ defn remounted(id, ui)
       as before, as each route of an app may give, stays mounted as it is. *)
   b = ui.Boxes[id]
   if value.Len(b.Kids) == 1 and ui.Boxes[b.Kids[1]].Node.Kind in ["dock", "shell"]
-    again = track(b.Node.Fn)
+    again = gave(() -> track(b.Node.Fn), ui)
     n = partNode(again.Value)
     if n.Kind == ui.Boxes[b.Kids[1]].Node.Kind and n.State.Id == ui.Boxes[b.Kids[1]].Node.State.Id
       return follow(id, "part", again.Reads, ui)
@@ -113,7 +119,15 @@ defn remounted(id, ui)
     return mounted(id, again, dropKids(id, ui))
   end
   u = dropKids(id, ui)
-  mounted(id, track(u.Boxes[id].Node.Fn), u)
+  if u.Careful
+    return mounted(id, gave(() -> track(b.Node.Fn), u), u)
+  end
+  got = track(b.Node.Fn)
+  if u.Guard
+    at = peek(workAt)
+    put([at[1], at[2], got], workAt)
+  end
+  mounted(id, got, u)
 end
 
 defn mounted(id, got, ui)
@@ -147,7 +161,7 @@ defn rediff(id, ui)
     if value.IsSome(kept) and value.Equal(old.Rows[k], row)
       keys[k] = kept
     else
-      made = mount(n.Item(row), id, u)
+      made = if u.Guard rowMade(k, row, id, u) else mount(n.Item(row), id, u) end
       u = made.Ui
       keys[k] = made.Id
     end
@@ -162,6 +176,18 @@ defn rediff(id, ui)
   u.Boxes[id].Kids = ids
   u.Boxes[id].Cache = {Keys: keys, Rows: rows}
   touch(id, u)
+end
+
+defn rowMade(k, row, id, ui)
+  (** The row of key k of the web.Each id mounted, where a guarded page is written down (workAt). *)
+  was = peek(workAt)
+  count = peek(partCount)
+  put([["row", k], was, missing], workAt)
+  put(0, partCount)
+  made = mount(gave(() -> ui.Boxes[id].Node.Item(row), ui), id, ui)
+  put(was, workAt)
+  put(count, partCount)
+  made
 end
 
 defn dropKids(id, ui)
@@ -208,6 +234,9 @@ defn unmount(id, ui)
     end
   end
   u.Boxes = dict.Drop(id, u.Boxes)
+  if id in u.Loose
+    u.Loose = dict.Drop(id, u.Loose)
+  end
   u
 end
 
@@ -293,13 +322,22 @@ defn flush(ui)
   for c in subsOf(taken(u), u)
     work[c] = true
   end
+  if not value.IsEmpty(u.Retry)
+    (* parts that failed before their signal was put right, in the same update *)
+    for c in dict.Keys(u.Retry)
+      work[c] = true
+      u.Done = dict.Drop(c, u.Done)
+    end
+    u.Retry = dict.Dict()
+  end
   turns = 0
   while not value.IsEmpty(work)
     c = list.Min(dict.Keys(work))
     work = dict.Drop(c, work)
     kind = dict.Get(c, u.Comps)
     if u.Guard
-      put([if kind == "memo" ["memo", c] else c end, missing], workAt)
+      put([if kind == "memo" ["memo", c] else c end, missing, missing], workAt)
+      put(0, partCount)
       if u.Careful and c in u.Done
         kind = missing   (* a part that failed in this update is tried again at the next change *)
       end
@@ -307,7 +345,7 @@ defn flush(ui)
     if kind == "memo" and u.Careful
       one = peek(spoilt)
       m = u.Memos[c]
-      r = if value.IsSome(one) and value.Equal(one.At, ["memo", c]) one else attempt(() -> track(m.Fn)) end
+      r = if value.IsSome(one) and value.Equal(one.At[1], ["memo", c]) one else attempt(() -> track(m.Fn)) end
       if failed(r)
         put(missing, spoilt)
         u = unmade(c, r, u)
@@ -330,18 +368,24 @@ defn flush(ui)
         end
         for d in subsOf([c], u)
           work[d] = true
+          if u.Careful and d in u.Done
+            u.Retry[d] = true
+          end
         end
       end
     else if kind == "part"
       u = remount(c, u)
     else if kind == "each"
-      u = rediff(c, u)
+      u = if c in u.Loose guarded(c, u) else rediff(c, u) end
     else if kind == "box"
       u = touch(c, u)
     end
     u = adopt(u)
     for d in subsOf(taken(u), u)
       work[d] = true
+      if u.Careful and d != c and d in u.Done
+        u.Retry[d] = true   (* set by another part than itself: tried again once this work is done (flushed) *)
+      end
     end
     turns += 1
     if turns > 100000

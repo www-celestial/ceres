@@ -227,6 +227,29 @@ defn layout(id, maxW, fit, ui, h = missing)
   if not same(b.Gh, h)
     u.Boxes[id].Gh = h
   end
+  if u.Guard and id in u.Loose layLoose(id, maxW, fit, u, h) else laidAnew(id, maxW, fit, u) end
+end
+
+defn layLoose(id, maxW, fit, ui, h)
+  (** A widget of the frame, in no live part, laid out where the page is written down, an error in it kept to it
+      (guard.ce). *)
+  was = peek(workAt)
+  put([id, was, missing], workAt)
+  u = ui
+  if not ui.Careful
+    u = laidAnew(id, maxW, fit, ui)
+  else
+    r = attempt(() -> laidAnew(id, maxW, fit, ui))
+    u = if failed(r) layout(id, maxW, fit, broken(id, r, ui), h = h) else r.Value end
+  end
+  put(was, workAt)
+  u
+end
+
+defn laidAnew(id, maxW, fit, ui)
+  (** The box id laid out (layout), whether it changed or not. *)
+  u = ui
+  b = u.Boxes[id]
   (* what it showed, which a move of its colors starts from (src/web/motion.ce) *)
   was = {Items: b.Items, W: b.W, H: b.H, Over: b.Over, Kids: b.Kids}
   k = b.Node.Kind
@@ -721,21 +744,27 @@ defn layLive(id, maxW, fit, ui)
   if not ui.Guard
     return laidLive(id, maxW, fit, ui)
   end
-  if ui.Careful
-    u = ui
-    for _ in 1..2
-      page = u
-      r = attempt(() -> laidLive(id, maxW, fit, page))
-      if not failed(r)
-        return r.Value
-      end
-      u = broken(id, r, u)
-    end
-    return laidLive(id, maxW, fit, u)
-  end
   was = peek(workAt)
-  put([id, was], workAt)
-  u = laidLive(id, maxW, fit, ui)
+  put([id, was, missing], workAt)
+  put(0, partCount)
+  if not ui.Careful
+    v = laidLive(id, maxW, fit, ui)
+    put(was, workAt)
+    return v
+  end
+  u = ui
+  tries = 2
+  done = false
+  while not done and tries > 0
+    page = u
+    r = attempt(() -> laidLive(id, maxW, fit, page))
+    done = not failed(r)
+    u = if done r.Value else broken(id, r, u) end
+    tries -= 1
+  end
+  if not done
+    u = laidLive(id, maxW, fit, u)
+  end
   put(was, workAt)
   u
 end

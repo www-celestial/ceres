@@ -270,3 +270,198 @@ defn isGuardedAsWithout()
   end
   drawn(true) == drawn(false) and text.Contains("row 3", drawn(true))
 end
+
+(* ---- The frame around the pages, in no live part *)
+
+framed(over, page) = web.App([web.Route("/", _ -> page)], frame = (p, page) -> web.Stack([over, page]))
+
+defn isFrameTextKept()
+  (** A function text of web.App's frame that fails is replaced alone: the page under it still answers, each frame is
+      drawn, and the text comes back. *)
+  n = web.Signal(2)
+  k = web.Signal(1)
+  p = shown(framed(web.Text(() -> "frame $(half(n))"), () -> web.Text("page $(web.Get(k))")))
+  bug.Assert(has("frame 1", p) and has("page 1", p), headless.Tree(p))
+  web.Set(n, 2.5)
+  p = web.Update(p)
+  bug.Assert(has(quiet, p) and has("page 1", p) and not has("frame 1", p), headless.Tree(p))
+  web.Set(k, 7)
+  one = web.Shown(web.Update(p))
+  p = web.Painted(one.Ui)
+  bug.Assert(has("page 7", p) and text.Contains("page 7", one.Patch) and value.IsText(one.Bytes), headless.Tree(p))
+  web.Set(n, 6)
+  p = web.Update(p)
+  bug.Assert(has("frame 3", p) and not has(quiet, p), headless.Tree(p))
+  web.Set(n, 6.5)
+  web.Set(k, 8)
+  p = web.Update(p)
+  has(quiet, p) and has("page 8", p) and noneLeftDirty(p)
+end
+noneLeftDirty(p) = not list.Any([p.Boxes[id].Dirty for id in ids(p)])   (* A box to lay out under a root that isn't would never be drawn. *)
+
+defn isFrameTextAtStart()
+  (** The same when it fails as the page opens. *)
+  n = web.Signal(2.5)
+  p = shown(framed(web.Text(() -> "frame $(half(n))"), web.Text("page")))
+  bug.Assert(has(quiet, p) and has("page", p), headless.Tree(p))
+  web.Set(n, 4)
+  has("frame 2", web.Update(p))
+end
+
+defn isFrameEachKept()
+  (** A row of a web.Each of the frame that fails replaces the list alone, once: the other parts change, and the list
+      comes back with its rows. *)
+  xs = web.Signal([2, 4])
+  k = web.Signal(1)
+  runs = fiber.Channel()
+  row = defn (x)
+    fiber.Send(1, runs)
+    web.Text("row $(math.Div(x, 2))")
+  end
+  p = shown(framed(web.Each(xs, x -> x, row), web.Stack([() -> web.Text("page $(web.Get(k))"), web.Button("Add", () -> web.Set(k, web.Get(k) + 1))])))
+  _ = taken(runs)
+  web.Set(xs, [2, 4.5])
+  p = web.Update(p)
+  bug.Assert(has(quiet, p) and has("page 1", p) and not has("row 1", p) and noneLeftDirty(p), headless.Tree(p))
+  _ = taken(runs)
+  for _ in 1..5
+    p = web.Update(p)
+  end
+  bug.Assert(value.IsEmpty(taken(runs)), "the row runs again though nothing changed")
+  p = headless.ClickOn("Add", p)
+  bug.Assert(has("page 2", p), headless.Tree(p))
+  web.Set(xs, [2, 6])
+  p = web.Update(p)
+  bug.Assert(has("row 1", p) and has("row 3", p) and not has(quiet, p), headless.Tree(p))
+  web.Set(xs, [8])
+  p = web.Update(p)
+  has("row 4", p) and not has("row 1", p)
+end
+
+defn isFrameEachAtStart()
+  (** A list of the frame that fails as the page opens leaves the rest of the frame. *)
+  p = shown(framed(web.Stack([web.Text("top"), web.Each([1.5], x -> x, x -> web.Text("row $(math.Div(x, 2))"))]), web.Text("page")))
+  has("top", p) and has(quiet, p) and has("page", p)
+end
+
+(* ---- The part that failed, and no other *)
+
+defn isRightOneReplaced()
+  (** The part replaced is the one that failed, even when a part before it, or the one around both, gives other parts
+      the second time it runs, as one that fills a cache does. *)
+  bad = web.Signal(1.5)
+  z = web.Signal(1)
+  first = fiber.Channel()
+  before = defn ()
+    seen = not value.IsEmpty(taken(first))
+    fiber.Send(1, first)
+    if seen web.Text("loaded") else web.Stack([() -> web.Text("loading")]) end
+  end
+  failing = () -> web.Text("$(math.Div(web.Get(bad), 1))")
+  innocent = () -> web.Text("innocent $(web.Get(z))")
+  p = shown(one(web.Stack([before, failing, innocent])))
+  bug.Assert(has("innocent 1", p) and times(quiet, p) == 1, headless.Tree(p))
+  web.Set(z, 2)
+  bug.Assert(has("innocent 2", web.Update(p)), headless.Tree(p))
+  second = fiber.Channel()
+  around = defn ()
+    seen = not value.IsEmpty(taken(second))
+    fiber.Send(1, second)
+    web.Stack(if seen [failing, innocent] else [() -> web.Text("loading"), failing, innocent] end)
+  end
+  p = shown(one(around))
+  has("innocent 2", p) and times(quiet, p) == 1
+end
+
+(* ---- A memo that failed *)
+
+defn isFailedMemoNotShown()
+  (** While a memo is failed no part shows the value it had: neither a reader that another signal runs again, nor a part
+      made later, nor one that reads a memo made of it later. All come back with it. *)
+  n = web.Signal(4)
+  k = web.Signal(1)
+  open = web.Signal(false)
+  m = web.Memo(() -> half(n))
+  late = defn ()
+    if web.Get(open)
+      web.Stack([() -> web.Text("late $(web.Get(m))"), () -> web.Text("twice $(web.Get(web.Memo(() -> 2 * web.Get(m))))")])
+    else
+      web.Text("shut")
+    end
+  end
+  p = shown(one(web.Stack([() -> web.Text("k $(web.Get(k)) memo $(web.Get(m))"), late])))
+  web.Set(n, 100.5)
+  p = web.Update(p)
+  bug.Assert(times(quiet, p) == 1, headless.Tree(p))
+  web.Set(k, 2)
+  p = web.Update(p)
+  bug.Assert(not has("k 2 memo 2", p) and times(quiet, p) == 1, headless.Tree(p))
+  web.Set(open, true)
+  p = web.Update(p)
+  bug.Assert(times(quiet, p) == 3, headless.Tree(p))
+  web.Set(n, 6)
+  p = web.Update(p)
+  has("k 2 memo 3", p) and has("late 3", p) and has("twice 6", p) and not has(quiet, p)
+end
+
+(* ---- A signal put right in the same update *)
+
+defn isPutRightTriedAgain()
+  (** A part that failed is tried again when a part after it puts its signal right in the same update. *)
+  n = web.Signal(2)
+  t = web.Signal(0)
+  mender = defn ()
+    if web.Get(t) == 1
+      web.Set(n, 8)
+    end
+    web.Text("t $(web.Get(t))")
+  end
+  p = shown(one(web.Stack([() -> web.Text("half $(half(n))"), mender])))
+  web.Set(n, 2.5)
+  web.Set(t, 1)
+  p = web.Update(p)
+  has("half 4", p) and has("t 1", p) and not has(quiet, p)
+end
+
+defn isAnsweringEachOther()
+  (** Two parts that answer each other's signals while one fails each time stop: a few runs an update, none after. *)
+  a = web.Signal(1)
+  b = web.Signal(1)
+  runs = fiber.Channel()
+  bad = defn ()
+    fiber.Send(1, runs)
+    web.Set(b, web.Get(a) + 1)
+    web.Text("$(math.Div(1.5, 1))")
+  end
+  p = shown(one(web.Stack([bad, () -> web.Text("b $(web.Set(a, web.Get(b) + 1))")])))
+  p = web.Update(p)
+  _ = taken(runs)
+  web.Set(a, 100)
+  p = web.Update(p)
+  first = value.Len(taken(runs))
+  for _ in 1..5
+    p = web.Update(p)
+  end
+  after = value.Len(taken(runs))
+  bug.Assert(first <= 6 and after == 0, "$first, $after")
+  has(quiet, p)
+end
+
+(* ---- Timers *)
+
+defn isSearchKept()
+  (** A web.SearchBox whose search fails stops there: the dialog around it stays, with what was typed in it, and so does
+      one that has nothing to do with it. *)
+  open = web.Signal(true)
+  name = web.Signal("typed by hand")
+  find = web.SearchBox(q -> math.Div(1.5, 1), label = "Find")
+  p = shown(one(web.Stack([web.Dialog(open, "Form", () -> web.Stack([web.Input(name, label = "Name"), find])), web.Text("under")])))
+  p = headless.Pass(1, headless.Type("ab", headless.ClickOn("Find", p)))
+  bug.Assert(web.Get(open) and has("Form", p) and has("typed by hand", p), headless.Tree(p))
+  other = web.Signal(false)
+  p = shown(one(web.Stack([find, web.Dialog(other, "Form", web.Text("fine")), web.Text("under")])))
+  p = headless.Type("ab", headless.ClickOn("Find", p))
+  web.Set(other, true)
+  p = headless.Pass(1, web.Update(p))
+  web.Get(other) and has("fine", p)
+end

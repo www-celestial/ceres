@@ -7,18 +7,27 @@
 
    A page without an error pays a fiber for each work, not for each part: a part only writes where it is (workAt).
    After an error the work is done once more from the page before it, carefully: the part known to fail isn't run again,
-   and each other one runs in a fiber of its own, so that several errors are each kept to their part and written once. *)
+   and each other one runs in a fiber of its own, so that several errors are each kept to their part and written once.
+   The part is known by its way: which one it is among those that each part around it gave, those around it not run
+   again either but giving what they gave, so that no other part is ever taken for it.
+
+   What web.App's frame puts around the pages is in no live part. Its widgets are Loose: one that fails, a function text
+   or a web.Each, becomes a live part that gives it, replaced and tried again as any. *)
+use std/bug
 use std/dict
 use std/fiber
 use std/list
 use std/result
 use std/value
 
-(* Where the page's work is, the innermost first, as [at, around]: the id of a box or of a part, -k for the k-th live part run
-   in this work (its box is not in the page before it), or ["memo", id]. *)
+(* Where the page's work is, the innermost first, as [at, around, gave]: the id of a box or of a part, -k for the k-th live
+   part run there (its box may not be in the page before it), ["row", key] for a row of a web.Each, or ["memo", id];
+   gave, what the part's function (track) or the row's gave, once it did. *)
 workAt = cell(missing)
-partCount = cell(0)   (* How many live parts this work ran. *)
-spoilt = cell(missing)   (* The part that failed when the work was first done, {At, Message, Reads}: not run again. *)
+partCount = cell(0)   (* How many live parts ran in the innermost part, row or box of workAt. *)
+spoilt = cell(missing)   (* The part that failed when the work was first done, {At, Message, Reads}, At its way (workAt): not run again. *)
+workTask = cell(missing)   (* The task of the innermost attempt. *)
+memoWords = cell(missing)   (* The words of the failed memo that stopped it, or missing. *)
 heardIds = cell([])   (* The signals taken as changed by this work, which gives them back when it fails. *)
 bornHere = cell([])   (* The memos that this work began to follow. *)
 orphans = cell(missing)   (* The memos made by works that failed, by id, or missing: not followed, unless a part reads one (kept in a cell of the app). *)
@@ -50,7 +59,11 @@ defn attempt(f, keep = false)
   for m in waiting
     fiber.Send(m, born)
   end
-  got = fiber.Wait(fiber.Spawn(f))
+  taskWas = peek(workTask)
+  task = fiber.Spawn(f)
+  put(task, workTask)
+  got = fiber.Wait(task)
+  put(taskWas, workTask)
   ids = peek(heardIds)
   memos = peek(bornHere)
   if result.IsOk(got)
@@ -84,7 +97,60 @@ defn attempt(f, keep = false)
   put(at, workAt)
   put(was, tracking)
   put(around, outer)
-  {Message: got.Error.Message, Marks: there, Reads: list.Unique(seen)}
+  said = peek(memoWords)
+  put(missing, memoWords)
+  {Message: if value.IsSome(said) said else got.Error.Message end, Marks: there, Reads: list.Unique(seen)}
+end
+
+defn memoFailed(words)
+  (** Stops what reads a memo that failed, its error words. A part stops without a word, since the memo's error was
+      written once; a handler, which would seem to do nothing, says why. *)
+  if not peek(tracking) or value.IsMissing(peek(workTask))
+    bug.Panic("This web.Memo has no value now, it raised an error: $words")
+  end
+  put(words, memoWords)
+  fiber.Cancel(peek(workTask))
+  _ = fiber.Receive(fiber.Channel(), timeout = 0.01)   (* a fiber that is cancelled stops where it waits *)
+  bug.Panic(words)   (* read in a fiber of the part's own *)
+end
+
+defn sameWay(a, b)
+  (** Are two places of the page's work (workAt) the same? *)
+  if value.IsMissing(a) or value.IsMissing(b)
+    return value.IsMissing(a) and value.IsMissing(b)
+  end
+  value.Equal(a[1], b[1]) and sameWay(a[2], b[2])
+end
+
+defn gave(make, ui)
+  (** make(), what a live part or a row at workAt gives, written down there; the one around the part known to fail isn't
+      run again: it gives what it gave. *)
+  if not ui.Guard
+    return make()
+  end
+  at = peek(workAt)
+  got = missing
+  if ui.Careful and value.IsSome(peek(spoilt))
+    one = peek(spoilt).At
+    while value.IsSome(one) and not sameWay(one, at)
+      one = one[2]
+    end
+    got = if value.IsSome(one) one[3] else missing end
+  end
+  if value.IsMissing(got)
+    got = make()
+  end
+  put([at[1], at[2], got], workAt)
+  got
+end
+
+defn partOf(m)
+  (** The innermost part, box or memo of a place of the page's work, past the rows. *)
+  one = m
+  while value.IsSome(one) and value.IsArray(one[1]) and one[1][1] == "row"
+    one = one[2]
+  end
+  one
 end
 
 defn takenBack(ids)
@@ -115,14 +181,14 @@ defn safely(f, ui)
   put(missing, workAt)
   r = attempt(() -> f(ui))
   u = ui
-  for _ in 1..50
+  for _ in 1..500
     if not failed(r)
       return r.Value
     end
     u.Careful = true
-    inside = value.IsSome(r.Marks) and (value.IsArray(r.Marks[1]) or r.Marks[1] < 0)
-    if inside
-      put({At: r.Marks[1], Message: r.Message, Reads: r.Reads}, spoilt)
+    at = partOf(r.Marks)
+    if value.IsSome(at) and (value.IsArray(at[1]) or at[1] < 0)
+      put({At: at, Message: r.Message, Reads: r.Reads}, spoilt)
     else
       id = blamed(r.Marks, u)
       if id == 0
@@ -150,10 +216,10 @@ defn calm(ui)
 end
 
 defn liveOver(id, ui)
-  (** The nearest live part at the box id or over it, or 0. *)
+  (** The nearest live part at the box id or over it, or widget of the frame, or 0. *)
   at = id
   while at != 0 and at in ui.Boxes
-    if ui.Boxes[at].Node.Kind == "live"
+    if ui.Boxes[at].Node.Kind == "live" or at in ui.Loose
       return at
     end
     at = ui.Boxes[at].Parent
@@ -185,11 +251,22 @@ end
 
 defn broken(id, r, ui)
   (** The page with the live part id, which raised the error r, showing its replacement, nothing when that one raised an
-      error too; it follows what it and its own parts had read, and is run again when one of them changes. *)
+      error too; it follows what it and its own parts had read, and is run again when one of them changes. A widget of
+      the frame (Loose) becomes a live part that gives it. *)
   u = ui
   again = Signal(0)
   ids = list.Unique(list.Append(again.Id, list.Concat(r.Reads, readsUnder(id, u))))
-  u = dropKids(id, u)
+  if u.Boxes[id].Node.Kind == "live"
+    u = dropKids(id, u)
+  else
+    was = u.Boxes[id]
+    u = unmount(id, u)
+    u = touch(was.Parent, u)
+    u.Boxes[id] = boxOf(id, was.Parent, {Kind: "live", Fn: () -> was.Node, Grow: dict.GetOr("Grow", 0, was.Node)})
+    if dict.GetOr("Shell", 0, u) == id
+      u.Shell = 0
+    end
+  end
   times = dict.GetOr(id, 0, u.Done) + 1
   u.Done[id] = times
   u.Careful = true
@@ -208,31 +285,39 @@ end
 quietLine(e) = Text(said(e.Say, "This part can't be shown."), size = "small", color = "Muted", lines = 1)   (* What shows in place of a part, by default. *)
 
 defn guarded(id, ui)
-  (** The live part id run again and mounted (remounted), where the page is written down; carefully, the part known to
-      fail replaced without running it, any other that fails replaced too. *)
+  (** The live part id, or the web.Each of the frame, run again and mounted, where the page is written down; carefully,
+      the part known to fail replaced without running it, any other that fails replaced too. *)
   k = peek(partCount) + 1
-  put(k, partCount)
+  was = peek(workAt)
+  mine = [-k, was, missing]
+  put(mine, workAt)
+  put(0, partCount)
+  made = if ui.Boxes[id].Node.Kind == "each" rediff else remounted end
+  u = ui
   if not ui.Careful
-    was = peek(workAt)
-    put([-k, was], workAt)
-    u = remounted(id, ui)
-    put(was, workAt)
-    return u
+    u = made(id, ui)
+  else
+    one = peek(spoilt)
+    if value.IsSome(one) and sameWay(one.At, mine)
+      put(missing, spoilt)
+      u = broken(id, one, ui)
+    else
+      r = attempt(() -> made(id, ui))
+      u = if failed(r) broken(id, r, ui) else r.Value end
+    end
   end
-  one = peek(spoilt)
-  if value.IsSome(one) and one.At == -k
-    put(missing, spoilt)
-    return broken(id, one, ui)
-  end
-  r = attempt(() -> remounted(id, ui))
-  if failed(r) broken(id, r, ui) else r.Value end
+  put(was, workAt)
+  put(k, partCount)
+  u
 end
 
 defn unmade(c, r, ui)
-  (** The page once the memo c raised the error r: it keeps its last value, and each part that reads it, or reads a memo
-      made of it, shows its replacement until the memo is made again. *)
+  (** The page once the memo c raised the error r: each part that reads it, or reads a memo made of it, shows its
+      replacement until the memo is made again, and one that reads it later stops there (memoFailed). *)
   u = follow(c, "memo", list.Unique(list.Concat(r.Reads, dict.GetOr(c, [], ui.Deps))), ui)
   u.Memos[c].Failed = true
+  old = peek(u.Memos[c].Cell)
+  put({Value: old.Value, Version: old.Version, Failed: r.Message}, u.Memos[c].Cell)
   for d in subsOf([c], u)
     kind = dict.Get(d, u.Comps)
     if kind == "memo" and dict.Get("Failed", u.Memos[d]) != true
@@ -247,9 +332,9 @@ defn unmade(c, r, ui)
   u
 end
 
-defn told(f, ui)
+defn told(f, ui, held = true)
   (** f(ui), what an event does to the page (a handler, a key), or the page as it was when it raised an error, nothing
-      held down or dragged any more. *)
+      held down or dragged any more; held = false leaves that, for a timer. *)
   if not ui.Guard
     return f(ui)
   end
@@ -259,8 +344,10 @@ defn told(f, ui)
     return r.Value
   end
   u = ui
-  u.Pressed = 0
-  u.Drag = missing
+  if held
+    u.Pressed = 0
+    u.Drag = missing
+  end
   u.Changed = true
   id = blamed(r.Marks, u)
   if id == 0 u else calm(broken(id, r, u)) end

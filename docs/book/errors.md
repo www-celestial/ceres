@@ -49,6 +49,20 @@ says("This part can't be shown.", page) --> false
 To keep the parts of a page apart, make each a function: `web.Row([() -> column(p), () -> body(p)])`, not
 `web.Row([column(p), body(p)])`, where both are made by the function around them.
 
+What `web.App`'s `frame` puts around the pages is in no function of its own. There each function text and each `web.Each`
+is a part by itself, so that an error in the frame leaves the page and the rest of the frame:
+
+```cesia
+people = web.Signal(6)
+top = web.Text(() -> "$(math.Div(web.Get(people), 2)) teams")
+app = web.App([web.Route("/", _ -> web.Text("The page"))], frame = (_, page) -> web.Stack([top, page]))
+page = headless.Open(app, guard = true)
+web.Set(people, 7.5)
+page = web.Update(page)
+says("This part can't be shown.", page) --> true
+says("The page", page) --> true
+```
+
 ## Choosing what shows
 
 `broken`, a function that gives a widget, is the replacement: the app's for every part, a part's own with `web.Part`. It
@@ -74,13 +88,21 @@ A replacement that fails too leaves its part empty.
 |---|---|
 | making a part, or making it again | the part is replaced |
 | measuring or laying out what is in it (a function text, a fill) | the part is replaced |
-| drawing it | the part is replaced, in the same frame |
-| a `web.Memo` | the parts that read it are replaced, until it is made again |
-| a row of a `web.Each` | the part around the list is replaced |
+| drawing it | in a browser, the part is replaced in the same frame; in a window, the frame before stays |
+| a `web.Memo` | the parts that read it are replaced, until it is made again: its old value never shows |
+| a row of a `web.Each` | the part around the list is replaced; in the frame, the list |
+| a function text or a `web.Each` of the frame | it alone is replaced |
+| the frame's function itself, as the app opens | the pages show without their frame, until the app opens again |
 | a handler: a button's, a key's, a field's | the handler stops there, the page stays as it is |
+| a timer: the search of a `web.SearchBox`, a tip | it stops there, the page and its dialogs stay as they are |
 | a dialog's body, when it is no live part | the dialog closes |
 
-A part that fails every time is run once for each change of what it reads, never in a loop.
+A part that fails every time is run once for each change of what it reads, never in a loop. When another part puts right
+what it read in the same update, it is tried again at once, three times at most.
+
+After an error the update is done again, so a part beside the one that failed may run twice: a part shows what is, and a
+request that must be sent once is sent by a handler. One error stops the whole program all the same: a function that calls
+itself without end.
 
 The error is written once each time it happens, with its place in the code and its calls, in the browser's console and
 in the page's [telemetry](backends.md#what-a-page-tells-its-app); on a desktop, in the program's errors.
