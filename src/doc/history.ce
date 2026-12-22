@@ -256,6 +256,7 @@ defn Rebase(d, local, over, bias = 1)
   found = undoings(maps, n + 1, value.Len(maps))
   own = if n > 1 undone([{Step: s} for s in flat]) else dict.Dict() end
   done = dict.Dict()
+  twice = dict.Dict()   (* The local steps done and undone, by twos. *)
   now = d
   out = []
   for i in 1..n
@@ -272,9 +273,11 @@ defn Rebase(d, local, over, bias = 1)
       out = list.Concat(out, got.Steps)
       maps = list.Append({Step: oneStep(got.Steps), Mirror: n - i + 1}, maps)
       done[i] = {At: value.Len(maps), Step: oneStep(got.Steps)}
-      if value.IsSome(k) and k in done
-        (* the undoing replayed is the mirror of the one it undoes, replayed, and so their undoings, first; a pair the
-           one undone was in before (as an undoing itself) is let go *)
+      if value.IsSome(k) and k in done and not (k in twice)
+        (* the undoing replayed is the mirror of the one it undoes, replayed, and so their undoings, first; one that
+           undoes an undoing (a redo) is on its own, that pair stays *)
+        twice[k] = true
+        twice[i] = true
         found = paired(paired(found, done[k].At, value.Len(maps)), n - i + 1, n - k + 1)
       end
     end
