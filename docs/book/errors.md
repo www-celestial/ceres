@@ -107,9 +107,9 @@ A replacement that fails too leaves its part empty.
 A part that fails every time is run once for each change of what it reads, never in a loop. When another part puts right
 what it read in the same update, it is tried again at once, three times at most.
 
-A part must not set what it reads, nor two parts each other's signals: they would run for ever. In a long update, past
-5,000 runs, Ceres counts those of each part and stops the one that passes 10,000, which is replaced and written as any
-error, with the first words that it shows, so that it is found:
+A part must not set what it reads, nor two parts each other's signals: they would run for ever. When an update passes
+100,000 runs, Ceres stops the parts that keep running, each replaced and written as any error, with the first words that
+it shows, so that it is found; the other parts of the update still run:
 
 ```cesia
 a = web.Signal(0)
@@ -128,7 +128,7 @@ says("This part can't be shown.", page) --> true
 says("The rest", page) --> true
 ```
 
-A long chain that ends, a part that counts down from 9,000 or thousands of memos that read one another, goes to its end.
+A long chain that ends, a part that counts down from 40,000 or thousands of memos that read one another, goes to its end.
 
 After an error the update is done again, so a part beside the one that failed may run twice: a part shows what is, and a
 request that must be sent once is sent by a handler. One error stops the whole program all the same: a function that calls

@@ -30,9 +30,8 @@
 ### Fixed
 
 - A page scrolled to a fraction of a pixel, as a browser's may be, no longer stops at a change of route.
-- An update whose parts set signals for a long time no longer slows down as it goes; one that never ends stops
-  sooner, once a part ran 10,000 times (100,000 runs in all before), with a message that names it
-  (`tests/guard.test.ce`).
+- An update whose parts set signals for a long time no longer slows down as it goes; one that never ends still stops
+  after 100,000 runs, with a message that names the part that keeps running (`tests/guard.test.ce`).
 - A word wider than its box (a long address) is broken at the box's edge, between two of its letters, in every theme:
   it no longer passes the window.
 
