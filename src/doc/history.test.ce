@@ -540,3 +540,289 @@ defn wantedAfterUndo(base, mine, before, undone)
   end
   ""
 end
+
+(* ---- One server, which puts all the steps in one order *)
+
+defn textIn(s)
+  (** The letters the step s puts in. *)
+  if s.Step == "replace"
+    return list.FlatMap(r -> text.Chars(dict.GetOr("Text", "", r)), s.Runs)
+  else if s.Step == "insert"
+    return list.FlatMap(x -> text.Chars(TextOf(x.B)), [x for x in flat(s.Blocks, missing) if isText(x.B)])
+  end
+  []
+end
+
+gonesOf(steps) = list.FlatMap(s -> if s.Step == "remove" s.Gone else [] end, steps)   (* The blocks the steps removed. *)
+
+defn wentWith(ch, e, steps, edgesOf)
+  (** Did the letter ch of the document e go with a block the steps removed: one it was in, or that block was cut from
+      or joined to by the steps edgesOf? *)
+  gones = gonesOf(steps)
+  ab = edges({Steps: edgesOf})
+  back = dict.Dict()
+  for a in dict.Keys(ab)
+    for b in ab[a]
+      back[b] = list.Append(a, dict.GetOr(b, [], back))
+    end
+  end
+  ids = reach(chain(lettersOf(e)[ch].Block, e), ab, back)
+  list.Any([id in ids for id in gones])
+end
+
+defn replayedWell(c, base, doc, over, r)
+  (** What is off once the client c (its Base, its Doc, its Local steps) is on the server's document base, over the
+      steps that came, r its replay; "" when right. A letter goes only with a step that took it away or a block that
+      was removed; one of the client's that never reaches the server is among the steps said dropped. *)
+  was = lettersOf(c.Base)
+  mine = lettersOf(c.Doc)
+  now = lettersOf(base)
+  got = lettersOf(doc)
+  all = list.Concat(c.Local, over)
+  said = list.FlatMap(textIn, r.Dropped)
+  total = list.Sum([value.Len(text.Chars(TextOf(x.B))) for x in flat(doc.Blocks, missing) if isText(x.B)])
+  if total != value.Len(dict.Keys(got))
+    return "a letter twice"
+  end
+  for ch in dict.Keys(now)
+    if not (ch in got) and not (ch in was and not (ch in mine)) and not wentWith(ch, base, c.Local, all)
+      return "a letter of the server lost in a replay: $ch"
+    end
+  end
+  for ch in dict.Keys(mine)
+    if not (ch in was) and not (ch in now) and not (ch in got)
+      if not wentWith(ch, c.Doc, over, all)
+        return "a letter typed was lost, its block not removed: $ch"
+      else if not (ch in said)
+        return "a letter typed was lost and not said dropped: $ch"
+      end
+    end
+  end
+  put = list.FlatMap(textIn, over)
+  for ch in dict.Keys(got)
+    if not (ch in mine) and not (ch in put) and not (ch in now and not (ch in was))
+      return "a letter taken away came back: $ch"
+    end
+  end
+  ""
+end
+
+defn received(c, server, upTo)
+  (** The client c once it got the server's batches up to upTo: its own, which come first, confirmed, then its steps
+      still waiting replayed over the others'. {C, Why}. *)
+  local = c.Local
+  base = c.Base
+  over = []
+  for k in (c.At + 1)..upTo
+    b = server.Batches[k]
+    base = applyAll(base, b.Steps)
+    if b.By == c.Name
+      local = list.Skip(value.Len(b.Steps), local)
+    else
+      over = list.Concat(over, b.Steps)
+    end
+  end
+  out = c
+  out.At = upTo
+  if value.IsEmpty(over)
+    out.Base = base
+    out.Local = local
+    return {C: out, Why: ""}
+  end
+  confirmed = applyAll(c.Base, list.Take(value.Len(c.Local) - value.Len(local), c.Local))
+  r = Rebase(base, local, over)
+  why = replayedWell({Base: confirmed, Doc: c.Doc, Local: local}, base, r.Doc, over, r)
+  out.Base = base
+  out.Local = r.Steps
+  out.Doc = r.Doc
+  out.History = Replayed(c.History, r)
+  {C: out, Why: why}
+end
+
+defn sent(c, server, count)
+  (** The server once the client c sent it its first count steps: taken when c has all the server has, else refused. *)
+  if c.At != value.Len(server.Batches) or value.IsEmpty(c.Local)
+    return server
+  end
+  steps = list.Take(count, c.Local)
+  e = applyAll(server.Doc, steps)
+  if value.IsText(e)
+    return dict.Put("Why", "the server couldn't apply a step: $e", server)
+  end
+  {Doc: e, Batches: list.Append({By: c.Name, Steps: steps}, server.Batches), Why: server.Why}
+end
+
+defn turned(c, u)
+  (** The client c after an undo or a redo u of its own. *)
+  out = c
+  out.Doc = u.Doc
+  out.History = u.History
+  out.Local = list.Concat(c.Local, list.FlatMap(alone, u.Steps))
+  out
+end
+
+defn undoWell(c, d)
+  (** What the client c's undo took away that it shouldn't, d the document after: a letter another put in, but with a
+      block c put in; "" when right. *)
+  got = lettersOf(d)
+  was = lettersOf(c.Doc)
+  for ch in dict.Keys(was)
+    if not (ch in got) and not (ch in c.Put) and not list.Any([b in c.Blocks for b in chain(was[ch].Block, c.Doc)])
+      return "an undo lost a letter of another: $ch"
+    end
+  end
+  ""
+end
+
+defn acted(c, s, k)
+  (** The client c after one action drawn from the state s: a step, an undo (done again at once one time in two, which
+      gives back the same document) or a redo. {C, Why}. *)
+  p = pick(s, 9)
+  if p.N <= 2
+    u = if p.N == 1 Undo(c.History, c.Doc) else Redo(c.History, c.Doc) end
+    if value.IsMissing(u)
+      return {C: c, Why: ""}
+    end
+    after = turned(c, u)
+    why = if p.N == 1 undoWell(c, u.Doc) else "" end
+    if p.N == 1 and why == "" and not value.IsEmpty(u.Steps) and math.Mod(p.S, 2) == 0
+      again = Redo(u.History, u.Doc)
+      if value.IsSome(again)
+        after = turned(after, again)
+      end
+      if not value.Equal(after.Doc.Blocks, c.Doc.Blocks)
+        why = "undone and done again, not as it was"
+      end
+    end
+    return {C: after, Why: why}
+  end
+  one = drawn(c.Doc, p.S, k, c.Name)
+  if value.IsMissing(one.Step)
+    return {C: c, Why: ""}
+  end
+  got = Apply(c.Doc, one.Step)
+  if result.IsErr(got)
+    return {C: c, Why: ""}
+  end
+  out = c
+  step = list.Last(got.Value.Log).Step
+  out.History = Record(c.History, [one.Step], c.Doc, k, kind = if math.Mod(k, 3) == 0 "type" else "other" end)
+  out.Doc = got.Value
+  out.Local = list.Append(step, c.Local)
+  for ch in textIn(step)
+    out.Put[ch] = true
+  end
+  if step.Step == "insert"
+    for id in idsIn(step.Blocks)
+      out.Blocks[id] = true
+    end
+  end
+  {C: out, Why: ""}
+end
+
+defn together(seed)
+  (** One case drawn from the state seed: two or three clients and 12 to 30 turns, played. {Why, S}: Why "" when right,
+      else what is off (the case printed); S the next state. *)
+  n = pick(seed, 2)
+  turns = pick(n.S, 19)
+  s = turns.S
+  draws = []
+  for t in 1..(turns.N + 11)
+    s = nextOf(s)
+    draws = list.Append({S: s, K: 1000 + 3 * t}, draws)
+  end
+  why = played(n.N + 1, draws, false)
+  if why != ""
+    io.Print("together, seed $seed: $why")
+    played(n.N + 1, draws, true)
+  end
+  {Why: why, S: nextOf(s)}
+end
+
+defn played(count, draws, told)
+  (** What is off, "" when right, once count clients and a server took turns, one of a client each, drawn from the
+      states draws: it acts, gets some of the batches it lacks, or sends some of its steps (not told whether they were
+      taken: it learns it when they come back). Then all get and send all: every client is to end on the server's
+      document, no letter lost but as replayedWell and undoWell say, and all a client's groups undone then done again
+      to give the document back. Each turn is printed when told. *)
+  base = start()
+  server = {Doc: base, Batches: [], Why: ""}
+  clients = [{Name: name, Base: base, Doc: base, Local: [], At: 0, History: History(), Put: dict.Dict(), Blocks: dict.Dict()} for name in list.Take(count, ["a", "b", "c"])]
+  why = ""
+  for draw in draws
+    who = pick(draw.S, count)
+    what = pick(who.S, 10)
+    some = pick(what.S, 3)
+    c = clients[who.N]
+    lacks = value.Len(server.Batches) - c.At
+    if what.N <= 5
+      got = acted(c, some.S, draw.K)
+    else if what.N <= 7
+      got = received(c, server, c.At + list.Min([lacks, some.N]))
+    else
+      got = {C: c, Why: ""}
+      server = sent(c, server, if some.N == 1 1 else value.Len(c.Local) end)
+    end
+    if told
+      io.Print("$(c.Name) $(if what.N <= 5 "acts" else if what.N <= 7 "gets" else "sends" end): $(got.C.Local)")
+    end
+    clients[who.N] = got.C
+    why = if why != "" why else if got.Why != "" got.Why else server.Why end
+  end
+  for _ in 1..2
+    for j in 1..count
+      got = received(clients[j], server, value.Len(server.Batches))
+      why = if why == "" got.Why else why end
+      server = sent(got.C, server, value.Len(got.C.Local))
+      got = received(got.C, server, value.Len(server.Batches))
+      clients[j] = got.C
+    end
+  end
+  why = if why == "" server.Why else why end
+  for c in clients
+    if why == "" and (not value.IsEmpty(c.Local) or not value.Equal(c.Doc.Blocks, server.Doc.Blocks) or not value.Equal(c.Base.Blocks, server.Doc.Blocks))
+      why = "client $(c.Name) isn't on the server's document"
+    end
+    if why == ""
+      why = allUndone(c)
+    end
+  end
+  why
+end
+
+defn allUndone(c)
+  (** What is off when all the groups of the client c are undone, then done again; "" when right. *)
+  h = c.History
+  now = c
+  count = 0
+  u = Undo(h, now.Doc)
+  while value.IsSome(u)
+    why = undoWell(now, u.Doc)
+    if why != ""
+      return why
+    end
+    now = turned(now, u)
+    count += if value.IsEmpty(u.Steps) 0 else 1 end
+    u = Undo(now.History, now.Doc)
+  end
+  for _ in 1..count
+    r = Redo(now.History, now.Doc)
+    if value.IsSome(r)
+      now = turned(now, r)
+    end
+  end
+  if value.Equal(now.Doc.Blocks, c.Doc.Blocks) "" else "all undone and done again, not as it was" end
+end
+
+defn isTogether()
+  (* 200 cases from the state 11 *)
+  s = 11
+  for n in 1..200
+    c = together(s)
+    if c.Why != ""
+      return false
+    end
+    s = c.S
+  end
+  true
+end
