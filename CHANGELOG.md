@@ -539,27 +539,28 @@
   without it the item does not show), then the app's `blockMenu(block)` items. A block dropped between two others
   moves in one step; at the left or the right fifth of a block it makes columns with it, or a column more in its
   columns, and a column left empty goes. Escape selects the block of the caret whole, as does a drag from the margin,
-  or Shift and a click on a handle; the blocks selected are filled, and Up, Down (with Shift, one more), Delete, Ctrl+C, X, D, Tab
-  and Ctrl+Shift+Up and Down act on them; typing goes back to the caret. Ctrl+Shift+Up and Down move the caret's
-  block too. By keyboard alone: Ctrl+/, the menu key or Shift+F10 opens the block menu, Ctrl+Enter ticks a to-do or
-  opens a toggle, Enter on an app's block selected whole goes into its widget and Escape comes back, and Tab where
-  nothing nests lets the focus leave the editor. A block moves through web.Draggable's one lift (`src/web/dnd.ce`):
-  by `⋮⋮`, by a finger held still on it, or by Space on the block selected whole, then Up and Down among the blocks
-  of its level, Left and Right to the level before or after in the page (the top, a column, the blocks under a
-  block), Space or Enter to drop, Escape to put it back; each place is said (« un lifted, position 1 of 3 in Page »),
-  the ghost of its name follows the pointer, and the page scrolls when the pointer nears its edge. Ctrl+Shift+Up and
-  Down say where the block went. (`tests/know-editor.test.ce`, `tests/web/editing.html`.)
+  or Shift and a click on a handle; the blocks selected are filled, and Up, Down (with Shift, one more), Delete,
+  Ctrl+C, X, D, Tab and Ctrl+Shift+Up and Down act on them; typing goes back to the caret. Ctrl+Shift+Up and Down
+  move the caret's block too. By keyboard alone: Ctrl+/, the menu key or Shift+F10 opens the block menu, Ctrl+Enter
+  ticks a to-do or opens a toggle, Enter on an app's block selected whole goes into its widget and Escape comes back,
+  and Tab where nothing nests lets the focus leave the editor. A block moves through web.Draggable's one lift
+  (`src/web/dnd.ce`): by `⋮⋮`, by a finger held still on it, or by Space on the block selected whole, then Up and
+  Down among the blocks of its level, Left and Right to the level before or after in the page (the top, a column,
+  the blocks under a block), Space or Enter to drop, Escape to put it back; each place is said (« un lifted, position
+  1 of 3 in Page »), the ghost of its name follows the pointer, and the page scrolls when the pointer nears its edge.
+  Ctrl+Shift+Up and Down say where the block went. (`tests/know-editor.test.ce`, `tests/web/editing.html`.)
 - A selection of text in the editor shows the format bar over it (under it at the window's top): 32 high, a menu's
   lift and radius, Turn into ▾, Bold, Italic, Underline, Strikethrough, Code, Link, Colour ▾ and, with `comment`,
   Comment, which runs `comment({From, To})`; a mark the whole selection has is lit. Alt+F10 puts the keys on it (the
   arrows, Home, End, Enter, Escape back to the text); a screen reader has it as a toolbar. Ctrl+K, or Link, opens the
-  popover of a link: an address typed, or a page `suggest("link", query, at)` offers (its `to`), Enter sets it, an
-  emptied field takes the link away; with nothing selected the link goes in at the caret. An address is kept as a
-  link may lead: of the web or a mail as it is, `www.` (or a name with a dot) with `https://` before it, a route of
-  the app as it is; `javascript:`, `data:` and the like make no link. A link under the mouse shows a popover: its
-  address, open, copy (the address as it is), edit, remove; Alt+Enter (Enter when read only) opens the link at the
-  caret, and a screen reader has each link of the text as a link of its own. While Alt+F10 or Ctrl+K hold the keys,
-  the browser's focus is on the bar's tool or in the field of the link, so a screen reader says where they are.
+  popover of a link: an address typed, or a page `suggest("link", query, at)` offers (its `to`; a page without one,
+  or with one that makes no link, is not offered), Enter sets it, an emptied field takes the link away; with nothing
+  selected the link goes in at the caret. An address is kept as a link may lead: of the web or a mail as it is, `www.`
+  (or a name with a dot) with `https://` before it, a route of the app as it is; `javascript:`, `data:` and the like
+  make no link. A link under the mouse shows a popover: its address, open, copy (the address as it is), edit, remove;
+  Alt+Enter (Enter when read only) opens the link at the caret, and a screen reader has each link of the text as a
+  link of its own. While Alt+F10 or Ctrl+K hold the keys, the browser's focus is on the bar's tool or in the field of
+  the link, so a screen reader says where they are.
   Colours are the roles of the theme's `Palette` (default, gray, brown, orange, yellow, green, blue, purple, pink, red,
   each `[text, background]`), never free ones: the marks `color {Role}` and `highlight {Role}`.
   `web.PageLook(palette = ...)` gives a theme its own; without it, Notion's light or dark ones; forced colours draw

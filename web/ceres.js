@@ -30,6 +30,9 @@
 //   Notify(words, urgent)    words said to a screen reader (web.Announce): document.ariaNotify, high when urgent, or
 //                            the polite region (an alert when urgent) beside the layer
 //   Wake()                   sends "frame" on events at the browser's next frame: the page paints then
+//   Held()                   the page lifted something under the finger held still (its press with Hold): the finger
+//                            is the mouse from then on, with its button held, unless it panned or left since, when
+//                            the lift is put back (Escape, the button let go)
 //   Begin()                  a frame that the page paints at once, not at the browser's next frame (its first): its
 //                            time in Stats counts from here
 //   Fonts(body, code)        the fonts of a page theme, the families body and code, loaded from web/fonts.js: until
@@ -1941,6 +1944,7 @@ export const Patch = json => {
 // for a test that checks the hidden DOM against it (tests/web/check.js).
 export const Check = json => dispatchEvent(new CustomEvent('ceres-check', { detail: text(json) }))
 export const Wake = () => glue.wake()
+// The page lifted something under the finger held still: the finger drags it from now on, or puts it back (touch's lifted).
 export const Held = () => { if (glue && glue.touch) glue.touch.lifted() }
 export const Begin = () => { glue.asked = glue.called = performance.now() }
 let cursor = 'default'

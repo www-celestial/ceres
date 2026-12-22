@@ -500,13 +500,13 @@ defn linkHref(s)
 end
 
 defn linkFresh(n, lk)
-  (** The popover lk with the pages the editor n's suggest("link", query, at) offers for what is typed, the first
-      active, or the address typed when it is one. *)
+  (** The popover lk with the pages the editor n's suggest("link", query, at) offers for what is typed, those whose to
+      is an address linkHref keeps (no row that leads nowhere), the first active, or the address typed when it is one. *)
   out = lk
   got = []
   if value.IsFunction(n.Suggest) and not isAddress(lk.Text)
     opts = n.Suggest("link", lk.Text, lk.Lo)
-    got = list.Take(linkMost, [o for o in (if value.IsArray(opts) opts else [] end) if value.IsDict(o) and value.IsText(dict.Get("Label", o))])
+    got = list.Take(linkMost, [o for o in (if value.IsArray(opts) opts else [] end) if value.IsDict(o) and value.IsText(dict.Get("Label", o)) and value.IsText(dict.Get("To", o)) and value.IsSome(linkHref(o.To))])
   end
   out.Got = got
   out.Active = if not value.IsEmpty(got) and (lk.Text == "" or not isAddress(lk.Text)) 1 else 0 end
@@ -616,8 +616,8 @@ defn linkTyped(id, words, ui)
 end
 
 defn linkSet(id, ui, row = missing)
-  (** The popover of a link of the editor id taken: its row active (or row) gives the address, a page's (its To, else
-      its Insert, else its name) or the one typed, as linkHref keeps it; the selection gets a link to it, or the link
+  (** The popover of a link of the editor id taken: its row active (or row) gives the address, a page's (its To) or
+      the one typed, as linkHref keeps it; the selection gets a link to it, or the link
       goes in at the caret with the page's name or the address as its text. An emptied field takes the link away; an
       address linkHref refuses makes none. *)
   st = edOf(id, ui)
@@ -626,7 +626,7 @@ defn linkSet(id, ui, row = missing)
   u = touch(id, withEd(id, st, ui))
   pick = if value.IsSome(row) row else lk.Active end
   o = if pick >= 1 and pick <= value.Len(lk.Got) lk.Got[pick] else missing end
-  href = if value.IsSome(o) (if value.IsText(dict.Get("To", o)) o.To else if value.IsText(dict.Get("Insert", o)) o.Insert else o.Label end) else text.Trim(lk.Text) end
+  href = if value.IsSome(o) o.To else text.Trim(lk.Text) end
   if href != ""
     (* the one check of a link's address (linkHref): www. gets https://, javascript: and the like make no link *)
     href = linkHref(href)
