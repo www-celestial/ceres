@@ -474,7 +474,8 @@
   did: an undo takes away what one put in oneself, gives back what one took away (a block a colleague cut meanwhile
   whole again, with what was typed in it), and leaves the rest; undoing all then redoing all gives the same document.
   What was taken out of a block that a colleague removed, or emptied and turned to a divider, has no place to come
-  back to. A history forgets what none of its groups can give back, so it grows with the document and its groups, not
+  back to, unless that block was cut from one still there. A block that a colleague removed too stays removed, even once
+  the colleague undid that. A history forgets what none of its groups can give back, so it grows with the document and its groups, not
   with the length of the session. `doc.Rebase(d, local, over, bias)` replays steps not yet confirmed on `d`, the
   document once those confirmed first were applied, and gives `{Doc, Steps, Dropped, Over}`. Both know each letter and
   each block by an identity of its own (after Yjs's YATA and Automerge's Peritext, MIT; our own code), which stays in
@@ -485,7 +486,7 @@
   `Theirs` true, a colleague's in a block one removed. A line that got a colleague's text is not turned to a divider
   or an image: the text stays seen. Text put in at one place, two Sets of one field and two Moves of a block are
   decided by `bias`. With one server that puts all steps in one order, every client ends on its document. 1000 letters
-  not yet sent are replayed in about 25 ms, and an undo after 5000 letters of others takes 4 ms.
+  not yet sent are replayed in about 30 ms, and an undo after 5000 letters of others takes less than 1 ms.
 - `doc.Received(shown, base, pending, over)` is all that a client of `web.Editor` calls when steps of others come: it
   gives what to keep (`Doc`, `Base`, `Pending`), what was `Dropped`, and `Missed`, the steps that don't apply to
   `Base` (some were lost on the way: read the document again). The editor given `Doc` keeps its caret and its undo
