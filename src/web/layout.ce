@@ -223,33 +223,13 @@ defn layout(id, maxW, fit, ui, h = missing)
   if not b.Dirty and b.Cw == maxW and b.Fit == fit and same(b.Gh, h)
     return ui
   end
+  if ui.Guard and id in ui.Loose and not isIn(id)
+    return layLoose(id, maxW, fit, ui, h)
+  end
   u = ui
   if not same(b.Gh, h)
     u.Boxes[id].Gh = h
   end
-  if u.Guard and id in u.Loose layLoose(id, maxW, fit, u, h) else laidAnew(id, maxW, fit, u) end
-end
-
-defn layLoose(id, maxW, fit, ui, h)
-  (** A widget of the frame, in no live part, laid out where the page is written down, an error in it kept to it
-      (guard.ce). *)
-  was = peek(workAt)
-  put([id, was, missing], workAt)
-  u = ui
-  if not ui.Careful
-    u = laidAnew(id, maxW, fit, ui)
-  else
-    r = attempt(() -> laidAnew(id, maxW, fit, ui))
-    u = if failed(r) layout(id, maxW, fit, broken(id, r, ui), h = h) else r.Value end
-  end
-  put(was, workAt)
-  u
-end
-
-defn laidAnew(id, maxW, fit, ui)
-  (** The box id laid out (layout), whether it changed or not. *)
-  u = ui
-  b = u.Boxes[id]
   (* what it showed, which a move of its colors starts from (src/web/motion.ce) *)
   was = {Items: b.Items, W: b.W, H: b.H, Over: b.Over, Kids: b.Kids}
   k = b.Node.Kind
@@ -289,6 +269,28 @@ defn laidAnew(id, maxW, fit, ui)
   done.Laid = fresh()
   u.Boxes[id] = done
   laidMove(id, was, u)
+end
+
+defn isIn(id)
+  (** Is the page's work written down as in the box id, innermost? *)
+  at = peek(workAt)
+  value.IsSome(at) and value.Equal(at[1], id)
+end
+
+defn layLoose(id, maxW, fit, ui, h)
+  (** A widget of the frame, in no live part, laid out where the page is written down, an error in it kept to it
+      (guard.ce). *)
+  was = peek(workAt)
+  put([id, was, missing], workAt)   (* so that layout goes on with it (isIn) *)
+  u = ui
+  if not ui.Careful
+    u = layout(id, maxW, fit, ui, h = h)
+  else
+    r = attempt(() -> layout(id, maxW, fit, ui, h = h))
+    u = if failed(r) layout(id, maxW, fit, broken(id, r, ui), h = h) else r.Value end
+  end
+  put(was, workAt)
+  u
 end
 
 defn fitOf(id, fit, ui)
