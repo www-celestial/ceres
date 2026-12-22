@@ -39,7 +39,8 @@ defn Rules(d, pos)
       return if b.Kind == rule[2] and value.Equal(b.Attrs, rule[3]) [] else [Replace(b.Id, 0, pos.Offset, []), Set(b.Id, kind = rule[2], attrs = rule[3])] end
     end
   end
-  if before == "---"
+  if before == "---" and value.IsEmpty(b.Kids)
+    (* a divider holds no blocks: a block that has some stays text *)
     id = freeId(d, "$(b.Id)-$(d.Version)")
     return [Replace(b.Id, 0, 3, []), Split(b.Id, 0, id, kind = "paragraph"), Set(b.Id, kind = "divider", attrs = {})]
   end
@@ -97,11 +98,18 @@ defn inlineSteps(b, before)
 end
 
 defn lastSign(sign, s, upto)
-  (** The place, from 1, of the last sign in s that ends at or before upto, or 0. *)
-  w = value.Len(sign)
-  k = upto - w + 1
+  (** The place, from 1, of the last sign in s that ends at or before upto, or 0: the letters of s split once, each
+      place compared letter by letter. *)
+  cs = text.Chars(s)
+  ws = text.Chars(sign)
+  w = value.Len(ws)
+  k = list.Min(upto, value.Len(cs)) - w + 1
   while k >= 1
-    if text.Slice(k, k + w - 1, s) == sign
+    j = 1
+    while j <= w and cs[k + j - 1] == ws[j]
+      j += 1
+    end
+    if j > w
       return k
     end
     k -= 1

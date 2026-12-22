@@ -482,10 +482,13 @@
   reads what Notion, Word and Google Docs copy or export, tolerantly: tags left open close as HTML closes them,
   unknown tags give their text, scripts, styles, comments and every attribute go, a link leads only to http, https or
   mailto; Notion's callouts, toggles and to-dos, Google Docs's bold and italic in spans and its indented items, Word's
-  lists (paragraphs of `mso-list` level n). `doc.ToHtml(d, other)` writes it back, escaped, and `doc.ToText(d)`
-  gives its plain text. `doc.Slice(d, from, to)` takes the part between two positions, and `doc.PasteSteps(d, at,
-  slice, prefix)` the steps that paste one: its first block joins the text before the caret, its last the text after
-  it. (`tests/doc.test.ce`.)
+  lists (paragraphs of `mso-list` level n). `doc.ToHtml(d, other)` writes it back, escaped, a callout's icon as
+  Notion's, and `doc.ToText(d)` gives its plain text; `doc.ToMarkdown` escapes what would come back as something
+  else (a paragraph « 1. x » or « --- », bold with spaces at its edges, code holding backticks, a | in a cell, an
+  address with parens). `doc.Slice(d, from, to)` takes the part between two positions (cells cut out of their table
+  as paragraphs), and `doc.PasteSteps(d, at, slice, prefix)` the steps that paste one: its first block joins the
+  text before the caret, its last the text after it; « --- » typed in a block that holds others stays text.
+  (`tests/doc.test.ce`.)
 - `web.Editor(d, label, client, ...)` draws a document of package doc as a knowledge tool's page: paragraphs 16/1.6,
   headings 1 to 3 (30, 24, 20), lists with the browser's disc and numbers 22 in, to-dos with a check and their done
   text struck, toggles, quotes with their bar, callouts and code on a soft fill, dividers, tables and columns 24

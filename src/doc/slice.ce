@@ -6,7 +6,8 @@ use std/value
 defn Slice(d, from, to)
   (** The part of the document d from the position from to the position to ({Block, Offset}): {Blocks}, the blocks
       between them in their order, the first from its offset on, the last up to its offset; a block under another
-      stays under it when both are in the part, else it comes up a level.
+      stays under it when both are in the part, else it comes up a level (a cell as a paragraph, a row or a column as
+      the blocks it holds: no part of a table or of columns without it).
 
         Slice(New([Block("b1", "paragraph", [Run("Bonjour")])]), {Block: "b1", Offset: 3}, {Block: "b1", Offset: 5}).Blocks[1].Runs[1].Text --> "jo" *)
   order = dict.Dict()
@@ -43,8 +44,30 @@ defn sliced(blocks, order, a, b)
         one.Runs = slicedRuns(x.Runs, s, e)
       end
       out = list.Append(one, out)
+    else if x.Kind in ["table", "row", "columns"]
+      (* the parts of a table or of columns that come up without it: no stray cell, row or column *)
+      out = list.Concat(out, loose(inner))
     else
       out = list.Concat(out, inner)
+    end
+  end
+  out
+end
+
+defn loose(blocks)
+  (** blocks out of the table or the columns they were in: a cell a paragraph of its text, a row or a column the
+      blocks it holds. *)
+  out = []
+  for x in blocks
+    if x.Kind == "row" or x.Kind == "column"
+      out = list.Concat(out, loose(x.Kids))
+    else if x.Kind == "cell"
+      one = x
+      one.Kind = "paragraph"
+      one.Attrs = {}
+      out = list.Append(one, out)
+    else
+      out = list.Append(x, out)
     end
   end
   out

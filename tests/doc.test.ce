@@ -504,3 +504,64 @@ defn isHtmlWordList()
     "<p class=MsoNormal>Fin<o:p></o:p></p>"])
   value.Equal(shape(doc.FromHtml(w, "w").Blocks), [["bullet", "Un", [["bullet", "Deux", []]]], ["number", "Trois", []], ["paragraph", "Fin", []]])
 end
+
+defn isRuleAfterAnAtom()
+  (* « **gras** » typed after a mention turns bold, its offsets counted with the atom as one letter *)
+  e = doc.New([doc.Block("b1", "paragraph", [doc.Atom("mention", {Label: "Ana", Id: "u1"}), doc.Run(" **gras**")])])
+  for s in doc.Rules(e, {Block: "b1", Offset: 10})
+    e = ok(doc.Apply(e, s))
+  end
+  rs = doc.Find(e, "b1").Runs
+  value.Len(rs) == 3 and rs[3].Text == "gras" and rs[3].Marks[1].Kind == "bold"
+end
+
+defn isHtmlNbsp()
+  (* &nbsp; is the letter U+00A0 *)
+  e = doc.FromHtml("<p>a&nbsp;b</p>", "h")
+  textOf(e.Blocks[1]) == "a$(text.Char(160))b"
+end
+
+defn isMarkdownLinkParens()
+  (* a link whose address holds parens or a space comes back whole: read with its parens balanced, written in < > *)
+  e = doc.FromMarkdown("[w](https://en.wikipedia.org/wiki/Foo_(bar)) fin", "m")
+  href = e.Blocks[1].Runs[1].Marks[1].Attrs.Href
+  d2 = doc.New([doc.Block("b1", "paragraph", [doc.Run("x", [doc.Mark("link", {Href: "https://a.fr/un deux"})])])])
+  back = doc.FromMarkdown(doc.ToMarkdown(d2), "m").Blocks[1].Runs[1].Marks[1].Attrs.Href
+  href == "https://en.wikipedia.org/wiki/Foo_(bar)" and textOf(e.Blocks[1]) == "w fin" and back == "https://a.fr/un deux"
+end
+
+defn isMarkdownEscapes()
+  (* what Markdown would read as something else is written so it comes back as it was: a paragraph « 1. x » or
+     « --- », a bold with spaces at its edges, code holding a backtick, a code block holding ```, a cell holding | *)
+  d1 = doc.New([doc.Block("a", "paragraph", [doc.Run("1. x")]), doc.Block("b", "paragraph", [doc.Run("---")]),
+    doc.Block("c", "paragraph", [doc.Run("un"), doc.Run(" gras ", [doc.Mark("bold")]), doc.Run("deux")]),
+    doc.Block("d", "paragraph", [doc.Run("a`b", [doc.Mark("code")])]), doc.Block("e", "code", [doc.Run("```\nx")]),
+    doc.Block("t", "table", kids = [doc.Block("r", "row", kids = [doc.Block("c1", "cell", [doc.Run("a|b")]), doc.Block("c2", "cell", [doc.Run("c")])])])])
+  e = doc.FromMarkdown(doc.ToMarkdown(d1), "m")
+  ks = [b.Kind for b in e.Blocks]
+  bold = [r for r in e.Blocks[3].Runs if not value.IsEmpty(r.Marks)]
+  value.Equal(ks, ["paragraph", "paragraph", "paragraph", "paragraph", "code", "table"]) and textOf(e.Blocks[1]) == "1. x" and textOf(e.Blocks[2]) == "---" and
+    textOf(e.Blocks[3]) == "un gras deux" and value.Len(bold) == 1 and bold[1].Text == "gras" and textOf(e.Blocks[4]) == "a`b" and
+    textOf(e.Blocks[5]) == "```\nx" and textOf(e.Blocks[6].Kids[1].Kids[1]) == "a|b"
+end
+
+defn isDividerRuleKeepsKids()
+  (* « --- » in a block that has blocks under it stays text: a divider holds none *)
+  e = doc.New([doc.Block("b1", "paragraph", [doc.Run("---")], kids = [doc.Block("k", "paragraph", [doc.Run("dedans")])])])
+  value.IsEmpty(doc.Rules(e, {Block: "b1", Offset: 3}))
+end
+
+defn isSliceInsideTable()
+  (* a slice inside a table's cells, pasted outside a table: the cells come as paragraphs, no stray cell *)
+  d1 = doc.New([doc.Block("t", "table", kids = [doc.Block("r", "row", kids = [doc.Block("c1", "cell", [doc.Run("Client")]), doc.Block("c2", "cell", [doc.Run("Total")])])]),
+    doc.Block("p", "paragraph", [doc.Run("fin")])])
+  s = doc.Slice(d1, {Block: "c1", Offset: 2}, {Block: "c2", Offset: 3})
+  value.Equal([b.Kind for b in s.Blocks], ["paragraph", "paragraph"]) and value.Equal([textOf(b) for b in s.Blocks], ["ient", "Tot"])
+end
+
+defn isHtmlCalloutIcon()
+  (* a callout's icon goes out in HTML and comes back as its icon, not as text *)
+  d1 = doc.New([doc.Block("c", "callout", [doc.Run("Attention")], {Icon: "💡"})])
+  e = doc.FromHtml(doc.ToHtml(d1), "h")
+  e.Blocks[1].Kind == "callout" and dict.Get("Icon", e.Blocks[1].Attrs) == "💡" and textOf(e.Blocks[1]) == "Attention"
+end

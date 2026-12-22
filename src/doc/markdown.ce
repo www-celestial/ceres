@@ -277,8 +277,26 @@ defn linkAt(cs, start)
   if j > n or j + 1 > n or cs[j + 1] != "("
     return missing
   end
+  (* the address: in < > (spaces and parens in it), or up to the ) that closes the ( it opened, its own parens
+     balanced, a title after a space left out *)
   e = j + 2
-  while e <= n and cs[e] != ")"
+  if e <= n and cs[e] == "<"
+    while e <= n and cs[e] != ">"
+      e += 1
+    end
+    url = chunk(cs, j + 3, e - 1)
+    while e <= n and cs[e] != ")"
+      e += 1
+    end
+    return if e > n missing else {Close: j, Href: url, End: e} end
+  end
+  depth = 0
+  while e <= n and (cs[e] != ")" or depth > 0)
+    if cs[e] == "("
+      depth += 1
+    else if cs[e] == ")"
+      depth -= 1
+    end
     e += 1
   end
   if e > n
@@ -287,9 +305,6 @@ defn linkAt(cs, start)
   url = text.Trim(chunk(cs, j + 2, e - 1))
   if text.Contains(" ", url)
     url = text.Split(" ", url)[1]
-  end
-  if text.StartsWith("<", url) and text.EndsWith(">", url)
-    url = text.Slice(2, value.Len(url) - 1, url)
   end
   {Close: j, Href: url, End: e}
 end
@@ -300,7 +315,10 @@ defn ToMarkdown(d, other = missing)
   (** The Markdown of the document d, as FromMarkdown reads it: blocks a blank line apart, the items of a list one
       under the other and those under an item indented under its text. A to-do is a task (- [ ] or - [x]), a toggle an
       item, a callout a quote, columns their blocks one after the other; underline, colors, highlights and comments
-      have no Markdown and are left out. other(block) writes an app's block, left out without it.
+      have no Markdown and are left out. What Markdown would read as something else is written so it comes back as it
+      was: a paragraph that starts as a list or a rule escaped, the spaces at the edges of bold left out of it, code
+      in a fence longer than its backticks, a | in a cell after a backslash, an address with a space or a paren in
+      < >. other(block) writes an app's block, left out without it.
 
         ToMarkdown(New([Block("a", "heading", [Run("T")], {Level: 2}), Block("b", "bullet", [Run("x")])])) --> "## T\n\n- x" *)
   blocksMd(d.Blocks, other)
@@ -344,11 +362,13 @@ defn blockMd(b, other, no)
     inner = if value.IsEmpty(b.Kids) first else text.Str(first, "\n\n", blocksMd(b.Kids, other)) end
     return text.Join("\n", [if l == "" ">" else "> $l" end for l in text.Split("\n", inner)])
   else if k == "code"
-    return text.Str("```", dict.GetOr("Language", "", b.Attrs), "\n", plainOf(b), "\n```")
+    (* a fence longer than any run of backticks the code holds *)
+    fence = text.Repeat(list.Max(3, longestRun("`", plainOf(b)) + 1), "`")
+    return text.Str(fence, dict.GetOr("Language", "", b.Attrs), "\n", plainOf(b), "\n", fence)
   else if k == "divider"
     return "---"
   else if k == "table"
-    rows = [text.Str("| ", text.Join(" | ", [runsMd(c.Runs) for c in r.Kids]), " |") for r in b.Kids]
+    rows = [text.Str("| ", text.Join(" | ", [text.Replace("|", "\\|", runsMd(c.Runs)) for c in r.Kids]), " |") for r in b.Kids]
     if value.IsEmpty(rows)
       return missing
     end
@@ -372,23 +392,75 @@ defn kidsMd(b, w, other)
 end
 
 defn startEscaped(s)
-  (** s, with a backslash before a sign at its start that would make it a heading, an item or a quote. *)
+  (** s, with a backslash before a sign at its start that would make it a heading, an item, a quote, a separator or
+      the line under a heading; or before the . or ) of a number that would make it an item of a numbered list. *)
   for p in ["#", ">", "- ", "+ ", "* "]
     if text.StartsWith(p, s)
       return "\\$s"
     end
   end
+  if mdRule(s) or mdSetext(s) > 0
+    return "\\$s"
+  end
+  k = 0
+  cs = text.Chars(s)
+  while k < value.Len(cs) and k < 9 and text.Contains(cs[k + 1], "0123456789")
+    k += 1
+  end
+  if k > 0 and k < value.Len(cs) and (cs[k + 1] == "." or cs[k + 1] == ")") and (k + 1 == value.Len(cs) or cs[k + 2] == " ")
+    return text.Str(text.Slice(1, k, s), "\\", text.Slice(k + 1, value.Len(s), s))
+  end
   s
+end
+
+defn longestRun(c, s)
+  (** The most letters c one after the other in s. *)
+  best = 0
+  now = 0
+  for x in text.Chars(s)
+    now = if x == c now + 1 else 0 end
+    best = list.Max(best, now)
+  end
+  best
+end
+
+defn edgesApart(runs)
+  (** runs with the spaces at the edges of a run of bold, italic or struck letters in runs of their own without those
+      marks: Markdown reads ** a ** as no bold. *)
+  out = []
+  for r in runs
+    marked = not isAtom(r) and list.Any([m.Kind in ["bold", "italic", "strike"] for m in r.Marks])
+    t = if isAtom(r) "" else r.Text end
+    core = text.Trim(t)
+    if not marked or core == "" or core == t
+      out = list.Append(r, out)
+    else
+      plain = [m for m in r.Marks if not (m.Kind in ["bold", "italic", "strike"])]
+      at = text.Find(core, t)
+      lead = text.Slice(1, at - 1, t)
+      tail = text.Slice(at + value.Len(core), value.Len(t), t)
+      if lead != ""
+        out = list.Append(Run(lead, plain), out)
+      end
+      out = list.Append(Run(core, r.Marks), out)
+      if tail != ""
+        out = list.Append(Run(tail, plain), out)
+      end
+    end
+  end
+  out
 end
 
 mdMarks = ["link", "bold", "italic", "strike", "code"]   (* The marks Markdown writes. *)
 
 defn runsMd(runs)
   (** The Markdown of runs: each mark opened where it starts and closed where it ends, the text after a backslash where
-      Markdown would read it as a sign, a line end in a run a hard break. *)
+      Markdown would read it as a sign, a line end in a run a hard break, the line after it escaped at its start as a
+      paragraph's (startEscaped); code in a fence of backticks longer than those it holds. *)
   out = []
   stack = []
-  for r in runs
+  fence = "`"
+  for r in edgesApart(runs)
     want = if isAtom(r) [] else [m for m in r.Marks if m.Kind in mdMarks] end
     (* close from the top down to the lowest mark open that this run hasn't *)
     low = 0
@@ -400,14 +472,19 @@ defn runsMd(runs)
     if low > 0
       j = value.Len(stack)
       while j >= low
-        out = list.Append(closeMd(stack[j]), out)
+        out = list.Append(if stack[j].Kind == "code" and fence != "`" " $fence" else closeMd(stack[j]) end, out)
         j -= 1
       end
       stack = list.Take(low - 1, stack)
     end
     for m in want
       if not list.Any([value.Equal(m, s) for s in stack])
-        out = list.Append(openMd(m), out)
+        if m.Kind == "code"
+          (* a code span holding backticks: a longer fence, a space inside each end *)
+          k = longestRun("`", r.Text)
+          fence = if k == 0 "`" else text.Repeat(k + 1, "`") end
+        end
+        out = list.Append(if m.Kind == "code" and fence != "`" "$fence " else openMd(m) end, out)
         stack = list.Append(m, stack)
       end
     end
@@ -416,14 +493,17 @@ defn runsMd(runs)
   end
   j = value.Len(stack)
   while j >= 1
-    out = list.Append(closeMd(stack[j]), out)
+    out = list.Append(if stack[j].Kind == "code" and fence != "`" " $fence" else closeMd(stack[j]) end, out)
     j -= 1
   end
-  text.Join("", out)
+  lines = text.Split("\\\n", text.Join("", out))
+  text.Join("\\\n", list.Prepend(lines[1], [startEscaped(l) for l in list.Skip(1, lines)]))
 end
 
 openMd(m) = if m.Kind == "link" "[" else signMd(m.Kind) end   (* What opens a mark in Markdown. *)
-closeMd(m) = if m.Kind == "link" "]($(m.Attrs.Href))" else signMd(m.Kind) end   (* What closes it. *)
+closeMd(m) = if m.Kind == "link" "]$(hrefMd(m.Attrs.Href))" else signMd(m.Kind) end   (* What closes it. *)
+
+hrefMd(h) = if list.Any([text.Contains(c, h) for c in [" ", "(", ")", "<"]]) "(<$(text.Replace(">", "%3E", h))>)" else "($h)" end   (* A link's address as Markdown writes it: in < > when a space or a paren in it would end it. *)
 signMd(kind) = if kind == "bold" "**" else if kind == "italic" "*" else if kind == "strike" "~~" else "`" end   (* The sign of a mark. *)
 
 defn escapedMd(s)
