@@ -480,33 +480,14 @@ linkFns() = {Lay: layLinkPop, Sem: semLink, Place: (l, ui) -> placedNear(l, ui, 
 
 isAddress(s) = text.Contains("://", s) or text.StartsWith("www.", s) or text.StartsWith("mailto:", s) or text.StartsWith("/", s) or text.StartsWith("#", s)   (* Is what was typed an address rather than words to find a page by? *)
 
-defn linkHref(s)
-  (** The address a link keeps for s, typed in its popover or pasted in the editor's own form, or missing when it
-      may lead nowhere safe: an address of the web or of a mail (http://, https://, mailto:) as it is; one that starts
-      www., or a name with a dot and neither a space nor a colon, with https:// before it; a route of the app (/...,
-      #...) as it is; javascript:, data: and the like missing. *)
-  h = text.Trim(s)
-  l = text.Lower(h)
-  if text.StartsWith("http://", l) or text.StartsWith("https://", l) or text.StartsWith("mailto:", l)
-    return h
-  end
-  if (text.StartsWith("/", h) and not text.StartsWith("//", h)) or text.StartsWith("#", h)
-    return h
-  end
-  if text.StartsWith("www.", l) or (text.Contains(".", h) and not text.Contains(" ", h) and not text.Contains(":", h) and not text.StartsWith(".", h))
-    return "https://$h"
-  end
-  missing
-end
-
 defn linkFresh(n, lk)
   (** The popover lk with the pages the editor n's suggest("link", query, at) offers for what is typed, those whose to
-      is an address linkHref keeps (no row that leads nowhere), the first active, or the address typed when it is one. *)
+      is an address doc.Href keeps (no row that leads nowhere), the first active, or the address typed when it is one. *)
   out = lk
   got = []
   if value.IsFunction(n.Suggest) and not isAddress(lk.Text)
     opts = n.Suggest("link", lk.Text, lk.Lo)
-    got = list.Take(linkMost, [o for o in (if value.IsArray(opts) opts else [] end) if value.IsDict(o) and value.IsText(dict.Get("Label", o)) and value.IsText(dict.Get("To", o)) and value.IsSome(linkHref(o.To))])
+    got = list.Take(linkMost, [o for o in (if value.IsArray(opts) opts else [] end) if value.IsDict(o) and value.IsText(dict.Get("Label", o)) and value.IsText(dict.Get("To", o)) and value.IsSome(doc.Href(o.To))])
   end
   out.Got = got
   out.Active = if not value.IsEmpty(got) and (lk.Text == "" or not isAddress(lk.Text)) 1 else 0 end
@@ -617,9 +598,9 @@ end
 
 defn linkSet(id, ui, row = missing)
   (** The popover of a link of the editor id taken: its row active (or row) gives the address, a page's (its To) or
-      the one typed, as linkHref keeps it; the selection gets a link to it, or the link
+      the one typed, as doc.Href keeps it; the selection gets a link to it, or the link
       goes in at the caret with the page's name or the address as its text. An emptied field takes the link away; an
-      address linkHref refuses makes none. *)
+      address doc.Href refuses makes none. *)
   st = edOf(id, ui)
   lk = st.Link
   st.Link = missing
@@ -628,8 +609,8 @@ defn linkSet(id, ui, row = missing)
   o = if pick >= 1 and pick <= value.Len(lk.Got) lk.Got[pick] else missing end
   href = if value.IsSome(o) o.To else text.Trim(lk.Text) end
   if href != ""
-    (* the one check of a link's address (linkHref): www. gets https://, javascript: and the like make no link *)
-    href = linkHref(href)
+    (* the one check of a link's address (doc.Href): www. gets https://, javascript: and the like make no link *)
+    href = doc.Href(href)
     if value.IsMissing(href)
       return u
     end

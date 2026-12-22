@@ -486,8 +486,9 @@
   tables; an app's block written by `other`), its blocks read by Ceres itself (setext headings, code indented by 4
   and lazy lines too), so that a page compiled to WebAssembly reads Markdown as well. `doc.FromHtml(html, prefix)`
   reads what Notion, Word and Google Docs copy or export, tolerantly: tags left open close as HTML closes them,
-  unknown tags give their text, scripts, styles, comments and every attribute go, a link leads only to http, https or
-  mailto; Notion's callouts, toggles and to-dos, Google Docs's bold and italic in spans and its indented items, Word's
+  unknown tags give their text, scripts, styles, comments and every attribute go, a link keeps only what `doc.Href`
+  keeps (http, https, mailto, a route of the app, `www.` given `https://`: the one rule of a link's address, the
+  editor's too); Notion's callouts, toggles and to-dos, Google Docs's bold and italic in spans and its indented items, Word's
   lists (paragraphs of `mso-list` level n). `doc.ToHtml(d, other)` writes it back, escaped, a callout's icon as
   Notion's, and `doc.ToText(d)` gives its plain text; `doc.ToMarkdown` escapes what would come back as something
   else (a paragraph « 1. x » or « --- », bold with spaces at its edges, code holding backticks, a | in a cell, an

@@ -101,7 +101,6 @@ defn imageOnly(t)
   Block("", "image", attrs = {Src: src, Alt: alt})
 end
 
-safeHref(h) = list.Any([text.StartsWith(p, text.Lower(h)) for p in ["http://", "https://", "mailto:"]])   (* May a link lead to h? *)
 safeSrc(h) = list.Any([text.StartsWith(p, text.Lower(h)) for p in ["http://", "https://"]])   (* May an image come from h? *)
 
 defn mdRuns(s, marks = [])
@@ -181,7 +180,8 @@ defn mdRuns(s, marks = [])
         if img
           out = list.Append(Run(inner, on), out)
         else
-          out = list.Concat(out, mdRuns(inner, marks = if safeHref(link.Href) list.Append(Mark("link", {Href: link.Href}), on) else on end))
+          href = Href(link.Href)
+          out = list.Concat(out, mdRuns(inner, marks = if value.IsSome(href) list.Append(Mark("link", {Href: href}), on) else on end))
         end
         i = link.End + 1
       end
@@ -191,7 +191,8 @@ defn mdRuns(s, marks = [])
         j += 1
       end
       url = chunk(cs, i + 1, j - 1)
-      if j <= n and cs[j] == ">" and safeHref(url)
+      (* an autolink has a scheme (CommonMark): </a> or <www.x> is none *)
+      if j <= n and cs[j] == ">" and text.Contains(":", url) and value.IsSome(Href(url))
         out = flushed(buf, on, out)
         buf = []
         out = list.Append(Run(url, list.Append(Mark("link", {Href: url}), on)), out)
