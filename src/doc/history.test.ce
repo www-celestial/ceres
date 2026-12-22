@@ -625,6 +625,47 @@ defn replayedWell(c, base, doc, over, r)
   ""
 end
 
+defn orderKept(from, to, settled)
+  (** What is off when two letters of one block of the document from are in one block of to the other way round, but two
+      of settled, whose order was said by another; "" when none are. *)
+  a = lettersOf(from)
+  for x in flat(to.Blocks, missing)
+    if isText(x.B)
+      lastAt = dict.Dict()   (* By block of from, the last place passed... *)
+      ownAt = dict.Dict()   (* ... and that of the last letter not in settled. *)
+      for ch in text.Chars(TextOf(x.B))
+        if ch in a
+          p = a[ch]
+          if p.At < dict.GetOr(p.Block, 0, if ch in settled ownAt else lastAt end)
+            return "order broken: $ch"
+          end
+          lastAt[p.Block] = list.Max(p.At, dict.GetOr(p.Block, 0, lastAt))
+          if not (ch in settled)
+            ownAt[p.Block] = p.At
+          end
+        end
+      end
+    end
+  end
+  ""
+end
+
+defn blockKept(c, over, r)
+  (** What is off when a letter of the client c is in another block after the replay r, with no cut and no join by
+      anyone; "" when none is. *)
+  if list.Any([s.Step == "split" or s.Step == "join" for s in list.Concat(over, list.Concat(c.Local, r.Steps))])
+    return ""
+  end
+  a = lettersOf(c.Doc)
+  b = lettersOf(r.Doc)
+  for ch in dict.Keys(a)
+    if ch in b and a[ch].Block != b[ch].Block
+      return "block changed: $ch"
+    end
+  end
+  ""
+end
+
 defn received(c, server, upTo)
   (** The client c once it got the server's batches up to upTo: its own, which come first, confirmed, then its steps
       still waiting replayed over the others'. {C, Why}. *)
@@ -650,6 +691,12 @@ defn received(c, server, upTo)
   confirmed = applyAll(c.Base, list.Take(value.Len(c.Local) - value.Len(local), c.Local))
   r = Rebase(base, local, over)
   why = replayedWell({Base: confirmed, Doc: c.Doc, Local: local}, base, r.Doc, over, r)
+  if not list.Any([s.Step == "join" and list.Any([o.Step == "join" and o.Block == s.Block for o in over]) for s in local])
+    (* a block both joined, to two others, is where the first put it *)
+    why = if why == "" orderKept(c.Doc, r.Doc, lettersOf(base)) else why end
+  end
+  why = if why == "" orderKept(base, r.Doc, dict.Dict()) else why end
+  why = if why == "" blockKept({Doc: c.Doc, Local: local}, over, r) else why end
   out.Base = base
   out.Local = r.Steps
   out.Doc = r.Doc
@@ -692,9 +739,66 @@ defn undoWell(c, d)
   ""
 end
 
-defn acted(c, s, k)
-  (** The client c after one action drawn from the state s: a step, an undo (done again at once one time in two, which
-      gives back the same document) or a redo. {C, Why}. *)
+defn burst(e, s, k, tag)
+  (** Three or four steps in one paragraph of the document e, drawn from the state s: joined to the one before (or cut
+      and joined back), typed in where they meet, a selection across it replaced or taken away. [] when no two texts
+      follow each other. *)
+  pairs = []
+  for x in flat(e.Blocks, missing)
+    sibs = kidsOf(x.Parent, e.Blocks)
+    if isText(x.B) and x.Index > 1 and isText(sibs[x.Index - 1])
+      pairs = list.Append({A: sibs[x.Index - 1], B: x.B}, pairs)
+    end
+  end
+  if value.IsEmpty(pairs)
+    return []
+  end
+  p = pick(s, value.Len(pairs))
+  how = pick(p.S, 4)
+  a = pairs[p.N].A
+  b = pairs[p.N].B
+  n = Length(a)
+  size = n + Length(b)
+  from = pick(how.S, n + 1)
+  to = pick(from.S, size + 2 - n)
+  f = from.N - 1
+  t = n + to.N + 1   (* With the two letters typed. *)
+  typed = [Run(text.Str(fresh(k), fresh(k + 1)))]
+  one = [Run(fresh(k + 2))]
+  if how.N == 1
+    return [Join(b.Id), Replace(a.Id, n, n, typed), Replace(a.Id, f, t, one)]
+  else if how.N == 2
+    cut = list.Min(size, n + 1)
+    return [Join(b.Id), Replace(a.Id, f, cut, []), Replace(a.Id, f, f, typed), Replace(a.Id, 0, f + 1, one)]
+  else if how.N == 3
+    return [Replace(b.Id, 0, 0, typed), Join(b.Id), Replace(a.Id, f, t, one)]
+  end
+  [Split(a.Id, f, "$tag$k"), Replace("$tag$k", 0, 0, typed), Join("$tag$k"), Replace(a.Id, 0, list.Min(n + 2, f + 1), [])]
+end
+
+defn unsound(w)
+  (** What the woven document w (a history's) says otherwise than its Blocks: the blocks under a block, the letters of
+      one; "" when nothing. *)
+  if value.IsMissing(w)
+    return ""
+  end
+  blocks = allIn(w.Blocks, [])
+  if 0 in w.Kids and not value.Equal(standingIds(w, 0), [b.Id for b in w.Blocks])
+    return "woven at the top: $(standingIds(w, 0))"
+  end
+  for b in blocks
+    if b.Id in w.Kids and not value.Equal(standingIds(w, b.Id), [k.Id for k in b.Kids])
+      return "woven under $(b.Id): $(standingIds(w, b.Id)), not $([k.Id for k in b.Kids])"
+    else if b.Id in w.Text and shownIn(w.Text[b.Id]) != Length(b)
+      return "woven letters of $(b.Id): $(shownIn(w.Text[b.Id])), not $(Length(b))"
+    end
+  end
+  ""
+end
+
+defn acted(c, s, k, dense)
+  (** The client c after one action drawn from the state s: a step (or, when dense, one time in two a burst), an undo
+      (done again at once one time in two, which gives back the same document) or a redo. {C, Why}. *)
   p = pick(s, 9)
   if p.N <= 2
     u = if p.N == 1 Undo(c.History, c.Doc) else Redo(c.History, c.Doc) end
@@ -714,33 +818,35 @@ defn acted(c, s, k)
     end
     return {C: after, Why: why}
   end
-  one = drawn(c.Doc, p.S, k, c.Name)
-  if value.IsMissing(one.Step)
-    return {C: c, Why: ""}
-  end
-  got = Apply(c.Doc, one.Step)
-  if result.IsErr(got)
-    return {C: c, Why: ""}
+  steps = if dense and p.N >= 6 burst(c.Doc, p.S, k, c.Name) else [] end
+  if value.IsEmpty(steps)
+    one = drawn(c.Doc, p.S, k, c.Name)
+    steps = if value.IsMissing(one.Step) [] else [one.Step] end
   end
   out = c
-  step = list.Last(got.Value.Log).Step
-  out.History = Record(c.History, [one.Step], c.Doc, k, kind = if math.Mod(k, 3) == 0 "type" else "other" end)
-  out.Doc = got.Value
-  out.Local = list.Append(step, c.Local)
-  for ch in textIn(step)
-    out.Put[ch] = true
-  end
-  if step.Step == "insert"
-    for id in idsIn(step.Blocks)
-      out.Blocks[id] = true
+  for one in steps
+    got = Apply(out.Doc, one)
+    if result.IsOk(got)
+      step = list.Last(got.Value.Log).Step
+      out.History = Record(out.History, [one], out.Doc, k, kind = if math.Mod(k, 3) == 0 "type" else "other" end)
+      out.Doc = got.Value
+      out.Local = list.Append(step, out.Local)
+      for ch in textIn(step)
+        out.Put[ch] = true
+      end
+      if step.Step == "insert"
+        for id in idsIn(step.Blocks)
+          out.Blocks[id] = true
+        end
+      end
     end
   end
   {C: out, Why: ""}
 end
 
-defn together(seed)
-  (** One case drawn from the state seed: two or three clients and 12 to 30 turns, played. {Why, S}: Why "" when right,
-      else what is off (the case printed); S the next state. *)
+defn together(seed, dense = false)
+  (** One case drawn from the state seed: two or three clients and 12 to 30 turns, played, with bursts when dense.
+      {Why, S}: Why "" when right, else what is off (the case printed); S the next state. *)
   n = pick(seed, 2)
   turns = pick(n.S, 19)
   s = turns.S
@@ -749,15 +855,15 @@ defn together(seed)
     s = nextOf(s)
     draws = list.Append({S: s, K: 1000 + 3 * t}, draws)
   end
-  why = played(n.N + 1, draws, false)
+  why = played(n.N + 1, draws, false, dense)
   if why != ""
-    io.Print("together, seed $seed: $why")
-    played(n.N + 1, draws, true)
+    io.Print("together, seed $seed, dense $dense: $why")
+    played(n.N + 1, draws, true, dense)
   end
   {Why: why, S: nextOf(s)}
 end
 
-defn played(count, draws, told)
+defn played(count, draws, told, dense)
   (** What is off, "" when right, once count clients and a server took turns, one of a client each, drawn from the
       states draws: it acts, gets some of the batches it lacks, or sends some of its steps (not told whether they were
       taken: it learns it when they come back). Then all get and send all: every client is to end on the server's
@@ -774,7 +880,7 @@ defn played(count, draws, told)
     c = clients[who.N]
     lacks = value.Len(server.Batches) - c.At
     if what.N <= 5
-      got = acted(c, some.S, draw.K)
+      got = acted(c, some.S, draw.K, dense)
     else if what.N <= 7
       got = received(c, server, c.At + list.Min([lacks, some.N]))
     else
@@ -786,6 +892,7 @@ defn played(count, draws, told)
     end
     clients[who.N] = got.C
     why = if why != "" why else if got.Why != "" got.Why else server.Why end
+    why = if why != "" why else unsound(got.C.History.Woven) end
   end
   for _ in 1..2
     for j in 1..count
@@ -812,31 +919,45 @@ defn allUndone(c)
   (** What is off when all the groups of the client c are undone, then done again; "" when right. *)
   h = c.History
   now = c
-  count = 0
+  were = []   (* The document before each undo that did something. *)
   u = Undo(h, now.Doc)
   while value.IsSome(u)
     why = undoWell(now, u.Doc)
     if why != ""
       return why
     end
+    if not value.IsEmpty(u.Steps)
+      were = list.Append(now.Doc, were)
+    end
     now = turned(now, u)
-    count += if value.IsEmpty(u.Steps) 0 else 1 end
+    why = unsound(now.History.Woven)
+    if why != ""
+      return why
+    end
     u = Undo(now.History, now.Doc)
   end
-  for _ in 1..count
+  for was in list.Reverse(were)
     r = Redo(now.History, now.Doc)
+    from = now.Doc
     if value.IsSome(r)
       now = turned(now, r)
     end
+    if not value.Equal(now.Doc.Blocks, was.Blocks)
+      return "client $(c.Name), all undone and done again, not as it was: $(treeOf(from.Blocks)) => $(treeOf(now.Doc.Blocks)), was $(treeOf(was.Blocks)) by $(if value.IsSome(r) r.Steps else [] end)"
+    end
   end
-  if value.Equal(now.Doc.Blocks, c.Doc.Blocks) "" else "all undone and done again, not as it was" end
+  ""
 end
 
 defn isTogether()
-  (* 200 cases from the state 11 *)
-  s = 11
-  for n in 1..200
-    c = together(s)
+  (* 200 cases from the state 11, and 200 with bursts *)
+  isAllTogether(11, 200, false) and isAllTogether(11, 200, true)
+end
+
+defn isAllTogether(s, count, dense)
+  (** Are count cases drawn from the state s, one after the other, right? *)
+  for _ in 1..count
+    c = together(s, dense = dense)
     if c.Why != ""
       return false
     end
@@ -1011,8 +1132,9 @@ defn isJoinUndoneTakesPieces()
 end
 
 defn isTextDroppedTold()
-  (* n joined with t's text and all of it replaced by one letter while they remove n: the text of t goes, the letter has
-     no place left, and Rebase says so though part of the step was applied *)
-  a = over([Remove(["n"])], [Join("t"), Replace("n", 0, 6, [Run("Z")])])
-  not text.Contains("Z", treeOf(a.Doc.Blocks)) and "Z" in list.FlatMap(textIn, a.Dropped)
+  (* n joined with t's text and a letter put before n's own while they remove n: it has no place left, and Rebase says so
+     though the step before it was applied; all replaced by one letter, that is kept where t's text was *)
+  a = over([Remove(["n"])], [Join("t"), Replace("n", 0, 0, [Run("Z")])])
+  b = over([Remove(["n"])], [Join("t"), Replace("n", 0, 6, [Run("Z")])])
+  not text.Contains("Z", treeOf(a.Doc.Blocks)) and "Z" in list.FlatMap(textIn, a.Dropped) and TextOf(findIn("t", b.Doc.Blocks)) == "Z" and value.IsEmpty(b.Dropped)
 end
