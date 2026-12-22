@@ -186,7 +186,7 @@ end
 isCut(s) = "For" in s or s.Step == "steps" and list.Any([isCut(one) for one in s.Steps])   (* Does the step s take out the text of a removed block that another joined? *)
 
 (* What a step notes while it is mapped, dropped once it is. *)
-notes = ["Orders", "Texts", "Stick", "Follows", "Cut", "Covers", "SpotSides", "Rescue", "Sides", "Kept", "Areas", "Lent", "Downed", "For", "Host", "Of", "Ours", "Home", "Mine", "Grow", "Undoing", "Theirs", "Merged", "Dressed", "Behind", "Regained", "Past", "Stood", "Area", "Open", "Kin", "Went"]
+notes = ["Orders", "Texts", "Stick", "Follows", "Cut", "Covers", "SpotSides", "Rescue", "Sides", "Kept", "Areas", "Lent", "Downed", "For", "Host", "Of", "Ours", "Home", "Mine", "Grow", "Undoing", "Theirs", "Merged", "Dressed", "Behind", "Regained", "Past", "Stood", "Area", "Open", "Kin", "Went", "Fars", "Parted", "PartedNow", "Or", "Prior"]
 
 defn done(x)
   (** The step x once mapped: missing when a place of it still waits for a mirror that never came (lost). A text step
@@ -265,7 +265,19 @@ defn through(x, r, i, fwd, restores, bias, part = missing)
   if still(r)
     return x
   end
-  y = lending(x, r, fwd)
+  y = x
+  if "Parted" in x
+    now = [p for p in x.Parted if p.At > i]
+    next = []
+    for p in now
+      g = posThrough({Block: p.Block, Offset: p.Offset}, r, 1, missing)
+      if value.IsSome(dict.Get("Pos", g))
+        next = list.Append(dict.Merge(p, g.Pos), next)
+      end
+    end
+    y = dict.Merge(x, {PartedNow: now, Parted: next})
+  end
+  y = lending(y, r, fwd)
   if r.Step == "join" and value.IsMissing(fwd) and not restores and "Orders" in y
     y = joinedOrders(y, r)
   end
@@ -310,20 +322,25 @@ end
 defn lending(x, r, fwd)
   (** x with what the step r, the undoing of a step of its person that is done again at fwd, takes out of the way until
       then: Lent, each block their step had put somewhere, {Id, Parent, At}, Parent the block it was under and At where
-      it comes back; Downed, the blocks their step had removed; Mine, the blocks their step had
+      it comes back; Downed, {Id, At}, the blocks their step had removed; Parted, the cuts their step
+      had made, where each is in the block it was joined back to; Mine, the blocks their step had
       put text in or taken some from, {Id, At}. *)
   if value.IsMissing(fwd)
     return x
   end
   k = r.Step
   if k == "insert"
-    return dict.Put("Downed", list.Concat(dict.GetOr("Downed", [], x), idsIn(r.Blocks)), x)
+    return dict.Put("Downed", list.Concat(dict.GetOr("Downed", [], x), [{Id: id, At: fwd} for id in idsIn(r.Blocks)]), x)
   else if k == "replace"
     return dict.Put("Mine", list.Append({Id: r.Block, At: fwd}, dict.GetOr("Mine", [], x)), x)
   end
   new = if k == "remove" list.FlatMap(s -> [{Id: s.Blocks[j].Id, Parent: s.Parent, After: if j == 1 s.After else s.Blocks[j - 1].Id end, At: fwd} for j in 1..value.Len(s.Blocks)], dict.GetOr("Back", [], r))
     else if k == "join" [{Id: r.Block, Parent: dict.Get("Parent", r), After: r.Prev, At: fwd}]
-    else if k == "move" [{Id: r.Id, Parent: r.From.Parent, After: r.From.After, At: fwd}] else [] end
+    else if k == "move" [{Id: r.Id, Parent: r.From.Parent, After: r.From.After, At: fwd, Moved: true}]
+    else if k == "split" [{Id: q, Parent: r.Block, After: r.Last, At: fwd} for q in dict.GetOr("Kids", [], r)] else [] end
+  if k == "join"
+    x = dict.Put("Parted", list.Append({Block: r.Into, Offset: r.At, From: r.Block, At: fwd}, dict.GetOr("Parted", [], x)), x)
+  end
   if value.IsEmpty(new) x else dict.Put("Lent", list.Concat(dict.GetOr("Lent", [], x), new), x) end
 end
 
@@ -345,6 +362,13 @@ defn behind(x, parent, id, i)
   list.Skip(1, out)
 end
 
+defn movedTo(x, id, i)
+  (** The place {Parent, After} x's person had moved the block id to before x, by a step undone at the entry i, or left
+      without the block by another's Join; missing when none. *)
+  all = list.Concat([l for l in dict.GetOr("Went", [], x) if l.Id == id], [l for l in dict.GetOr("Lent", [], x) if l.At > i and l.Id == id and dict.GetOr("Moved", false, l)])
+  if value.IsEmpty(all) missing else {Parent: all[1].Parent, After: all[1].After} end
+end
+
 defn cutAgain(x, r, i, bias)
   (** The step that undoes r, another's Join, for x: the block cut again with those under it, those of x's person that
       come back under it too; the cut goes after what is put in there next, before the joined text. *)
@@ -359,6 +383,15 @@ defn cutAgain(x, r, i, bias)
         s.Kind = set.Kind
         s.Attrs = set.Attrs
       end
+    end
+  end
+  to = movedTo(x, r.Block, i)
+  if value.IsSome(to)
+    s.Place = to
+  end
+  for p in dict.GetOr("PartedNow", [], x)
+    if p.Block == r.Block
+      s = sided(s, "At", p.At, 0 - 1)
     end
   end
   (* what x's person had put at the start of the joined block is after the cut *)
@@ -390,6 +423,7 @@ defn sideAt(x, key, i, bias, cut = missing)
       meanwhile, as the cut does), or through another's cut there cut, the bias their two cuts are ordered by; else bias. *)
   sides = dict.GetOr("Sides", dict.Dict(), x)
   own = dict.Get("$key@$i", sides)
+  own = if value.IsMissing(own) dict.Get("$key@$i", dict.GetOr("Fars", dict.Dict(), x)) else own end
   if value.IsSome(own)
     return own
   end
@@ -527,7 +561,8 @@ end
 
 defn posThrough(pos, r, bias, fwd, range = false, low = false, high = false)
   (** The position pos through the step r (not of several): {Pos}, or {Lost}, or {Wait: info} when r takes it away
-      and has a mirror fwd further on, or {Pos, Side} when its mirror must carry it to one side. An end of a range
+      and has a mirror fwd further on, or {Pos, Side} when its mirror must carry it to one side (Far when it is not at the
+      cut, only to be should what is between go). An end of a range
       (range) in text r replaced leaves out what r put in: the start goes after it (bias 1), the end before it. A
       place at an end of text taken away for a while is out of it, before or after it (Order), not in it: what another
       puts there meanwhile is ordered with it as with that text; in it at its start with low, at its end with high. *)
@@ -572,10 +607,12 @@ defn posThrough(pos, r, bias, fwd, range = false, low = false, high = false)
   else if k == "join"
     if pos.Block == r.Block
       at = {Block: r.Into, Offset: r.At + pos.Offset}
-      return if value.IsSome(fwd) and pos.Offset == 0 {Pos: at, Side: 1} else {Pos: at} end
+      return if value.IsMissing(fwd) {Pos: at} else if pos.Offset == 0 {Pos: at, Side: 1} else {Pos: at, Far: 1} end
     end
     if value.IsSome(fwd) and pos.Block == r.Into and pos.Offset == r.At
       return {Pos: pos, Side: 0 - 1}
+    else if value.IsSome(fwd) and pos.Block == r.Into
+      return {Pos: pos, Far: 0 - 1}
     end
   end
   {Pos: pos}
@@ -599,6 +636,9 @@ defn movedPos(x, key, r, i, fwd, bias)
   if value.IsSome(out) and value.IsSome(dict.Get("Side", got))
     out = sided(out, key, fwd, got.Side)
   end
+  if value.IsSome(out) and value.IsSome(dict.Get("Far", got))
+    out = far(out, key, fwd, got.Far)
+  end
   if value.IsSome(out) and value.IsSome(dict.Get("Order", got))
     out = dict.Put("Orders", dict.Put("$key@$fwd", got.Order, dict.GetOr("Orders", dict.Dict(), out)), out)
   end
@@ -606,6 +646,8 @@ defn movedPos(x, key, r, i, fwd, bias)
 end
 
 outOf(x, key, i, block) = dict.Put("Orders", dict.Put("$key@$i", block, dict.GetOr("Orders", dict.Dict(), x)), x)   (* x with its place key kept out of the text the entry i puts back in block. *)
+
+far(x, key, i, side) = dict.Put("Fars", dict.Put("$key@$i", side, dict.GetOr("Fars", dict.Dict(), x)), x)   (* x with its place key on the side side of the cut the entry i does again. *)
 
 defn joinedOrders(x, r)
   (** x with each of its places kept out of text put back in another block, when the Join r makes one block of the two,
@@ -666,6 +708,11 @@ defn movedRef(x, key, r, i, fwd)
     return x
   end
   if blockGone(x[key], r)
+    down = if key == "Id" and r.Step == "join" and value.IsMissing(fwd) [d for d in dict.GetOr("Downed", [], x) if d.Id == r.Into and d.At > i] else [] end
+    if not value.IsEmpty(down)
+      (* joined to a block x's person had removed: cut again when that is done again *)
+      return pend(x, key, {At: down[1].At, Same: true})
+    end
     return if value.IsSome(fwd) pend(x, key, {At: fwd, Same: true}) else missing end
   end
   x
@@ -741,6 +788,9 @@ defn textThrough(x, r, i, fwd, restores, bias)
     out = dict.Merge(out, {Block: got.Pos.Block, From: got.Pos.Offset, To: got.Pos.Offset})
     if value.IsSome(dict.Get("Side", got))
       out = sided(sided(out, "From", fwd, got.Side), "To", fwd, got.Side)
+    end
+    if value.IsSome(dict.Get("Far", got))
+      out = far(far(out, "From", fwd, got.Far), "To", fwd, got.Far)
     end
     if value.IsSome(dict.Get("Order", got))
       out.Orders = dict.Merge(dict.GetOr("Orders", dict.Dict(), out), dict.Dict([{Key: "From@$fwd", Value: got.Order}, {Key: "To@$fwd", Value: got.Order}]))
@@ -991,7 +1041,7 @@ defn splitThrough(x, r, i, fwd, restores, bias)
     kids = list.Concat(kids, amongKids(kids, x.Block, r))
   end
   (* a cut where another put text in goes after that text: it stays with the first part *)
-  out = movedPos(dict.Put("Kids", kids, out), "At", r, i, fwd, if r.Step in textSteps 1 else if "Stick" in x x.Stick else bias end)
+  out = movedPos(dict.Put("Kids", kids, out), "At", r, i, fwd, if "Stick" in x x.Stick else if r.Step in textSteps 1 else bias end)
   stick = if value.IsSome(out) and value.IsMissing(fwd) and not restores and not waits(x, "At", i) stuck(x.Block, x.At, r) else missing end
   if value.IsSome(stick)
     out = dict.Put("Stick", stick, out)
@@ -1003,10 +1053,10 @@ defn splitThrough(x, r, i, fwd, restores, bias)
   place = if value.IsMissing(out) missing else dict.Get("Place", out) end
   if value.IsSome(out) and value.IsMissing(place) and value.IsMissing(fwd) and not restores and r.Step == "join" and r.Block == x.Block
     (* cut from a block joined since: the new block goes where that one was *)
-    moved = list.Concat([l for l in dict.GetOr("Went", [], x) if l.Id == r.Block], [l for l in dict.GetOr("Lent", [], x) if l.At > i and l.Id == r.Block])
-    if not value.IsEmpty(moved)
+    to = movedTo(x, r.Block, i)
+    if value.IsSome(to)
       (* its person had moved it elsewhere *)
-      return dict.Merge(out, {Place: {Parent: moved[1].Parent, After: moved[1].After}, Home: x.Block})
+      return dict.Merge(out, {Place: to, Home: x.Block})
     end
     return dict.Merge(out, {Place: {Parent: dict.Get("Parent", r), After: r.Prev}, Home: x.Block})
   else if value.IsSome(out) and "Home" in out and out.Home == out.Block
@@ -1046,9 +1096,24 @@ defn joinThrough(x, r, i, fwd, restores, bias)
   (** The Join x through r: missing when its block went; the end of the block it joins into moved, after all text r
       put at that end; missing when that block went. With r another's Move that put the block it joins into (or one
       that block is under) under the joined block, that Move is undone first: the Join wins. *)
+  alone = value.IsMissing(fwd) and not restores
+  if alone and bias < 0 and r.Step == "join" and r.Block == x.Block and not waits(x, "Block", i) and value.IsSome(dict.Get("Into", x)) and r.Into != x.Into
+    (* one block joined to two: to the one of bias -1 *)
+    return both(cutAgain(x, r, i, bias), x)
+  end
   out = movedRef(x, "Block", r, i, fwd)
   if value.IsMissing(out) or value.IsMissing(dict.Get("Into", out))
     return out
+  end
+  if "Or" in x
+    g = posThrough(x.Or, r, 1, missing)
+    out = if value.IsSome(dict.Get("Pos", g)) dict.Put("Or", g.Pos, out) else dict.Drop("Or", out) end
+  end
+  if alone and r.Step == "remove" and "Or" in out and out.Into in dict.GetOr("Gone", r.Ids, r) and not waits(out, "Into", i)
+    (* the block its person had joined there before is gone: to the end of the one that was joined to *)
+    return dict.Drop("Or", dict.Merge(out, {Into: out.Or.Block, At: out.Or.Offset}))
+  else if alone and r.Step == "split" and dict.GetOr("Own", false, r) and r.Block == out.Into and not waits(out, "Into", i)
+    out.Or = {Block: r.Block, Offset: r.At}
   end
   if value.IsMissing(fwd) and not restores and bias < 0 and r.Step == "join" and not waits(out, "Into", i) and r.Into == out.Into and r.At == out.At
     (* both joined to the end of one block: the text of bias -1 first, so the other is cut again, and joined after *)
@@ -1105,7 +1170,9 @@ defn removeThrough(x, r, i, fwd, restores, bias)
   cuts = []
   if value.IsMissing(fwd) and k == "join" and r.Block in own and not (r.Into in own) and (alone or r.Block in covers)
     (* the joined block's text now ends the block it went into, its blocks under that one, last *)
-    cut = dict.GetOr(r.Block, withPend(Replace(r.Into, r.At, r.At + r.Len, [])), texts)
+    (* less what x's person had cut from it, and kept *)
+    len = list.Min(list.Append(r.Len, [g.Offset for g in dict.GetOr("Regained", [], x) if g.Block == r.Block]))
+    cut = dict.GetOr(r.Block, withPend(Replace(r.Into, r.At, r.At + len, [])), texts)
     out.Kin = list.Concat(dict.GetOr("Kin", [], x), r.Kids)
     cuts = [labelled(cut, r.Block, [m.At for m in dict.GetOr("Mine", [], x) if m.Id == r.Block and m.At > i])]
     ids = list.Concat(ids, [q for q in list.Concat(r.Kids, lentUnder(x, r.Block, i)) if q in had and not (q in kept)])
@@ -1119,6 +1186,9 @@ defn removeThrough(x, r, i, fwd, restores, bias)
     else if k == "split" and r.Block in own and not (r.Id in had)
       out.Covers = list.Append(r.Id, covers)
     end
+  else if restores and k == "move" and dict.GetOr("Own", false, r) and not (r.Id in had) and value.IsSome(r.Parent) and r.Parent in own
+    (* put back there with a step of x's person, not there when x was made *)
+    first = [withPend(dict.Merge(inverseOf(r), {Rescue: true, Of: r.Parent, Ours: false}))]
   else if alone
     theirs = dict.GetOr("Theirs", [], x)
     if undoing and k == "split" and r.Block in x.Ids
@@ -1151,7 +1221,8 @@ defn removeThrough(x, r, i, fwd, restores, bias)
     else if k == "insert" and value.IsSome(r.Parent) and r.Parent in own
       gone = list.Concat(gone, idsIn(r.Blocks))
       out.Theirs = list.Concat(theirs, idsIn(r.Blocks))
-    else if k == "join" and not (r.Block in own) and (r.Into in own or list.Any([endsArea(areas[id], r) for id in dict.Keys(areas)]))
+    else if k == "join" and not (r.Block in own) and not list.Any([d.Id == r.Block for d in dict.GetOr("Downed", [], x)]) and
+        not list.Any([g.Block == r.Into and r.At >= g.Offset for g in dict.GetOr("Regained", [], x)]) and (r.Into in own or list.Any([endsArea(areas[id], r) for id in dict.Keys(areas)]))
       first = [cutAgain(x, r, i, bias)]
       out.Regained = list.Append({Block: r.Into, Offset: r.At}, dict.GetOr("Regained", [], out))
     end
@@ -1270,8 +1341,8 @@ defn blockThrough(x, r, i, fwd, restores, bias)
   (* two of one person's steps, or one undone and done again, don't meet: only another's *)
   alone = value.IsMissing(fwd) and not restores
   rescue = dict.GetOr("Rescue", false, x)
-  if rescue and r.Step == "move" and r.Id == x.Id
-    (* a block moved back out of one taken away, moved again after: it is no longer there *)
+  if (rescue or dict.GetOr("Follows", false, x)) and r.Step == "move" and r.Id == x.Id and value.IsMissing(fwd)
+    (* a block moved back out of one taken away, or taken along with another, moved again after: no longer there *)
     return missing
   else if rescue and value.IsSome(x.Parent) and not waits(out, "Parent", i) and value.IsMissing(fwd) and r.Step == "remove" and x.Parent in dict.GetOr("Gone", r.Ids, r)
     return rescuedFrom(out, r)
@@ -1282,7 +1353,7 @@ defn blockThrough(x, r, i, fwd, restores, bias)
   if alone and r.Step == "move" and r.Id == x.Id and bias < 0
     (* unless x's person had removed the block the other moved it into: it was put back out of there *)
     downed = dict.GetOr("Downed", [], x)
-    if not list.Any([u in downed for u in dict.GetOr("Under", [], r)])
+    if not list.Any([d.Id in dict.GetOr("Under", [], r) for d in downed])
       return missing
     end
   end
@@ -1311,7 +1382,7 @@ end
 
 defn following(x, id, rescue)
   (** The Move that takes the block id, cut from the one the Move x is about, along with it, just after it. *)
-  withPend({Step: "move", Id: id, Parent: x.Parent, After: x.Id, Under: dict.GetOr("Under", [], x), Follows: true, Rescue: rescue})
+  withPend({Step: "move", Id: id, Parent: x.Parent, After: x.Id, Under: dict.GetOr("Under", [], x), Follows: true, Rescue: rescue, Prior: if dict.GetOr("Follows", false, x) x.After else missing end})
 end
 
 defn rescuedFrom(x, r)
@@ -1401,7 +1472,7 @@ defn placed(x, r, i, fwd, restores, bias)
   if value.IsMissing(fwd) and not waits(x, "Parent", i) and k == "join" and value.IsSome(x.Parent) and x.Parent == r.Block
     (* the joined block's blocks went last under the one it joined *)
     past = if value.IsMissing(x.After) behind(x, r.Into, r.Last, i) else [] end
-    out = dict.Merge(x, {Parent: r.Into, After: if value.IsMissing(x.After) r.Last else x.After end, Past: past, Host: {Block: r.Into, Offset: r.At, Kids: r.Kids}})
+    out = dict.Merge(x, {Parent: r.Into, After: if value.IsMissing(x.After) r.Last else x.After end, Past: past, Stood: value.IsMissing(x.After) or dict.GetOr("Stood", false, x), Host: {Block: r.Into, Offset: r.At, Kids: r.Kids}})
   else if value.IsMissing(fwd) and not restores and k == "split" and value.IsSome(x.Parent) and x.Parent == r.Block and value.IsSome(x.After) and x.After in dict.GetOr("Kids", [], r)
     (* among the blocks the cut carries to the new block: with them *)
     out = dict.Put("Parent", r.Id, x)
@@ -1412,7 +1483,7 @@ defn placed(x, r, i, fwd, restores, bias)
     return missing
   end
   if "Host" in x and value.IsSome(dict.Get("Host", out)) and value.Equal(x.Host, out.Host)
-    if restores and k == "split" and r.Block == x.Host.Block and r.At <= x.Host.Offset and value.Equal(x.Parent, r.Block)
+    if (restores or value.IsMissing(fwd) and dict.GetOr("Own", false, r)) and k == "split" and r.Block == x.Host.Block and r.At <= x.Host.Offset and value.Equal(x.Parent, r.Block)
       (* under a block joined to r's before the cut done again: carried with its text *)
       out = dict.Merge(out, {Parent: r.Id, After: if value.IsSome(x.After) and x.After in x.Host.Kids x.After else missing end})
     end
@@ -1447,6 +1518,8 @@ defn placed(x, r, i, fwd, restores, bias)
     (* the place after a joined block is the place after the block before it: not taken away; with a cut that undoes
        the Join further on, it goes after the block cut again *)
     return if value.IsSome(fwd) sided(dict.Put("After", r.Prev, out), "After", fwd, 1) else stood(out, r.Prev, i) end
+  else if k == "move" and a == r.Id and value.IsSome(dict.Get("Prior", out)) and value.IsMissing(fwd)
+    return dict.Merge(out, {After: out.Prior, Prior: missing})
   else if k == "move" and a == r.Id and a != dict.Get("Id", out) and value.Equal(out.Parent, r.From.Parent) and not dict.GetOr("Follows", false, out)
     return if value.IsSome(fwd) pend(out, "After", {At: fwd, Same: true}) else stood(out, r.From.After, i) end
   end
@@ -1489,7 +1562,12 @@ defn gap(x, r, fwd, restores, bias)
   end
   k = r.Step
   if k == "split" and value.IsMissing(dict.Get("Place", r)) and value.IsSome(x.After) and x.After == r.Block and r.Id != dict.Get("Id", x)
-    (* what a block is cut into stays together, whoever put a block after it *)
+    (* what a block is cut into stays together, whoever put a block after it; unless the cut is in what x's person had
+       cut from it before *)
+    past = value.IsMissing(fwd) and list.Any([p.Block == r.Block and (r.At > p.Offset or r.At == p.Offset and bias < 0) for p in dict.GetOr("PartedNow", [], x)])
+    return if past x else dict.Put("After", r.Id, x) end
+  else if k == "split" and value.IsSome(fwd) and value.IsSome(dict.Get("Place", r)) and value.IsSome(x.After) and value.Equal(x.After, r.Place.After) and r.Id != dict.Get("Id", x)
+    (* after a block its person had joined to the one before it *)
     return dict.Put("After", r.Id, x)
   else if value.IsSome(fwd) or bias < 0 and not restores and not dict.GetOr("Stood", false, x)
     return x
