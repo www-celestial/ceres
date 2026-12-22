@@ -1061,10 +1061,11 @@ defn splitThrough(x, r, i, fwd, restores, bias)
     kids = list.Concat(kids, r.Kids)
   else if value.IsMissing(fwd) and not restores and not value.IsEmpty(kids)
     kids = list.Concat(kids, amongKids(list.Concat(kids, dict.GetOr("Pieces", [], x)), x.Block, r))
-  else if value.IsSome(fwd) and r.Step == "split" and r.Block in list.Concat(kids, dict.GetOr("Pieces", [], x)) and not (r.Id in kids)
-    (* cut from one of them by x's person, and joined back further on: what another cuts from it, or puts after it, is
-       among them too *)
-    out.Pieces = list.Append(r.Id, dict.GetOr("Pieces", [], x))
+  else if value.IsSome(fwd)
+    (* put among them by x's person, and taken out further on: what another cuts from it, or puts after it, is among
+       them too *)
+    pieces = dict.GetOr("Pieces", [], x)
+    out.Pieces = list.Concat(pieces, [id for id in amongKids(list.Concat(kids, pieces), x.Block, r) if not (id in kids)])
   end
   (* a cut where another put text in goes after that text: it stays with the first part *)
   out = movedPos(dict.Put("Kids", kids, out), "At", r, i, fwd, if r.Step == "split" and value.IsSome(fwd) 0 - 1 else if "Stick" in x x.Stick else if r.Step in textSteps 1 else bias end)
@@ -1223,7 +1224,8 @@ defn removeThrough(x, r, i, fwd, restores, bias)
   else if restores and k == "split" and r.Id in had and r.Block in ids
     (* cut again from one x takes away by its person, who took that piece away too *)
     ids = list.Append(r.Id, ids)
-  else if restores and k == "move" and dict.GetOr("Own", false, r) and not (r.Id in had) and value.IsSome(r.Parent) and r.Parent in own and not (r.Id in dict.GetOr("Recut", [], x))
+  else if restores and k == "move" and dict.GetOr("Own", false, r) and not (r.Id in had) and value.IsSome(r.Parent) and r.Parent in own and not (r.Id in dict.GetOr("Recut", [], x)) and
+      not list.Any([l.Id == r.Id and l.At > i for l in dict.GetOr("Lent", [], x)])
     (* put back there with a step of x's person, not there when x was made *)
     first = [withPend(dict.Merge(inverseOf(r), {Rescue: true, Of: r.Parent, Ours: false}))]
   else if alone
