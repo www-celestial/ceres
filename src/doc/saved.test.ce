@@ -1,0 +1,65 @@
+(* A history and its document as an app saved them (std/cbor) with the version before letters and blocks had a set of who
+   took them away: it opens, and undoes and redoes as it did then. The session: a person typed in p, took "bcd" out of it,
+   joined q to it, removed t, typed in u, then in z and undid that, while another took "cde" out of p, removed t and u, cut
+   q and typed in z; then the person typed Q. *)
+use std/cbor
+use std/encode
+use std/list
+use std/text
+use std/value
+
+saved = text.Join("", [
+  "omNEb2OjY0xvZ4BmQmxvY2tzg6ViSWRhcGRLaWRzgGRLaW5kaXBhcmFncmFwaGRSdW5zgaJkVGV4dGZRYWZNTmdlTWFya3OAZUF0dHJzoKViSW",
+  "RhcmRLaWRzgGRLaW5kaXBhcmFncmFwaGRSdW5zgaJkVGV4dGJoaWVNYXJrc4BlQXR0cnOgpWJJZGF6ZEtpZHOAZEtpbmRpcGFyYWdyYXBoZFJ1",
+  "bnOBomRUZXh0ZkxhIGZpbmVNYXJrc4BlQXR0cnOgZ1ZlcnNpb24JZ0hpc3RvcnmnY0FnZQlkTGFzdKNiQXQZA4RkS2luZGVvdGhlcmRTdGVwpW",
+  "JUbwBkRnJvbQBkUnVuc4GiZFRleHRhUWVNYXJrc4BkU3RlcGdyZXBsYWNlZUJsb2NrYXBkUmVkb6JlSXRlbXOAZkdyb3VwcwBkVW5kb6JlSXRl",
+  "bXOGo2JBdApkRG9lc4GjYkRvZHRleHRkSGlkZYGkYUJhcGFLAGFOAmFPAWRTaG93gGRLaW5kZW90aGVyo2JBdBRkRG9lc4GjYkRvZHRleHRkSG",
+  "lkZYBkU2hvd4GkYUJhcGFLAWFOA2FPYXBkS2luZGVvdGhlcqNiQXQYHmREb2VzgaNiRG9mdW5qb2luYklkYXFkU3RheYBkS2luZGVvdGhlcqNi",
+  "QXQYKGREb2VzgaRiRG9ncmVzdG9yZWNJZHOBYXRlTW92ZWSAZVRleHRzgaRhQmF0YUsAYU4CYU9hdGRLaW5kZW90aGVyo2JBdBgyZERvZXOBo2",
+  "JEb2R0ZXh0ZEhpZGWBpGFCYXVhSwBhTgFhTwNkU2hvd4GkYUJhdWFLAGFOAWFPYXVkS2luZGVvdGhlcqNiQXQZA4RkRG9lc4GjYkRvZHRleHRk",
+  "SGlkZYGkYUJhcGFLAGFOAWFPB2RTaG93gGRLaW5kZW90aGVyZkdyb3VwcwZlTGltaXQYyGVXb3ZlbrdiQnmgY0FsbPRjRmFyBGNPdXSAZEFuZX",
+  "f0ZEJhY2uAZEN1dHOiYXCBYXJhcoBkRW5kc6QBomFLAmJCeQEDomFLAWJCeQEFomFLAWJCeQEHomFLAWJCeQFkRnJvbaFhcmFwZEdvbmWjYXGi",
+  "YkJ5AWZKb2luZWT1YXSiYkJ5AmZKb2luZWT0YXWiYkJ5AmZKb2luZWT0ZEhlbGSjYXGlYklkYXFkS2lkc4BkS2luZGlwYXJhZ3JhcGhkUnVuc4",
+  "BlQXR0cnOgYXSlYklkYXRkS2lkc4BkS2luZGlwYXJhZ3JhcGhkUnVuc4GiZFRleHRieHllTWFya3OAZUF0dHJzoGF1pWJJZGF1ZEtpZHOAZEtp",
+  "bmRpcGFyYWdyYXBoZFJ1bnOBomRUZXh0YldsZU1hcmtzgGVBdHRyc6BkS2lkc6YAhqRhQmFwYUP2YUf0YVNhcKRhQmFyYUNhcGFH9GFTYXKkYU",
+  "JhcWFD9mFH9GFTYXGkYUJhdGFD9mFH9GFTYXSkYUJhdWFD9mFH9GFTYXWkYUJhemFD9mFH9GFTYXphcIGkYUJhcWFD9mFH9WFTAGFxgGFygGF0",
+  "gGF1gGROZXh0CWRTbG90pmFwo2FMAGFTYXBjV2Fz9mFxo2FMAGFTYXFjV2Fz9mFyo2FMAGFTYXJjV2Fz9mF0o2FMAGFTYXRjV2Fz9mF1o2FMAG",
+  "FTYXVjV2Fz9mF6o2FMAGFTYXpjV2Fz9mRUZXh0pWFwiahhRABhRwBhSyBhTgFhT2FwYVAAYVL2YVQAqGFEAGFHAGFLAGFOAWFPB2FQAGFS9mFU",
+  "AKhhRABhRwBhSwBhTgFhT2FwYVAAYVL2YVQAqGFEAWFHAGFLAWFOAWFPYXBhUABhUoGiZFRleHRhYmVNYXJrc4BhVACoYUQCYUcAYUsCYU4DYU",
+  "9hcGFQAGFSgaJkVGV4dGNjZGVlTWFya3OAYVQAqGFEAGFHAGFLBWFOAWFPYXBhUABhUvZhVACoYUQAYUcAYUsAYU4CYU8BYVAAYVL2YVQAqGFE",
+  "AWFHAGFLIGFOAWFPYXFhUABhUoBhVACoYUQAYUcAYUsAYU4BYU9hcWFQAGFS9mFUAGFygqhhRABhRwBhSyBhTgFhT2FyYVACYVL2YVQAqGFEAG",
+  "FHAGFLAWFOAmFPYXFhUABhUvZhVABhdIKoYUQAYUcAYUsgYU4BYU9hdGFQAGFS9mFUAKhhRABhRwBhSwBhTgJhT2F0YVAAYVL2YVQAYXWEqGFE",
+  "AGFHAGFLIGFOAWFPYXVhUABhUvZhVACoYUQBYUcAYUsAYU4BYU9hdWFQAGFSgaJkVGV4dGFrZU1hcmtzgGFUAKhhRABhRwBhSwBhTgFhTwNhUA",
+  "BhUvZhVACoYUQAYUcAYUsBYU4BYU9hdWFQAGFS9mFUAGF6hKhhRABhRwBhSyBhTgFhT2F6YVAAYVL2YVQAqGFEAGFHAGFLAGFOA2FPAmFQAGFS",
+  "9mFUAKhhRABhRwBhSwBhTgNhT2F6YVAAYVL2YVQAqGFEAWFHAGFLAGFOAWFPBWFQAGFSgaJkVGV4dGEhZU1hcmtzgGFUAGRUaGVu9mRUaWNrBG",
+  "VDdXRCeaBlTGlua3OiYXCBYXJhcYFhcGVNZWV0c/RmQmxvY2tzg6ViSWRhcGRLaWRzgGRLaW5kaXBhcmFncmFwaGRSdW5zgaJkVGV4dGZRYWZN",
+  "TmdlTWFya3OAZUF0dHJzoKViSWRhcmRLaWRzgGRLaW5kaXBhcmFncmFwaGRSdW5zgaJkVGV4dGJoaWVNYXJrc4BlQXR0cnOgpWJJZGF6ZEtpZH",
+  "OAZEtpbmRpcGFyYWdyYXBoZFJ1bnOBomRUZXh0ZkxhIGZpbmVNYXJrc4BlQXR0cnOgZkdyb3Vwc6FhcWFwZlBpZWNlc6JhcYFhcmFygGdWZXJz",
+  "aW9uCQ=="])
+
+defn shown(b)
+  (** The block b in short: its id, its text. *)
+  "$(b.Id):$(TextOf(b))"
+end
+
+defn walked(h, d, way)
+  (** The documents, in short, that h gives from d undone (or done again) to the end, and the history and the document left. *)
+  out = []
+  u = way(h, d)
+  while value.IsSome(u)
+    out = list.Append(text.Join(" ", [shown(b) for b in u.Doc.Blocks]), out)
+    h = u.History
+    d = u.Doc
+    u = way(h, d)
+  end
+  {History: h, Doc: d, Out: out}
+end
+
+defn isSavedBefore()
+  got = cbor.Decode(encode.Unbase64(saved).Value).Value
+  un = walked(got.History, got.Doc, Undo)
+  re = walked(un.History, un.Doc, Redo)
+  text.Join(" ", [shown(b) for b in got.Doc.Blocks]) == "p:QafMNg r:hi z:La fin" and
+    value.Equal(un.Out, ["p:afMNg r:hi z:La fin", "p:afMN r:hi q:g z:La fin", "p:abfMN r:hi q:g z:La fin", "p:abf r:hi q:g z:La fin"]) and
+    value.Equal(re.Out, ["p:abfMN r:hi q:g z:La fin", "p:afMN r:hi q:g z:La fin", "p:afMNg r:hi z:La fin", "p:QafMNg r:hi z:La fin"])
+end
