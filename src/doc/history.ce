@@ -10,6 +10,7 @@
    group's Kind and time At), Mirror how many items back the step it undoes is, on the undoing of an undone step. *)
 use std/dict
 use std/list
+use std/math
 use std/result
 use std/value
 
@@ -334,7 +335,20 @@ defn replay(d, flat, over, bias, first)
       end
     end
   end
-  dropped = [flat[i] for i in 1..n if value.IsEmpty(each[i]) and value.IsMissing(dict.Get(i, own))]
+  (* left out: not one undone since, nor its undoing when both are; one done again is *)
+  undid = [own[j] for j in dict.Keys(own)]
+  dropped = []
+  for i in 1..n
+    depth = 0
+    k = dict.Get(i, own)
+    while value.IsSome(k) and value.IsEmpty(each[k])
+      depth += 1
+      k = dict.Get(k, own)
+    end
+    if value.IsEmpty(each[i]) and not (i in undid) and math.Mod(depth, 2) == 0
+      dropped = list.Append(flat[i], dropped)
+    end
+  end
   {Doc: now, Steps: out, Dropped: dropped, Each: each, Over: over}
 end
 

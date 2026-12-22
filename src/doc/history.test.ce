@@ -556,21 +556,17 @@ end
 gonesOf(steps) = list.FlatMap(s -> if s.Step == "remove" s.Gone else [] end, steps)   (* The blocks the steps removed. *)
 
 defn wentWith(ch, docs, steps, all)
-  (** Did the letter ch go with a block the steps removed: one it was in in one of the documents docs, or one that block
-      was cut from or joined to by the steps all? Not one joined to its block before: that one's text only is gone. *)
+  (** Did the letter ch go with a block the steps removed: one its block was, or was under, in one of the documents
+      docs, or one cut from such a one, or it was joined to, by the steps all? Not one joined to its block before: that
+      one's text only is gone. *)
   back = dict.Dict()
   for s in all
     if s.Step == "split"
       back[s.Id] = [s.Block]
     end
   end
-  held = []
-  for e in docs
-    now = lettersOf(e)
-    if ch in now
-      held = list.Concat(held, chain(now[ch].Block, e))
-    end
-  end
+  blocks = list.Unique([now[ch].Block for now in [lettersOf(e) for e in docs] if ch in now])
+  held = list.FlatMap(e -> list.FlatMap(b -> if value.IsSome(findIn(b, e.Blocks)) chain(b, e) else [] end, blocks), docs)
   ids = reach(held, edges({Steps: all}), back)
   list.Any([id in ids for id in gonesOf(steps)])
 end
@@ -847,4 +843,169 @@ defn isTogether()
     s = c.S
   end
   true
+end
+
+(* ---- One small case for each way two persons' steps met wrongly once *)
+
+treeOf(blocks) = text.Join(" ", ["$(b.Id):$(if isText(b) TextOf(b) else "" end)$(if value.IsEmpty(b.Kids) "" else "{$(treeOf(b.Kids))}" end)" for b in blocks])   (* The blocks as "id:text{blocks under it}". *)
+
+defn small()
+  (** p, h, a list l with m under it, n, a toggle t with u under it, two columns, q. *)
+  one = (id, s) -> Block(id, "paragraph", [Run(s)])
+  New([one("p", "abcd"), one("h", "efg"), Block("l", "bullet", [Run("ijk")], {}, [Block("m", "bullet", [Run("no")])]), Block("n", "bullet", [Run("rst")]),
+    Block("t", "toggle", [Run("uvw")], {Open: true}, [one("u", "xyz")]),
+    Block("c", "columns", [], {}, [Block("c1", "column", [], {Width: 0.5}, [one("d", "ABC")]), Block("c2", "column", [], {Width: 0.5}, [one("e", "DEF")])]),
+    one("f", "GH"), one("q", "IJKL")])
+end
+
+defn does(doc, steps)
+  (** A person's steps on doc, "undo" and "redo" among them: {Doc, Steps, History}, the steps as Apply logged them. *)
+  h = History()
+  d = doc
+  out = []
+  for k in 1..value.Len(steps)
+    s = steps[k]
+    if value.IsText(s)
+      u = if s == "undo" Undo(h, d) else Redo(h, d) end
+      h = u.History
+      d = u.Doc
+      out = list.Concat(out, list.FlatMap(alone, u.Steps))
+    else
+      h = Record(h, [s], d, k * 10, kind = "other")
+      d = Apply(d, s).Value
+      out = list.Append(list.Last(d.Log).Step, out)
+    end
+  end
+  {Doc: d, Steps: out, History: h}
+end
+
+put(id, s) = Block(id, "paragraph", [Run(s)])   (* A paragraph to put in. *)
+
+meetings = [
+  {Name: "their cut of a block I joined and cut again", A: [Join("l"), "undo"], B: [Split("l", 1, "y")]},
+  {Name: "a block I moved next to one they removed after joining it", A: [Join("n")], B: [Move("t", parent = "n"), Remove(["l"])]},
+  {Name: "what follows a moved block follows its cut", A: [Move("d", parent = "h"), Move("c", parent = "h", after = "d")], B: [Split("d", 2, "y")]},
+  {Name: "a join of a block to one moved under it", A: [Move("h", parent = "t", after = "u"), Join("t")], B: [Move("n", parent = "h")]},
+  {Name: "a cut moved away and back, its block moved", A: [Move("f", parent = "m")], B: [Split("f", 0, "y"), Move("y", parent = "q"), "undo"]},
+  {Name: "one join by both, then cut again", A: [Join("t"), Split("n", 2, "x")], B: [Join("t")]},
+  {Name: "one block moved by both, the place of one removed", A: [Move("q", parent = "n")], B: [Move("q", parent = "t", after = "u"), Remove(["n"])]},
+  {Name: "two cuts at one place, a block put after one", A: [Split("p", 4, "x")], B: [Split("p", 4, "y"), Insert([put("z", "12")], after = "y")]},
+  {Name: "a cut moved with its block, then removed there", A: [Move("n", parent = "t", after = "u")], B: [Split("n", 3, "y"), Remove(["n"])]},
+  {Name: "text replaced twice, against a replacement in it", A: [Replace("m", 0, 2, []), Replace("m", 0, 0, [Run("12")])], B: [Replace("m", 1, 2, [Run("3")])]},
+  {Name: "a block moved twice, cut by the other", A: [Split("d", 2, "x")], B: [Move("d", parent = "p"), Move("d", parent = "u")]},
+  {Name: "text typed at a join cut again, its block removed", A: [Join("h"), Split("p", 4, "x")], B: [Remove(["h"])]},
+  {Name: "a set of a block whose join is lost", A: [Join("q")], B: [Set("q", kind = "quote", attrs = {}), Remove(["f"])]},
+  {Name: "text typed, taken away with what is around it", A: [Replace("e", 2, 2, [Run("12")])], B: [Replace("e", 2, 2, [Run("34")]), Replace("e", 1, 5, [Run("5")])]},
+  {Name: "a removed block's kid moved under a joined one", A: [Join("t"), Split("n", 0, "x")], B: [Remove(["n"])]},
+  {Name: "a cut after a block moved to the same place", A: [Split("l", 1, "x"), Move("p", parent = "n")], B: [Move("l", parent = "n")]},
+  {Name: "a block put under one joined, that one cut", A: [Split("h", 1, "x")], B: [Join("l"), Insert([put("y", "12")], parent = "h", after = "m")]}]
+
+defn meets(m)
+  (** Do both orders of the meeting m, A's steps and B's on small(), end on one document? *)
+  base = small()
+  a = does(base, m.A)
+  b = does(base, m.B)
+  one = Rebase(b.Doc, a.Steps, b.Steps).Doc
+  two = Rebase(a.Doc, b.Steps, a.Steps, bias = 0 - 1).Doc
+  if not value.Equal(one.Blocks, two.Blocks)
+    io.Print("$(m.Name): $(treeOf(one.Blocks)) | $(treeOf(two.Blocks))")
+  end
+  value.Equal(one.Blocks, two.Blocks)
+end
+
+isMeetings() = value.IsEmpty([m for m in meetings if not meets(m)])   (* Each of the meetings ends on one document. *)
+
+defn over(theirs, mine)
+  (** Mine replayed over theirs on small(): {Doc, History, Dropped}, the history right after it. *)
+  base = small()
+  t = does(base, theirs)
+  a = does(base, mine)
+  r = Rebase(t.Doc, a.Steps, t.Steps)
+  {Doc: r.Doc, History: Replayed(a.History, r), Dropped: r.Dropped}
+end
+
+defn isMovedOutOfRemovedKept()
+  (* a block I put in q and moved under m stays when they remove q, in both orders *)
+  a = over([Remove(["q"])], [Insert([put("x", "12")], parent = "q"), Move("x", parent = "m")])
+  b = over([Insert([put("x", "12")], parent = "q"), Move("x", parent = "m")], [Remove(["q"])])
+  value.Equal(a.Doc.Blocks, b.Doc.Blocks) and TextOf(findIn("x", a.Doc.Blocks)) == "12" and value.IsEmpty(a.Dropped)
+end
+
+defn isCutAgainRemoved()
+  (* e cut, the cut undone and done again, its column removed: the piece goes with it though they moved e *)
+  a = over([Move("e", parent = missing, after = missing)], [Split("e", 2, "x"), "undo", "redo", Remove(["c2"])])
+  value.IsMissing(findIn("x", a.Doc.Blocks)) and value.IsMissing(findIn("e", a.Doc.Blocks))
+end
+
+defn isMovedAwayTwiceRemoved()
+  (* u cut and moved out of t, back, out again, then t removed: the piece left in t goes with it *)
+  a = over([Set("p", attrs = {Note: 1})], [Split("u", 0, "x"), Move("u", parent = "e"), "undo", "redo", Remove(["t"])])
+  value.IsMissing(findIn("x", a.Doc.Blocks)) and value.IsSome(findIn("u", a.Doc.Blocks))
+end
+
+defn isDroppedTold()
+  (* text I typed in a block they removed isn't there, and Rebase says which step it was; not one I had undone, but one done again *)
+  a = over([Remove(["h"])], [Replace("h", 1, 1, [Run("12")]), Replace("p", 0, 0, [Run("3")])])
+  b = over([Remove(["h"])], [Replace("h", 1, 1, [Run("12")]), "undo"])
+  c = over([Remove(["h"])], [Replace("h", 1, 1, [Run("12")]), "undo", "redo"])
+  value.Len(a.Dropped) == 1 and a.Dropped[1].Runs[1].Text == "12" and TextOf(findIn("p", a.Doc.Blocks)) == "3abcd" and value.IsEmpty(b.Dropped) and value.Len(c.Dropped) == 1
+end
+
+defn isUndoAfterReplay()
+  (* my typing replayed over theirs, then undone: theirs stays, all of mine goes; done again, back as it was; the
+     group dropped with its block is no longer there to undo *)
+  a = over([Replace("p", 0, 0, [Run("12")]), Remove(["h"])], [Replace("p", 2, 2, [Run("3")]), Replace("h", 0, 0, [Run("4")])])
+  u = Undo(a.History, a.Doc)
+  r = Redo(u.History, u.Doc)
+  TextOf(a.Doc.Blocks[1]) == "12ab3cd" and a.History.Undo.Groups == 1 and TextOf(u.Doc.Blocks[1]) == "12abcd" and value.Equal(r.Doc.Blocks, a.Doc.Blocks)
+end
+
+defn isPartOfUndoConfirmed()
+  (* c2 removed with e, that they had moved out: its undo is two steps, the server takes the first only; the history is
+     right after the replay over what came next: done again, both go *)
+  a = over([Move("e", parent = missing, after = missing)], [Remove(["c2"])])
+  u = Undo(a.History, a.Doc)
+  given = Apply(a.Doc, u.Steps[1]).Value
+  t = Apply(given, Replace("p", 0, 0, [Run("1")])).Value
+  r = Rebase(t, list.Skip(1, u.Steps), [list.Last(t.Log).Step])
+  h = Replayed(u.History, r)
+  again = Redo(h, r.Doc)
+  value.Len(u.Steps) == 2 and value.IsSome(findIn("e", r.Doc.Blocks)) and value.IsSome(findIn("c2", r.Doc.Blocks)) and
+    value.IsMissing(findIn("e", again.Doc.Blocks)) and value.IsMissing(findIn("c2", again.Doc.Blocks)) and TextOf(findIn("p", again.Doc.Blocks)) == "1abcd"
+end
+
+defn undoneAfter(mine, theirs)
+  (** All my groups undone once theirs came after them on small(), then done again: {Before, Undone, Again}, as treeOf. *)
+  a = does(small(), mine)
+  d = a.Doc
+  h = a.History
+  for s in does(d, theirs).Steps
+    d = Apply(d, s).Value
+    h = Others(h, [list.Last(d.Log).Step])
+  end
+  before = treeOf(d.Blocks)
+  for _ in mine
+    u = Undo(h, d)
+    d = u.Doc
+    h = u.History
+  end
+  undone = treeOf(d.Blocks)
+  for _ in mine
+    u = Redo(h, d)
+    d = u.Doc
+    h = u.History
+  end
+  {Before: before, Undone: undone, Again: treeOf(d.Blocks)}
+end
+
+defn isJoinUndoneTakesPieces()
+  (* a join undone takes back under the block what they put among its blocks: cut and cut again, moved twice, cut from
+     or put after a piece of mine *)
+  a = undoneAfter([Join("l")], [Split("m", 1, "y"), "undo", "redo"])
+  b = undoneAfter([Join("l")], [Move("p", parent = "h", after = "m"), "undo", "redo"])
+  c = undoneAfter([Join("l"), Split("m", 1, "x")], [Split("x", 0, "y")])
+  d = undoneAfter([Join("l"), Insert([put("x", "12")], parent = "h", after = "m")], [Insert([put("y", "34")], parent = "h", after = "x")])
+  all = [a, b, c, d]
+  list.All([x.Before == x.Again for x in all]) and text.Contains("l:ijk{m:n y:o}", a.Undone) and text.Contains("l:ijk{m:no p:abcd}", b.Undone) and
+    text.Contains("l:ijk{m:n y:o}", c.Undone) and text.Contains("l:ijk{m:no y:34}", d.Undone)
 end
