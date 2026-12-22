@@ -108,6 +108,7 @@ defn mdRuns(s, marks = [])
       break, two spaces or a backslash before it, a line end in the run). *)
   cs = text.Chars(s)
   n = value.Len(cs)
+  closers = lastClosers(cs)
   out = []
   buf = []
   on = marks
@@ -140,7 +141,7 @@ defn mdRuns(s, marks = [])
         out = list.Append(Run(code, list.Append(Mark("code"), on)), out)
         i = j + k
       else
-        buf = list.Concat(buf, list.Take(k, list.Skip(i - 1, cs)))
+        buf = list.Append(chunk(cs, i, i + k - 1), buf)
         i += k
       end
     else if c == "*" or c == "_" or c == "~" and i < n and cs[i + 1] == "~"
@@ -157,14 +158,14 @@ defn mdRuns(s, marks = [])
           buf = []
           on = [m for m in on if m.Kind != kind]
           used += w
-        else if after != " " and after != "\n" and (c != "_" or not isWordChar(before)) and closerAfter(cs, i + k, c, w)
+        else if after != " " and after != "\n" and (c != "_" or not isWordChar(before)) and dict.GetOr("$c$w", 0, closers) >= i + k
           out = flushed(buf, on, out)
           buf = []
           on = list.Append(Mark(kind), on)
           used += w
         end
       end
-      buf = list.Concat(buf, list.Take(k - used, list.Skip(i - 1, cs)))
+      buf = list.Append(chunk(cs, i, i + k - used - 1), buf)
       i += k
     else if c == "[" or c == "!" and i < n and cs[i + 1] == "["
       img = c == "!"
@@ -243,17 +244,27 @@ defn closingTicks(cs, from, k)
   0
 end
 
-defn closerAfter(cs, from, c, w)
-  (** Is there from from on a run of w or more c after a character that isn't a space, which may close a sign? *)
-  j = from
+defn lastClosers(cs)
+  (** For each sign c (an asterisk, _ or ~) and width w, 1 or 2, keyed "$c$w": the last place from which w or more c follow, after
+      a character that isn't a space, where it may close a sign (none: no key). A sign opened at i may close when that
+      place is at i or after: one pass over the text, not one from each sign to its end. *)
+  out = {}
   n = value.Len(cs)
-  while j <= n
-    if cs[j] == c and runOf(c, cs, j) >= w and j > 1 and cs[j - 1] != " "
-      return true
+  run = 0
+  j = n
+  while j >= 2
+    c = cs[j]
+    run = if j < n and cs[j + 1] == c run + 1 else 1 end
+    if (c == "*" or c == "_" or c == "~") and cs[j - 1] != " "
+      for w in [1, 2]
+        if run >= w and not ("$c$w" in out)
+          out["$c$w"] = j
+        end
+      end
     end
-    j += 1
+    j -= 1
   end
-  false
+  out
 end
 
 defn linkAt(cs, start)
