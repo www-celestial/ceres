@@ -205,6 +205,9 @@ defn applied(blocks, step)
     end
     one = b
     one.Kind = if value.IsSome(step.Kind) step.Kind else b.Kind end
+    if isText(b) and not isText(one) and Length(b) > 0
+      return no("block $(step.Id) holds text, a block of kind $(one.Kind) can't")
+    end
     one.Attrs = if value.IsSome(step.Attrs) step.Attrs else b.Attrs end
     return result.Ok({Blocks: updated(step.Id, x -> one, blocks), Step: dict.Put("Was", {Kind: b.Kind, Attrs: b.Attrs}, step)})
   else if k == "split"
@@ -330,12 +333,20 @@ defn splitApplied(blocks, step)
     attrs = if kind == b.Kind b.Attrs else {} end
   end
   one = {Id: step.Id, Kind: kind, Attrs: attrs, Runs: slicedRuns(b.Runs, step.At, n), Kids: goes}
+  if not isText(one) and step.At < n
+    return no("text follows the cut, a block of kind $kind can't hold it")
+  end
   left = b
   left.Runs = slicedRuns(b.Runs, 0, step.At)
   left.Kids = stays
   p = placeOf(step.Block, blocks)
   now = updated(step.Block, x -> left, blocks)
   logged = dict.Merge(step, {Above: upFrom(p.Parent, blocks), Kids: [k.Id for k in goes], Kind: kind, Attrs: attrs, Last: if value.IsEmpty(stays) missing else list.Last(stays).Id end, Len: n - step.At})
+  if value.IsEmpty(goes) or value.Equal([k.Id for k in list.Skip(value.Len(stays), b.Kids)], logged.Kids)
+    logged = dict.Drop("Order", logged)
+  else
+    logged.Order = [k.Id for k in b.Kids]   (* some that stay came after some that go: a Join alone wouldn't put them back so *)
+  end
   (* where the new block goes: just after the cut one, or the place given when it is still there *)
   place = dict.Get("Place", step)
   if value.IsSome(place) and value.IsSome(place.After) and place.After == step.Block and value.Equal(place.Parent, p.Parent)
@@ -356,13 +367,14 @@ end
 
 defn joinApplied(blocks, step)
   (** blocks with the block of the step Join joined to the end of its Into, the block it names (a logged Join, replayed
-      wherever that block is then), else to the block before it; or Err. *)
-  b = textBlock(step.Block, blocks)
-  if value.IsText(b)
-    return no(b)
+      wherever that block is then), else to the block before it; or Err. One that holds no text joins only the block
+      named: it is a Split of that kind undone. *)
+  into = dict.Get("Into", step)
+  b = findIn(step.Block, blocks)
+  if value.IsMissing(b) or not isText(b) and (value.IsMissing(into) or not value.IsEmpty(b.Runs))
+    return no(textBlock(step.Block, blocks))
   end
   p = placeOf(step.Block, blocks)
-  into = dict.Get("Into", step)
   if value.IsMissing(into)
     if p.Index == 1
       return no("nothing before block $(step.Block) to join it to")
@@ -445,8 +457,11 @@ defn inverseOf(s)
   else if k == "split"
     above = dict.GetOr("Above", [], s)
     place = dict.GetOr("Place", {Parent: if value.IsEmpty(above) missing else above[1] end, After: s.Block}, s)
-    return {Step: "join", Block: s.Id, Into: s.Block, Above: above, At: s.At, Kind: s.Kind, Attrs: s.Attrs, Kids: s.Kids,
+    back = {Step: "join", Block: s.Id, Into: s.Block, Above: above, At: s.At, Kind: s.Kind, Attrs: s.Attrs, Kids: s.Kids,
       Len: s.Len, Last: s.Last, Parent: place.Parent, Prev: place.After}
+    order = dict.GetOr("Order", [], s)
+    return back if value.IsEmpty(order)
+    return {Step: "steps", Steps: list.Concat([back], [Move(order[i], parent = s.Block, after = if i == 1 missing else order[i - 1] end) for i in 1..value.Len(order) if order[i] in s.Kids])}
   else if k == "join"
     return {Step: "split", Block: s.Into, At: s.At, Id: s.Block, Kind: s.Kind, Attrs: s.Attrs, Kids: s.Kids, Last: s.Last, Len: s.Len,
       Above: dict.GetOr("Above", [], s), Place: {Parent: dict.Get("Parent", s), After: s.Prev}}
@@ -609,7 +624,8 @@ end
 mayLack = {insert: ["Parent", "After"], move: ["Parent", "After"], set: ["Kind", "Attrs"], split: ["Kind"]}
 
 defn wholeOf(s)
-  (** The step s with those of its fields that may be missing in it. *)
+  (** The step s with those of its fields that may be missing in it, and no Over in the steps it is made of: only what
+      Received logs has one, at its top. *)
   for f in dict.GetOr(s.Step, [], mayLack)
     if not (f in s)
       s = dict.Put(f, missing, s)
@@ -618,7 +634,7 @@ defn wholeOf(s)
   if s.Step == "split" and value.IsSome(dict.Get("Place", s))
     s.Place = {Parent: dict.Get("Parent", s.Place), After: dict.Get("After", s.Place)}
   end
-  if s.Step == "steps" dict.Put("Steps", [wholeOf(x) for x in s.Steps], s) else s end
+  if s.Step == "steps" dict.Put("Steps", [dict.Drop("Over", wholeOf(x)) for x in s.Steps], s) else s end
 end
 
 isOffset(x) = value.IsInt(x)   (* Can x be an offset? *)

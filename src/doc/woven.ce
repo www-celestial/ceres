@@ -13,8 +13,8 @@
    What goes is kept as a sign of the place. So text put beside a letter another took away lands where that letter was;
    a block put after one another removed goes after the one before it; and what was taken comes back in its place.
 
-   The woven document is {Blocks, Text, Kids, Slot, Held, Gone, Groups, Links, Cuts, By, CutBy, Ends, Next, Far,
-   Tick, All, Out, Back}:
+   The woven document is {Blocks, Text, Kids, Slot, Held, Gone, Groups, Links, Cuts, Pieces, By, CutBy, Ends, Next, Far,
+   Tick, All, Meets, Then, Anew, Out, Back}:
    - Blocks, the document itself, as Apply leaves it;
    - Text, by block, its letters in order, as items {O, K, N, D, G, P, R, T}: N letters of the origin O from K; D who took
      them away (0: they are there), G in which act of a rebase, R what they were then; P who put them (0: there at first); T, while a change is
@@ -24,14 +24,19 @@
      block C; or, G true, all the places under the block B, which was joined to this one;
    - Slot, by block, where it stands: {S, L, P, Was}, the slot S among the Kids of L, Was the one before;
    - Held, by block, the blocks that are not in Blocks (removed, or put where a block is gone), without their kids;
-   - Gone, by block, {By, Joined}: taken away by whom, joined to another or removed;
+   - Gone, by block, {By, Joined, With}: taken away by whom, joined to another or removed; With, when it went because
+     another block did, that one: it comes back with it;
    - Groups, by joined block, the one whose Kids hold its places; Links, the blocks its letters went to; Cuts, the
-     blocks cut from it, by block, and CutBy who cut them, By who put or moved a block, in a rebase;
+     blocks cut from it, by block, and CutBy who cut them, By who put or moved a block, in a rebase; Pieces, by block, the
+     blocks cut from its own text, wherever that text was then: a block joined to another keeps its own;
    - All: what another did is woven whole, and what touches a removed block is still done there, unseen (a rebase); else
      (a history) another's typing where the person did nothing is only applied, and nothing is done unseen.
+   - Meets, true once the steps of one are done on what the other made, no more read where they were made;
    - Ends, by origin, where its last letter typed is, so that typing on makes one item longer;
+   - Then, while a history learns what a replay did (met), the woven document that one ended with;
    - Next, the next number to give; Far, what is added to the numbers of another woven document read here; Twins, while
-     one is, which letters here are its letters; Tick, the act of the rebase.
+     one is, which letters here are its letters; Tick, the act of the rebase; Anew, true once the document was taken as it
+     is after another of the same blocks: its letters are given numbers, not to be taken for those of before.
    A block is woven the first time it is touched, as it is in Blocks: the cost is that of what is touched.
    Out gathers the steps made, Back what undoes them, in order. *)
 use std/dict
@@ -43,7 +48,19 @@ use std/value
 defn wovenOf(blocks, next, all)
   (** blocks woven, the numbers it gives from next on, every other one. *)
   {Blocks: blocks, Text: dict.Dict(), Kids: dict.Dict(), Slot: dict.Dict(), Held: dict.Dict(), Gone: dict.Dict(), Groups: dict.Dict(),
-    Links: dict.Dict(), Cuts: dict.Dict(), By: dict.Dict(), CutBy: dict.Dict(), Ends: dict.Dict(), Next: next, Far: 0, Tick: 0, All: all, Out: [], Back: []}
+    Links: dict.Dict(), Cuts: dict.Dict(), Pieces: dict.Dict(), By: dict.Dict(), CutBy: dict.Dict(), Ends: dict.Dict(), Next: next, Far: 0, Tick: 0,
+    All: all, Meets: false, Then: missing, Anew: false, Out: [], Back: []}
+end
+
+defn startedAnew(w, blocks)
+  (** The document blocks woven in the place of w, of which nothing is known any more: what was read on w finds none of
+      its letters, rather than others that have their names. *)
+  now = wovenOf(blocks, w.Next, w.All)
+  now.Back = w.Back
+  now.Far = w.Far
+  now.Meets = w.Meets
+  now.Anew = true
+  now
 end
 
 defn joinedTo(out, xs)
@@ -111,8 +128,17 @@ defn wovenText(w, id)
   if value.IsMissing(b)
     return w
   end
-  n = Length(b)
-  w.Text[id] = if n > 0 [item(id, -1, 1, 0), item(id, 0, n, 0)] else [item(id, -1, 1, 0)] end
+  wovenLetters(w, id, Length(b))
+end
+
+defn wovenLetters(w, id, n)
+  (** w with the n letters of the block id, there at first, woven. *)
+  o = id
+  if w.Anew and n > 0
+    o = w.Next
+    w.Next += 2
+  end
+  w.Text[id] = if n > 0 [item(id, -1, 1, 0), item(o, 0, n, 0)] else [item(id, -1, 1, 0)] end
   w
 end
 
@@ -713,6 +739,8 @@ end
 
 (* ---- Kind and attrs *)
 
+hides(kind, b) = isText(b) and not (kind in textKinds) and (Length(b) > 0 or kind == "divider" and not value.IsEmpty(b.Kids))   (* Would the block b, turned to kind, show no more what it holds? *)
+
 defn setRead(w, s)
   (** What the Set s does, field by field, read on w: {W, E}. *)
   b = findIn(s.Id, w.Blocks)
@@ -757,7 +785,9 @@ defn setDone(w, e, by, bias)
       back = list.Append({F: f.F, Attr: f.Attr, Was: f.Now, Now: is}, back)
     end
   end
-  if value.IsEmpty(back)
+  if value.IsEmpty(back) or hides(kind, if by == 1 b else dict.Put("Kids", [], b) end)
+    (* a block that holds text, or blocks, by now isn't turned into one that would hide them; what another did to one
+       with blocks under it is in the document *)
     return w
   end
   touched = list.Any([f.Attr for f in back])
@@ -836,7 +866,16 @@ end
 defn placeAfter(w, key, after, by, bias)
   (** Where a block goes that was put under key after the place after, {S, B} (missing: first): {W, Key, I}, after the
       first I places under Key. The pieces another cut from the block before go with it, before; with bias 1, what
-      another put at the same place too. *)
+      another put at the same place too. Where the steps of two meet, after a divider rather than under it, where nothing
+      shows: another made it one since. *)
+  if by == 1 and w.Meets and key != 0
+    b = findIn(realOf(w, key), w.Blocks)
+    if value.IsSome(b) and b.Kind == "divider"
+      w = wovenPlace(w, b.Id)
+      at = w.Slot[b.Id]
+      return placeAfter(w, at.L, {S: at.S, B: b.Id}, by, bias)
+    end
+  end
   w = wovenKids(w, key)
   i = 0
   if value.IsSome(after)
@@ -1095,6 +1134,8 @@ defn forgotten(w, id)
       w.Groups[old] = up
     end
   end
+  w.Pieces[old] = dict.GetOr(id, [], w.Pieces)
+  w.Pieces = dict.Drop(id, w.Pieces)
   w.Groups = dict.Drop(id, w.Groups)
   w.Text = dict.Drop(id, w.Text)
   w.Kids = dict.Drop(id, w.Kids)
@@ -1172,8 +1213,7 @@ end
 defn wovenWhole(w, b)
   (** w with the letters of the block b and the places under it woven. *)
   if not (b.Id in w.Text)
-    n = Length(b)
-    w.Text[b.Id] = if n > 0 [item(b.Id, -1, 1, 0), item(b.Id, 0, n, 0)] else [item(b.Id, -1, 1, 0)] end
+    w = wovenLetters(w, b.Id, Length(b))
   end
   if not (b.Id in w.Kids)
     w.Kids[b.Id] = [place(k.Id, k.Id) for k in b.Kids]
@@ -1185,9 +1225,11 @@ defn wovenWhole(w, b)
 end
 
 defn removeRead(w, s, by)
-  (** What the Remove s does, read on w: the blocks it takes, those under them with them, and their letters: {W, E}. *)
+  (** What the Remove s does, read on w: the blocks it takes, those under them with them, their letters, and the blocks
+      whose text they hold (Of), those joined to them with them: {W, E}. *)
   ids = dict.Dict()
   texts = []
+  of = []
   tops = metIn(dict.Dict([{Key: id, Value: true} for id in s.Ids]), w.Blocks, false, {Blocks: dict.Dict(), Before: dict.Dict()}).Blocks
   for id in s.Ids
     for b in (if id in ids [] else allIn([tops[id]], []) end)
@@ -1197,12 +1239,14 @@ defn removeRead(w, s, by)
         for seg in w.Text[b.Id]
           if showing(seg) > 0
             texts = list.Append({O: seg.O, K: seg.K, N: seg.N, B: b.Id}, texts)
+          else if seg.K == -1
+            of = list.Append(seg.O, of)
           end
         end
       end
     end
   end
-  {W: w, E: {Do: "remove", Ids: dict.Keys(ids), Texts: texts}}
+  {W: w, E: {Do: "remove", Ids: dict.Keys(ids), Texts: texts, Of: of}}
 end
 
 defn swept(blocks, want, inside, out)
@@ -1220,44 +1264,85 @@ defn swept(blocks, want, inside, out)
   out
 end
 
+defn goingWith(w, ids, known, by)
+  (** The pieces that the other cut from the text of the blocks ids, and from that of those pieces: {Pieces, Known}, known
+      with them. What by cut from them stays, when by didn't remove it, and what the other cut from that with it. *)
+  out = []
+  line = ids
+  at = 1
+  while at <= value.Len(line)
+    for c in dict.GetOr(line[at], [], w.Pieces)
+      if dict.Get(c, w.CutBy) == 3 - by and not (c in known)
+        known[c] = true
+        line = list.Append(c, line)
+        out = list.Append(c, out)
+      end
+    end
+    at += 1
+  end
+  {Pieces: out, Known: known}
+end
+
+isNewBy(w, id, by) = id in w.Text and w.Text[id][1].P == by and not (id in w.CutBy)   (* Did by put in the block id, that wasn't there at first? *)
+
+defn freedOf(w, ids, known, by)
+  (** w once the blocks that the other joined to the blocks ids, going, are blocks again, with the pieces he cut from them
+      after them: all but those known, whose text by takes away, and, in a history, those that the replay (Then) doesn't
+      end with. *)
+  for id in ids
+    if not (id in w.Held)
+      for seg in dict.GetOr(id, [], w.Text)
+        if seg.K == -1 and seg.D == 3 - by and not (seg.O in known) and seg.O in w.Gone and (value.IsMissing(w.Then) or hasBlock(w.Then, seg.O))
+          w = unjoinDone(w, seg.O, by, true, [])
+          w = if seg.O in w.Gone w else broughtAlong(w, seg.O, by) end
+        end
+      end
+    end
+  end
+  w
+end
+
+defn aside(w, id, out, by)
+  (** w with the block id, that stands under one of out, which go, beside where it stood first: next to the first block above
+      that place which stays; missing when it can't be. *)
+  w = wovenPlace(w, id)
+  s = w.Slot[id]
+  while value.IsSome(s.Was)
+    s = s.Was
+  end
+  k = realOf(w, s.L)
+  passed = dict.Dict()
+  while k != 0 and (not holds(w, k) or list.Any([isUnder(w, k, o) for o in out]))
+    return missing if k in passed
+    passed[k] = true
+    w = wovenPlace(w, k)
+    return missing if not (k in w.Slot)
+    s = w.Slot[k]
+    k = realOf(w, s.L)
+  end
+  w.Next += 2
+  shownAt(stood(w, id, s.L, slotIndex(w, s.L, s.S), w.Next - 2, dict.GetOr(id, by, w.By)), id)
+end
+
 defn removeDone(w, e, by)
-  (** w once the blocks e.Ids are taken away. In a rebase, with the pieces the other cut from them and what the other put
-      in under them; what the other joined to them, or moved under them, goes back where it was first. In a history,
-      what another put under them goes after them. Their letters that are elsewhere now go too. *)
+  (** w once the blocks e.Ids are taken away. In a rebase, with the pieces the other cut from their text and the blocks the
+      other put in under them; what the other joined to them, or moved under them, goes back where it was first, or beside
+      it, with the pieces cut from it: by never saw it there. In a history, what another put under them goes after them.
+      Their letters that are elsewhere now go too. *)
   want = dict.Dict()
-  todo = e.Ids
-  for id in todo
+  for id in e.Ids
     want[id] = true
   end
+  todo = e.Ids
+  known = dict.Dict([{Key: o, Value: true} for o in list.Concat(e.Ids, dict.GetOr("Of", [], e))])   (* The blocks whose text goes. *)
   if w.All
-    line = todo
-    chain = want
-    at = 1
-    while at <= value.Len(line)
-      for c in dict.GetOr(line[at], [], w.Cuts)
-        if not (c in chain)
-          chain[c] = true
-          (* what was cut from a piece that stays stays with it *)
-          if c in w.Gone or c in w.Held or dict.Get(c, w.CutBy) == 3 - by
-            line = list.Append(c, line)
-          end
-          if dict.Get(c, w.CutBy) == 3 - by and not (c in want)
-            want[c] = true
-            todo = list.Append(c, todo)
-          end
-        end
-      end
-      at += 1
+    got = goingWith(w, dict.Keys(known), known, by)
+    known = got.Known
+    for c in got.Pieces
+      want[c] = true
+      todo = list.Append(c, todo)
     end
-    for id in todo
-      if not (id in w.Held)
-        for seg in dict.GetOr(id, [], w.Text)
-          if seg.K == -1 and seg.D == 3 - by and not (seg.O in want) and seg.O in w.Gone and not ("Both" in w.Gone[seg.O])
-            w = unjoinDone(w, seg.O, by, true, [])
-          end
-        end
-      end
-    end
+    w = freedOf(w, todo, known, by)
   end
   if by == 2
     for id in todo
@@ -1283,10 +1368,14 @@ defn removeDone(w, e, by)
     top = [b.Id for b in found.Tops]
     w = wovenPlace(w, id)
     got = missing
-    if w.All and dict.Get(id, w.By) == 3 - by
-      got = homeward(w, id, top)
-      got = if value.IsMissing(got) missing else broughtAlong(got, id, by) end
-    else if not w.All
+    if w.All
+      if not isNewBy(w, id, 3 - by)
+        (* it was there before the other put it under them, or no one did: by left it out *)
+        got = if dict.Get(id, w.By) == 3 - by homeward(w, id, top) else missing end
+        got = if value.IsMissing(got) aside(w, id, top, by) else got end
+        got = if value.IsMissing(got) missing else broughtAlong(got, id, by) end
+      end
+    else
       over = list.FindFirst(t -> isUnder(w, id, t), top)
       w = wovenPlace(w, over)
       s = w.Slot[over]
@@ -1297,6 +1386,16 @@ defn removeDone(w, e, by)
     if value.IsMissing(got)
       want[id] = true
       here = list.Append(id, here)
+      if w.All
+        known[id] = true
+        with1 = goingWith(w, [id], known, by)
+        known = with1.Known
+        for c in with1.Pieces
+          want[c] = true
+          here = if c in w.Gone here else list.Append(c, here) end
+        end
+        w = freedOf(w, list.Append(id, with1.Pieces), known, by)
+      end
     else
       w = got
     end
@@ -1330,13 +1429,35 @@ defn removeDone(w, e, by)
   if value.IsEmpty(e.Texts) w else textDone(w, {Do: "text", Hide: e.Texts, Show: [], Seen: true}, by, 1) end
 end
 
+defn withThose(w, ids)
+  (** The blocks ids and those that went because one of them did: the pieces the other had cut from them, or cut since. *)
+  took = dict.Dict()
+  for id in dict.Keys(w.Gone)
+    if "With" in w.Gone[id]
+      k = w.Gone[id].With
+      took[k] = list.Append(id, dict.GetOr(k, [], took))
+    end
+  end
+  out = ids
+  met = dict.Dict([{Key: id, Value: true} for id in ids])
+  at = 1
+  while at <= value.Len(out)
+    for id in dict.GetOr(out[at], [], took)
+      if not (id in met)
+        met[id] = true
+        out = list.Append(id, out)
+      end
+    end
+    at += 1
+  end
+  out
+end
+
 defn restoreDone(w, e, by)
   (** w once the blocks e.Ids by removed are back in their places; in a history, those only whose place is still in the
       document. The letters e.Texts that by took with them, elsewhere now, come back there. *)
   mine = dict.Dict()
-  (* what a Remove took besides, the pieces the other had cut from them, comes back with them *)
-  more = if w.All [id for id in dict.Keys(w.Gone) if "With" in w.Gone[id] and w.Gone[id].With in e.Ids] else [] end
-  for id in list.Concat(e.Ids, more)
+  for id in withThose(w, e.Ids)
     if isRemoved(w, id) and w.Gone[id].By == by
       mine[id] = true
     end
@@ -1402,7 +1523,15 @@ defn restoreDone(w, e, by)
   w.Back = undoing
   texts = dict.GetOr("Texts", [], e)
   w = if value.IsEmpty(texts) w else textDone(w, {Do: "text", Hide: [], Show: texts}, by, 1) end
-  if value.IsEmpty(back) w else backed(w, {Do: "remove", Ids: back, Texts: [], With: with}) end
+  if value.IsEmpty(back)
+    return w
+  end
+  put = dict.Get("Put", e)
+  if value.IsSome(put)
+    return backed(w, put)
+  end
+  spans = if w.All [] else shownSpans(w, [id for id in back if not (id in with)]) end
+  backed(w, {Do: "remove", Ids: back, Texts: spans, With: with})
 end
 
 defn uninsertDone(w, e, by)
@@ -1433,7 +1562,11 @@ defn uninsertDone(w, e, by)
       goes = list.Append(id, goes)
     end
   end
-  removeDone(w, {Do: "remove", Ids: goes, Texts: e.Texts}, by)
+  was = value.Len(w.Back)
+  w = removeDone(w, {Do: "remove", Ids: goes, Texts: e.Texts}, by)
+  (* put back, they are what by put in again, not only blocks to remove *)
+  w.Back = [if i > was and w.Back[i].Do == "restore" dict.Put("Put", e, w.Back[i]) else w.Back[i] end for i in 1..value.Len(w.Back)]
+  w
 end
 
 defn onlyMine(w, b, want, names)
@@ -1508,7 +1641,7 @@ defn splitHeld(w, c, x, at, kind, attrs)
   w.Held[x] = {Id: x, Kind: kind, Attrs: attrs, Runs: slicedRuns(b.Runs, at, Length(b)), Kids: []}
   w.Held[c].Runs = slicedRuns(b.Runs, 0, at)
   if c in w.Gone
-    w.Gone[x] = w.Gone[c]
+    w.Gone[x] = dict.Put("With", c, w.Gone[c])
   end
   w
 end
@@ -1550,9 +1683,15 @@ defn cutDone(w, e, by, bias)
     end
   end
   off = shownIn(list.Take(j, items))
+  if not (e.Kind in textKinds) and shownIn(list.Skip(j, items)) > 0
+    (* text came after the cut, that a block of this kind would hide *)
+    e.Kind = "paragraph"
+    e.Attrs = {}
+  end
   w = wovenKids(wovenPlace(w, c), c)
+  holds1 = e.Kind in textKinds   (* Else the letters after the cut, taken away all, stay in c: that is where they can come back. *)
   with = []   (* The blocks the other joined there: what is under them goes with their text. *)
-  if w.All
+  if w.All and holds1
     for seg in list.Skip(j, items)
       if seg.K == -1 and seg.D == 3 - by and seg.O in w.Groups and not ("Both" in w.Gone[seg.O])
         with = list.Append(seg.O, with)
@@ -1578,10 +1717,13 @@ defn cutDone(w, e, by, bias)
     w = emitted(w, s)
     return w0 if value.IsMissing(w)
   end
-  w.Text[c] = list.Take(j, items)
-  w.Text[x] = joinedTo([item(x, -1, 1, noted(w, by))], list.Skip(j, items))
+  w.Text[c] = if holds1 list.Take(j, items) else items end
+  w.Text[x] = joinedTo([item(x, -1, 1, noted(w, by))], if holds1 list.Skip(j, items) else [] end)
   w = linked(w, c, x)
   w = pieceOf(w, c, x)
+  own = list.Last([seg for seg in list.Take(j, items) if seg.K == -1]).O   (* The block whose text is cut, joined to c or c itself. *)
+  w.Pieces[x] = dict.GetOr(own, [], w.Pieces)   (* What was cut from that text before comes after x. *)
+  w.Pieces[own] = [x]
   if w.All
     w.CutBy[x] = by
   end
@@ -2050,6 +2192,7 @@ defn done(w, e, by, bias = 1)
   w
 end
 
+isOurs(over) = value.IsDict(over) and value.IsFunction(dict.Get("Ours", over))   (* Is over what Rebase made here (Over)? No step that came from elsewhere can hold a function. *)
 isSameReplace(a, b) = a.Step == "replace" and a.Block == b.Block and a.From == b.From and a.To == b.To and value.Equal(a.Runs, b.Runs)   (* Do two steps put the same runs at one place? *)
 
 defn ran(w, s, by)
@@ -2058,10 +2201,10 @@ defn ran(w, s, by)
   if s.Step == "steps"
     es = []
     over = dict.Get("Over", s)
-    if not w.All and by == 2 and value.IsSome(over) and value.Equal(w.Blocks, over.Woven.Blocks)
+    if not w.All and by == 2 and isOurs(over) and value.Equal(w.Blocks, over.Woven.Blocks)
       want = applied(w.Blocks, s)
       return missing if result.IsErr(want)
-      return {W: righted(met(w, over), want.Value.Blocks, by, es).W, Es: es}
+      return {W: metAs(w, over, want.Value.Blocks), Es: es}
     end
     for one in s.Steps
       got = ran(w, one, by)
@@ -2105,11 +2248,7 @@ defn righted(w, blocks, by, es)
     end
   end
   if not value.Equal(w.Blocks, blocks)
-    back = w.Back
-    far = w.Far
-    w = wovenOf(blocks, w.Next, w.All)
-    w.Back = back
-    w.Far = far
+    w = startedAnew(w, blocks)
   end
   {W: w, Es: es}
 end
@@ -2152,12 +2291,11 @@ defn betweenKids(parent, a, b, have, keep, out)
     end
     after = x.Id
     if value.IsSome(old)
-      if old.Kind != x.Kind or not value.Equal(old.Attrs, x.Attrs)
-        out = list.Append(Set(x.Id, kind = if old.Kind == x.Kind missing else x.Kind end, attrs = if value.Equal(old.Attrs, x.Attrs) missing else x.Attrs end), out)
-      end
-      s = betweenRuns(x.Id, old.Runs, x.Runs)
-      if value.IsSome(s)
-        out = list.Append(s, out)
+      turn = if old.Kind == x.Kind and value.Equal(old.Attrs, x.Attrs) missing else Set(x.Id, kind = if old.Kind == x.Kind missing else x.Kind end, attrs = if value.Equal(old.Attrs, x.Attrs) missing else x.Attrs end) end
+      write = betweenRuns(x.Id, old.Runs, x.Runs)
+      (* the text goes before the block turns to a kind that holds none, and comes once it is one that does *)
+      for s in if isText(x) [turn, write] else [write, turn] end
+        out = if value.IsSome(s) list.Append(s, out) else out end
       end
     end
     kids = if value.IsMissing(old) [] else old.Kids end
@@ -2210,30 +2348,310 @@ sameLetter(a, b) = if isAtom(a) or isAtom(b) value.Equal(a, b) else a.Text == b.
 
 (* ---- What another did, where the person had steps of their own waiting *)
 
+defn metAs(w, over, blocks)
+  (** The woven document w of a history once the other did what over says (met), its blocks those the replay ended with. *)
+  far = w.Far
+  got = met(w, over)
+  got = if value.Equal(got.Blocks, blocks) got else joinedAgain(got, over.Result) end
+  from = got.Next
+  out = righted(got, blocks, 2, []).W
+  out = if value.Equal(got.Blocks, blocks) or out.Anew and not got.Anew out else lettersKept(out, over.Result, far, from) end
+  dict.Drop("Twins", if out.Anew and not got.Anew out else broughtNear(mineAgain(out, over.Result, far), over.Result, far) end)
+end
+
+defn broughtNear(w, two, far)
+  (** The woven document w of a history, the letters that the person took away in the block where the replay, two, has
+      them, after the same letter: that is where they come back. *)
+  for id in dict.Keys(two.Text)
+    if id in w.Text and not (id in two.Held) and not (id in w.Held)
+      after = missing   (* The last letter passed that is in the block. *)
+      for one in two.Text[id]
+        for a in if one.K < 0 [] else lettersAs(w, [one], far, one.D) end
+          if value.IsSome(a.O)
+            s = {O: a.O, K: a.K, N: a.N, B: id}
+            here = list.Any([seg.O == s.O and seg.K < s.K + s.N and s.K < seg.K + seg.N for seg in w.Text[id]])
+            if not here and one.D == 1
+              got = pulled(w, s, id)
+              if not value.IsEmpty(got.Items)
+                w = if value.IsText(a.O) linked(got.W, a.O, id) else got.W end
+                tx = if value.IsMissing(after) missing else anchored(w, dict.Dict(), after) end
+                items = if value.IsSome(tx) and tx.B == id tx.Items else w.Text[id] end
+                i = if value.IsSome(tx) and tx.B == id tx.I else 1 end
+                w.Text[id] = joinedTo(joinedTo(list.Take(i, items), got.Items), list.Skip(i, items))
+                here = true
+              end
+            end
+            after = if here {O: s.O, K: s.K + s.N - 1, B: id} else after end
+          end
+        end
+      end
+    end
+  end
+  w
+end
+
+defn pulled(w, s, id)
+  (** The letters of the span s that the person took away, out of the blocks of w other than id: {W, Items}. *)
+  found = []
+  for b in dict.Keys(w.Text)
+    isOne = seg -> seg.O == s.O and seg.K < s.K + s.N and s.K < seg.K + seg.N and seg.D == 1
+    if b != id and list.Any([isOne(seg) for seg in w.Text[b]])
+      out = []
+      for seg in w.Text[b]
+        if isOne(seg)
+          a = list.Max(seg.K, s.K)
+          z = list.Min(seg.K + seg.N, s.K + s.N)
+          out = if seg.K < a withItem(out, part(seg, seg.K, a - seg.K)) else out end
+          found = list.Append(part(seg, a, z - a), found)
+          out = if z < seg.K + seg.N withItem(out, part(seg, z, seg.K + seg.N - z)) else out end
+        else
+          out = list.Append(seg, out)
+        end
+      end
+      w.Text[b] = out
+    end
+  end
+  {W: w, Items: list.SortBy(x -> x.K, found)}
+end
+
+defn mineAgain(w, two, far)
+  (** The woven document w of a history, the letters that only the person took away, as the woven document of the replay,
+      two, says, theirs to give back again: another who took them away too gave them back. *)
+  for id in dict.Keys(two.Text)
+    for a in lettersAs(w, two.Text[id], far, 1)
+      for b in if value.IsSome(a.O) dict.Keys(w.Text) else [] end
+        if list.Any([seg.O == a.O and seg.D == 2 and seg.K < a.K + a.N and a.K < seg.K + seg.N for seg in w.Text[b]])
+          out = []
+          for seg in w.Text[b]
+            x = list.Max(seg.K, a.K)
+            z = list.Min(seg.K + seg.N, a.K + a.N)
+            if seg.O == a.O and seg.D == 2 and x < z
+              for q in [[seg.K, x, 2], [x, z, 1], [z, seg.K + seg.N, 2]]
+                out = if q[1] < q[2] withItem(out, dict.Put("D", q[3], part(seg, q[1], q[2] - q[1]))) else out end
+              end
+            else
+              out = list.Append(seg, out)
+            end
+          end
+          w.Text[b] = out
+        end
+      end
+    end
+  end
+  w
+end
+
+defn holdingText(w, id, two)
+  (** The woven document w, the block id, which the person had turned to a kind without text, of the kind it has in that of
+      the replay, two, when that one holds text: the text another put there kept it so, and has its place in it. *)
+  b = findIn(id, w.Blocks)
+  return w if value.IsMissing(b) or isText(b)
+  is = findIn(id, two.Blocks)
+  return w if value.IsMissing(is) or not isText(is)
+  got = emitted(w, Set(id, is.Kind, is.Attrs))
+  if value.IsMissing(got) w else got end
+end
+
+defn joinedAgain(w, two)
+  (** The woven document w of a history, the blocks that the person joined, and that a removal of another freed, joined
+      again where the replay, two, still has them joined: he put back what he had removed. *)
+  back = w.Back
+  for c in dict.Keys(two.Text)
+    if not (c in two.Held) and hasBlock(w, c)
+      for seg in list.Skip(1, two.Text[c])
+        if seg.K == -1 and seg.D == 1 and seg.O != c and not (seg.O in w.Gone) and hasBlock(w, seg.O)
+          w = joinDone(w, {Do: "join", Id: seg.O, After: {O: c, K: -1, B: c}}, 1, 1)
+        end
+      end
+    end
+  end
+  w.Back = back
+  w
+end
+
+defn unjoinedAgain(w, over)
+  (** The woven document w of a history, the blocks that the person joined, and that the replay left blocks since the other
+      had made what they were joined to unable to take them, blocks again: with all that was in them, what was taken away
+      too, which the replay may not know. *)
+  for x in list.Reverse(dict.Keys(over.Woven.Gone))
+    if isJoined(over.Woven, x) and hasBlock(over.Result, x)
+      w = unjoinDone(w, x, 1, false, [])
+    end
+  end
+  w
+end
+
+defn lettersKept(w, two, far, from)
+  (** The woven document w of a history, some letters of which another's steps left elsewhere than the replay did, and
+      that were put there anew (numbers from from on) to make its document: they are the very letters they were again,
+      as the woven document of the replay, two, says; the one who typed them can still undo them. *)
+  for id in dict.Keys(two.Text)
+    if id in w.Text and not (id in two.Held) and not (id in w.Held)
+      are = lettersAs(w, two.Text[id], far, 0)
+      out = []
+      back = []
+      at = 0   (* The letters that show passed. *)
+      for seg in w.Text[id]
+        n = showing(seg)
+        if n > 0 and value.IsNumber(seg.O) and seg.O >= from
+          for a in are
+            x = list.Max(at, a.At)
+            z = list.Min(at + n, a.At + a.N)
+            if x < z
+              one = {O: a.O, K: a.K + x - a.At, N: z - x}
+              one = if value.IsSome(a.O) and isTaken(w, one) one else {O: seg.O, K: seg.K + x - at, N: z - x} end
+              back = if one.O == seg.O back else list.Append(one, back) end
+              out = withItem(out, item(one.O, one.K, one.N, 0))
+            end
+          end
+        else
+          out = withItem(out, seg)
+        end
+        at += n
+      end
+      if not value.IsEmpty(back)
+        w.Text[id] = out
+        w = withoutTaken(w, back)
+      end
+    end
+  end
+  w
+end
+
+defn lettersAs(w, items, far, by)
+  (** The letters of items, those of a block in the woven document of a replay, that by alone took away (0: that show), as
+      those of w: {At, N, O, K}, N from the offset At among them being those of the origin O from K; O missing for those w
+      doesn't know. *)
+  out = []
+  at = 0
+  for seg in items
+    n = if seg.K >= 0 and seg.D == by seg.N else 0 end
+    k = seg.K
+    known = dict.GetOr(seg.O, [], w.Twins)
+    if n > 0 and value.IsEmpty(known) and value.IsNumber(seg.O)
+      known = [{K: k, N: n, O: seg.O + far, At: k}]
+    end
+    while k < seg.K + n
+      t = list.FindFirst(x -> x.K <= k and k < x.K + x.N, known)
+      if value.IsSome(t)
+        z = list.Min(seg.K + n, t.K + t.N)
+        out = list.Append({At: at + k - seg.K, N: z - k, O: t.O, K: t.At + k - t.K}, out)
+        k = z
+      else
+        z = list.Min([x.K for x in list.Append({K: seg.K + n}, known) if x.K > k])
+        out = list.Append({At: at + k - seg.K, N: z - k, O: missing, K: 0}, out)
+        k = z
+      end
+    end
+    at += n
+  end
+  out
+end
+
+defn isTaken(w, s)
+  (** Are the letters of the span s all somewhere in w, taken away by the other or in a block that isn't in the document, and
+      none in what shows? *)
+  left = s.N
+  for id in dict.Keys(w.Text)
+    for seg in w.Text[id]
+      if seg.O == s.O and seg.K < s.K + s.N and s.K < seg.K + seg.N
+        return false if seg.D == 1 or seg.D == 0 and not (id in w.Held)
+        left -= list.Min(seg.K + seg.N, s.K + s.N) - list.Max(seg.K, s.K)
+      end
+    end
+  end
+  left <= 0
+end
+
+defn isGoneByOther(w, id)
+  (** Is the block id out of the document w by another's doing, itself or the one it was in? *)
+  top = goneAbove(w, id)
+  not hasBlock(w, id) and not (top in w.Gone and w.Gone[top].By == 1)
+end
+
+defn isTakenByOther(w, s)
+  (** Is no letter of the span s in the document w, nor taken away by the person alone? *)
+  for id in dict.Keys(w.Text)
+    if list.Any([seg.O == s.O and seg.K < s.K + s.N and s.K < seg.K + seg.N and seg.D != 2 for seg in w.Text[id]]) and not isGoneByOther(w, id)
+      return false
+    end
+  end
+  true
+end
+
+defn withoutTaken(w, spans)
+  (** w without the letters of spans where they were (isTaken): they show again, in a block of the document. *)
+  for s in spans
+    for id in dict.Keys(w.Text)
+      isOld = seg -> seg.O == s.O and seg.K < s.K + s.N and s.K < seg.K + seg.N and (seg.D == 2 or id in w.Held)
+      if list.Any([isOld(seg) for seg in w.Text[id]])
+        out = []
+        runs = if id in w.Held w.Held[id].Runs else [] end
+        at = 0   (* The letters passed that a block held comes back with. *)
+        for seg in w.Text[id]
+          a = list.Max(seg.K, s.K)
+          z = list.Min(seg.K + seg.N, s.K + s.N)
+          if isOld(seg)
+            if seg.K < a
+              out = withItem(out, part(seg, seg.K, a - seg.K))
+            end
+            if z < seg.K + seg.N
+              out = withItem(out, part(seg, z, seg.K + seg.N - z))
+            end
+            if seg.D == 0
+              f = at + a - seg.K
+              runs = mergedRuns(list.Concat(slicedRuns(runs, 0, f), slicedRuns(runs, f + z - a, Length({Runs: runs}))))
+              at -= z - a
+            end
+          else
+            out = withItem(out, seg)
+          end
+          at += showing(seg)
+        end
+        w.Text[id] = out
+        if id in w.Held
+          w.Held[id].Runs = runs
+        end
+      end
+    end
+  end
+  w
+end
+
 defn met(w, over)
   (** The woven document w of a history, once the other did what over says, read by Rebase on the document w was before
       the person's steps not confirmed yet: {Woven, Does, Next}, Woven that document with those steps, the same blocks
-      as w. What w says of a letter or of a place is found from what Woven says of it (twins). So what the other did to
+      as w, Result that of the replay. What w says of a letter or of a place is found from what Woven says of it (twins). So what the other did to
       what the person had taken away is known too: an undo gives it back with that. *)
   one = over.Woven
   w.All = true
+  w.Then = over.Result
   w.By = one.By
   w.CutBy = one.CutBy
   w.Twins = dict.Dict()
   for id in dict.Keys(one.Text)
+    for seg in one.Text[id]
+      if seg.K == -1 and not (seg.O in w.Twins)
+        (* known whole here, were it empty at first: what the person typed there is no letter of it (twinsMade) *)
+        w.Twins[seg.O] = []
+      end
+    end
     w = twinned(w, id, one.Text[id])
   end
+  w = unjoinedAgain(w, over)
   for e in over.Does
+    at = if e.Do == "join" e.After.B else if value.IsSome(dict.Get("Put", e)) e.Put.After.B else missing end
+    w = if value.IsSome(at) holdingText(w, at, over.Result) else w end
     got = asKnown(w, e, one)
     w = done(got.W, got.E, 2, -1)
   end
-  w = dict.Drop("Twins", w)
   for id in dict.Keys(one.Text)
     if id in w.Text
       w.Text[id] = list.Reduce((out, seg) -> withItem(out, dict.Merge(seg, {P: 0, G: 0})), [], w.Text[id])
     end
   end
   w.All = false
+  w.Then = missing
   w.By = dict.Dict()
   w.CutBy = dict.Dict()
   w.Far += over.Next
@@ -2369,11 +2787,25 @@ defn allAs(w, spans)
   {W: w, Spans: out}
 end
 
-defn letterAs(w, a)
-  (** The anchor a, {O, K, B}, of another woven document as one of w: {W, A}. *)
+defn letterAs(w, a, near)
+  (** The anchor a, {O, K, B}, of another woven document as one of w: {W, A}; when w has forgotten that letter
+      (lightened), the nearest it knows before it among near, the items of the block it was read in. *)
   got = spansAs(w, dict.Put("N", 1, a))
-  one = if value.IsEmpty(got.Spans) {O: a.B, K: -1, B: a.B} else got.Spans[1] end
-  {W: got.W, A: {O: one.O, K: one.K, B: one.B}}
+  w = got.W
+  i = value.Len(near)
+  while i > 0 and not (near[i].O == a.O and near[i].K <= a.K and a.K < near[i].K + near[i].N)
+    i -= 1
+  end
+  upTo = a.K
+  while value.IsEmpty(got.Spans) and i > 0
+    seg = near[i]
+    got = spansAs(w, {O: seg.O, K: seg.K, N: list.Min(seg.N, upTo - seg.K + 1), B: a.B})
+    w = got.W
+    i -= 1
+    upTo = if i > 0 near[i].K + near[i].N - 1 else 0 end
+  end
+  one = if value.IsEmpty(got.Spans) {O: a.B, K: -1, N: 1, B: a.B} else list.Reduce((x, y) -> if y.At > x.At y else x end, dict.Put("At", 0, got.Spans[1]), [dict.Put("At", j, got.Spans[j]) for j in 1..value.Len(got.Spans)]) end
+  {W: w, A: {O: one.O, K: one.K + one.N - 1, B: one.B}}
 end
 
 defn placeAs(w, key, after, one)
@@ -2411,7 +2843,7 @@ defn asKnown(w, e, one)
     e.Hide = hide.Spans
     e.Show = show.Spans
     if value.IsSome(dict.Get("Put", e))
-      got = letterAs(w, e.Put.After)
+      got = letterAs(w, e.Put.After, dict.GetOr("Near", [], e.Put))
       w = got.W
       e.Put.O = e.Put.O + w.Far
       e.Put.After = got.A
@@ -2426,12 +2858,12 @@ defn asKnown(w, e, one)
     w = got.W
     e.Texts = got.Spans
   else if k == "join"
-    got = letterAs(twinsMade(w, e.Id), e.After)
+    got = letterAs(twinsMade(w, e.Id), e.After, dict.GetOr("Near", [], e))
     w = got.W
     e.After = got.A
     e.Near = []
   else if k == "cut"
-    got = letterAs(w, e.After)
+    got = letterAs(w, e.After, dict.GetOr("Near", [], e))
     w = got.W
     e.After = got.A
     e.Near = []
@@ -2453,4 +2885,96 @@ defn asKnown(w, e, one)
     end
   end
   {W: w, E: e}
+end
+
+(* ---- What can be forgotten *)
+
+defn lightened(w, does)
+  (** The woven document w of a history without the letters taken away that nothing in does, all that its groups do, can
+      give back or hide again, and without the text of the blocks removed that none can put back: so what it holds goes with
+      the document and the groups kept, not with the age of the session. The blocks removed or joined stay as a sign of
+      their place, without text. Nothing else names a letter that is gone: a step is read on what shows, and one of
+      another beside a letter forgotten finds the nearest before it (letterAs). *)
+  ids = []
+  spans = []
+  for e in does
+    k = e.Do
+    if k == "text"
+      spans = joinedTo(joinedTo(spans, e.Hide), e.Show)
+    else if k == "mark"
+      spans = joinedTo(spans, e.Parts)
+    else if k == "join"
+      spans = list.Append(dict.Put("N", 1, e.After), spans)
+    else if "Ids" in e
+      ids = joinedTo(ids, e.Ids)
+      spans = joinedTo(spans, dict.GetOr("Texts", [], e))
+    end
+    if "Id" in e
+      ids = list.Append(e.Id, ids)
+    end
+  end
+  named = dict.Dict()
+  for s in spans
+    named[s.O] = list.Append([s.K, s.K + s.N], dict.GetOr(s.O, [], named))
+  end
+  for o in dict.Keys(named)
+    named[o] = united(named[o])
+  end
+  back = dict.Dict([{Key: id, Value: true} for id in withThose(w, list.Unique(ids))])
+  typed = dict.Dict()   (* The origins of letters typed that are still there. *)
+  for id in dict.Keys(w.Text)
+    items = w.Text[id]
+    kept = []
+    met = false   (* Is a letter of it named? *)
+    for seg in items
+      if seg.K < 0
+        kept = list.Append(seg, kept)
+      else
+        for r in dict.GetOr(seg.O, [], named)
+          a = list.Max(seg.K, r[1])
+          z = list.Min(seg.K + seg.N, r[2])
+          if a < z
+            met = true
+            kept = if seg.D == 0 kept else withItem(kept, part(seg, a, z - a)) end
+          end
+        end
+        kept = if seg.D == 0 withItem(kept, seg) else kept end
+      end
+    end
+    if id in w.Held and not met and not (goneAbove(w, id) in back)
+      kept = [seg for seg in kept if seg.K < 0]
+      w.Held[id].Runs = []
+    end
+    w.Text[id] = kept
+    for seg in kept
+      typed[seg.O] = true
+    end
+  end
+  w.Ends = dict.Dict([{Key: o, Value: w.Ends[o]} for o in dict.Keys(w.Ends) if o in typed])
+  w
+end
+
+defn united(ranges)
+  (** The ranges [from, to] in order, those that meet as one. *)
+  out = []
+  for r in list.SortBy(x -> x[1], ranges)
+    n = value.Len(out)
+    if n > 0 and r[1] <= out[n][2]
+      out[n] = [out[n][1], list.Max(out[n][2], r[2])]
+    else
+      out = list.Append(r, out)
+    end
+  end
+  out
+end
+
+defn goneAbove(w, id)
+  (** The block id, held, or the one above it that was taken away, with which it left. *)
+  k = id
+  passed = 0
+  while not (k in w.Gone) and k in w.Slot and passed < 1000
+    k = realOf(w, w.Slot[k].L)
+    passed += 1
+  end
+  k
 end
