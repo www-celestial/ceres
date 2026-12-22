@@ -847,7 +847,7 @@ defn allBack(c)
   got = lettersOf(c.Doc)
   there = dict.Dict([{Key: x.B.Id, Value: true} for x in flat(c.Doc.Blocks, missing) if not (x.B.Kind in ["divider", "image"])])
   for ch in dict.Keys(c.Known)
-    if not (ch in got) and not list.Any([isFallen(c, id, there) for id in c.Known[ch]])
+    if not (ch in got) and not isFallen(c, c.Known[ch][1], there)
       return "all undone, a letter not given back: $ch"
     end
   end
@@ -1559,6 +1559,77 @@ defn isNestedOverForgotten()
   d = Apply(New([line("p", "ab")]), {Step: "steps", Steps: [one, {Step: "steps", Steps: [one]}]}).Value
   h = Record(History(), [Replace("p", 0, 0, [Run("X")])], New([line("p", "ab")]), 0)
   not text.Contains("Over", "$(d.Log)") and value.IsSome(Undo(Others(h, [one, {Step: "steps", Steps: [one]}]), New([line("p", "Xab")])))
+end
+
+defn undoneWhole(h, d)
+  (** The document d, as treeOf, once all the groups of the history h are undone. *)
+  u = Undo(h, d)
+  while value.IsSome(u)
+    d = u.Doc
+    u = Undo(u.History, d)
+  end
+  treeOf(d.Blocks)
+end
+
+defn isPutUnderDividerThenReplayed()
+  (* a block put under a divider, then two lines joined and replaced across, over another's join: what was replaced is
+     gone, all of it, whatever came before *)
+  base = New([line("p", "abcd"), line("h", "efg"), line("l", "ijk"), Block("v", "divider"), line("z", "fin")])
+  got = received1(base, [Insert([line("n", "12")], parent = "v"), Join("l"), Replace("h", 1, 6, [Run("X")])], [Join("h")])
+  got.Same and treeOf(got.Doc.Blocks) == "p:abcdeX v: n:12 z:fin" and undoneWhole(got.History, got.Doc) == "p:abcdefg l:ijk v: z:fin"
+end
+
+defn isTakenBeforeDividerUndone()
+  (* the end of a line taken away while another cut a divider after it: the undo gives it back in the line *)
+  base = New([line("p", "abcd"), line("z", "fin")])
+  got = received1(base, [Replace("p", 2, 4, [])], [Split("p", 4, "d", kind = "divider")])
+  got.Same and treeOf(got.Doc.Blocks) == "p:ab d: z:fin" and undoneWhole(got.History, got.Doc) == "p:abcd d: z:fin"
+end
+
+defn isRefusedJoinUndone()
+  (* letters taken out of a line, that confirmed; then the line joined to the one before, which another ends with a
+     divider or turns to one: the line stays apart, and the undo gives its letters back *)
+  base = New([line("h", "efg"), line("l", "ijk"), line("z", "fin")])
+  one = does(base, [Replace("l", 0, 2, [])])
+  for theirs in [[Split("h", 3, "d", kind = "divider")], [Replace("h", 0, 3, []), Set("h", kind = "divider", attrs = {})]]
+    now = Apply(one.Doc, Join("l")).Value
+    h = Record(one.History, [Join("l")], one.Doc, 100, kind = "other")
+    got = Received(now, one.Doc, [list.Last(now.Log).Step], does(one.Doc, theirs).Steps)
+    back = undoneWhole(Others(h, Since(now, got.Doc)), got.Doc)
+    if not text.EndsWith("l:ijk z:fin", back)
+      io.Print("undone: $back")
+      return false
+    end
+  end
+  true
+end
+
+defn isRemovedWhereTheyRemoved()
+  (* q moved into t, then removed; another removed t: the undo gives q back, where it was before *)
+  base = New([line("p", "ab"), line("q", "cd"), Block("t", "toggle", [Run("ef")], {}, [line("u", "gh")]), line("z", "fin")])
+  a = received1(base, [Move("q", parent = "t"), Remove(["q"])], [Remove(["t"])])
+  b = received1(base, [Remove(["u"])], [Move("t", parent = "p"), Set("t", kind = "quote")])
+  undoneWhole(a.History, a.Doc) == "p:ab q:cd z:fin" and undoneWhole(b.History, b.Doc) == "p:ab{t:ef{u:gh}} q:cd z:fin"
+end
+
+defn isPutBackThenJoinedKept()
+  (* q removed, that undone, while another joined q to p: its text is there, nothing is said dropped *)
+  base = New([line("p", "ab"), line("q", "cd")])
+  got = received1(base, [Remove(["q"]), "undo"], [Join("q")])
+  got.Same and treeOf(got.Doc.Blocks) == "p:abcd" and value.IsEmpty(got.Dropped)
+end
+
+defn isSameIdTold()
+  (* two blocks put in under one id by two people: the first stands, the other is said dropped *)
+  got = received1(New([line("a", "un")]), [Insert([line("n", "moi")], after = "a")], [Insert([line("n", "eux")], after = "a")])
+  got.Same and treeOf(got.Doc.Blocks) == "a:un n:eux" and value.Equal([textIn(s) for s in got.Dropped], [["m", "o", "i"]])
+end
+
+defn isMissedTold()
+  (* a step of others that doesn't apply is said, the others are taken *)
+  d = New([line("a", "un")])
+  got = Received(d, d, [], [Replace("k", 0, 0, [Run("x")]), Replace("a", 0, 0, [Run("X")])])
+  treeOf(got.Doc.Blocks) == "a:Xun" and value.Equal([s.Block for s in got.Missed], ["k"]) and value.IsEmpty(Received(d, d, [], []).Missed)
 end
 
 (* ---- All the short sessions of two people on a tiny document *)

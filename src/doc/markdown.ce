@@ -473,7 +473,7 @@ defn runsMd(runs)
   stack = []
   fence = "`"
   for r in edgesApart(runs)
-    want = if isAtom(r) [] else [m for m in r.Marks if m.Kind in mdMarks] end
+    want = if isAtom(r) [] else [safeMd(m) for m in r.Marks if m.Kind in mdMarks and value.IsSome(safeMd(m))] end
     (* close from the top down to the lowest mark open that this run hasn't *)
     low = 0
     for j in 1..value.Len(stack)
@@ -510,6 +510,14 @@ defn runsMd(runs)
   end
   lines = text.Split("\\\n", text.Join("", out))
   text.Join("\\\n", list.Prepend(lines[1], [startEscaped(l) for l in list.Skip(1, lines)]))
+end
+
+defn safeMd(m)
+  (** The mark m as Markdown writes it: a link with the address Href keeps, missing when it keeps none. *)
+  return m if m.Kind != "link"
+  h = dict.Get("Href", m.Attrs)
+  h = if value.IsText(h) Href(h) else missing end
+  if value.IsMissing(h) missing else Mark("link", {Href: h}) end
 end
 
 openMd(m) = if m.Kind == "link" "[" else signMd(m.Kind) end   (* What opens a mark in Markdown. *)

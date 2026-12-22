@@ -1108,9 +1108,9 @@ defn forgotten(w, id)
   old = w.Next - 2
   if id in w.Groups
     (* where its text began in the block it was joined to is no place of the one that comes *)
-    c = realOf(w, id)
-    if c in w.Text
-      w.Text[c] = [if seg.K == -1 and value.Equal(seg.O, id) dict.Put("O", old, seg) else seg end for seg in w.Text[c]]
+    at = anchored(w, dict.Dict(), {O: id, K: -1, B: id})   (* A cut may have taken it further than what was under it. *)
+    if value.IsSome(at)
+      w.Text[at.B] = [if seg.K == -1 and value.Equal(seg.O, id) dict.Put("O", old, seg) else seg end for seg in w.Text[at.B]]
     end
   end
   if id in w.Kids
@@ -1133,6 +1133,9 @@ defn forgotten(w, id)
       w.Kids[up] = [if e.G and e.B == id dict.Put("B", old, e) else e end for e in w.Kids[up]]
       w.Groups[old] = up
     end
+  end
+  if id in w.Slot
+    w.Slot[old] = w.Slot[id]
   end
   w.Pieces[old] = dict.GetOr(id, [], w.Pieces)
   w.Pieces = dict.Drop(id, w.Pieces)
@@ -1324,6 +1327,29 @@ defn aside(w, id, out, by)
   shownAt(stood(w, id, s.L, slotIndex(w, s.L, s.S), w.Next - 2, dict.GetOr(id, by, w.By)), id)
 end
 
+defn replacedIn(w, id, by)
+  (** The woven document w of a history, the block id, whose place is under a block no longer there, given the last place it
+      had that still is in the document, or one beside the block above that went. *)
+  s = w.Slot[id].Was
+  while value.IsSome(s)
+    if holds(w, realOf(w, s.L)) and slotIndex(w, s.L, s.S) > 0
+      w.Slot[id] = s
+      return w
+    end
+    s = s.Was
+  end
+  s = w.Slot[id]
+  passed = dict.Dict()
+  while not holds(w, realOf(w, s.L))
+    k = realOf(w, s.L)
+    return w if k in passed or not (k in w.Slot)
+    passed[k] = true
+    s = w.Slot[k]
+  end
+  w.Next += 2
+  stood(w, id, s.L, slotIndex(w, s.L, s.S), w.Next - 2, by)
+end
+
 defn removeDone(w, e, by)
   (** w once the blocks e.Ids are taken away. In a rebase, with the pieces the other cut from their text and the blocks the
       other put in under them; what the other joined to them, or moved under them, goes back where it was first, or beside
@@ -1454,11 +1480,11 @@ defn withThose(w, ids)
 end
 
 defn restoreDone(w, e, by)
-  (** w once the blocks e.Ids by removed are back in their places; in a history, those only whose place is still in the
-      document. The letters e.Texts that by took with them, elsewhere now, come back there. *)
+  (** w once the blocks e.Ids by removed are back in their places; in a history, in another when what they were under is no
+      longer in the document (replacedIn). The letters e.Texts that by took with them, elsewhere now, come back there. *)
   mine = dict.Dict()
   for id in withThose(w, e.Ids)
-    if isRemoved(w, id) and w.Gone[id].By == by
+    if value.IsText(id) and isRemoved(w, id) and w.Gone[id].By == by   (* A number: a block that came anew since (forgotten). *)
       mine[id] = true
     end
   end
@@ -1469,6 +1495,9 @@ defn restoreDone(w, e, by)
     k = id
     while realOf(w, w.Slot[k].L) in mine
       k = realOf(w, w.Slot[k].L)
+    end
+    if not w.All and not holds(w, realOf(w, w.Slot[k].L))
+      w = replacedIn(w, k, by)
     end
     seen = holds(w, realOf(w, w.Slot[k].L))
     if seen or w.All
@@ -2644,6 +2673,12 @@ defn met(w, over)
     w = if value.IsSome(at) holdingText(w, at, over.Result) else w end
     got = asKnown(w, e, one)
     w = done(got.W, got.E, 2, -1)
+  end
+  for e in list.Reverse(over.Does)
+    if e.Do == "join" and isJoined(w, e.Id) and hasBlock(over.Result, e.Id)
+      (* the person had cut it again, from the join of both *)
+      w = unjoinDone(w, e.Id, 2, true, [])
+    end
   end
   for id in dict.Keys(one.Text)
     if id in w.Text

@@ -419,9 +419,13 @@ end
 
 defn lostBy(e, one, two, was, now)
   (** What e put in that the woven document one shows (its blocks was), and two (its blocks now) doesn't: the ids and the
-      letters, as texts. *)
+      letters, as texts. A block joined to another isn't lost, its letters tell. *)
   if e.Do == "insert" or e.Do == "restore"
-    out = ["block $id" for id in (if e.Do == "insert" idsIn(e.Blocks) else e.Ids end) if id in was and not (id in now)]
+    if e.Do == "insert" and list.Any([isPutBy(one, id, 1) and isPutBy(two, id, 2) for id in idsIn(e.Blocks)])
+      (* the other put in a block under the same id: that one stands, this one has no place *)
+      return ["block $id mine" for id in idsIn(e.Blocks) if id in was]
+    end
+    out = ["block $id" for id in (if e.Do == "insert" idsIn(e.Blocks) else e.Ids end) if id in was and not (id in now) and not isJoined(two, id)]
     if e.Do == "insert"
       for b in allIn(e.Blocks, [])
         if Length(b) > 0
@@ -437,6 +441,8 @@ defn lostBy(e, one, two, was, now)
   end
   []
 end
+
+isPutBy(w, id, by) = id in w.Text and w.Text[id][1].P == by   (* Did by put in the block id of the woven document of a replay? *)
 
 defn lettersLost(s, one, two)
   (** The letters of the span s that the woven document one shows and two doesn't, as texts. *)
@@ -511,23 +517,28 @@ end
 defn Received(shown, base, pending, over)
   (** What a client has once the steps over of others came from the server that orders all steps. It keeps base, the
       document the server confirmed, pending, its person's steps not confirmed yet, made on base, and shown, base with
-      pending applied, what its web.Editor draws: {Doc, Base, Pending, Dropped}, the three to keep in their place.
+      pending applied, what its web.Editor draws: {Doc, Base, Pending, Dropped, Missed}, the first three to keep in their place.
       Doc is shown with what the others did, as one step of its Log: an editor keeps its caret and its undo right by it.
       Base is base with over; Pending the steps to send now, made on Base. Dropped are the steps whose text is gone and
       that nobody took away: those of pending, their block removed by the others or turned to one without text, and,
       with Theirs true, those of over in a block the person had removed before seeing it. The app shows that text (Runs, or
       Blocks), to keep or let go; an undo of the removal gives back the others' too.
+      Missed are the steps of over that don't apply to base, passed over: base isn't what the server had (steps were lost
+      on the way), and the client reads the document again.
       Its own steps confirmed, a client applies them to base and takes them off pending, nothing else.
 
         got = Received(New([Block("a", "paragraph", [Run("x")])]), New([Block("a", "paragraph")]), [Replace("a", 0, 0, [Run("x")])], [Replace("a", 0, 0, [Run("y")])])
         TextOf(got.Doc.Blocks[1]) --> "yx" *)
   next = base
   logs = []
+  missed = []
   for s in over
     got = Apply(next, s)
     if result.IsOk(got)
       next = got.Value
       logs = list.Append(list.Last(next.Log).Step, logs)
+    else
+      missed = list.Append(s, missed)
     end
   end
   r = Rebase(next, pending, logs)
@@ -538,7 +549,7 @@ defn Received(shown, base, pending, over)
     got = applied(now.Blocks, s)
     now = if result.IsOk(got) loggedOn(now, [got.Value.Step], got.Value.Blocks) else {Blocks: r.Doc.Blocks, Version: shown.Version + 1, Log: []} end
   end
-  {Doc: now, Base: next, Pending: r.Steps, Dropped: r.Dropped}
+  {Doc: now, Base: next, Pending: r.Steps, Dropped: r.Dropped, Missed: missed}
 end
 
 defn Since(was, now)

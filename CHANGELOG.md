@@ -469,24 +469,34 @@
   through steps. Its design follows ProseMirror's (MIT); the code is our own. (`tests/doc.test.ce`,
   `src/doc/steps.test.ce`.)
 - `doc.History(limit)` keeps what a person did in groups, to undo and redo: `doc.Record(h, steps, before, at, kind)`
-  joins letters typed one after the other within 0.5 s into one group; `doc.Undo(h, d)` and `doc.Redo(h, d)` give
-  the document, the history and the steps to send to the others. `doc.Others(h, steps)` tells the history what
-  a colleague did, so an undo takes away only one's own changes, and undoing all then redoing all gives the same
-  document. `doc.Rebase(d, local, over, bias)` replays steps not yet confirmed on `d`, the document once those confirmed
-  first were applied, and gives `{Doc, Steps, Dropped, Over}`. Both know each letter and each block by an identity of
-  its own (after Yjs's YATA and Automerge's Peritext, MIT; our own code), which stays in the program: nothing of it is
-  sent or stored. So a change is made to the very letters it was made to, wherever they went; what was typed beside
-  something now gone lands beside the nearest neighbour left. Text is in `Dropped` only when its whole block was removed
-  by another, for an app to show it, to keep or let go. Text put in at one place, two Sets of one field and two Moves of
-  a block are decided by `bias`. With one server that puts all steps in one order, every client ends on its document.
-  1000 letters not yet sent are replayed in about 25 ms, and an undo after 5000 letters of others takes 4 ms.
+  joins letters typed one after the other within 0.5 s into one group; `doc.Undo(h, d)` and `doc.Redo(h, d)` give the
+  document, the history and the steps to send to the others. `doc.Others(h, steps)` tells the history what a colleague
+  did: an undo takes away what one put in oneself, gives back what one took away (a block a colleague cut meanwhile
+  whole again, with what was typed in it), and leaves the rest; undoing all then redoing all gives the same document.
+  What was taken out of a block that a colleague removed, or emptied and turned to a divider, has no place to come
+  back to. A history forgets what none of its groups can give back, so it grows with the document and its groups, not
+  with the length of the session. `doc.Rebase(d, local, over, bias)` replays steps not yet confirmed on `d`, the
+  document once those confirmed first were applied, and gives `{Doc, Steps, Dropped, Over}`. Both know each letter and
+  each block by an identity of its own (after Yjs's YATA and Automerge's Peritext, MIT; our own code), which stays in
+  the program: nothing of it is sent or stored. So a change is made to the very letters it was made to, wherever they
+  went; what was typed beside something now gone lands beside the nearest neighbour left. `Dropped` has the steps
+  whose text is gone though nobody who saw it took it away, for an app to show it, to keep or let go: one's own when a
+  colleague removed its block, turned it to a kind without text or put in another under the same id, and, with
+  `Theirs` true, a colleague's in a block one removed. A line that got a colleague's text is not turned to a divider
+  or an image: the text stays seen. Text put in at one place, two Sets of one field and two Moves of a block are
+  decided by `bias`. With one server that puts all steps in one order, every client ends on its document. 1000 letters
+  not yet sent are replayed in about 25 ms, and an undo after 5000 letters of others takes 4 ms.
 - `doc.Received(shown, base, pending, over)` is all that a client of `web.Editor` calls when steps of others come: it
-  gives the three documents and lists to keep (`Doc`, `Base`, `Pending`) and what was `Dropped`; the editor given `Doc`
-  keeps its caret and its undo right by itself, as it does for any document set in its signal (read again, rebuilt).
-  `doc.Since(was, now)` gives the steps from one document to another, for another view that keeps its place.
-  `doc.Replayed(h, r)` gives the history right after the replay `r`, for an app that keeps a history itself.
-- `doc.Apply` gives `Err` for a step that is malformed (a field missing or of another type), so a server can apply what
-  it receives; removing or putting back thousands of blocks costs one walk of the document.
+  gives what to keep (`Doc`, `Base`, `Pending`), what was `Dropped`, and `Missed`, the steps that don't apply to
+  `Base` (some were lost on the way: read the document again). The editor given `Doc` keeps its caret and its undo
+  right by itself; set to any other document (read again, rebuilt, of the same version or not, with a log or not), it
+  compares the two and does the same. `doc.Since(was, now)` gives the steps from one document to another, for another
+  view that keeps its place. `doc.Replayed(h, r)` gives the history right after the replay `r`, for an app that keeps
+  a history itself.
+- `doc.Apply` gives `Err` for a step that is malformed (a field missing or of another type, a block without an id,
+  marks that would write other letters) or that would hide text (a block that has some turned to a kind without text,
+  or cut into one), so a server can apply what it receives; removing or putting back thousands of blocks costs one
+  walk of the document.
 - `doc.Rules(d, pos)` gives the steps of the Markdown shortcut that ends at the caret:
   `# ` to `### `, `- `, `* `, `1. `, `[] `, `> `, three backquotes and `---` at a block's start, `**bold**`,
   `*italic*`, `_italic_`, `` `code` `` and `~~strike~~` in the text, none in code; `doc.Rules(d, pos, id)` names the
