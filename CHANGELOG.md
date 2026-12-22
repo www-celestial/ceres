@@ -537,9 +537,9 @@
   into, Colour (the palette's roles for the text and the background, `Color` and `Back` of the block's attrs, drawn
   as such), Copy link to block when the app gives a block its address (`blockLink(block)`, put on the clipboard;
   without it the item does not show), then the app's `blockMenu(block)` items. A block dropped between two others
-  moves in one step; at the left or the right fifth of a block it makes columns with it, or a column more in its columns, and
-  a column left empty goes. Escape selects the block of the caret whole, as does a drag from the margin, or Shift and
-  a click on a handle; the blocks selected are filled, and Up, Down (with Shift, one more), Delete, Ctrl+C, X, D, Tab
+  moves in one step; at the left or the right fifth of a block it makes columns with it, or a column more in its
+  columns, and a column left empty goes. Escape selects the block of the caret whole, as does a drag from the margin,
+  or Shift and a click on a handle; the blocks selected are filled, and Up, Down (with Shift, one more), Delete, Ctrl+C, X, D, Tab
   and Ctrl+Shift+Up and Down act on them; typing goes back to the caret. Ctrl+Shift+Up and Down move the caret's
   block too. By keyboard alone: Ctrl+/, the menu key or Shift+F10 opens the block menu, Ctrl+Enter ticks a to-do or
   opens a toggle, Enter on an app's block selected whole goes into its widget and Escape comes back, and Tab where
@@ -591,9 +591,9 @@
   The keys: Space lifts the widget in focus, the arrows move it in its list or to the list before or after, Space or
   Enter drop it, Escape puts it back. A screen reader hears each step ("Row 1 lifted, position 1 of 5 in Tasks",
   "position 3 of 5 in Tasks", "Row 1 dropped…", "Row 1 back in its place"), in the app's words, and the widget is a
-  button that says it can be dragged. Under less motion no ghost follows the pointer and the scroll near an edge goes
-  by what it shows less 40 pixels at once, every half second. (`tests/know-dnd.test.ce`; `tests/web/know.ce`, route
-  `/dnd`.)
+  button that says it can be dragged, named by `label` or, without one, by its item's own words. Under less motion
+  no ghost follows the pointer and the scroll near an edge goes by what it shows less 40 pixels at once, every half
+  second. (`tests/know-dnd.test.ce`; `tests/web/know.ce`, route `/dnd`.)
 - In a browser a finger held still 300 ms on a `web.Draggable`'s handle or an editor's grip `⋮⋮` lifts it, and from then
   on it is the mouse with its button held, which drags; held still anywhere else it runs nothing, no press (a slider
   keeps its value, a to-do its box), and still pans, taps and flings, as before (the page tells the glue it lifted

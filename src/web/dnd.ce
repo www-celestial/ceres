@@ -41,7 +41,7 @@ dndStep = 16   (* The most pixels a frame scrolls. *)
 
 defn Draggable(item, data, label = "", handle = missing)
   (** item, which the mouse, a finger or the keys move to another place of a web.DropZone: data is what it carries,
-      which the zone's onDrop gets, label its name for a screen reader. handle, a widget drawn before item (a grip, ⋮⋮),
+      which the zone's onDrop gets, label its name for a screen reader (its item's own words when it has none). handle, a widget drawn before item (a grip, ⋮⋮),
       is then the only part a press lifts it by; item keeps its own presses. The widget, or its handle, takes the focus,
       where Space lifts it. For a screen reader it is a button that says it can be dragged.
 
@@ -138,6 +138,16 @@ defn spoken(l, ui)
   "$(said(say, "position")) $(s.I) $(said(say, "of")) $(s.N) $(said(say, "in")) $(zoneSaid(l.Zone, ui))"
 end
 
+defn dragName(id, ui)
+  (** The name of the widget id that can be dragged: its label, or else its item's own words as a screen reader has
+      them, so that no lift goes without a name. *)
+  n = ui.Boxes[id].Node
+  if n.Label != ""
+    return n.Label
+  end
+  saidOf(semOf(ui.Boxes[id].Kids[1], 0, 0, ui))
+end
+
 defn liftedAt(id, x, y, keys, ui)
   (** The page with the widget id lifted, the pointer at x, y of the window (where it was pressed), by the keys or not:
       its place faded, a ghost over the page for the pointer, and what a screen reader hears. *)
@@ -146,7 +156,7 @@ defn liftedAt(id, x, y, keys, ui)
   z = upTo(u.Boxes[id].Parent, "area", "dropzone", u)
   home = if z != 0 {Zone: z, I: placeIn(id, z, u)} else {Zone: 0, I: 0} end
   p = at(id, u)
-  l = {Src: id, Data: n.Data, Label: n.Label, Home: home, Zone: home.Zone, I: home.I, Ok: z != 0 and accepts(z, n.Data, u), X: x, Y: y, Ox: x - p.X, Oy: y - p.Y,
+  l = {Src: id, Data: n.Data, Label: dragName(id, u), Home: home, Zone: home.Zone, I: home.I, Ok: z != 0 and accepts(z, n.Data, u), X: x, Y: y, Ox: x - p.X, Oy: y - p.Y,
     Keys: keys}
   u.Plus.Lift = l
   u = touch(id, u)
@@ -154,7 +164,7 @@ defn liftedAt(id, x, y, keys, ui)
     u = touch(z, u)
   end
   u = ghosted(id, keys, u)
-  words = if z != 0 "$(n.Label) $(said(dict.Get("Say", u), "lifted")), $(spoken(l, u))" else "$(n.Label) $(said(dict.Get("Say", u), "lifted"))" end
+  words = if z != 0 "$(l.Label) $(said(dict.Get("Say", u), "lifted")), $(spoken(l, u))" else "$(l.Label) $(said(dict.Get("Say", u), "lifted"))" end
   _ = Announce(u, words)
   u
 end
@@ -506,10 +516,10 @@ defn layDraggable(id, maxW, ui)
 end
 
 defn semDraggable(b, x, y, ui, inner)
-  (** The widget for a screen reader: a button named by its label that says it is dragged by Space, holding its item's
-      nodes; with a handle, the handle's button, the item's nodes after it. *)
+  (** The widget for a screen reader: a button named by its label (its item's words when it has none) that says it is
+      dragged by Space, holding its item's nodes; with a handle, the handle's button, the item's nodes after it. *)
   say = dict.Get("Say", ui)
-  one = node("button", b.Cache.Text, b, x, y, ui)
+  one = node("button", if b.Cache.Text != "" b.Cache.Text else saidOf(inner) end, b, x, y, ui)
   one.RoleDesc = said(say, "draggable")
   one.Desc = said(say, "Space lifts it, the arrows move it, Space drops it, Escape puts it back")
   if not b.Node.Handle
