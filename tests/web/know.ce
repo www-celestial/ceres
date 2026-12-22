@@ -9,6 +9,7 @@ use examples/notes/look
 use src/browser
 use src/doc
 use src/web
+use std/dict
 use std/list
 use std/math
 use std/text
@@ -333,11 +334,66 @@ pages = web.Signal([pg("Journal", "file-text", 0xfdebe1, 0xb4501c, kids = [pg("S
   pg("Projets", "flag", 0xfbe8ee, 0xb03a5b, kids = [pg("Refonte du site", "flag", 0xfbe8ee, 0xb03a5b)]),
   pg("Lieux", "map-pin", 0xe3f2e8, 0x2e7d4f, kids = [pg("Atelier", "map-pin", 0xe3f2e8, 0x2e7d4f)])])
 
+first = "MacBook Pro 14 (2024)"   (* The page shown at first. *)
+shown = web.Signal(first)   (* The page shown at the right of the tree. *)
+texts = web.Signal([])   (* The text of each page opened so far: [key, the signal of its document]. *)
+
 defn pageItem(p)
-  (* the row of the page p: its tile, its two actions, its pages under it *)
-  acts = [web.IconButton("plus", "Ajouter une page dans $(p.Key)", () -> missing, size = 22),
+  (* the row of the page p, which opens it: its tile, its two actions, its pages under it *)
+  acts = [web.IconButton("plus", "Ajouter une page dans $(p.Key)", () -> pageAdded(p.Key), size = 22),
     web.IconButton("ellipsis", "Plus d'actions sur $(p.Key)", () -> missing, size = 22)]
-  web.Item(p.Key, mark = web.IconTile(p.Icon, size = 20, back = p.Back, ink = p.Ink), actions = acts, kids = [pageItem(c) for c in p.Kids])
+  web.Item(p.Key, on = () -> openPage(p.Key), mark = web.IconTile(p.Icon, size = 20, back = p.Back, ink = p.Ink), actions = acts, kids = [pageItem(c) for c in p.Kids])
+end
+
+defn openPage(key)
+  (* shows the page of key, its text empty the first time, and its row chosen in the tree, the pages over it open *)
+  if not list.Any([one[1] == key for one in web.Get(texts)])
+    web.Set(texts, list.Append([key, web.Signal(doc.New([doc.Block("b1", "paragraph")]))], web.Get(texts)))
+  end
+  shut = web.Get(pageTree.Closed)
+  for over in pagesOver(key, web.Get(pages))
+    if over in shut
+      shut = dict.Drop(over, shut)
+    end
+  end
+  web.Set(pageTree.Closed, shut)
+  web.Set(shown, key)
+  web.Set(pageTree.Chosen, key)
+end
+
+defn pagesOver(key, ps)
+  (* the keys of the pages that hold the page of key, the outermost first *)
+  for p in ps
+    if value.IsSome(pageOf(key, p.Kids))
+      return list.Prepend(p.Key, pagesOver(key, p.Kids))
+    end
+  end
+  []
+end
+
+defn pageAdded(parent)
+  (* a new page, last under the page parent, then shown *)
+  n = 1
+  while value.IsSome(pageOf(nameOf(n), web.Get(pages)))
+    n = n + 1
+  end
+  at = value.Len(pageKids(parent, web.Get(pages))) + 1
+  web.Set(pages, pagePut(pg(nameOf(n), "file-text", 0xeceef1, 0x4b5563), parent, at, web.Get(pages)))
+  openPage(nameOf(n))
+end
+
+nameOf(n) = if n == 1 "Sans titre" else "Sans titre $n" end   (* The name of the nth new page. *)
+
+defn pageOf(key, ps)
+  (* the page of key, or missing *)
+  for p in ps
+    if p.Key == key
+      return p
+    end
+    sub = pageOf(key, p.Kids)
+    return sub if value.IsSome(sub)
+  end
+  missing
 end
 
 defn pageTaken(key, ps)
@@ -400,10 +456,26 @@ end
 
 sideHead(s) = web.Stack([web.Text(s, size = 12, font = "strong", color = k.Faint, lineHeight = 1.5)], pad = [16, 8, 4, 8])   (* A title of the sidebar. *)
 
-(* The sidebar: 248 wide on the paper, a line at its right, the tree of the team's pages under its title. *)
-treePage(p) = web.Row([web.Stack([sideHead("Espace d'équipe"), web.Tree(() -> [pageItem(q) for q in web.Get(pages)], chosen = "MacBook Pro 14 (2024)",
-  closed = ["Journal", "Téléphones", "Ventes", "Personnes", "Clients", "Projets", "Lieux"], label = "Espace d'équipe", move = pageMoved)],
-  width = 248, height = 900, fill = k.Ground, pad = [6, 8, 10, 8], gap = 1, border = k.Divider, borderWidth = [0, 1, 0, 0])], align = "start")
+(* The tree of the team's pages: a row opens its page, its arrow alone shows the pages under it. *)
+pageTree = web.Tree(() -> [pageItem(q) for q in web.Get(pages)], chosen = first,
+  closed = ["Journal", "Téléphones", "Ventes", "Personnes", "Clients", "Projets", "Lieux"], label = "Espace d'équipe", move = pageMoved)
+
+defn pageShown()
+  (* the page shown: its tile, its title, its text to write in, then the pages under it, each opened by a click *)
+  key = web.Get(shown)
+  p = pageOf(key, web.Get(pages))
+  of = [one[2] for one in web.Get(texts) if one[1] == key]
+  body = if value.IsEmpty(of) article else of[1] end
+  under = [web.Button(c.Key, () -> openPage(c.Key), icon = c.Icon, style = "ghost") for c in p.Kids]
+  web.Stack([web.Stack([web.IconTile(p.Icon, size = 56, back = p.Back, ink = p.Ink), web.Title(key, size = 40)], gap = 16, pad = [0, 0, 0, 48]),
+    web.Editor(body, key, "know", placeholder = "Tapez « / » pour insérer un bloc", width = 708, suggest = offers), web.Stack(under, gap = 2, pad = [0, 0, 0, 38])],
+    pad = [40, 0, 40, 100], gap = 16, width = 1168, height = 900, fill = 0xffffff)
+end
+
+(* The sidebar, 248 wide on the paper, a line at its right, the tree of the team's pages under its title; at its right
+   the page shown. *)
+treePage(p) = web.Row([web.Stack([sideHead("Espace d'équipe"), pageTree],
+  width = 248, height = 900, fill = k.Ground, pad = [6, 8, 10, 8], gap = 1, border = k.Divider, borderWidth = [0, 1, 0, 0]), pageShown], align = "start")
 
 
 (* The article of the Main and Formules boards as a document: a paragraph whose names are links, a heading 3, a list,
