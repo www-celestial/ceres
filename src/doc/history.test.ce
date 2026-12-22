@@ -555,19 +555,41 @@ end
 
 gonesOf(steps) = list.FlatMap(s -> if s.Step == "remove" s.Gone else [] end, steps)   (* The blocks the steps removed. *)
 
-defn wentWith(ch, e, steps, edgesOf)
-  (** Did the letter ch of the document e go with a block the steps removed: one it was in, or that block was cut from
-      or joined to by the steps edgesOf? *)
-  gones = gonesOf(steps)
-  ab = edges({Steps: edgesOf})
+defn wentWith(ch, docs, steps, all)
+  (** Did the letter ch go with a block the steps removed: one it was in in one of the documents docs, or one that block
+      was cut from or joined to by the steps all? Not one joined to its block before: that one's text only is gone. *)
   back = dict.Dict()
-  for a in dict.Keys(ab)
-    for b in ab[a]
-      back[b] = list.Append(a, dict.GetOr(b, [], back))
+  for s in all
+    if s.Step == "split"
+      back[s.Id] = [s.Block]
     end
   end
-  ids = reach(chain(lettersOf(e)[ch].Block, e), ab, back)
-  list.Any([id in ids for id in gones])
+  held = []
+  for e in docs
+    now = lettersOf(e)
+    if ch in now
+      held = list.Concat(held, chain(now[ch].Block, e))
+    end
+  end
+  ids = reach(held, edges({Steps: all}), back)
+  list.Any([id in ids for id in gonesOf(steps)])
+end
+
+defn typedInJoined(ch, c, over)
+  (** Was the letter ch typed by the client c in a block it had joined another to, one the steps over removed? It goes
+      with that text (as isRebaseJoinOverRemoved in tests/doc.test.ce says), and is said dropped. *)
+  gones = gonesOf(over)
+  held = [now[ch].Block for now in [lettersOf(e) for e in eachDoc(c.Base, c.Local)] if ch in now]
+  list.Any([s.Step == "join" and s.Block in gones and s.Into in held for s in c.Local])
+end
+
+defn eachDoc(e, steps)
+  (** The document e and the one after each of steps. *)
+  out = [e]
+  for s in steps
+    out = list.Append(applyAll(list.Last(out), [s]), out)
+  end
+  out
 end
 
 defn replayedWell(c, base, doc, over, r)
@@ -585,13 +607,13 @@ defn replayedWell(c, base, doc, over, r)
     return "a letter twice"
   end
   for ch in dict.Keys(now)
-    if not (ch in got) and not (ch in was and not (ch in mine)) and not wentWith(ch, base, c.Local, all)
+    if not (ch in got) and not (ch in was and not (ch in mine)) and not wentWith(ch, eachDoc(c.Base, over), c.Local, all)
       return "a letter of the server lost in a replay: $ch"
     end
   end
   for ch in dict.Keys(mine)
     if not (ch in was) and not (ch in now) and not (ch in got)
-      if not wentWith(ch, c.Doc, over, all)
+      if not wentWith(ch, eachDoc(c.Base, c.Local), over, all) and not typedInJoined(ch, c, over)
         return "a letter typed was lost, its block not removed: $ch"
       else if not (ch in said)
         return "a letter typed was lost and not said dropped: $ch"
