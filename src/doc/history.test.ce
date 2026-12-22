@@ -626,11 +626,45 @@ defn cutFirst(id, steps)
   if value.IsMissing(from) id else from.Block end
 end
 
-defn isJoinedByBoth(local, over)
-  (** Did both join one block to another, or two blocks (or pieces cut from them) one to the other the other way round? *)
+defn joinedByBoth(local, over)
+  (** The blocks that both joined: one to another, or two (or pieces cut from them) one to the other the other way round;
+      with those they were joined to. A dict by id. *)
   all = list.Concat(local, over)
   joins = (steps) -> [s for s in steps if s.Step == "join"]
-  list.Any([list.Any([o.Block == s.Block or cutFirst(o.Block, all) == cutFirst(s.Into, all) and cutFirst(o.Into, all) == cutFirst(s.Block, all) for o in joins(over)]) for s in joins(local)])
+  out = dict.Dict()
+  for s in joins(local)
+    for o in joins(over)
+      if o.Block == s.Block or cutFirst(o.Block, all) == cutFirst(s.Into, all) and cutFirst(o.Into, all) == cutFirst(s.Block, all)
+        for id in [s.Block, s.Into, o.Block, o.Into]
+          out[id] = true
+          out[cutFirst(id, all)] = true
+        end
+      end
+    end
+  end
+  out
+end
+
+defn homes(base, steps, both)
+  (** What each letter came with: its block in the document base both began from, or the step that put it in; {Both, Of}.
+      In a block with letters of both (joinedByBoth), the first says which of these comes first; within one, the order
+      stays. *)
+  of = dict.Dict()
+  if not value.IsEmpty(both)
+    at = lettersOf(base)
+    for ch in dict.Keys(at)
+      of[ch] = at[ch].Block
+    end
+    for s in steps
+      for s1 in (if s.Step == "steps" s.Steps else [s] end)
+        cs = [ch for ch in textIn(s1) if not (ch in at)]
+        for ch in cs
+          of[ch] = "typed $(cs[1])"
+        end
+      end
+    end
+  end
+  {Both: both, Of: of}
 end
 
 defn lettersPut(steps)
@@ -647,10 +681,26 @@ defn lettersPut(steps)
   out
 end
 
-defn orderKept(from, to, settled, again = {})
+defn mixedIn(from, home)
+  (** The blocks of from with letters of those of home.Both, as a dict by id. *)
+  out = dict.Dict()
+  if not value.IsEmpty(home.Both)
+    a = lettersOf(from)
+    for ch in dict.Keys(a)
+      if a[ch].Block in home.Both or dict.GetOr(ch, "", home.Of) in home.Both
+        out[a[ch].Block] = true
+      end
+    end
+  end
+  out
+end
+
+defn orderKept(from, to, settled, again = {}, home = {Both: {}, Of: {}})
   (** What is off when two letters of one block of the document from are in one block of to the other way round, but two
-      of settled, whose order was said by another, and those of again, put anew by another; "" when none are. *)
+      of settled, whose order was said by another, and those of again, put anew by another; in a block that both joined, only two that came
+      together (homes) are looked at; "" when none are. *)
   a = lettersOf(from)
+  mixed = mixedIn(from, home)
   for x in flat(to.Blocks, missing)
     if isText(x.B)
       lastAt = dict.Dict()   (* By block of from, the last place passed... *)
@@ -658,6 +708,9 @@ defn orderKept(from, to, settled, again = {})
       for ch in text.Chars(TextOf(x.B))
         if ch in a and not (ch in again)
           p = a[ch]
+          if p.Block in mixed
+            p.Block = "$(p.Block) $(dict.GetOr(ch, "", home.Of))"
+          end
           if p.At < dict.GetOr(p.Block, 0, if ch in settled ownAt else lastAt end)
             return "order broken: $ch"
           end
@@ -714,11 +767,9 @@ defn received(c, server, upTo)
   confirmed = applyAll(c.Base, list.Take(value.Len(c.Local) - value.Len(local), c.Local))
   r = Rebase(base, local, over)
   why = replayedWell({Base: confirmed, Doc: c.Doc, Local: local}, base, r.Doc, over, r)
-  if not isJoinedByBoth(local, over)
-    (* where both joined them, the first says their order *)
-    why = if why == "" orderKept(c.Doc, r.Doc, lettersOf(base), again = lettersPut(over)) else why end
-    why = if why == "" orderKept(base, r.Doc, dict.Dict(), again = lettersPut(local)) else why end
-  end
+  home = homes(confirmed, list.Concat(local, over), joinedByBoth(local, over))
+  why = if why == "" orderKept(c.Doc, r.Doc, lettersOf(base), again = lettersPut(over), home = home) else why end
+  why = if why == "" orderKept(base, r.Doc, dict.Dict(), again = lettersPut(local), home = home) else why end
   why = if why == "" blockKept({Doc: c.Doc, Local: local}, over, r) else why end
   out.Base = base
   out.Local = r.Steps
