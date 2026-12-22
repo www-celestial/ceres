@@ -1790,6 +1790,19 @@ defn joinRead(w, s)
   {W: w, E: {Do: "join", Id: s.Block, After: lastOf(w.Text[into], value.Len(w.Text[into]), into), Near: w.Text[into]}}
 end
 
+defn isAllOf(items, by)
+  (** Are the letters of items that show all put there by by, or in a block by joined? *)
+  open = false
+  for seg in items
+    if seg.K == -1
+      open = seg.D == by
+    else if showing(seg) > 0 and not open and seg.P != by
+      return false
+    end
+  end
+  true
+end
+
 defn joinDone(w, e, by, bias)
   (** w once the block e.Id is joined to the end of the one that holds the letter e.After, or of the piece the other cut
       after it: not when one of the two is gone. *)
@@ -1845,7 +1858,25 @@ defn joinDone(w, e, by, bias)
   stay = [seg.O for seg in list.Skip(1, items) if seg.K == -1 and seg.O in w.Groups and not isInGroup(w, seg.O, x)]
   items[1].D = by
   items[1].R = []
-  w.Text[c] = joinedTo(w.Text[c], items)
+  i = at.I   (* Where the first block the other joined there begins. *)
+  while i < value.Len(at.Items) and not (at.Items[i + 1].K == -1 and at.Items[i + 1].D == 3 - by)
+    i += 1
+  end
+  after = if w.All and bias < 0 and c == at.B list.Skip(i, at.Items) else [] end
+  if value.IsEmpty(after) or not isAllOf(after, 3 - by)
+    w.Text[c] = joinedTo(w.Text[c], items)
+  else
+    (* what the other joined there comes after it, as it does in their document *)
+    w.Text[c] = joinedTo(joinedTo(list.Take(i, at.Items), items), after)
+    n = shownIn(after)
+    m = shownIn(items)
+    if n > 0 and m > 0 and not (c in w.Held)
+      f = shownIn(list.Take(i, at.Items))
+      runs = slicedRuns(findIn(c, w.Blocks).Runs, f, f + n)
+      w = emitted(w, Replace(c, f, f + n, []))
+      w = emitted(w, Replace(c, f + m, f + m, runs))
+    end
+  end
   w.Text = dict.Drop(x, w.Text)
   if not w.All and value.IsSome(dict.Get("Group", e))
     (* joined again: what is under it stands where it stood *)

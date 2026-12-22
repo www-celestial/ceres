@@ -470,20 +470,27 @@
   `src/doc/steps.test.ce`.)
 - `doc.History(limit)` keeps what a person did in groups, to undo and redo: `doc.Record(h, steps, before, at, kind)`
   joins letters typed one after the other within 0.5 s into one group; `doc.Undo(h, d)` and `doc.Redo(h, d)` give
-  the document, the history and the steps to send to the others. `doc.Others(h, steps)` maps the history over a
-  colleague's steps, so an undo takes away only one's own text. `doc.Rebase(d, local, over, bias)` replays steps not
-  yet confirmed on `d`, the document once those confirmed first were applied, and gives `{Doc, Steps, Dropped, Each,
-  Over}` (after
-  prosemirror-collab and prosemirror-transform, MIT; our own code): each step keeps its map, and a step is mapped
-  through all applied after the document it was made on, never applied unmapped; one that no longer applies is
-  left out and the steps after it map through its undoing; a Join is replayed into the block it named, wherever it
-  is. Steps on the same place meet by fixed rules (text put in at one place, two Sets of one field, two Moves of a
-  block: `bias` decides; a block one removes while the other joins it: the joined text goes with it).
-  With one server that puts all steps in one order, every client ends on its document. `Dropped` are the steps left
-  out, or whose text was, for an app to show that text, to keep or let go; `doc.Replayed(h, r)` gives the history
-  right after the replay `r`, so an undo still takes away only one's own. `doc.Rules(d, pos)` gives the steps of the Markdown shortcut that ends at the caret:
+  the document, the history and the steps to send to the others. `doc.Others(h, steps)` tells the history what
+  a colleague did, so an undo takes away only one's own changes, and undoing all then redoing all gives the same
+  document. `doc.Rebase(d, local, over, bias)` replays steps not yet confirmed on `d`, the document once those confirmed
+  first were applied, and gives `{Doc, Steps, Dropped, Over}`. Both know each letter and each block by an identity of
+  its own (after Yjs's YATA and Automerge's Peritext, MIT; our own code), which stays in the program: nothing of it is
+  sent or stored. So a change is made to the very letters it was made to, wherever they went; what was typed beside
+  something now gone lands beside the nearest neighbour left. Text is in `Dropped` only when its whole block was removed
+  by another, for an app to show it, to keep or let go. Text put in at one place, two Sets of one field and two Moves of
+  a block are decided by `bias`. With one server that puts all steps in one order, every client ends on its document.
+  1000 letters not yet sent are replayed in about 25 ms, and an undo after 5000 letters of others takes 4 ms.
+- `doc.Received(shown, base, pending, over)` is all that a client of `web.Editor` calls when steps of others come: it
+  gives the three documents and lists to keep (`Doc`, `Base`, `Pending`) and what was `Dropped`; the editor given `Doc`
+  keeps its caret and its undo right by itself, as it does for any document set in its signal (read again, rebuilt).
+  `doc.Since(was, now)` gives the steps from one document to another, for another view that keeps its place.
+  `doc.Replayed(h, r)` gives the history right after the replay `r`, for an app that keeps a history itself.
+- `doc.Apply` gives `Err` for a step that is malformed (a field missing or of another type), so a server can apply what
+  it receives; removing or putting back thousands of blocks costs one walk of the document.
+- `doc.Rules(d, pos)` gives the steps of the Markdown shortcut that ends at the caret:
   `# ` to `### `, `- `, `* `, `1. `, `[] `, `> `, three backquotes and `---` at a block's start, `**bold**`,
-  `*italic*`, `_italic_`, `` `code` `` and `~~strike~~` in the text, none in code. (`tests/doc.test.ce`.)
+  `*italic*`, `_italic_`, `` `code` `` and `~~strike~~` in the text, none in code; `doc.Rules(d, pos, id)` names the
+  block put after a `---`. (`tests/doc.test.ce`.)
 - `doc.FromMarkdown(text, prefix)` and `doc.ToMarkdown(d, other)` read and write CommonMark with GitHub's task lists
   and tables (headings, paragraphs with their marks and links, nested lists, to-dos, quotes, fenced code, rules,
   tables; an app's block written by `other`), its blocks read by Ceres itself (setext headings, code indented by 4
@@ -492,7 +499,8 @@
   `doc.FromHtml(html, prefix)`
   reads what Notion, Word and Google Docs copy or export, tolerantly: tags left open close as HTML closes them,
   unknown tags give their text, scripts, styles, comments and every attribute go, a link keeps only what `doc.Href`
-  keeps (http, https, mailto, a route of the app, `www.` given `https://`: the one rule of a link's address, the
+  keeps (http, https, mailto, a route of the app, `www.` given `https://`, none with a control character nor a
+  route that begins by `//` or `/\`: the one rule of a link's address, the
   editor's too); Notion's callouts, toggles and to-dos, Google Docs's bold and italic in spans and its indented
   items, Word's lists (paragraphs of `mso-list` level n). `doc.ToHtml(d, other)` writes it back, escaped, a callout's
   icon as Notion's, and `doc.ToText(d)` gives its plain text; `doc.ToMarkdown` escapes what would come back as something
@@ -616,7 +624,10 @@
   with Escape; each step is said; a row dragged near the edge of its scroll, or of the page, scrolls it as a
   `web.DropZone` does. In a page look the rows are the boards' sidebar: 28 high a pixel apart, the arrow
   of 12 in the faint ink before a row that has rows under it, its slot kept before a leaf, the label at 14 in the
-  medium face, the row chosen on the soft fill. A desktop theme's tree draws as before. (`tests/know-tree.test.ce`;
+  medium face, the row chosen on the soft fill. The arrow alone folds a row, on a target of 24; a click left or right
+  of it chooses the row. A label too long ends with « … ». An action may be under a `web.Tooltip`.
+  `web.TreeHead(label, actions = [])` is the heading over a part of such a sidebar, its actions shown as a row's are.
+  (`tests/know-tree.test.ce`;
   `tests/web/know.ce`, route `/tree`.)
 
 ### Tools

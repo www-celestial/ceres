@@ -1207,6 +1207,24 @@ defn isCutInRemovedText()
   value.IsEmpty(r.Dropped) and treeOf(r.Doc.Blocks) == "l1:abc n:XY"
 end
 
+defn isJoinUndoneLeavesTheirs()
+  (* two people join each a block to the end of the same one: the undo of one's own takes back that block alone *)
+  base = New([put("l", "abc"), put("m", "fgh"), put("n", "ijk"), put("x", "pq")])
+  mine = does(base, [Move("x", after = "l"), Join("x")])
+  for theirs in [[Join("m")], [Join("m"), Join("n")], [Join("m"), Split("l", 3, "z")]]
+    a = does(base, theirs)
+    r = Rebase(a.Doc, mine.Steps, a.Steps)
+    h = Replayed(mine.History, r)
+    u = Undo(h, r.Doc)
+    x = findIn("x", u.Doc.Blocks)
+    if value.IsMissing(x) or TextOf(x) != "pq" or unsound(u.History.Woven) != ""
+      io.Print("undone: $(treeOf(u.Doc.Blocks))")
+      return false
+    end
+  end
+  true
+end
+
 defn isDocumentSet()
   (* an app that only sets the document it rebuilt with Rebase, or read again, and tells the history what Since finds:
      the undo takes away one's own text, not theirs *)
