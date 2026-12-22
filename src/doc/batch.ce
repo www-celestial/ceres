@@ -1,0 +1,123 @@
+(* Many Removes and Inserts in one step of several, at the cost of the blocks they touch: ten thousand blocks taken away
+   one by one, or put back, would each cost a walk through the page. The blocks are held as lists linked both ways, by id
+   (Knuth, The Art of Computer Programming, 2.2.5), and the tree is made again once at the end, what didn't change as it
+   was. What each step logs is what applied, step by step, would have it log. *)
+use std/dict
+use std/list
+use std/result
+use std/value
+
+batchFrom = 16   (* Steps side by side from which linking the blocks of the page costs less than walking it at each. *)
+
+isBatched(s) = s.Step == "insert" or s.Step == "remove" and value.Len(s.Ids) == 1   (* Is s a step that manyApplied takes? *)
+
+defn manyApplied(blocks, steps)
+  (** blocks changed by steps, each one that isBatched says, in order: Ok of {Blocks, Steps}, the steps as they are logged,
+      or Err of why one can't apply. *)
+  g = {Block: dict.Dict(), Up: dict.Dict(), Prev: dict.Dict(), Next: dict.Dict(), First: dict.Dict(), New: dict.Dict()}
+  g = chained(g, blocks, 0, missing)
+  done = []
+  for s in steps
+    got = if s.Step == "insert" linkedIn(g, s) else unlinked(g, s) end
+    if value.IsText(got)
+      return result.Err(got)
+    end
+    g = got.G
+    done = list.Append(got.Step, done)
+  end
+  result.Ok({Blocks: kidsLinked(g, 0), Steps: done})
+end
+
+defn chained(g, blocks, key, prev)
+  (** g with blocks, and those under them, under the block key (0: the top), after its kid prev (missing: first). *)
+  next = if value.IsMissing(prev) dict.Get(key, g.First) else dict.Get(prev, g.Next) end
+  for b in blocks
+    g.Block[b.Id] = b
+    g.Up[b.Id] = key
+    g = tied(g, key, prev, b.Id)
+    prev = b.Id
+    if not value.IsEmpty(b.Kids)
+      g = chained(g, b.Kids, b.Id, missing)
+    end
+  end
+  tied(g, key, prev, next)
+end
+
+defn tied(g, key, a, b)
+  (** g with b just after a among the kids of key; a missing: b first, b missing: a last. *)
+  if value.IsMissing(a)
+    g.First = if value.IsSome(b) dict.Put(key, b, g.First) else dict.Drop(key, g.First) end
+  else
+    g.Next = if value.IsSome(b) dict.Put(a, b, g.Next) else dict.Drop(a, g.Next) end
+  end
+  if value.IsSome(b)
+    g.Prev = if value.IsSome(a) dict.Put(b, a, g.Prev) else dict.Drop(b, g.Prev) end
+  end
+  g
+end
+
+defn renewed(g, key)
+  (** g with the block key and those it is under noted as changed. *)
+  while key != 0 and not (key in g.New)
+    g.New[key] = true
+    key = g.Up[key]
+  end
+  g
+end
+
+defn linkedIn(g, s)
+  (** The Insert s done on g: {G, Step}, or why it can't apply. *)
+  key = keyOf(s.Parent)
+  if key != 0 and not (key in g.Block)
+    return "no block $(s.Parent)"
+  end
+  news = dict.Dict()
+  for b in allIn(s.Blocks, [])
+    if b.Id in g.Block or b.Id in news
+      return "block $(b.Id) is already in the document"
+    end
+    news[b.Id] = true
+  end
+  if value.IsSome(s.After) and (not (s.After in g.Block) or g.Up[s.After] != key)
+    return "no block $(s.After) under $(s.Parent)"
+  end
+  {G: renewed(chained(g, s.Blocks, key, s.After), key), Step: s}
+end
+
+defn unlinked(g, s)
+  (** The Remove s of one block done on g: {G, Step}, or why it can't apply. *)
+  id = s.Ids[1]
+  if not (id in g.Block)
+    return "no block $id"
+  end
+  key = g.Up[id]
+  prev = dict.Get(id, g.Prev)
+  b = blockLinked(g, id)
+  ids = idsIn([b])
+  g = renewed(tied(g, key, prev, dict.Get(id, g.Next)), key)
+  for x in ids
+    g.Block = dict.Drop(x, g.Block)
+    g.Next = dict.Drop(x, g.Next)
+    g.Prev = dict.Drop(x, g.Prev)
+    g.First = dict.Drop(x, g.First)
+    g.New = dict.Drop(x, g.New)
+  end
+  before = dict.Dict()
+  if value.IsSome(prev)
+    before[id] = prev
+  end
+  {G: g, Step: dict.Merge(s, {Gone: ids, Before: before, Back: [Insert([b], parent = parentOf(key), after = prev)]})}
+end
+
+blockLinked(g, id) = if id in g.New dict.Put("Kids", kidsLinked(g, id), g.Block[id]) else g.Block[id] end   (* The block id as g has it. *)
+
+defn kidsLinked(g, key)
+  (** The blocks under the block key as g has them. *)
+  out = []
+  id = dict.Get(key, g.First)
+  while value.IsSome(id)
+    out = list.Append(blockLinked(g, id), out)
+    id = dict.Get(id, g.Next)
+  end
+  out
+end

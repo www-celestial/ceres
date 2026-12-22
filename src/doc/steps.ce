@@ -93,11 +93,17 @@ end
 
 defn Apply(d, step)
   (** The document d changed by step: Ok of it at the next version, the step in its Log (with what it found, as the
-      head of this file says), or Err of a text that says why it can't apply, d unchanged.
+      head of this file says), or Err of a text that says why it can't apply, or what is wrong in it when it has not
+      the shape of a step (one that came from elsewhere may be anything), d unchanged.
 
         Apply(New([Block("b1", "paragraph", [Run("Bon")])]), Replace("b1", 3, 3, [Run("jour")])).Value.Version --> 1
-        result.IsErr(Apply(New(), Replace("zz", 0, 0, []))) --> true *)
-  got = applied(d.Blocks, step)
+        result.IsErr(Apply(New(), Replace("zz", 0, 0, []))) --> true
+        Apply(New(), {Step: "replace", Block: 7}).Error --> "a step replace without a Block that is a text" *)
+  bad = wrongIn(step)
+  if value.IsSome(bad)
+    return no(bad)
+  end
+  got = applied(d.Blocks, wholeOf(if "Over" in step dict.Drop("Over", step) else step end))
   if result.IsErr(got)
     return got
   end
@@ -170,27 +176,23 @@ defn applied(blocks, step)
   else if k == "insert"
     return insertApplied(blocks, step)
   else if k == "remove"
+    want = dict.Dict([{Key: id, Value: true} for id in step.Ids])
+    found = metIn(want, blocks, false, {Blocks: dict.Dict(), Before: dict.Dict()})
     gone = dict.Dict()
-    for id in step.Ids
-      b = findIn(id, blocks)
-      if value.IsMissing(b)
-        return no("no block $id")
-      end
-      for i in idsIn([b])
-        gone[i] = true
-      end
-    end
     (* and, for each block taken away, the one before it that stays, where what was to go after it goes *)
     before = dict.Dict()
     for id in step.Ids
-      p = placeOf(id, blocks)
-      sibs = kidsOf(p.Parent, blocks)
-      j = p.Index - 1
-      while j >= 1 and sibs[j].Id in gone
-        j -= 1
+      b = dict.Get(id, found.Blocks)
+      if value.IsMissing(b)
+        return no("no block $id")
       end
-      if j >= 1
-        before[id] = sibs[j].Id
+      if not (id in gone)
+        for i in idsIn([b])
+          gone[i] = true
+        end
+      end
+      if id in found.Before
+        before[id] = found.Before[id]
       end
     end
     return result.Ok({Blocks: without(gone, blocks), Step: dict.Merge(step, {Gone: dict.Keys(gone), Before: before, Back: putBack(gone, blocks, missing)})})
@@ -212,17 +214,45 @@ defn applied(blocks, step)
   else if k == "steps"
     done = []
     now = blocks
-    for s in step.Steps
-      got = applied(now, s)
+    n = value.Len(step.Steps)
+    i = 1
+    while i <= n
+      j = i
+      while j <= n and isBatched(step.Steps[j])
+        j += 1
+      end
+      many = j - i >= batchFrom
+      got = if many manyApplied(now, [step.Steps[x] for x in i..(j - 1)]) else applied(now, step.Steps[i]) end
       if result.IsErr(got)
         return got
       end
       now = got.Value.Blocks
-      done = list.Append(got.Value.Step, done)
+      done = if many joinedTo(done, got.Value.Steps) else list.Append(got.Value.Step, done) end
+      i = if many j else i + 1 end
     end
     return result.Ok({Blocks: now, Step: dict.Put("Steps", done, step)})
   end
   no("no step $k")
+end
+
+defn metIn(want, blocks, isUnder, out)
+  (** Where the blocks whose id want holds are in blocks: out, {Blocks, Before}, with each and, for each, the one before it
+      that want doesn't hold, none when it is under one that it does (isUnder). *)
+  stays = missing
+  for b in blocks
+    if b.Id in want
+      out.Blocks[b.Id] = b
+      if value.IsSome(stays) and not isUnder
+        out.Before[b.Id] = stays
+      end
+    else
+      stays = b.Id
+    end
+    if not value.IsEmpty(b.Kids)
+      out = metIn(want, b.Kids, isUnder or b.Id in want, out)
+    end
+  end
+  out
 end
 
 defn insertApplied(blocks, step)
@@ -452,10 +482,10 @@ defn putBack(gone, kids, parent)
       while j < n and kids[j + 1].Id in gone
         j += 1
       end
-      out = list.Append(Insert(list.Skip(k - 1, list.Take(j, kids)), parent = parent, after = if k == 1 missing else kids[k - 1].Id end), out)
+      out = list.Append(Insert([kids[x] for x in k..j], parent = parent, after = if k == 1 missing else kids[k - 1].Id end), out)
       k = j + 1
     else
-      out = list.Concat(out, putBack(gone, kids[k].Kids, kids[k].Id))
+      out = if value.IsEmpty(kids[k].Kids) out else joinedTo(out, putBack(gone, kids[k].Kids, kids[k].Id)) end
       k += 1
     end
   end
@@ -529,4 +559,74 @@ defn MapSince(pos, d, version)
   p
 end
 
-isStep(s) = value.IsDict(s) and "Step" in s   (* Has s the shape of a step? *)
+(* ---- The shape of a step *)
+
+isStep(s) = value.IsMissing(wrongIn(s))   (* Has s the shape of a step? *)
+
+defn wrongIn(s)
+  (** What is wrong in the shape of the step s, a text, or missing: every field that applying it reads is there and of its
+      kind, so that a step from elsewhere can't stop the page, whatever it holds. Whether its blocks and its offsets are
+      in the document is for applied. *)
+  if not value.IsDict(s) or not value.IsText(dict.Get("Step", s))
+    return "not a step"
+  end
+  k = s.Step
+  needs = (name, kind, good) -> if good missing else "a step $k without a $name that is $kind" end
+  has = (name) -> needs(name, "a text", value.IsText(dict.Get(name, s)))
+  may = (name) -> needs(name, "a text or missing", isTextOrNone(dict.Get(name, s)))
+  tests = if k == "replace" or k == "marks"
+    [has("Block"), needs("From", "a whole number", isOffset(dict.Get("From", s))), needs("To", "a whole number", isOffset(dict.Get("To", s))), needs("Runs", "a list of runs", areRuns(dict.Get("Runs", s)))]
+  else if k == "addMark" or k == "removeMark"
+    [has("Block"), needs("From", "a whole number", isOffset(dict.Get("From", s))), needs("To", "a whole number", isOffset(dict.Get("To", s))),
+      if k == "addMark" needs("Mark", "a mark", isMark(dict.Get("Mark", s))) else has("Kind") end]
+  else if k == "insert"
+    [needs("Blocks", "a list of blocks", areBlocks(dict.Get("Blocks", s))), may("Parent"), may("After")]
+  else if k == "remove"
+    [needs("Ids", "a list of texts", areTexts(dict.Get("Ids", s)))]
+  else if k == "move"
+    [has("Id"), may("Parent"), may("After")]
+  else if k == "set"
+    [has("Id"), may("Kind"), needs("Attrs", "a dict or missing", isDictOrNone(dict.Get("Attrs", s)))]
+  else if k == "split"
+    place = dict.Get("Place", s)
+    [has("Block"), has("Id"), needs("At", "a whole number", isOffset(dict.Get("At", s))), may("Kind"), needs("Attrs", "a dict or missing", isDictOrNone(dict.Get("Attrs", s))),
+      needs("Kids", "a list of texts", areTexts(dict.GetOr("Kids", [], s))),
+      needs("Place", "a place", value.IsMissing(place) or value.IsDict(place) and isTextOrNone(dict.Get("Parent", place)) and isTextOrNone(dict.Get("After", place)))]
+  else if k == "join"
+    [has("Block"), may("Into")]
+  else if k == "steps"
+    if value.IsArray(dict.Get("Steps", s)) [wrongIn(one) for one in s.Steps] else ["a step steps without a list Steps"] end
+  else
+    ["no step $k"]
+  end
+  for one in tests
+    return one if value.IsSome(one)
+  end
+  missing
+end
+
+(* The fields of a step that may be missing: one read from JSON may lack them. *)
+mayLack = {insert: ["Parent", "After"], move: ["Parent", "After"], set: ["Kind", "Attrs"], split: ["Kind"]}
+
+defn wholeOf(s)
+  (** The step s with those of its fields that may be missing in it. *)
+  for f in dict.GetOr(s.Step, [], mayLack)
+    if not (f in s)
+      s = dict.Put(f, missing, s)
+    end
+  end
+  if s.Step == "split" and value.IsSome(dict.Get("Place", s))
+    s.Place = {Parent: dict.Get("Parent", s.Place), After: dict.Get("After", s.Place)}
+  end
+  if s.Step == "steps" dict.Put("Steps", [wholeOf(x) for x in s.Steps], s) else s end
+end
+
+isOffset(x) = value.IsInt(x)   (* Can x be an offset? *)
+isTextOrNone(x) = value.IsMissing(x) or value.IsText(x)
+isDictOrNone(x) = value.IsMissing(x) or value.IsDict(x)
+areTexts(xs) = value.IsArray(xs) and list.All([value.IsText(x) for x in xs])
+isMark(m) = value.IsDict(m) and value.IsText(dict.Get("Kind", m)) and value.IsDict(dict.Get("Attrs", m))
+isRun(r) = value.IsDict(r) and (if "Atom" in r value.IsText(r.Atom) and value.IsDict(dict.Get("Attrs", r)) else value.IsText(dict.Get("Text", r)) and value.IsArray(dict.Get("Marks", r)) and list.All([isMark(m) for m in r.Marks]) end)
+areRuns(rs) = value.IsArray(rs) and list.All([isRun(r) for r in rs])
+isBlock(b) = value.IsDict(b) and value.IsText(dict.Get("Id", b)) and value.IsText(dict.Get("Kind", b)) and value.IsDict(dict.Get("Attrs", b)) and areRuns(dict.Get("Runs", b)) and areBlocks(dict.Get("Kids", b))
+areBlocks(bs) = value.IsArray(bs) and list.All([isBlock(b) for b in bs])   (* Are bs blocks, with all under them? *)

@@ -1053,9 +1053,16 @@ end
 defn forgotten(w, id)
   (** w without what it knew of the block id, which comes anew: the places under it are those of a number now, joined as
       it was, for the blocks that stood there or were joined to it. *)
+  w.Next += 2
+  old = w.Next - 2
+  if id in w.Groups
+    (* where its text began in the block it was joined to is no place of the one that comes *)
+    c = realOf(w, id)
+    if c in w.Text
+      w.Text[c] = [if seg.K == -1 and value.Equal(seg.O, id) dict.Put("O", old, seg) else seg end for seg in w.Text[c]]
+    end
+  end
   if id in w.Kids
-    w.Next += 2
-    old = w.Next - 2
     w.Kids[old] = w.Kids[id]
     for e in w.Kids[id]
       if e.G
@@ -1148,8 +1155,9 @@ defn removeRead(w, s, by)
   (** What the Remove s does, read on w: the blocks it takes, those under them with them, and their letters: {W, E}. *)
   ids = dict.Dict()
   texts = []
+  tops = metIn(dict.Dict([{Key: id, Value: true} for id in s.Ids]), w.Blocks, false, {Blocks: dict.Dict(), Before: dict.Dict()}).Blocks
   for id in s.Ids
-    for b in allIn([findIn(id, w.Blocks)], [])
+    for b in (if id in ids [] else allIn([tops[id]], []) end)
       if not (b.Id in ids)
         ids[b.Id] = true
         w = wovenWhole(w, b)
@@ -1319,6 +1327,7 @@ defn restoreDone(w, e, by)
   for id in back
     w.Gone = dict.Drop(id, w.Gone)
   end
+  puts = []
   for key in tops
     acc = []
     first = 0
@@ -1330,16 +1339,25 @@ defn restoreDone(w, e, by)
         acc = list.Append(one.B, acc)
       else if not value.IsEmpty(acc) and (value.IsMissing(one) or one.G or standing(w, one))
         blocks = [heldTree(w, id) for id in acc]
-        got = emitted(w, Insert(blocks, parent = parentOf(realOf(w, key)), after = blockBefore(w, key, first - 1)))
-        if value.IsSome(got)
-          w = freed(got, blocks)
-          for b in allIn(blocks, [])
-            if not (b.Id in mine)
-              with = list.Append(b.Id, with)
-            end
-          end
-        end
+        puts = list.Append(Insert(blocks, parent = parentOf(realOf(w, key)), after = blockBefore(w, key, first - 1)), puts)
         acc = []
+      end
+    end
+  end
+  got = if value.Len(puts) >= batchFrom manyApplied(w.Blocks, puts) else result.Err("few") end
+  if result.IsOk(got)
+    (* thousands scattered, put back at the cost of one walk *)
+    w.Blocks = got.Value.Blocks
+    w.Out = joinedTo(w.Out, puts)
+  end
+  for s in puts
+    now = if result.IsOk(got) w else emitted(w, s) end
+    if value.IsSome(now)
+      w = freed(now, s.Blocks)
+      for b in allIn(s.Blocks, [])
+        if not (b.Id in mine)
+          with = list.Append(b.Id, with)
+        end
       end
     end
   end
@@ -1959,6 +1977,8 @@ defn done(w, e, by, bias = 1)
   w
 end
 
+isSameReplace(a, b) = a.Step == "replace" and a.Block == b.Block and a.From == b.From and a.To == b.To and value.Equal(a.Runs, b.Runs)   (* Do two steps put the same runs at one place? *)
+
 defn ran(w, s, by)
   (** The step s of by, applied to w: {W, Es}, Es what it does, for done, one for each step it is made of; missing when it
       doesn't apply. The document is as Apply leaves it, whatever is woven. *)
@@ -1977,6 +1997,17 @@ defn ran(w, s, by)
       es = joinedTo(es, got.Es)
     end
     return {W: w, Es: es}
+  end
+  if s.Step == "replace" and s.Block in w.Text
+    b = textBlock(s.Block, w.Blocks)
+    return missing if value.IsText(b) or value.IsSome(inRange(b, s.From, s.To))
+    n = value.Len(w.Out)
+    got = weftOf(w, s, by)
+    now = done(got.W, got.E, by)
+    (* the very step came out of it, as nearly always: nothing to compare *)
+    if value.Len(now.Out) == n + 1 and isSameReplace(now.Out[n + 1], s)
+      return {W: now, Es: [got.E]}
+    end
   end
   want = applied(w.Blocks, s)
   return missing if result.IsErr(want)

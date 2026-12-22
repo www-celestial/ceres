@@ -1,5 +1,11 @@
 (* The runs of a block cut between two offsets (slicedRuns) and put back in their normal form (mergedRuns), at the
    edges: offset 0, the length, an atom, an empty cut. *)
+use std/dict
+use std/io
+use std/list
+use std/math
+use std/result
+use std/sys
 use std/value
 
 runs = [Run("Bon", [Mark("bold")]), Atom("mention", {Label: "Ana"}), Run("jour")]   (* "Bon" bold, an atom, "jour": 8 long. *)
@@ -37,4 +43,81 @@ end
 
 defn isMergedEmpty()
   value.IsEmpty(mergedRuns([])) and value.IsEmpty(mergedRuns([Run("")]))
+end
+
+defn isMalformedRefused()
+  (* each field of each step left out or of another kind, as a colleague's broken client could send it: Apply says Err or
+     applies, Rebase, Received and Others go on; nothing stops *)
+  d = New([Block("a", "paragraph", [Run("abc")]), Block("b", "toggle", [Run("def")], {}, [Block("k", "paragraph", [Run("kid")])])])
+  good = [Replace("a", 1, 2, [Run("x"), Atom("page")]), AddMark("a", 0, 2, Mark("bold")), RemoveMark("a", 0, 2, "bold"), Insert([Block("n", "paragraph", [Run("n")])], "b", "k"),
+    Remove(["b"]), Move("a", "b", "k"), Set("a", "quote", {}), dict.Put("Attrs", {}, Split("b", 1, "s", "paragraph")), dict.Merge(Split("b", 1, "s"), {Kids: ["k"], Place: {Parent: missing, After: "a"}}),
+    Join("b"), dict.Put("Into", "a", Join("b")), {Step: "marks", Block: "a", From: 0, To: 1, Runs: [Run("a")]}, {Step: "steps", Steps: [Replace("a", 0, 0, [Run("x")])]}]
+  odd = [7, -1, 1.5, "x", "", [], {}, [7], ["x"], true, [{}], [{Text: 7, Marks: []}], [{Text: "x"}], [{Text: "x", Marks: [7]}], [{Atom: 7, Attrs: {}}], {Kind: 7, Attrs: {}}, {Kind: "bold"},
+    {Parent: 7}, [{Id: "z"}], [{Id: "z", Kind: "p", Attrs: {}, Runs: [], Kids: [7]}], [{Step: "replace"}]]
+  refused = 0
+  for s in good
+    if result.IsErr(Apply(d, s))
+      return false
+    end
+    for f in dict.Keys(s)
+      for bad in list.Concat([dict.Drop(f, s)], [dict.Put(f, x, s) for x in odd])
+        got = Apply(d, bad)
+        refused += if result.IsErr(got) 1 else 0 end
+        Rebase(d, [bad], [])
+        if value.Equal(dict.Get("From", s), dict.Get("From", bad))
+          Rebase(d, [], [bad])
+        end
+        Received(d, d, [bad], [bad])
+        Others(Record(History(), [bad], d, 0), [bad])
+      end
+    end
+  end
+  odder = [Apply(d, x) for x in [missing, 7, "x", [], {}, {Step: 7}, {Step: "fly"}, {Step: "replace", Block: "a", From: 0.5, To: 1, Runs: []}, {Step: "steps", Steps: [{Step: "steps", Steps: 7}]}]]
+  refused > 600 and list.All([result.IsErr(x) for x in odder])
+end
+
+defn isManyAsEach()
+  (* sixteen Removes and Inserts or more in one step of several do and log what they would one by one, their undoing too *)
+  for case in 1..150
+    d = New([Block("b$i", "paragraph", [Run("t$i")], {}, if math.Mod(i, 4) == 0 [Block("k$i", "quote", [], {}, [Block("m$i", "paragraph")]), Block("l$i", "quote")] else [] end) for i in 1..14])
+    now = d.Blocks
+    steps = []
+    logs = []
+    for i in 1..24
+      ids = idsIn(now)
+      one = if value.IsEmpty(ids) missing else ids[1 + math.Mod(case * 7 + i * i * 5, value.Len(ids))] end
+      p = if value.IsMissing(one) missing else placeOf(one, now) end
+      step = if value.IsMissing(p) or math.Mod(case * i + i, 3) == 0
+        Insert([Block("n$i", "paragraph", [], {}, if math.Mod(i, 2) == 0 [Block("o$i", "quote")] else [] end), Block("p$i", "paragraph")], if value.IsMissing(p) missing else p.Parent end, if math.Mod(i, 3) == 0 missing else one end)
+      else
+        Remove([one])
+      end
+      got = applied(now, step).Value
+      now = got.Blocks
+      steps = list.Append(step, steps)
+      logs = list.Append(got.Step, logs)
+    end
+    all = applied(d.Blocks, {Step: "steps", Steps: steps}).Value
+    back = applied(all.Blocks, inverseOf(all.Step)).Value
+    if not (value.Equal(all.Blocks, now) and value.Equal(all.Step.Steps, logs) and value.Equal(back.Blocks, d.Blocks))
+      return false
+    end
+  end
+  (* one that can't apply refuses all *)
+  base = New([Block("b$i", "paragraph") for i in 1..20])
+  gone = [Remove(["b$i"]) for i in 1..20]
+  list.All([result.IsErr(Apply(base, {Step: "steps", Steps: list.Append(x, gone)})) for x in [Remove(["b3"]), Insert([Block("z", "quote")], missing, "b3"), Insert([Block("z", "quote"), Block("z", "quote")]), Insert([], "b2")]])
+end
+
+defn isManyRemovedQuick()
+  (* 10 000 blocks taken away, in one step and in a batch of 10 000, and put back: 24 s once, one search a block *)
+  d = New([Block("b$i", "paragraph", [Run("t")]) for i in 1..10000])
+  t = sys.Now()
+  one = Apply(d, Remove([b.Id for b in d.Blocks])).Value
+  odd = Apply(d, Remove(["b$i" for i in 1..10000 if math.Mod(i, 2) == 1])).Value
+  each = Apply(d, {Step: "steps", Steps: [Remove([b.Id]) for b in list.Reverse(d.Blocks)]}).Value
+  backs = [Apply(x, inverseOf(x.Log[1].Step)).Value for x in [one, odd, each]]
+  took = sys.Now() - t
+  io.Print("six batches of 5000 to 10 000 blocks: $(math.Round(took * 1000)) ms")
+  value.IsEmpty(one.Blocks) and value.IsEmpty(each.Blocks) and value.Len(odd.Blocks) == 5000 and list.All([value.Equal(b.Blocks, d.Blocks) for b in backs]) and took < 5
 end

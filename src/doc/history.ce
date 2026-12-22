@@ -35,7 +35,7 @@ defn Record(h, steps, before, at, kind = "type")
   w = wovenAt(h, before, false)
   count = 0
   for s in steps
-    got = if isStep(s) ran(w, s, 1) else missing end
+    got = if isStep(s) ran(w, wholeOf(s), 1) else missing end
     break if value.IsMissing(got)
     w = got.W
     count += 1
@@ -190,13 +190,11 @@ defn Others(h, steps)
   if value.IsSome(h.Woven) and h.Undo.Groups + h.Redo.Groups > 0
     w = h.Woven
     version = h.Version + value.Len(steps)
-    for s in steps
-      got = ran(w, s, 2)
-      if value.IsMissing(got)
-        version = -1   (* Not the document it was: Undo looks at what differs. *)
-      else
-        w = got.W
-      end
+    good = [wholeOf(s) for s in steps if isStep(s)]
+    got = ranAll(w, good, 2)
+    w = got.W
+    if value.Len(good) < value.Len(steps) or list.Any([value.IsMissing(a.Es) for a in got.Acts])
+      version = -1   (* Not the document it was: Undo looks at what differs. *)
     end
     out = rested(out, w, version)
   end
@@ -223,9 +221,83 @@ defn lastOver(last, over)
   dict.Merge(last, {Block: p.Block, From: p.Offset - n, To: p.Offset - n + last.To - last.From})
 end
 
-alone(s) = if s.Step == "steps" list.FlatMap(alone, s.Steps) else [s] end   (* The steps of s one by one. *)
+alone(s) = if not isStep(s) [] else if s.Step == "steps" list.FlatMap(alone, s.Steps) else [wholeOf(s)] end   (* The steps of s one by one, none when it hasn't the shape of one. *)
 
 putsText(s) = s.Step == "replace" and runsLength(s.Runs) > 0 or s.Step == "insert"   (* Does the step s put text, or blocks, in? *)
+
+defn bursts(steps)
+  (** steps, as Apply logged them, with the letters typed one after the other as one Replace: [{Step, Count}], Count the
+      steps each stands for. A burst costs what a letter does. *)
+  out = []
+  for s in steps
+    n = value.Len(out)
+    isTyped = s.Step == "replace" and s.From == s.To and runsLength(s.Runs) > 0
+    if isTyped and n > 0 and out[n].Typed and out[n].Step.Block == s.Block and out[n].End == s.From
+      out[n].Step.Runs = joinedTo(out[n].Step.Runs, s.Runs)
+      out[n].End = s.From + runsLength(s.Runs)
+      out[n].Count += 1
+    else
+      out = list.Append({Step: if isTyped dict.Put("Old", [], s) else s end, Count: 1, Typed: isTyped, End: if isTyped s.From + runsLength(s.Runs) else 0 end}, out)
+    end
+  end
+  [{Step: if b.Count > 1 dict.Put("Runs", mergedRuns(b.Step.Runs), b.Step) else b.Step end, Count: b.Count} for b in out]
+end
+
+defn ranAll(w, steps, by)
+  (** The steps of by applied to w one after the other: {W, Acts}, Acts what they did, [{Es, Count}], Es of ran, missing
+      for one that doesn't apply, for each step or for a burst of letters of Count steps. *)
+  acts = []
+  at = 1
+  for b in bursts(steps)
+    mine = [steps[i] for i in at..(at + b.Count - 1)]
+    at += b.Count
+    if b.Count > 1
+      got = if isNew(w, b.Step, mine, by) ran(w, b.Step, by) else missing end
+      if value.IsSome(got) and value.Len(got.Es) == 1 and "Put" in got.Es[1]
+        w = got.W
+        acts = list.Append({Es: got.Es, Count: b.Count}, acts)
+        mine = []
+      end
+    end
+    for s in mine
+      got = ran(w, s, by)
+      w = if value.IsSome(got) got.W else w end
+      acts = list.Append({Es: if value.IsSome(got) got.Es else missing end, Count: 1}, acts)
+    end
+  end
+  {W: w, Acts: acts}
+end
+
+defn isNew(w, burst, steps, by)
+  (** Are the letters of the burst new ones, none of steps putting back letters by took away there (sameAgain)? *)
+  items = dict.GetOr(burst.Block, [], w.Text)
+  not w.All or not list.Any([seg.D == by for seg in items]) or
+    list.All([value.IsEmpty(sameAgain(items, dict.Merge(s, {From: burst.From, To: burst.From}), by)) for s in list.Append(burst, steps)])
+end
+
+defn each(e, steps)
+  (** What each of steps did, a burst of letters, from e, what the burst did: [[effect]...]. *)
+  out = []
+  k = e.Put.K
+  for s in steps
+    n = runsLength(s.Runs)
+    out = list.Append([dict.Put("Put", dict.Merge(e.Put, {K: k, N: n, Runs: s.Runs}), e)], out)
+    k += n
+  end
+  out
+end
+
+defn spread(out, steps)
+  (** The steps out, the last of which put a burst of letters, with it as steps wrote it, one for each. *)
+  last = list.Last(out)
+  at = last.From
+  out = list.Take(value.Len(out) - 1, out)
+  for s in steps
+    out = list.Append({Step: "replace", Block: last.Block, From: at, To: at, Runs: s.Runs, Old: []}, out)
+    at += runsLength(s.Runs)
+  end
+  out
+end
 
 defn Rebase(d, local, over, bias = 1)
   (** The steps local, made one after the other on a document, replayed on the document d, that document once the
@@ -245,36 +317,38 @@ defn Rebase(d, local, over, bias = 1)
     base = d.Blocks
     theirs = []
   end
-  (* what each did, read on the document it was made on *)
+  (* what each did, read on the document it was made on: does, by step, and acts, by burst of letters *)
   one = wovenOf(base, 1, true)
   does = []
-  for s in mine
-    got = ran(one, s, 1)
-    if value.IsMissing(got)
-      does = list.Append(missing, does)
-    else
-      one = got.W
-      does = list.Append(got.Es, does)
+  acts = []
+  at = 1
+  got = ranAll(one, mine, 1)
+  one = got.W
+  for a in got.Acts
+    if value.IsSome(a.Es)
+      acts = list.Append({Es: a.Es, At: at, Count: a.Count}, acts)
     end
+    does = joinedTo(does, if a.Count == 1 [a.Es] else each(a.Es[1], [mine[i] for i in at..(at + a.Count - 1)]) end)
+    at += a.Count
   end
   two = wovenOf(base, 2, true)
   others = []
-  for s in list.Concat(theirs, [missing])
-    for x in (if value.IsSome(s) [s] else between(two.Blocks, d.Blocks) end)
-      got = ran(two, x, 2)
-      if value.IsSome(got)
-        two = got.W
-        others = joinedTo(others, got.Es)
-      end
+  for part in [theirs, missing]
+    got = ranAll(two, if value.IsSome(part) part else between(two.Blocks, d.Blocks) end, 2)
+    two = got.W
+    for a in got.Acts
+      others = if value.IsSome(a.Es) joinedTo(others, a.Es) else others end
     end
   end
   (* and mine done on theirs *)
   two.Out = []
-  for es in does
-    if value.IsSome(es)
-      for e in es
-        two = done(two, e, 1, bias)
-      end
+  for a in acts
+    n = value.Len(two.Out)
+    for e in a.Es
+      two = done(two, e, 1, bias)
+    end
+    if a.Count > 1 and value.Len(two.Out) == n + 1
+      two.Out = spread(two.Out, [mine[i] for i in a.At..(a.At + a.Count - 1)])
     end
   end
   dropped = []
@@ -298,9 +372,13 @@ defn Rebase(d, local, over, bias = 1)
   {Doc: loggedOn(d, two.Out, two.Blocks), Steps: two.Out, Dropped: dropped, Over: {Woven: one, Does: others, Next: two.Next, Count: value.Len(mine)}}
 end
 
+loggedWith = {replace: ["Old"], addMark: ["Old"], removeMark: ["Old"], marks: ["Old"], remove: ["Back"], move: ["From"], set: ["Was"], split: ["Kids", "Last", "Len"], join: ["Into", "At", "Kids", "Last", "Len", "Prev"]}   (* What Apply adds to a step that its undoing needs. *)
+isLogged(s) = list.All([f in s for f in dict.GetOr(s.Step, [], loggedWith)])
+
 defn before(blocks, steps)
   (** The blocks blocks before steps, as Apply logged them, were applied; missing when they can't be undone. *)
   for s in list.Reverse(steps)
+    return missing if not isLogged(s)
     got = applied(blocks, inverseOf(s))
     return missing if result.IsErr(got)
     blocks = got.Value.Blocks
@@ -413,8 +491,8 @@ defn Received(shown, base, pending, over)
   now = shown
   if value.IsSome(s)
     now.Log = [if e.Version > shown.Version - overMost or not ("Over" in e.Step) e else dict.Put("Step", dict.Drop("Over", e.Step), e) end for e in shown.Log]
-    got = Apply(now, s)
-    now = if result.IsOk(got) got.Value else {Blocks: r.Doc.Blocks, Version: shown.Version + 1, Log: []} end
+    got = applied(now.Blocks, s)
+    now = if result.IsOk(got) loggedOn(now, [got.Value.Step], got.Value.Blocks) else {Blocks: r.Doc.Blocks, Version: shown.Version + 1, Log: []} end
   end
   {Doc: now, Base: next, Pending: r.Steps, Dropped: r.Dropped}
 end

@@ -69,18 +69,23 @@ defn Href(s)
   (** The address a link keeps for s, or missing when it may lead nowhere safe: the one rule of a link's address, the
       editor's (typed, pasted, a page offered) and the HTML and Markdown readers' and writers'. An address of the web
       or of a mail (http://, https://, mailto:) as it is; a route of the app (/..., #...) as it is; one that starts www.,
-      or a name with a dot and neither a space nor a colon, with https:// before it; javascript:, data:, //... and the
-      like missing.
+      or a name with a dot and neither a space nor a colon, with https:// before it; javascript:, data:, //..., /\...
+      (which a browser reads as //...), an address with a tab, a line's end or another control character in it, which a
+      browser takes out before it reads it, and the like missing.
 
         Href("www.a.fr") --> "https://www.a.fr"
         Href("/pages/x") --> "/pages/x"
-        Href("javascript:x()") --> missing *)
+        Href("javascript:x()") --> missing
+        Href("/\\a.fr") --> missing *)
   h = text.Trim(s)
+  if list.Any([text.Code(c) < 32 or text.Code(c) == 127 for c in text.Chars(h)])
+    return missing
+  end
   l = text.Lower(h)
   if text.StartsWith("http://", l) or text.StartsWith("https://", l) or text.StartsWith("mailto:", l)
     return h
   end
-  if (text.StartsWith("/", h) and not text.StartsWith("//", h)) or text.StartsWith("#", h)
+  if (text.StartsWith("/", h) and not text.StartsWith("//", h) and not text.StartsWith("/\\", h)) or text.StartsWith("#", h)
     return h
   end
   bare = text.Contains(".", h) and not text.Contains(" ", h) and not text.Contains(":", h) and not text.StartsWith(".", h) and not text.StartsWith("/", h)
@@ -251,25 +256,30 @@ defn withKids(parent, kids, blocks)
 end
 
 defn updated(id, f, blocks)
-  (** blocks with the block of id made f(it). *)
-  out = []
-  for b in blocks
+  (** blocks with the block of id made f(it): the others are left as they are, so a letter typed costs little in a long
+      page. *)
+  for k in 1..value.Len(blocks)
+    b = blocks[k]
     if b.Id == id
-      out = list.Append(f(b), out)
-    else if not value.IsEmpty(b.Kids) and value.IsSome(findIn(id, b.Kids))
-      out = list.Append(dict.Put("Kids", updated(id, f, b.Kids), b), out)
-    else
-      out = list.Append(b, out)
+      blocks[k] = f(b)
+      return blocks
+    end
+    if not value.IsEmpty(b.Kids) and value.IsSome(findIn(id, b.Kids))
+      blocks[k] = dict.Put("Kids", updated(id, f, b.Kids), b)
+      return blocks
     end
   end
-  out
+  blocks
 end
 
 defn idsIn(blocks)
   (** The ids of blocks and of every block under them. *)
   out = []
   for b in blocks
-    out = list.Concat(list.Append(b.Id, out), idsIn(b.Kids))
+    out = list.Append(b.Id, out)
+    if not value.IsEmpty(b.Kids)
+      out = joinedTo(out, idsIn(b.Kids))
+    end
   end
   out
 end
