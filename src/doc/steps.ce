@@ -2,13 +2,20 @@
    through which doc.MapPos maps a position. A step names blocks by id and characters by offset, so two people's steps
    are ordered by a server and replayed over each other (doc.Rebase).
 
-   Apply logs a step with what it found: a Remove gains Gone, the ids of every block it took away, those under them
-   included, and Before, for each of its ids the block before it that stayed; a Join gains Into and At, the block it
-   joined into and its length before. MapPos reads them, so a position is mapped through the step as the Log holds it.
-   An undo may be a step of several, {Step: "steps", Steps}, applied, mapped and undone in order as one. *)
+   Apply logs a step with what it found, so that the step logged carries its own map and its own inverse, without the
+   document: a Replace or a mark step gains Old, the runs it replaced; a Remove gains Gone, the ids of every block it
+   took away, those under them included, Before, for each of its ids the block before it that stayed, and Back, the
+   Inserts that put them back; a Move gains From, the place {Parent, After} it left; a Set gains Was, the {Kind,
+   Attrs} it found; a Split gains Kids, the ids of the blocks it moved under the new block, Kind and Attrs, the new
+   block's, Last, the last block left under the one cut, and Len, the length of the new block; a Join gains Into and
+   At, the block it joined into and its length before, Kind, Attrs, Kids and Len, those of the block joined, Last, the
+   last block under Into before, and Prev, the block before the one joined. An undo may be a step of several, {Step:
+   "steps", Steps}, applied in order as one; the steps of one such never name a block another of them puts in or
+   takes away, so each maps on its own. *)
 use std/dict
 use std/list
 use std/result
+use std/text
 use std/value
 
 defn Replace(block, from, to, runs)
@@ -66,6 +73,8 @@ end
 defn Split(block, at, newId, kind = missing)
   (** The step that cuts block at the offset at: what follows goes to a new block of id newId just after it, of kind
       (block's own kind and attrs by default; with another kind, no attrs). The blocks under block stay under it.
+      Logged as the undoing of a Join, it puts the new block back where the joined one was (Place: {Parent, After}),
+      when that place is still there.
 
         Split("b1", 3, "b3").Id --> "b3" *)
   {Step: "split", Block: block, At: at, Id: newId, Kind: kind}
@@ -73,7 +82,8 @@ end
 
 defn Join(block)
   (** The step that joins block to the end of the block before it, both holding text: its runs follow that one's,
-      the blocks under it go under that one, last, and it goes.
+      the blocks under it go under that one, last, and it goes. Logged, it names the block it joined into (Into) and
+      is replayed into that block, wherever it is then.
 
         Join("b3").Block --> "b3" *)
   {Step: "join", Block: block}
@@ -156,7 +166,7 @@ defn applied(blocks, step)
       end
     end
     runs = spliced(b, step.From, step.To, mid)
-    return result.Ok({Blocks: updated(step.Block, x -> dict.Put("Runs", runs, x), blocks), Step: step})
+    return result.Ok({Blocks: updated(step.Block, x -> dict.Put("Runs", runs, x), blocks), Step: dict.Put("Old", slicedRuns(b.Runs, step.From, step.To), step)})
   else if k == "insert"
     return insertApplied(blocks, step)
   else if k == "remove"
@@ -183,7 +193,7 @@ defn applied(blocks, step)
         before[id] = sibs[j].Id
       end
     end
-    return result.Ok({Blocks: without(gone, blocks), Step: dict.Merge(step, {Gone: dict.Keys(gone), Before: before})})
+    return result.Ok({Blocks: without(gone, blocks), Step: dict.Merge(step, {Gone: dict.Keys(gone), Before: before, Back: putBack(gone, blocks, missing)})})
   else if k == "move"
     return moveApplied(blocks, step)
   else if k == "set"
@@ -194,7 +204,7 @@ defn applied(blocks, step)
     one = b
     one.Kind = if value.IsSome(step.Kind) step.Kind else b.Kind end
     one.Attrs = if value.IsSome(step.Attrs) step.Attrs else b.Attrs end
-    return result.Ok({Blocks: updated(step.Id, x -> one, blocks), Step: step})
+    return result.Ok({Blocks: updated(step.Id, x -> one, blocks), Step: dict.Put("Was", {Kind: b.Kind, Attrs: b.Attrs}, step)})
   else if k == "split"
     return splitApplied(blocks, step)
   else if k == "join"
@@ -261,7 +271,9 @@ defn moveApplied(blocks, step)
   if value.IsMissing(kids)
     return no("no block $(step.After) under $(step.Parent)")
   end
-  result.Ok({Blocks: withKids(step.Parent, kids, rest), Step: step})
+  p = placeOf(step.Id, blocks)
+  logged = dict.Merge(step, {Under: upFrom(step.Parent, blocks), From: {Parent: p.Parent, After: afterOf(p, blocks), Under: upFrom(p.Parent, blocks)}})
+  result.Ok({Blocks: withKids(step.Parent, kids, rest), Step: logged})
 end
 
 defn splitApplied(blocks, step)
@@ -278,33 +290,55 @@ defn splitApplied(blocks, step)
     return no("block $(step.Id) is already in the document")
   end
   n = Length(b)
-  take = dict.GetOr("Take", 0, step)
-  keep = value.Len(b.Kids) - take
+  (* the blocks under it that go under the new one: those of Kids, in their order (an undone Join's), none by default *)
+  moving = dict.GetOr("Kids", [], step)
+  goes = [k for k in b.Kids if k.Id in moving]
+  stays = [k for k in b.Kids if not (k.Id in moving)]
   kind = if value.IsSome(step.Kind) step.Kind else b.Kind end
   attrs = dict.Get("Attrs", step)
   if value.IsMissing(attrs)
     attrs = if kind == b.Kind b.Attrs else {} end
   end
-  one = {Id: step.Id, Kind: kind, Attrs: attrs, Runs: slicedRuns(b.Runs, step.At, n), Kids: list.Skip(keep, b.Kids)}
+  one = {Id: step.Id, Kind: kind, Attrs: attrs, Runs: slicedRuns(b.Runs, step.At, n), Kids: goes}
   left = b
   left.Runs = slicedRuns(b.Runs, 0, step.At)
-  left.Kids = list.Take(keep, b.Kids)
+  left.Kids = stays
   p = placeOf(step.Block, blocks)
   now = updated(step.Block, x -> left, blocks)
-  result.Ok({Blocks: withKids(p.Parent, putAfter([one], step.Block, kidsOf(p.Parent, now)), now), Step: step})
+  logged = dict.Merge(step, {Above: upFrom(p.Parent, blocks), Kids: [k.Id for k in goes], Kind: kind, Attrs: attrs, Last: if value.IsEmpty(stays) missing else list.Last(stays).Id end, Len: n - step.At})
+  (* where the new block goes: just after the cut one, or the place given when it is still there *)
+  place = dict.Get("Place", step)
+  if value.IsSome(place) and (value.IsSome(place.Parent) and value.IsMissing(findIn(place.Parent, now)) or place.Parent == step.Block)
+    place = missing
+  end
+  if value.IsSome(place)
+    put = putAfter([one], place.After, kidsOf(place.Parent, now))
+    if value.IsSome(put)
+      return result.Ok({Blocks: withKids(place.Parent, put, now), Step: logged})
+    end
+  end
+  result.Ok({Blocks: withKids(p.Parent, putAfter([one], step.Block, kidsOf(p.Parent, now)), now), Step: dict.Drop("Place", logged)})
 end
 
 defn joinApplied(blocks, step)
-  (** blocks with the block of the step Join joined to the one before it, or Err. *)
+  (** blocks with the block of the step Join joined to the end of its Into, the block it names (a logged Join, replayed
+      wherever that block is then), else to the block before it; or Err. *)
   b = textBlock(step.Block, blocks)
   if value.IsText(b)
     return no(b)
   end
   p = placeOf(step.Block, blocks)
-  if p.Index == 1
-    return no("nothing before block $(step.Block) to join it to")
+  into = dict.Get("Into", step)
+  if value.IsMissing(into)
+    if p.Index == 1
+      return no("nothing before block $(step.Block) to join it to")
+    end
+    into = kidsOf(p.Parent, blocks)[p.Index - 1].Id
   end
-  prev = kidsOf(p.Parent, blocks)[p.Index - 1]
+  prev = findIn(into, blocks)
+  if value.IsMissing(prev) or into == b.Id or value.IsSome(findIn(into, b.Kids))
+    return no("no block $into to join block $(step.Block) to")
+  end
   if not isText(prev)
     return no("block $(prev.Id) holds no text")
   end
@@ -314,61 +348,93 @@ defn joinApplied(blocks, step)
   gone = dict.Dict()
   gone[step.Block] = true
   now = without(gone, updated(prev.Id, x -> one, blocks))
-  result.Ok({Blocks: now, Step: dict.Merge(step, {Into: prev.Id, At: Length(prev)})})
+  logged = dict.Merge(step, {Into: prev.Id, Parent: p.Parent, Above: upFrom(placeOf(prev.Id, blocks).Parent, blocks), At: Length(prev), Kind: b.Kind, Attrs: b.Attrs, Kids: [k.Id for k in b.Kids],
+    Len: Length(b), Last: if value.IsEmpty(prev.Kids) missing else list.Last(prev.Kids).Id end, Prev: afterOf(p, blocks)})
+  result.Ok({Blocks: now, Step: logged})
 end
 
 (* ---- Undoing *)
 
 defn Invert(step, before)
-  (** The step that undoes step, applied to the document before: applied after it, the blocks are those of before.
+  (** The step that undoes step, applied to the document before: applied after it, the blocks are those of before;
+      missing when step doesn't apply to before.
 
         Invert(Split("b1", 3, "b3"), New([Block("b1", "paragraph", [Run("Bonjour")])])).Step --> "join" *)
-  blocks = before.Blocks
-  k = step.Step
+  got = Apply(before, step)
+  if result.IsErr(got)
+    return missing
+  end
+  inverseOf(list.Last(got.Value.Log).Step)
+end
+
+defn inverseOf(s)
+  (** The step that undoes the step s as Apply logged it, from what its log holds, without the document. *)
+  k = s.Step
+  (* a step not logged has no Old: its inverse then only maps, with letters as many as it replaced *)
+  old = dict.Get("Old", s)
+  if value.IsMissing(old) and k in ["replace", "addMark", "removeMark", "marks"]
+    old = if s.To > s.From [Run(text.Repeat(s.To - s.From, " "))] else [] end
+  end
   if k == "replace"
-    b = findIn(step.Block, blocks)
-    return Replace(step.Block, step.From, step.From + runsLength(step.Runs), slicedRuns(b.Runs, step.From, step.To))
-  else if k == "addMark" or k == "removeMark" or k == "marks"
-    b = findIn(step.Block, blocks)
-    return {Step: "marks", Block: step.Block, From: step.From, To: step.To, Runs: slicedRuns(b.Runs, step.From, step.To)}
+    return Replace(s.Block, s.From, s.From + runsLength(s.Runs), old)
+  else if k == "addMark" or k == "removeMark"
+    (* each stretch as it was: the mark taken away where it lacked it, its own put back where it had one *)
+    kind = if k == "addMark" s.Mark.Kind else s.Kind end
+    parts = []
+    at = s.From
+    for r in old
+      w = runLength(r)
+      had = [m for m in dict.GetOr("Marks", [], r) if m.Kind == kind]
+      if value.IsEmpty(had) and k == "addMark"
+        parts = list.Append(RemoveMark(s.Block, at, at + w, kind), parts)
+      else if not value.IsEmpty(had) and (k == "removeMark" or not value.Equal(had[1], s.Mark))
+        parts = list.Append(AddMark(s.Block, at, at + w, had[1]), parts)
+      end
+      at += w
+    end
+    return if value.Len(parts) == 1 parts[1] else {Step: "steps", Steps: parts} end
+  else if k == "marks"
+    return {Step: "marks", Block: s.Block, From: s.From, To: s.To, Runs: old}
   else if k == "insert"
-    (* logged as Apply would: every block it takes away, and the one that stays before them *)
-    top = [b.Id for b in step.Blocks]
-    before = dict.Dict([{Key: id, Value: step.After} for id in top])
-    return {Step: "remove", Ids: top, Gone: idsIn(step.Blocks), Before: before}
+    (* logged as Apply would: every block it takes away, the one that stays before them, and what puts them back *)
+    top = [b.Id for b in s.Blocks]
+    before = dict.Dict([{Key: id, Value: s.After} for id in top])
+    return {Step: "remove", Ids: top, Gone: idsIn(s.Blocks), Before: before, Back: [Insert(s.Blocks, parent = s.Parent, after = s.After)]}
   else if k == "remove"
-    gone = dict.Dict()
-    for id in step.Ids
-      gone[id] = true
-    end
-    back = putBack(gone, blocks, missing)
-    return if value.Len(back) == 1 back[1] else {Step: "steps", Steps: back} end
+    return if value.Len(s.Back) == 1 s.Back[1] else {Step: "steps", Steps: s.Back} end
   else if k == "move"
-    p = placeOf(step.Id, blocks)
-    return Move(step.Id, parent = p.Parent, after = afterOf(p, blocks))
+    return {Step: "move", Id: s.Id, Parent: s.From.Parent, After: s.From.After, Under: dict.GetOr("Under", [], s.From),
+      From: {Parent: s.Parent, After: s.After, Under: dict.GetOr("Under", [], s)}}
   else if k == "set"
-    b = findIn(step.Id, blocks)
-    return Set(step.Id, kind = b.Kind, attrs = b.Attrs)
+    now = {Kind: if value.IsSome(s.Kind) s.Kind else s.Was.Kind end, Attrs: if value.IsSome(s.Attrs) s.Attrs else s.Was.Attrs end}
+    return {Step: "set", Id: s.Id, Kind: s.Was.Kind, Attrs: s.Was.Attrs, Was: now}
   else if k == "split"
-    return {Step: "join", Block: step.Id, Into: step.Block, At: step.At}
+    above = dict.GetOr("Above", [], s)
+    place = dict.GetOr("Place", {Parent: if value.IsEmpty(above) missing else above[1] end, After: s.Block}, s)
+    return {Step: "join", Block: s.Id, Into: s.Block, Above: above, At: s.At, Kind: s.Kind, Attrs: s.Attrs, Kids: s.Kids,
+      Len: s.Len, Last: s.Last, Parent: place.Parent, Prev: place.After}
   else if k == "join"
-    b = findIn(step.Block, blocks)
-    p = placeOf(step.Block, blocks)
-    prev = kidsOf(p.Parent, blocks)[p.Index - 1]
-    return {Step: "split", Block: prev.Id, At: Length(prev), Id: b.Id, Kind: b.Kind, Attrs: b.Attrs, Take: value.Len(b.Kids)}
+    return {Step: "split", Block: s.Into, At: s.At, Id: s.Block, Kind: s.Kind, Attrs: s.Attrs, Kids: s.Kids, Last: s.Last, Len: s.Len,
+      Above: dict.GetOr("Above", [], s), Place: {Parent: dict.Get("Parent", s), After: s.Prev}}
   else if k == "steps"
-    now = before
-    back = []
-    for s in step.Steps
-      back = list.Prepend(Invert(s, now), back)
-      now = result.Unwrap(Apply(now, s))
-    end
-    return {Step: "steps", Steps: back}
+    return {Step: "steps", Steps: list.Reverse([inverseOf(x) for x in s.Steps])}
   end
   missing
 end
 
 afterOf(p, blocks) = if p.Index == 1 missing else kidsOf(p.Parent, blocks)[p.Index - 1].Id end   (* The id of the block before the place p, or missing. *)
+
+defn upFrom(id, blocks)
+  (** The block id and the blocks it is under, up to the top: their ids, id first ([] for the top). *)
+  out = []
+  now = id
+  while value.IsSome(now)
+    out = list.Append(now, out)
+    p = placeOf(now, blocks)
+    now = if value.IsMissing(p) missing else p.Parent end
+  end
+  out
+end
 
 defn putBack(gone, kids, parent)
   (** The Inserts that put back the blocks of kids (under parent) whose id gone holds, and those under the others:

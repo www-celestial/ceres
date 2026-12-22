@@ -200,23 +200,21 @@ defn isUndoSkipsRemote()
 end
 
 defn isRebaseOverInsert()
-  got = doc.Rebase([doc.Replace("b1", 5, 5, [doc.Run("!")])], [doc.Replace("b1", 1, 1, [doc.Run("xy")])])
+  over = logged(d, [doc.Replace("b1", 1, 1, [doc.Run("xy")])])
+  got = doc.Rebase(ok(doc.Apply(d, over[1])), logged(d, [doc.Replace("b1", 5, 5, [doc.Run("!")])]), over).Steps
   value.Len(got) == 1 and got[1].From == 7 and got[1].To == 7
 end
 
 defn isRebaseKeepsOrder()
   (* two own steps, the second made after the first, over another's: both land where they meant *)
-  mine = [doc.Replace("b1", 7, 7, [doc.Run("!")]), doc.Replace("b1", 8, 8, [doc.Run("?")])]
-  theirs = [doc.Replace("b1", 0, 0, [doc.Run(">> ")])]
-  e = ok(doc.Apply(d, theirs[1]))
-  for s in doc.Rebase(mine, theirs)
-    e = ok(doc.Apply(e, s))
-  end
+  mine = logged(d, [doc.Replace("b1", 7, 7, [doc.Run("!")]), doc.Replace("b1", 8, 8, [doc.Run("?")])])
+  e = replayed(d, logged(d, [doc.Replace("b1", 0, 0, [doc.Run(">> ")])]), mine)
   textOf(doc.Find(e, "b1")) == ">> Bonjour!?"
 end
 
 defn isRebaseDropsGone()
-  value.IsEmpty(doc.Rebase([doc.Replace("b1", 1, 1, [doc.Run("x")])], [ok(doc.Apply(d, doc.Remove(["b1"]))).Log[1].Step]))
+  over = logged(d, [doc.Remove(["b1"])])
+  value.IsEmpty(doc.Rebase(ok(doc.Apply(d, doc.Remove(["b1"]))), logged(d, [doc.Replace("b1", 1, 1, [doc.Run("x")])]), over).Steps)
 end
 
 defn isUndoOlderGroupOverRemote()
@@ -247,12 +245,12 @@ defn logged(e, steps)
 end
 
 defn replayed(e, theirs, mine)
-  (** The document e once theirs were applied, then mine rebased over them. *)
+  (** The document e once theirs were applied, then mine rebased over them (each as Apply logged it). *)
   f = e
-  for s in list.Concat(theirs, doc.Rebase(mine, theirs))
+  for s in theirs
     f = ok(doc.Apply(f, s))
   end
-  f
+  doc.Rebase(f, mine, theirs).Doc
 end
 
 defn isRebaseSplitOverDelete()
@@ -287,7 +285,7 @@ defn isTypingAfterRemoteJoins()
   h = doc.Record(h, [s2], e, 0.2)
   e = ok(doc.Apply(e, s2))
   u = doc.Undo(h, e)
-  value.Len(h.Undo) == 1 and textOf(doc.Find(u.Doc, "b1")) == "XYBonjour"
+  h.Undo.Groups == 1 and textOf(doc.Find(u.Doc, "b1")) == "XYBonjour"
 end
 
 defn isInsertAfterRemovedGoesAfterKept()
@@ -295,6 +293,40 @@ defn isInsertAfterRemovedGoesAfterKept()
   e = doc.New([doc.Block("b1", "paragraph", [doc.Run("un")]), doc.Block("b2", "paragraph", [doc.Run("deux")]), doc.Block("b3", "paragraph", [doc.Run("trois")])])
   f = replayed(e, logged(e, [doc.Remove(["b2"])]), [doc.Insert([doc.Block("n", "divider")], after = "b2")])
   value.Equal([b.Id for b in f.Blocks], ["b1", "n", "b3"])
+end
+
+defn isRebaseJoinOverRemoved()
+  (* « jour » joined to « Bon » and X typed in it, while another takes « jour » away: X went with it, and nothing is
+     applied where it wasn't meant; the other way round, « jour » leaves the block it was joined to, the X typed by the
+     other stays *)
+  e = doc.New([doc.Block("b1", "paragraph", [doc.Run("Bon")]), doc.Block("b2", "paragraph", [doc.Run("jour")])])
+  f = replayed(e, logged(e, [doc.Remove(["b2"])]), logged(e, [doc.Join("b2"), doc.Replace("b1", 5, 5, [doc.Run("X")])]))
+  g = replayed(e, logged(e, [doc.Join("b2"), doc.Replace("b1", 5, 5, [doc.Run("X")])]), logged(e, [doc.Remove(["b2"])]))
+  textOf(doc.Find(f, "b1")) == "Bon" and value.Len(f.Blocks) == 1 and textOf(doc.Find(g, "b1")) == "BonX" and value.Len(g.Blocks) == 1
+end
+
+defn isRebaseJoinBesideInsertOrRemove()
+  (* « jour » joined to « Bon » while another puts a block after « Bon », or takes « Bon » away: « jour » goes into
+     « Bon » and the new block after it; or stays, not joined to the heading before *)
+  e = doc.New([doc.Block("h", "heading", [doc.Run("Titre")], {Level: 2}), doc.Block("a", "paragraph", [doc.Run("Bon")]), doc.Block("b", "paragraph", [doc.Run("jour")])])
+  mine = logged(e, [doc.Join("b")])
+  f = replayed(e, logged(e, [doc.Insert([doc.Block("n", "paragraph", [doc.Run("neuf")])], after = "a")]), mine)
+  g = replayed(e, logged(e, [doc.Remove(["a"])]), mine)
+  value.Equal([b.Id for b in f.Blocks], ["h", "a", "n"]) and textOf(doc.Find(f, "a")) == "Bonjour" and
+    value.Equal([b.Id for b in g.Blocks], ["h", "b"]) and textOf(doc.Find(g, "h")) == "Titre" and textOf(doc.Find(g, "b")) == "jour"
+end
+
+defn isUndoEnterAfterOthers()
+  (* Enter cuts « Bonjour » after « Bon », a colleague puts a paragraph between the two: undo joins « jour » back to
+     « Bon », the colleague's paragraph after it *)
+  e = doc.New([doc.Block("b", "paragraph", [doc.Run("Bonjour")])])
+  s = doc.Split("b", 3, "c")
+  h = doc.Record(doc.History(), [s], e, 0, kind = "other")
+  e = ok(doc.Apply(e, s))
+  e = ok(doc.Apply(e, doc.Insert([doc.Block("p", "paragraph", [doc.Run("autre")])], after = "b")))
+  h = doc.Others(h, [list.Last(e.Log).Step])
+  u = doc.Undo(h, e)
+  value.Equal([b.Id for b in u.Doc.Blocks], ["b", "p"]) and textOf(doc.Find(u.Doc, "b")) == "Bonjour" and textOf(doc.Find(u.Doc, "p")) == "autre"
 end
 
 defn isRemoveTakesSplitHalf()

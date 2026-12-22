@@ -471,11 +471,16 @@
 - `doc.History(limit)` keeps what a person did in groups, to undo and redo: `doc.Record(h, steps, before, at, kind)`
   joins letters typed one after the other within 0.5 s into one group; `doc.Undo(h, d)` and `doc.Redo(h, d)` give
   the document, the history and the steps to send to the others. `doc.Others(h, steps)` maps the history over a
-  colleague's steps, so an undo takes away only one's own text. `doc.Rebase(local, over)` replays steps not yet
-  confirmed over those confirmed first (after prosemirror-collab, MIT; our own code); a step whose block went is
-  dropped. `doc.Rules(d, pos)` gives the steps of the Markdown shortcut that ends at the caret: `# ` to `### `,
-  `- `, `* `, `1. `, `[] `, `> `, three backquotes and `---` at a block's start, `**bold**`, `*italic*`, `_italic_`,
-  `` `code` `` and `~~strike~~` in the text, none in code. (`tests/doc.test.ce`.)
+  colleague's steps, so an undo takes away only one's own text. `doc.Rebase(d, local, over, bias)` replays steps not
+  yet confirmed on `d`, the document once those confirmed first were applied, and gives `{Doc, Steps}` (after
+  prosemirror-collab and prosemirror-transform, MIT; our own code): each step keeps its map, and a step is mapped
+  through all applied after the document it was made on, never applied unmapped; one that no longer applies is
+  left out and the steps after it map through its undoing; a Join is replayed into the block it named, wherever it
+  is. Steps on the same place meet by fixed rules (text put in at one place, two Sets of one field, two Moves of a
+  block: `bias` decides; a block one removes while the other joins it: the joined text goes with it), so both
+  orders give one document. `doc.Rules(d, pos)` gives the steps of the Markdown shortcut that ends at the caret:
+  `# ` to `### `, `- `, `* `, `1. `, `[] `, `> `, three backquotes and `---` at a block's start, `**bold**`,
+  `*italic*`, `_italic_`, `` `code` `` and `~~strike~~` in the text, none in code. (`tests/doc.test.ce`.)
 - `doc.FromMarkdown(text, prefix)` and `doc.ToMarkdown(d, other)` read and write CommonMark with GitHub's task lists
   and tables (headings, paragraphs with their marks and links, nested lists, to-dos, quotes, fenced code, rules,
   tables; an app's block written by `other`), its blocks read by Ceres itself (setext headings, code indented by 4

@@ -1,8 +1,18 @@
-(* Steps two people make at once on one document, drawn at random (a seeded generator, so a failure comes back the
-   same): text put in, taken away and replaced, blocks cut and joined, marks. Replayed over each other (passed), both
-   orders end on the same document, and the letters in it are those a reference says: the first letters and the
-   letters put in, less those taken away. And a person's groups undone one by one between others' steps take away
-   only that person's work. *)
+(* Steps two people make at once on one nested document (a list with an item under an item, a toggle with a block
+   under it, two columns, a to-do), drawn at random by a seeded generator (the seed of a case that fails is printed, so
+   it comes back the same): text put in, taken away and replaced, marks put on and taken off, blocks cut, joined, put
+   in, removed, moved and set, and each person's own undo and redo among them.
+
+   Both orders: one person's steps first and the other's rebased over them, or the other way round, end on the same
+   document; and each person's steps undone from their own document give back the first exactly, as a client does when
+   the server's steps come first. A reference that knows nothing of the mapping, only the document each person saw after
+   each of their steps, says what each meant, and the result keeps it: the letters (none made up, none twice; those one
+   took away stay away, those nobody touched stay, those one put in stay unless the other removed the block they went
+   in), their order (two letters in one block in the order each person saw them) and their block (one that a person
+   put them in, or one cut from or joined to it). And a person's groups undone one by one among others' steps take away
+   only that person's work; done again, they come back as they were. *)
+use std/dict
+use std/io
 use std/list
 use std/math
 use std/result
@@ -14,60 +24,142 @@ nextOf(s) = math.Mod(s * 16807, 2147483647)   (* The next state of a Park and Mi
 defn pick(s, n)
   (** A number from 1 to n drawn from the state s: {N, S}, S the next state. *)
   t = nextOf(s)
-  {N: math.Mod(t, n) + 1, S: t}
+  {N: math.Mod(t, list.Max(1, n)) + 1, S: t}
 end
 
-lettersOf(d) = text.Join("", [TextOf(b) for b in d.Blocks])   (* The letters of a flat document, block after block. *)
 fresh(k) = text.Char(19968 + k)   (* The k-th letter never seen before. *)
+para(id, k, n) = Block(id, "paragraph", [Run(text.Join("", [fresh(k + j) for j in 0..(n - 1)]))])   (* A paragraph of n letters from the k-th. *)
 
-defn sameLetters(a, b)
-  (** Do the texts a and b hold the same letters, whatever their order? *)
-  value.Equal(list.Sort(text.Chars(a)), list.Sort(text.Chars(b)))
+defn start()
+  (** Where each case starts: paragraphs, a heading, a list with an item under an item, a toggle with a paragraph under
+      it, two columns of a paragraph each, a to-do. *)
+  t = fresh
+  New([para("p1", 1, 4), Block("h1", "heading", [Run(text.Join("", [t(5), t(6), t(7)]))], {Level: 2}),
+    Block("l1", "bullet", [Run(text.Join("", [t(9), t(10), t(11)]))], {}, [Block("l2", "bullet", [Run(text.Join("", [t(12), t(13)]))])]),
+    Block("l3", "bullet", [Run(text.Join("", [t(15), t(16), t(17)]))]),
+    Block("t1", "toggle", [Run(text.Join("", [t(18), t(19), t(20)]))], {Open: true}, [para("t2", 21, 3)]),
+    Block("c", "columns", [], {}, [Block("c1", "column", [], {Width: 0.5}, [para("c1a", 24, 3)]), Block("c2", "column", [], {Width: 0.5}, [para("c2a", 27, 3)])]),
+    Block("d1", "todo", [Run(text.Join("", [t(30), t(31)]))], {Done: false}), para("p2", 33, 4)])
 end
 
-defn drawn(e, s, k)
-  (** A step drawn for the flat document e from the state s, its new letters and ids from k on: {Step, S, K}. *)
-  r = pick(s, value.Len(e.Blocks))
-  b = e.Blocks[r.N]
-  n = Length(b)
-  c = pick(r.S, 6)
-  a = pick(c.S, n + 1)
-  w = pick(a.S, n - a.N + 2)
-  from = a.N - 1
-  to = list.Min(n, from + w.N - 1)
-  kind = c.N
-  if kind == 5 and r.N == 1 or (kind == 2 or kind == 3 or kind == 6) and to == from
-    kind = 1
-  end
-  if kind == 1
-    return {Step: Replace(b.Id, from, from, [Run(text.Str(fresh(k), fresh(k + 1)))]), S: w.S, K: k + 2}
-  else if kind == 2
-    return {Step: Replace(b.Id, from, to, []), S: w.S, K: k}
-  else if kind == 3
-    return {Step: Replace(b.Id, from, to, [Run(fresh(k))]), S: w.S, K: k + 1}
-  else if kind == 4
-    return {Step: Split(b.Id, from, "s$k"), S: w.S, K: k + 1}
-  else if kind == 5
-    return {Step: Join(b.Id), S: w.S, K: k}
-  end
-  {Step: AddMark(b.Id, from, to, Mark(if math.Mod(k, 2) == 0 "bold" else "italic" end)), S: w.S, K: k}
-end
-
-defn made(e, s, k, count)
-  (** count steps drawn and applied one after the other to e: {Steps, Doc, S, K}, the steps as Apply logged them. *)
+defn flat(blocks, parent)
+  (** Every block of blocks and under them, in the order of the document: {B, Parent, Index}. *)
   out = []
+  for k in 1..value.Len(blocks)
+    b = blocks[k]
+    out = list.Concat(list.Append({B: b, Parent: parent, Index: k}, out), flat(b.Kids, b.Id))
+  end
+  out
+end
+
+defn under(id, x)
+  (** Is the block of id the block x or under it? *)
+  x.Id == id or value.IsSome(findIn(id, x.Kids))
+end
+
+defn drawn(e, s, k, tag)
+  (** A step drawn for the document e from the state s, its letters and ids new from k on, ids starting with tag:
+      {Step, S, K}, or {Step: missing} when the kind drawn has nothing to act on. *)
+  all = flat(e.Blocks, missing)
+  texts = [x for x in all if isText(x.B)]
+  c = pick(s, 12)
+  s = c.S
+  kind = c.N
+  if value.IsEmpty(texts) and kind <= 8
+    kind = 9
+  end
+  if kind <= 8
+    r = pick(s, value.Len(texts))
+    s = r.S
+    x = texts[r.N]
+    b = x.B
+    n = Length(b)
+    a = pick(s, n + 1)
+    w = pick(a.S, n - a.N + 2)
+    s = w.S
+    from = a.N - 1
+    to = list.Min(n, from + w.N - 1)
+    if kind <= 2 or (kind == 3 or kind == 4 or kind == 7 or kind == 8) and to == from
+      return {Step: Replace(b.Id, from, from, [Run(text.Str(fresh(k), fresh(k + 1)))]), S: s, K: k + 2}
+    else if kind == 3
+      return {Step: Replace(b.Id, from, to, []), S: s, K: k}
+    else if kind == 4
+      return {Step: Replace(b.Id, from, to, [Run(fresh(k))]), S: s, K: k + 1}
+    else if kind == 5
+      return {Step: Split(b.Id, from, "$tag$k"), S: s, K: k + 1}
+    else if kind == 6
+      sibs = kidsOf(x.Parent, e.Blocks)
+      if x.Index > 1 and isText(sibs[x.Index - 1])
+        return {Step: Join(b.Id), S: s, K: k}
+      end
+      return {Step: Split(b.Id, from, "$tag$k"), S: s, K: k + 1}
+    else if kind == 7
+      return {Step: AddMark(b.Id, from, to, Mark(if math.Mod(k, 2) == 0 "bold" else "italic" end)), S: s, K: k + 1}
+    end
+    return {Step: RemoveMark(b.Id, from, to, "bold"), S: s, K: k}
+  end
+  r = pick(s, value.Len(all) + 1)
+  s = r.S
+  parent = if r.N > value.Len(all) missing else all[r.N].B.Id end
+  kids = kidsOf(parent, e.Blocks)
+  a = pick(s, value.Len(kids) + 1)
+  s = a.S
+  after = if a.N > value.Len(kids) missing else kids[a.N].Id end
+  if kind == 9 or value.IsEmpty(all)
+    return {Step: Insert([para("$tag$k", k, 2)], parent = parent, after = after), S: s, K: k + 2}
+  end
+  m = pick(s, value.Len(all))
+  s = m.S
+  x = all[m.N]
+  if kind == 10
+    return if value.Len(e.Blocks) < 3 and value.IsMissing(x.Parent) {Step: missing, S: s, K: k} else {Step: Remove([x.B.Id]), S: s, K: k} end
+  else if kind == 11
+    if value.IsSome(parent) and under(parent, x.B) or after == x.B.Id
+      return {Step: missing, S: s, K: k}
+    end
+    return {Step: Move(x.B.Id, parent = parent, after = after), S: s, K: k}
+  end
+  if isText(x.B) and math.Mod(k, 2) == 0
+    return {Step: Set(x.B.Id, kind = if x.B.Kind == "quote" "paragraph" else "quote" end, attrs = {}), S: s, K: k + 1}
+  end
+  {Step: Set(x.B.Id, attrs = dict.Put("Note", "$tag$k", x.B.Attrs)), S: s, K: k + 1}
+end
+
+defn side(e, s, k, tag, count)
+  (** count actions of one person on e from the state s: steps drawn and applied, their own undo and redo among them:
+      {Steps, Docs, Doc, S, K}, the steps as Apply logged them, Docs the document after each action, from e. *)
+  h = History()
   f = e
+  out = []
+  docs = [e]
   st = s
   kk = k
-  for _ in 1..count
-    one = drawn(f, st, kk)
-    st = one.S
-    kk = one.K
-    got = Apply(f, one.Step)
-    f = got.Value
-    out = list.Append(f.Log[value.Len(f.Log)].Step, out)
+  for j in 1..count
+    c = pick(st, 9)
+    st = c.S
+    if c.N == 1 or c.N == 2
+      u = if c.N == 1 Undo(h, f) else Redo(h, f) end
+      if value.IsSome(u)
+        h = u.History
+        f = u.Doc
+        out = list.Concat(out, list.FlatMap(alone, u.Steps))
+      end
+    else
+      one = drawn(f, st, kk, tag)
+      st = one.S
+      kk = one.K
+      if value.IsSome(one.Step)
+        got = Apply(f, one.Step)
+        if result.IsOk(got)
+          h = Record(h, [one.Step], f, j * 10, kind = if math.Mod(j, 3) == 0 "type" else "other" end)
+          f = got.Value
+          out = list.Append(list.Last(f.Log).Step, out)
+        end
+      end
+    end
+    docs = list.Append(f, docs)
   end
-  {Steps: out, Doc: f, S: st, K: kk}
+  {Steps: out, Docs: docs, Doc: f, S: st, K: kk}
 end
 
 defn applyAll(e, steps)
@@ -83,27 +175,236 @@ defn applyAll(e, steps)
   f
 end
 
-start = New([Block("b1", "paragraph", [Run("abcde")]), Block("b2", "paragraph", [Run("fghi")]), Block("b3", "paragraph", [Run("jk")])])   (* Where each case starts. *)
+(* ---- The reference: what each person meant, from the documents they saw *)
+
+defn lettersOf(e)
+  (** Each letter of the document e: a dict of the letter to {Block, At, Order}, its block, its place in it and its
+      place in the whole document. *)
+  out = dict.Dict()
+  n = 0
+  for x in flat(e.Blocks, missing)
+    if isText(x.B)
+      cs = text.Chars(TextOf(x.B))
+      for j in 1..value.Len(cs)
+        n += 1
+        out[cs[j]] = {Block: x.B.Id, At: j, Order: n}
+      end
+    end
+  end
+  out
+end
+
+defn seenBy(p)
+  (** What the documents a person saw say of each letter: {Seen, Final, Steady}, dicts of letter: those seen, those in
+      the last (with their block and place), those never gone once seen; and Removed, the blocks the person removed
+      (with those under them), even those their undo put back: what an undo puts back is what was taken, without what
+      another put in meanwhile (as in ProseMirror). *)
+  seen = dict.Dict()
+  gone = dict.Dict()
+  for e in p.Docs
+    now = lettersOf(e)
+    for ch in dict.Keys(seen)
+      if not (ch in now)
+        gone[ch] = true
+      end
+    end
+    for ch in dict.Keys(now)
+      seen[ch] = true
+    end
+  end
+  last = lettersOf(p.Doc)
+  removed = dict.Dict()
+  for s in p.Steps
+    if s.Step == "remove"
+      for id in s.Gone
+        removed[id] = true
+      end
+    end
+  end
+  {Seen: seen, Final: last, Steady: dict.Dict([{Key: ch, Value: true} for ch in dict.Keys(seen) if not (ch in gone)]), Removed: removed}
+end
+
+defn edges(p)
+  (** The blocks a person's steps cut from or joined to others: a dict of a block's id to those its letters may go to. *)
+  out = dict.Dict()
+  for s in p.Steps
+    if s.Step == "split"
+      out[s.Block] = list.Append(s.Id, dict.GetOr(s.Block, [], out))
+    else if s.Step == "join"
+      out[s.Block] = list.Append(s.Into, dict.GetOr(s.Block, [], out))
+    end
+  end
+  out
+end
+
+defn reach(ids, a, b)
+  (** The blocks ids and those cut from or joined to them, again and again, by the edges a and b. *)
+  out = dict.Dict()
+  todo = ids
+  while not value.IsEmpty(todo)
+    id = todo[1]
+    todo = list.Skip(1, todo)
+    if value.IsSome(id) and not (id in out)
+      out[id] = true
+      todo = list.Concat(todo, list.Concat(dict.GetOr(id, [], a), dict.GetOr(id, [], b)))
+    end
+  end
+  out
+end
+
+defn origins(p, id, base)
+  (** The block id and those it came from by the person p's steps (the block it was cut from, the one it was put
+      under), up to a block of base. *)
+  out = [id]
+  now = id
+  for _ in 1..20
+    if value.IsMissing(now) or value.IsSome(findIn(now, base.Blocks))
+      return out
+    end
+    from = missing
+    for s in p.Steps
+      if s.Step == "split" and s.Id == now
+        from = s.Block
+      else if s.Step == "insert" and value.IsSome(findIn(now, s.Blocks))
+        from = s.Parent
+      end
+    end
+    now = from
+    out = list.Append(now, out)
+  end
+  out
+end
+
+defn chain(id, e)
+  (** The block id and the blocks it is under in e. *)
+  out = []
+  now = id
+  while value.IsSome(now)
+    out = list.Append(now, out)
+    pl = placeOf(now, e.Blocks)
+    now = if value.IsMissing(pl) missing else pl.Parent end
+  end
+  out
+end
+
+defn doomed(ch, x, mine, them, base)
+  (** May the letter ch, put in by the person mine, go with a block the other removed, or with text the other took
+      away around it? *)
+  at = mine.Final[ch]
+  ids = list.Concat(chain(at.Block, x.Doc), list.FlatMap(b -> origins(x, b, base), chain(at.Block, x.Doc)))
+  if list.Any([value.IsSome(b) and b in them.Removed for b in ids])
+    return true
+  end
+  (* a block joined to its block, which the other removed *)
+  for s in x.Steps
+    if s.Step == "join" and s.Block in them.Removed
+      return true
+    end
+  end
+  (* the first letters on each side of it in its block, both taken away by the other *)
+  cs = text.Chars(TextOf(findIn(at.Block, x.Doc.Blocks)))
+  before = [c for c in list.Take(at.At - 1, cs) if c in lettersOf(base)]
+  after = [c for c in list.Skip(at.At, cs) if c in lettersOf(base)]
+  not value.IsEmpty(before) and not value.IsEmpty(after) and not (list.Last(before) in them.Final) and not (after[1] in them.Final)
+end
+
+defn intended(base, a, b, f)
+  (** The text of what the document f, both persons' steps on base, doesn't keep of what each meant; "" when all. *)
+  got = lettersOf(f)
+  first = lettersOf(base)
+  sa = seenBy(a)
+  sb = seenBy(b)
+  ea = edges(a)
+  eb = edges(b)
+  (* every letter of f was there or put in by one, once *)
+  total = 0
+  for x in flat(f.Blocks, missing)
+    if isText(x.B)
+      total += value.Len(text.Chars(TextOf(x.B)))
+    end
+  end
+  if total != value.Len(dict.Keys(got))
+    return "a letter twice"
+  end
+  for ch in dict.Keys(got)
+    if not (ch in first or ch in sa.Seen or ch in sb.Seen)
+      return "a letter made up: $ch"
+    end
+  end
+  pairs = [[sa, sb, a, b], [sb, sa, b, a]]
+  for q in pairs
+    me = q[1]
+    other = q[2]
+    for ch in dict.Keys(me.Seen)
+      struck = not (ch in me.Final)
+      otherKept = not (ch in other.Seen) or ch in other.Steady
+      if struck and otherKept and ch in got
+        return "a letter taken away came back: $ch"
+      end
+      if not (ch in first) and ch in me.Steady and not (ch in got) and not doomed(ch, q[3], me, other, base)
+        return "a letter put in was lost: $ch"
+      end
+    end
+  end
+  for ch in dict.Keys(first)
+    if ch in sa.Steady and ch in sb.Steady and not (ch in got)
+      return "a letter nobody touched was lost: $ch"
+    end
+  end
+  (* its block: one a person put it in, or one cut from or joined to that one *)
+  for ch in dict.Keys(got)
+    from = [p.Final[ch].Block for p in [sa, sb] if ch in p.Final]
+    if not value.IsEmpty(from) and not (got[ch].Block in reach(from, ea, eb))
+      return "a letter in a block nobody put it in: $ch in $(got[ch].Block)"
+    end
+  end
+  (* their order: two letters in one block, in one block for a person, in that person's order *)
+  for p in [sa, sb]
+    cs = [ch for ch in dict.Keys(got) if ch in p.Final]
+    for c1 in cs
+      for c2 in cs
+        g1 = got[c1]
+        g2 = got[c2]
+        p1 = p.Final[c1]
+        p2 = p.Final[c2]
+        if g1.Block == g2.Block and p1.Block == p2.Block and g1.At < g2.At and p1.At > p2.At
+          o = if p == sa sb else sa end
+          agreed = not (c1 in o.Final and c2 in o.Final and o.Final[c1].Block == o.Final[c2].Block and o.Final[c1].At < o.Final[c2].At)
+          if agreed
+            return "two letters out of order: $c1 $c2"
+          end
+        end
+      end
+    end
+  end
+  ""
+end
 
 defn isConcurrentConverge()
-  (* 1000 cases of one to four steps each side: both orders apply, end on the same blocks, with the letters both kept *)
+  (* 300 cases of one to five actions each side on the nested document, from the seed 20261222 *)
+  base = start()
   s = 20261222
-  for _ in 1..1000
-    n1 = pick(s, 4)
-    mine = made(start, n1.S, 1000, n1.N)
-    n2 = pick(mine.S, 4)
-    theirs = made(start, n2.S, 2000, n2.N)
-    s = theirs.S
-    t = passed(mine.Steps, theirs.Steps, 1)
-    one = applyAll(theirs.Doc, t.Mine)
-    two = applyAll(mine.Doc, t.Over)
-    if value.IsText(one) or value.IsText(two) or not value.Equal(one.Blocks, two.Blocks)
-      return false
+  for n in 1..300
+    seed = s
+    na = pick(s, 5)
+    a = side(base, na.S, 1000, "a", na.N)
+    nb = pick(a.S, 5)
+    b = side(base, nb.S, 2000, "b", nb.N)
+    s = b.S
+    (* a client's own steps undone give back the first document *)
+    back = a.Doc
+    for st in list.Reverse(a.Steps)
+      back = Apply(back, inverseOf(st)).Value
     end
-    (* the letters: the first, less those either took away, with those either put in *)
-    kept = [ch for ch in text.Chars(lettersOf(start)) if text.Contains(ch, lettersOf(mine.Doc)) and text.Contains(ch, lettersOf(theirs.Doc))]
-    news = [ch for ch in list.Concat(text.Chars(lettersOf(mine.Doc)), text.Chars(lettersOf(theirs.Doc))) if not text.Contains(ch, lettersOf(start))]
-    if not sameLetters(lettersOf(one), text.Join("", list.Concat(kept, news)))
+    one = Rebase(applyAll(base, b.Steps), a.Steps, b.Steps, bias = 1).Doc
+    two = Rebase(applyAll(base, a.Steps), b.Steps, a.Steps, bias = 0 - 1).Doc
+    why = if not value.Equal(back.Blocks, base.Blocks) "undone, not the first" else if not value.Equal(one.Blocks, two.Blocks) "two orders, two documents" else intended(base, a, b, one) end
+    if why != ""
+      io.Print("case $n, seed $seed: $why")
+      io.Print("a: $(a.Steps)")
+      io.Print("b: $(b.Steps)")
+      io.Print("one: $(one.Blocks)")
+      io.Print("two: $(two.Blocks)")
       return false
     end
   end
@@ -111,43 +412,106 @@ defn isConcurrentConverge()
 end
 
 defn isUndoAmongOthers()
-  (* 500 cases: my steps (each its own group) and others' steps one after the other, at random; then every group of
-     mine undone: what stays is the first letters and those of the others, less those the others took away *)
+  (* 200 cases from the seed 7: my steps (each its own group) and others', all kinds, one after the other; then every
+     group of mine undone: the first letters and those of the others stay, less those the others took away and those
+     they put in a block I put in; then every group done again: the document as it was before the undoing *)
+  base = start()
   s = 7
-  for _ in 1..500
-    e = start
+  for n in 1..200
+    seed = s
+    e = base
     h = History()
-    theirsIn = ""
-    theirsOut = ""
+    theirs = []
+    mine = []
     k = 3000
-    c = pick(s, 6)
+    c = pick(s, 7)
     s = c.S
     for j in 1..(c.N + 1)
       who = pick(s, 2)
-      one = drawn(e, who.S, k)
+      one = drawn(e, who.S, k, if who.N == 1 "m" else "o" end)
       s = one.S
       k = one.K
-      if who.N == 1
-        h = Record(h, [one.Step], e, j * 10)
-        e = Apply(e, one.Step).Value
-      else
-        before = lettersOf(e)
-        e = Apply(e, one.Step).Value
-        h = Others(h, [e.Log[value.Len(e.Log)].Step])
-        after = lettersOf(e)
-        theirsIn = text.Str(theirsIn, text.Join("", [ch for ch in text.Chars(after) if not text.Contains(ch, before)]))
-        theirsOut = text.Str(theirsOut, text.Join("", [ch for ch in text.Chars(before) if not text.Contains(ch, after)]))
+      if value.IsSome(one.Step) and result.IsOk(Apply(e, one.Step))
+        if who.N == 1
+          h = Record(h, [one.Step], e, j * 10, kind = "other")
+          e = Apply(e, one.Step).Value
+          mine = list.Append(list.Last(e.Log).Step, mine)
+        else
+          e = Apply(e, one.Step).Value
+          h = Others(h, [list.Last(e.Log).Step])
+          theirs = list.Append(e, theirs)
+        end
       end
     end
+    before = e
     u = Undo(h, e)
     while value.IsSome(u)
       e = u.Doc
-      u = Undo(u.History, e)
+      h = u.History
+      u = Undo(h, e)
     end
-    want = [ch for ch in text.Chars(text.Str(lettersOf(start), theirsIn)) if not text.Contains(ch, theirsOut)]
-    if not sameLetters(lettersOf(e), text.Join("", want))
+    undone = e
+    r = Redo(h, e)
+    while value.IsSome(r)
+      e = r.Doc
+      h = r.History
+      r = Redo(h, e)
+    end
+    why = wantedAfterUndo(base, mine, before, undone)
+    if why == "" and not value.Equal(e.Blocks, before.Blocks)
+      why = "done again, not as it was"
+    end
+    if why != ""
+      io.Print("case $n, seed $seed: $why")
+      io.Print("mine: $mine")
+      io.Print("before: $(before.Blocks)")
+      io.Print("undone: $(undone.Blocks)")
+      io.Print("again: $(e.Blocks)")
       return false
     end
   end
   true
+end
+
+defn wantedAfterUndo(base, mine, before, undone)
+  (** What the document undone, all my steps undone from before, lacks or has too much of: "" when right. The letters
+      there: the first ones and those the others put in, less those the others took away (not there before and not mine)
+      and those the others put in blocks I put in. *)
+  got = lettersOf(undone)
+  was = lettersOf(before)
+  first = lettersOf(base)
+  minePut = dict.Dict()
+  myBlocks = dict.Dict()
+  for s in mine
+    if s.Step == "replace"
+      for r in s.Runs
+        for ch in text.Chars(dict.GetOr("Text", "", r))
+          minePut[ch] = true
+        end
+      end
+    else if s.Step == "insert"
+      for id in idsIn(s.Blocks)
+        myBlocks[id] = true
+      end
+      for x in flat(s.Blocks, missing)
+        for ch in text.Chars(TextOf(x.B))
+          minePut[ch] = true
+        end
+      end
+    end
+  end
+  for ch in dict.Keys(got)
+    if ch in minePut
+      return "a letter of mine stayed: $ch"
+    end
+  end
+  for ch in dict.Keys(was)
+    if not (ch in minePut) and not (ch in got)
+      (* an other's letter, or a first one, there before: lost only with a block I put in *)
+      if not list.Any([b in myBlocks for b in chain(was[ch].Block, before)])
+        return "a letter lost: $ch"
+      end
+    end
+  end
+  ""
 end
