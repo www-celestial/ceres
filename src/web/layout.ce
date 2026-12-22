@@ -232,6 +232,9 @@ defn layout(id, maxW, fit, ui, h = missing)
   if not b.Dirty and b.Cw == maxW and b.Fit == fit and same(b.Gh, h)
     return ui
   end
+  if b.Loose
+    return layLoose(id, maxW, fit, ui, h)
+  end
   u = ui
   if not same(b.Gh, h)
     u.Boxes[id].Gh = h
@@ -275,6 +278,31 @@ defn layout(id, maxW, fit, ui, h = missing)
   done.Laid = fresh()
   u.Boxes[id] = done
   laidMove(id, was, u)
+end
+
+defn layLoose(id, maxW, fit, ui, h)
+  (** A widget of a guarded page's frame or of a dialog, in no live part, laid out where the page's work is written down
+      (workAt), an error in it kept to it (guard.ce). *)
+  was = peek(workAt)
+  put([id, was, missing, 0, false], workAt)
+  u = ui
+  u.Boxes[id].Loose = false   (* so that layout goes on with it *)
+  if not ui.Guard.Careful
+    u = layout(id, maxW, fit, u, h = h)
+  else
+    page = u
+    r = attempt(() -> layout(id, maxW, fit, page, h = h))
+    if failed(r)
+      u = layout(id, maxW, fit, broken(id, r, ui), h = h)
+    else
+      u = r.Value
+    end
+  end
+  put(was, workAt)
+  if u.Boxes[id].Node.Kind != "live"
+    u.Boxes[id].Loose = true
+  end
+  u
 end
 
 defn fitOf(id, fit, ui)

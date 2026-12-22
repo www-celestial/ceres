@@ -8,15 +8,15 @@
    A page without an error pays a fiber for each work, not for each part: a part only writes where it is, in the one cell
    that says whether reads count (workAt, signal.ce). After an error the work is done once more from the page before it,
    carefully (Guard.Careful): the part known to fail isn't run again, and each other one runs in a fiber of its own, so
-   that several errors are each kept to their part and written once. An error whose place isn't written down, in the
-   drawing or in a widget of the frame given a value that it can't show, is looked for box by box (swept), which writes it
-   again.
+   that several errors are each kept to their part and written once. The drawing writes no place: the box whose items no
+   back-end can draw is found by looking at them (undrawable), without drawing it again, which would write the error again.
    The part is known by its way: which one it is among those that each part around it gave, those around it not run
    again either but giving what they gave, so that no other part is ever taken for it.
 
    What web.App's frame puts around the pages is in no live part, nor is a dialog's body given as a widget. Their widgets
-   are loose (isLoose): one that fails, a function text or a web.Each, becomes a live part that gives it, replaced and tried again
-   as any. *)
+   are loose (isLoose): one that fails, a function text or a web.Each, becomes a live part that gives it, replaced and
+   tried again as any. The words that a widget takes as a function and draws among others, the labels of a menu, the name of a dialog,
+   a tip, are read one by one (wordsRead): one that fails is replaced alone, and read again when what it read changes. *)
 use std/bug
 use std/dict
 use std/fiber
@@ -173,8 +173,8 @@ failed(r) = "Message" in r   (* Did an attempt raise an error? *)
 
 defn safely(f, ui, drawing = false)
   (** f(ui), the page's work of an update, a layout or a drawing, done again when a part of the page raises an error,
-      with that part replaced; missing when the error is in no part. The page it gives may be Careful, which calm ends. drawing says that f draws
-      it, where errors are looked for box by box. *)
+      with that part replaced; missing when the error is in no part. The page it gives may be Careful, which calm
+      ends. drawing says that f draws it. *)
   if value.IsMissing(ui.Guard)
     return f(ui)
   end
@@ -188,7 +188,7 @@ defn safely(f, ui, drawing = false)
     end
     u.Guard.Careful = true
     at = partOf(r.Marks)
-    if value.IsSome(at) and (value.IsArray(at[1]) or at[1] < 0)
+    if value.IsSome(at) and (value.IsArray(at[1]) or at[1] < 0)   (* a memo, a word or a part run *)
       put({At: at, Message: r.Message, Reads: r.Reads}, spoilt)
     else
       id = blamed(r.Marks, u)
@@ -196,9 +196,8 @@ defn safely(f, ui, drawing = false)
       if id != 0
         u = broken(id, r, u)
       else
-        (* in no live part, nor in a function: a widget of the frame or of a dialog given a value that it can't show, or
-           an error of the drawing, which writes down no place *)
-        v = swept(u, drawing)
+        (* the drawing, which writes down no place, or what is in no part *)
+        v = if drawing swept(r, u) else missing end
         if value.IsMissing(v)
           return missing
         end
@@ -212,37 +211,90 @@ defn safely(f, ui, drawing = false)
   if failed(r) missing else r.Value end
 end
 
-defn swept(ui, drawing)
-  (** The page after an error whose place isn't written down, each widget that raises one replaced, or missing when none
-      does: the loose ones (isLoose) laid out one by one, those inside a widget before it, and with drawing each box drawn. *)
+defn swept(r, ui)
+  (** The page after the error r of its drawing, whose place isn't written down, the part of each box that can't be drawn
+      replaced, or missing when there is none. The items of the boxes tell (undrawn); when they are all right, an error of
+      Ceres's own drawing, each box is drawn alone, which writes the error once more. *)
   u = ui
   some = false
-  roots = list.Append(ui.Root, if value.IsSome(ui.Plus) [l.Root for l in ui.Plus.Layers] else [] end)
-  tops = list.FlatMap(r -> if r in ui.Boxes ui.Boxes[r].Kids else [] end, roots)
-  for id in list.FlatMap(k -> looseIn(k, ui), tops)
-    if id in u.Boxes and u.Boxes[id].Dirty
-      page = u
-      r = attempt(() -> layout(id, if page.Boxes[id].Cw > 0 page.Boxes[id].Cw else page.Width end, false, page))
-      if failed(r)
-        u = broken(id, r, u)
-        some = true
-      end
+  for id in undrawn(u)
+    over = if id in u.Boxes liveOver(id, u) else 0 end
+    if over != 0
+      u = broken(over, r, u)
+      some = true
     end
   end
-  for id in if drawing list.FlatMap(k -> boxesIn(k, ui), tops) else [] end
+  if some
+    return u
+  end
+  for id in list.FlatMap(k -> boxesIn(k, ui), topsOf(ui))
     if id in u.Boxes and not u.Boxes[id].Dirty
       page = u
-      r = attempt(() -> drawnAlone(id, page))
-      over = if failed(r) liveOver(id, u) else 0 end
+      one = attempt(() -> drawnAlone(id, page))
+      over = if failed(one) liveOver(id, u) else 0 end
       if over != 0
-        u = broken(over, r, u)
+        u = broken(over, one, u)
         some = true
-      else if not failed(r)
-        u = r.Value
+      else if not failed(one)
+        u = one.Value
       end
     end
   end
   if some u else missing end
+end
+
+defn topsOf(ui)
+  (** The boxes under the root of the page and under those of its layers. *)
+  roots = list.Append(ui.Root, if value.IsSome(ui.Plus) [l.Root for l in ui.Plus.Layers] else [] end)
+  list.FlatMap(r -> if r in ui.Boxes ui.Boxes[r].Kids else [] end, roots)
+end
+
+defn undrawn(ui)
+  (** The boxes of the page one of whose own items can't be drawn. *)
+  [id for id in list.FlatMap(k -> boxesIn(k, ui), topsOf(ui)) if list.Any([undrawable(one) for one in ownItems(ui.Boxes[id])])]
+end
+
+ownItems(b) = [one for one in b.Items if value.IsEmpty(b.Kids) or not (value.IsDict(one) and dict.Get("Kind", one) == "group")]   (* The items of a box but the groups of its children. *)
+
+(* The numbers and the texts that each kind of item is drawn from. *)
+drawnFrom = {rect: ["X", "Y", "W", "H", "Color"], frame: ["X", "Y", "W", "H", "Color"], text: ["X", "Y", "Size", "Color"], line: ["Color"], tris: ["Color"], edge: ["X", "Y", "W", "H", "Color"],
+  shadow: ["X", "Y", "W", "H", "Radius", "DX", "DY", "Blur", "Spread", "Color"], shape: ["X", "Y", "W", "H", "Width", "Color"], group: ["X", "Y", "W", "H"]}
+drawnLists = {line: ["Points", 0], tris: ["Points", 0], edge: ["Widths", 4], shape: ["View", 4]}   (* The list of numbers of a kind of item, and how many it needs at least. *)
+
+defn undrawable(one)
+  (** Does the item one hold a value that no back-end can draw: a kind that there isn't, a number missing or that is none? *)
+  if not value.IsDict(one) or not value.IsText(dict.Get("Kind", one)) or not (one.Kind in drawnFrom)
+    return true
+  end
+  if "Enc" in one
+    return not value.IsText(one.Enc)
+  end
+  k = one.Kind
+  num = name -> value.IsNumber(dict.Get(name, one))
+  if not list.All([num(name) for name in drawnFrom[k]])
+    return true
+  end
+  if value.IsSome(dict.Get("Alpha", one)) and not num("Alpha") or "Radius" in one and k != "text" and k != "line" and k != "tris" and k != "shape" and not num("Radius")
+    return true
+  end
+  if k in drawnLists
+    xs = dict.Get(drawnLists[k][1], one)
+    if not value.IsArray(xs) or value.Len(xs) < drawnLists[k][2] or not list.All([value.IsNumber(x) for x in xs])
+      return true
+    end
+  end
+  if k == "text"
+    return not value.IsText(dict.Get("Text", one)) or not (fontName(one) in fonts)
+  else if k == "shape"
+    return not value.IsText(dict.Get("D", one))
+  else if k == "line"
+    dash = dict.Get("Dash", one)
+    wide = dict.Get("Width", one)
+    return value.IsSome(wide) and not value.IsNumber(wide) or value.IsSome(dash) and not (value.IsNumber(dash) or value.IsArray(dash) and not value.IsEmpty(dash) and list.All([value.IsNumber(x) for x in dash]))
+  else if k == "group"
+    return not value.IsArray(dict.Get("Items", one)) or list.Any([undrawable(x) for x in one.Items])
+  end
+  false
 end
 
 defn drawnAlone(id, ui)
@@ -257,9 +309,22 @@ defn boxesIn(id, ui)
   list.Append(id, list.FlatMap(k -> boxesIn(k, ui), ui.Boxes[id].Kids))
 end
 
+defn loosened(root, ui)
+  (** A guarded page, its frame or a layer just mounted at the box root: the widgets under it that are in no live part
+      marked Loose, so that their layout writes down which one it lays out (layLoose). *)
+  if value.IsMissing(ui.Guard)
+    return ui
+  end
+  u = ui
+  for id in list.FlatMap(k -> looseIn(k, ui), ui.Boxes[root].Kids)
+    u.Boxes[id].Loose = true
+  end
+  u
+end
+
 defn looseIn(id, ui)
-  (** The loose widgets at the box id and in it, the innermost first. *)
-  if ui.Boxes[id].Node.Kind == "live" [] else list.Append(id, list.FlatMap(k -> looseIn(k, ui), ui.Boxes[id].Kids)) end
+  (** The widgets at the box id and in it that are in no live part. *)
+  if ui.Boxes[id].Node.Kind == "live" [] else list.Prepend(id, list.FlatMap(k -> looseIn(k, ui), ui.Boxes[id].Kids)) end
 end
 
 defn calm(ui)
@@ -325,7 +390,7 @@ defn broken(id, r, ui)
     u = touch(was.Parent, u)
     (* a box not laid out yet, as mount makes one *)
     u.Boxes[id] = {Id: id, Parent: was.Parent, Node: {Kind: "live", Fn: () -> was.Node, Grow: dict.GetOr("Grow", 0, was.Node)}, Kids: [], W: 0, H: 0, X: 0, Y: 0, Cw: -1, Fit: false,
-      Dirty: true, Items: [], Cache: missing, Laid: 0, Sem: missing, Enc: missing, Gh: missing, Over: 0, Wrap: false, Spills: false}
+      Dirty: true, Items: [], Cache: missing, Laid: 0, Sem: missing, Enc: missing, Gh: missing, Over: 0, Wrap: false, Spills: false, Loose: false}
     if dict.GetOr("Shell", 0, u) == id
       u.Shell = 0
     end
@@ -345,7 +410,7 @@ defn broken(id, r, ui)
   touch(id, u)
 end
 
-quietLine(e) = Text(said(e.Say, "This part can't be shown."), size = "small", color = "Muted", lines = 1)   (* What shows in place of a part, by default. *)
+quietLine(e) = Text(noWords(e), size = "small", color = "Muted", lines = 1)   (* What shows in place of a part, by default. *)
 
 defn guarded(id, ui)
   (** The live part id, or the web.Each of the frame, run again and mounted, where the page is written down; carefully,
@@ -386,6 +451,8 @@ defn unmade(c, r, ui)
     kind = dict.Get(d, u.Comps)
     if kind == "memo" and dict.Get("Failed", u.Memos[d]) != true
       u = unmade(d, r, u)
+    else if kind == "box"
+      u = touch(d, u)   (* a text, a look or a word reads the memo as the box is laid out, and is replaced there *)
     else if value.IsSome(kind) and kind != "memo"
       id = liveOver(d, u)
       if id != 0 and not (id in u.Guard.Done)
@@ -395,6 +462,90 @@ defn unmade(c, r, ui)
   end
   u
 end
+
+defn firstWords(id, ui)
+  (** The first words that the box id shows, those of a text in it, or "". *)
+  b = ui.Boxes[id]
+  if b.Node.Kind == "text"
+    if value.IsDict(b.Cache)
+      return dict.GetOr("Text", "", b.Cache)
+    end
+    return if value.IsText(dict.Get("Text", b.Node)) b.Node.Text else "" end   (* not laid out yet *)
+  end
+  for c in b.Kids
+    got = firstWords(c, ui)
+    if got != ""
+      return got
+    end
+  end
+  ""
+end
+
+defn wordsRead(id, asks, ui)
+  (** What each of asks, [name, f, other], gives for the widget id, f() or in a guarded page other when it raises an
+      error, their signals followed: {Value, Ui}, Value a list. One that failed isn't run again until a signal that it read
+      changes (wordsHeard), whatever makes the widget be laid out. *)
+  if value.IsMissing(ui.Guard)
+    return watched(id, () -> [one[2]() for one in asks], ui)
+  end
+  u = ui
+  lost = dict.GetOr(id, dict.Dict(), u.Guard.Words)
+  before = value.Len(lost)
+  out = []
+  ids = []
+  for one in asks
+    name = one[1]
+    if name in lost
+      out = list.Append(one[3], out)
+      ids = list.Concat(ids, lost[name])
+    else
+      at = ["word", id, name]
+      s = peek(spoilt)
+      r = if not u.Guard.Careful {Value: trackWord(at, one[2])}
+        else if value.IsSome(s) and value.Equal(s.At[1], at) s
+        else attempt(() -> trackWord(at, one[2])) end
+      if failed(r)
+        put(missing, spoilt)
+        lost[name] = r.Reads
+        out = list.Append(one[3], out)
+        ids = list.Concat(ids, r.Reads)
+      else
+        out = list.Append(r.Value.Value, out)
+        ids = list.Concat(ids, r.Value.Reads)
+      end
+    end
+  end
+  if value.Len(lost) != before
+    u.Guard.Words[id] = lost
+  end
+  {Value: out, Ui: if value.IsEmpty(ids) unfollow(id, u) else follow(id, "box", list.Unique(ids), u) end}
+end
+
+defn trackWord(at, f)
+  (** track, f run at the place at of the page's work. *)
+  was = lift(workAt)
+  got = trackAt(f, [at, was, missing, 0, true], was)
+  put(was, workAt)
+  got
+end
+
+defn wordsHeard(ids, ui)
+  (** The page once the signals ids changed: the words that failed and read one of them are read again (wordsRead); those of
+      widgets gone are forgotten. *)
+  u = ui
+  for id in dict.Keys(u.Guard.Words)
+    lost = u.Guard.Words[id]
+    for name in dict.Keys(lost)
+      if list.Any([s in ids for s in lost[name]])
+        lost = dict.Drop(name, lost)
+      end
+    end
+    u.Guard.Words = if value.IsEmpty(lost) or not (id in u.Boxes) dict.Drop(id, u.Guard.Words) else dict.Put(id, lost, u.Guard.Words) end
+  end
+  u
+end
+
+noWords(ui) = said(dict.Get("Say", ui), "This part can't be shown.")   (* What shows in place of words that failed. *)
 
 defn told(f, ui, held = true)
   (** f(ui), what an event does to the page (a handler, a key), or the page as it was when it raised an error, nothing

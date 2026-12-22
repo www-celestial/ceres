@@ -595,6 +595,78 @@ end
 
 (* ---- The title of a dialog, the labels of a menu, a tip *)
 
+defn isDialogTitleKept()
+  (** A title that fails leaves its dialog open with what was typed in it, the title alone replaced and run once; a bare
+      dialog, whose title only names it, too. *)
+  for bare in [false, true]
+    n = web.Signal(2)
+    k = web.Signal(0)
+    open = web.Signal(true)
+    runs = fiber.Channel()
+    title = defn ()
+      fiber.Send(1, runs)
+      "Title $(half(n))"
+    end
+    p = shown(one(web.Stack([web.Dialog(open, title, web.Text("body"), bare = bare), () -> web.Text("k $(web.Get(k))")])), width = 900)
+    bug.Assert(has("Title 1", p), headless.Tree(p))
+    _ = taken(runs)
+    web.Set(n, 2.5)
+    web.Set(k, 1)
+    p = web.Update(p)
+    bug.Assert(web.Get(open) and has("body", p) and has(quiet, p) and has("k 1", p), headless.Tree(p))
+    bug.Assert(value.Len(taken(runs)) == 1, "bare $bare: the title that fails runs again")
+    p = headless.Press("tab", p)
+    p = web.Handle({Kind: "resize", Width: 880, Height: 300}, p)
+    bug.Assert(bare == false or value.IsEmpty(taken(runs)), "the name that fails runs again though nothing it reads changed")
+    web.Set(n, 4)
+    p = web.Update(p)
+    bug.Assert(has("Title 2", p) and not has(quiet, p) and web.Get(open), headless.Tree(p))
+  end
+  true
+end
+
+defn isMenuKept()
+  (** In an open menu a label that fails is replaced alone, an item whose disabled fails can't be chosen, one whose checked
+      fails has no mark; the others are chosen, the keys of the page work, and all come back. *)
+  n = web.Signal(2)
+  k = web.Signal(0)
+  picked = web.Signal("")
+  items = [web.MenuItem(() -> "a $(half(n))", () -> web.Set(picked, "a")), web.MenuItem("off", () -> web.Set(picked, "off"), disabled = () -> half(n) == 9), web.MenuItem("mark", () -> missing, checked = () -> half(n) > 0), web.MenuItem("b", () -> web.Set(picked, "b"), key = "C-b")]
+  p = shown(one(web.Stack([web.Menu("More", items), () -> web.Text("k $(web.Get(k)) $(web.Get(picked))")])))
+  p = headless.ClickOn("More", p)
+  bug.Assert(has("a 1", p) and has("b", p), headless.Tree(p))
+  web.Set(n, 2.5)
+  web.Set(k, 1)
+  p = web.Update(p)
+  bug.Assert(times(quiet, p) == 1 and has("off", p) and has("mark", p) and has("b", p) and has("k 1 ", p), headless.Tree(p))
+  p = headless.ClickOn("off", p)
+  bug.Assert(web.Get(picked) == "", "chosen: $(web.Get(picked))")
+  web.Set(n, 4)
+  p = web.Update(p)
+  bug.Assert(has("a 2", p) and not has(quiet, p), headless.Tree(p))
+  web.Set(n, 4.5)
+  p = headless.Press("escape", web.Update(p))
+  bug.Assert(not has("off", p), headless.Tree(p))
+  p = headless.Press("b", p, ctrl = true)
+  bug.Assert(web.Get(picked) == "b", "the key of an item: $(web.Get(picked))")
+  p = headless.ClickOn("More", p)
+  bug.Assert(times(quiet, p) == 1 and has("mark", p), headless.Tree(p))
+  p = headless.ClickOn(quiet, p)
+  web.Get(picked) == "a"
+end
+
+defn isTipKept()
+  (** A tip whose text fails is replaced alone: what it is the tip of stays. *)
+  n = web.Signal(2.5)
+  p = shown(one(web.Stack([web.Tooltip(web.Button("Save", () -> missing), () -> "tip $(half(n))"), web.Text("under")])))
+  bug.Assert(has("Save", p) and has("under", p), headless.Tree(p))
+  p = headless.Pass(2, headless.Move(20, 20, p))
+  bug.Assert(has("Save", p) and has(quiet, p), headless.Tree(p))
+  web.Set(n, 4)
+  p = web.Update(p)
+  has("Save", p) and has("tip 2", p) and not has(quiet, p)
+end
+
 (* ---- What an update does beside the parts *)
 
 defn isRouteLeftBetweenPixels()
@@ -645,3 +717,24 @@ defn isAnnouncedAlone()
 end
 
 (* ---- Drawing *)
+
+defn isOpenListKept()
+  (** The open list of a web.Select, an option of which has a label that fails: the part around it is replaced, and frames
+      are drawn. *)
+  v = web.Signal(1)
+  p = shown(one(web.Stack([() -> web.Stack([web.Select(v, [1, 2.5], label = x -> "half $(math.Div(x, 1))", key = x -> x, name = "Pick")]), web.Text("under")])))
+  bug.Assert(has("under", p) and not has(quiet, p), headless.Tree(p))
+  p = web.Shown(headless.ClickOn("Pick", p))
+  value.IsText(p.Bytes) and has(quiet, p.Ui) and has("under", p.Ui)
+end
+
+defn isPaintedAlone()
+  (** A window's back-end that can't paint an item: its part is replaced and the frame painted again. *)
+  p = shown(one(web.Stack([web.Text("above"), () -> web.Stack([web.Text("in")], fill = "Paper", radius = "round"), web.Text("under")])))
+  painted = fiber.Channel()
+  got = web.Shown(p, items = defn (items)
+    n = value.Len(web.Encode(items))
+    fiber.Send(n, painted)
+  end)
+  value.Len(taken(painted)) == 1 and value.IsArray(got.Items) and has(quiet, got.Ui) and has("above", got.Ui) and has("under", got.Ui)
+end

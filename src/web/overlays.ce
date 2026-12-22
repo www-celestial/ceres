@@ -75,9 +75,12 @@ defn layArea(id, maxW, ui)
     y += u.Boxes[c].H
     w = list.Max(w, u.Boxes[c].W)
   end
-  tip = if b.Node.Is == "tip" watched(id, () -> shown(b.Node.Text), u) else {Ui: u, Value: missing} end
+  tip = if b.Node.Is == "tip" wordsRead(id, [["tip", () -> shown(b.Node.Text), noWords(u)]], u) else {Ui: u, Value: [missing]} end
   u = tip.Ui
-  boxed(id, w, y, kidGroups(u.Boxes[id], u), {Text: tip.Value}, u)
+  if value.IsSome(tip.Value[1]) and value.IsSome(u.Plus.Tip) and u.Plus.Tip.Area == id and u.Plus.Tip.Root in u.Boxes
+    u = touch(u.Plus.Tip.Root, u)   (* the tip that shows says the new words *)
+  end
+  boxed(id, w, y, kidGroups(u.Boxes[id], u), {Text: tip.Value[1]}, u)
 end
 
 defn semArea(b, x, y, ui, inner)
@@ -227,7 +230,9 @@ defn layDialog(id, maxW, ui)
     out = list.Append(rect(w - 6, math.Div((h - bar) * off, ph - h), 4, bar, t.Muted, 2), out)
     over = 2
   end
-  boxed(id, w, h, out, {Off: off, Most: ph - h, Text: shown(n.Title)}, u, over = over, wrap = true)
+  (* its name: its title as it shows, or in a bare one, which doesn't show it, read here *)
+  name = if dict.GetOr("Bare", false, n) wordsRead(panel, [["title", () -> shown(n.Title), noWords(u)]], u) else {Value: [firstWords(u.Boxes[panel].Kids[1], u)], Ui: u} end
+  boxed(id, w, h, out, {Off: off, Most: ph - h, Text: name.Value[1]}, name.Ui, over = over, wrap = true)
 end
 
 defn semDialog(b, x, y, ui, inner)
@@ -397,7 +402,18 @@ defn ariaKeys(k)
   text.Join("+", list.Append(last, parts))
 end
 
-itemOff(one) = isRule(one) or value.IsSome(dict.Get("Disabled", one)) and valueOf(one.Disabled) == true   (* Can't an item be chosen? *)
+defn itemOff(one, ui)
+  (** Can't an item be chosen? One whose disabled raises an error can't, in a guarded page. *)
+  if isRule(one)
+    return true
+  end
+  off = dict.Get("Disabled", one)
+  if value.IsMissing(ui.Guard) or not (value.IsFunction(off) or isSignal(off))
+    return value.IsSome(off) and valueOf(off) == true
+  end
+  r = attempt(() -> valueOf(off) == true)
+  failed(r) or r.Value
+end
 
 defn layMenu(id, maxW, ui)
   (** A menu's button, drawn as a web.Button with a chevron after its label; or a menu's layer: its items, a row each,
@@ -408,10 +424,11 @@ defn layMenu(id, maxW, ui)
   if n.Kind == "control"
     return layMenuButton(id, maxW, ui)
   end
-  got = watched(id, () -> {Active: Get(n.Active), Items: [{Label: if isRule(one) "" else shown(one.Label) end, Off: itemOff(one), On: if value.IsSome(dict.Get("Checked", one)) valueOf(one.Checked) == true else missing end} for one in n.Items]}, ui)
+  got = wordsRead(id, list.Prepend(["active", () -> Get(n.Active), 0], list.FlatMap(i -> itemAsks(i, n.Items[i], ui), 1..value.Len(n.Items))), ui)
   u = got.Ui
   t = u.Theme
-  rows = got.Value.Items
+  active = got.Value[1]
+  rows = [{Label: got.Value[3 * i - 1], Off: got.Value[3 * i], On: got.Value[3 * i + 1]} for i in 1..value.Len(n.Items)]
   size = t.Size
   rh = list.Max(26, rowOf(t) + 2)
   marks = list.Any([value.IsSome(dict.Get("Checked", one)) for one in n.Items])
@@ -433,7 +450,7 @@ defn layMenu(id, maxW, ui)
       spots = list.Append({Y: y, H: 9, Rule: true}, spots)
       y += 9
     else
-      lit = got.Value.Active == i
+      lit = active == i
       row = rows[i]
       color = if row.Off role("Disabled", t) else if lit pickInk(t) else ink end
       if lit
@@ -462,7 +479,14 @@ defn layMenu(id, maxW, ui)
   out[2].H = h
   out = list.Concat(lifted("Menu", w, h, card, t, [{Kind: "rect", X: 1, Y: 3, W: w, H: h, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}]), list.Skip(1, out))
   out = list.Append(frame(0, 0, w, h, liftEdge(t), card), out)
-  cached(id, w, h, out, {Spots: spots, Labels: [r.Label for r in rows], Offs: [r.Off for r in rows], Ons: [r.On for r in rows], Active: got.Value.Active}, u)
+  cached(id, w, h, out, {Spots: spots, Labels: [r.Label for r in rows], Offs: [r.Off for r in rows], Ons: [r.On for r in rows], Active: active}, u)
+end
+
+defn itemAsks(i, one, ui)
+  (** What the row of the i-th item one of a menu shows, for wordsRead: its label, whether it can't be chosen, its mark. *)
+  [["label $i", () -> if isRule(one) "" else shown(one.Label) end, noWords(ui)],
+    ["off $i", () -> isRule(one) or value.IsSome(dict.Get("Disabled", one)) and valueOf(one.Disabled) == true, true],
+    ["on $i", () -> if value.IsSome(dict.Get("Checked", one)) valueOf(one.Checked) == true else missing end, false]]
 end
 
 defn layMenuButton(id, maxW, ui)
@@ -555,7 +579,7 @@ defn menuFocused(owner, level, ui, last = false)
   end
   n = ui.Boxes[l.Root].Node
   m = value.Len(n.Items)
-  first = if m == 0 missing else list.FindFirst(j -> not itemOff(n.Items[j]), if last [m + 1 - j for j in 1..m] else 1..m end) end
+  first = if m == 0 missing else list.FindFirst(j -> not itemOff(n.Items[j], ui), if last [m + 1 - j for j in 1..m] else 1..m end) end
   Set(n.Active, if value.IsMissing(first) 0 else first end)
   focus(l.Root, ui, ring = ui.Ring)
 end
@@ -642,7 +666,7 @@ defn menuMoved(l, e, ui)
   Set(n.Active, i)
   u = cancel("menu-sub", ui)
   root = l.Root
-  if isSub(n.Items[i]) and not itemOff(n.Items[i])
+  if isSub(n.Items[i]) and not b.Cache.Offs[i]
     return later("menu-sub", 0.25, x -> if root in x.Boxes openSub(root, i, x) else x end, u)
   end
   sub = layerOf("m$(n.Owner)/$(n.Level + 1)", u)
@@ -686,7 +710,7 @@ defn chosen(root, i, ui)
   (** The item i of the menu at root chosen: a submenu opens, the focus in it; an item closes every menu and runs. *)
   n = ui.Boxes[root].Node
   one = n.Items[i]
-  if itemOff(one)
+  if itemOff(one, ui)
     return ui
   end
   if isSub(one)
@@ -785,7 +809,7 @@ defn menuModal(l, e, ui)
     return if n.Owner in u.Boxes and u.Focus == n.Owner keyOn(e, u) else u end
   end
   if dict.GetOr("Ctrl", false, e) or dict.GetOr("Alt", false, e)
-    hit = menuKeyed(n.Items, chord(e))
+    hit = menuKeyed(n.Items, chord(e), ui)
     if value.IsSome(hit)
       return ran(hit, closeMenus(ui))
     end
@@ -818,16 +842,15 @@ defn menuTyped(words, ui)
   u
 end
 
-defn menuKeyed(items, name)
+defn menuKeyed(items, name, ui)
   (** The item of a menu, or of its submenus, whose key is name and that can be chosen, or missing. *)
   for one in items
-    if not isRule(one) and not itemOff(one)
-      if isSub(one)
-        got = menuKeyed(one.Items, name)
-        return got if value.IsSome(got)
-      else if dict.Get("Key", one) == name
+    if not isRule(one) and (isSub(one) or dict.Get("Key", one) == name) and not itemOff(one, ui)
+      if not isSub(one)
         return one
       end
+      got = menuKeyed(one.Items, name, ui)
+      return got if value.IsSome(got)
     end
   end
   missing
@@ -840,7 +863,7 @@ defn pageMenuKey(e, ui)
   for id in dict.Keys(ui.Boxes)
     n = ui.Boxes[id].Node
     if dict.Get("Pack", n) == "plus" and (dict.Get("Is", n) == "menubutton" or dict.Get("Is", n) == "context")
-      hit = menuKeyed(n.Items, name)
+      hit = menuKeyed(n.Items, name, ui)
       if value.IsSome(hit)
         hit.On()
         return ui

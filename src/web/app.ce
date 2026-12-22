@@ -653,12 +653,12 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   page = routed(app, router, screen)
   framer = dict.Get("Frame", app)
   if guard
-    ui.Guard = {Careful: false, Done: dict.Dict(), Retry: dict.Dict(), Broken: dict.Get("Broken", app)}
+    ui.Guard = {Careful: false, Done: dict.Dict(), Retry: dict.Dict(), Words: dict.Dict(), Broken: dict.Get("Broken", app)}
   end
   start = ui
   root = defn (u, w)
     got = mount(Stack([w], pad = u.Theme.Page), 0, u)
-    v = got.Ui
+    v = loosened(got.Id, got.Ui)
     v.Root = got.Id
     v
   end
@@ -698,10 +698,7 @@ defn Update(ui)
     (* what a widget asked of the back-end (web.Emojis's file), before the parts that read what it sets *)
     u = told(f, u)
   end
-  if value.IsSome(u.Guard) and not value.IsEmpty(u.Guard.Done)
-    u.Guard.Done = dict.Dict()
-  end
-  u = flushed(u)
+  u = flushed(cleared(u))
   if value.IsSome(u.Router)
     (* each stops alone when it fails: a machine that can't keep the look leaves it taken *)
     if nowOf(u.Router.Nav) != peek(u.Router.Hist).Shown
@@ -795,11 +792,7 @@ defn flushed(ui)
   for m in news
     fiber.Send(m, born)
   end
-  start = ui
-  if not value.IsEmpty(start.Guard.Done)
-    start.Guard.Done = dict.Dict()   (* a part that failed earlier in this update has a change of its own now: a timer's *)
-  end
-  u = safely(flush, start)
+  u = safely(flush, cleared(ui))   (* a part that failed earlier in this update has a change of its own now: a timer's *)
   tries = 3   (* two parts that answer each other's signals would never rest *)
   while value.IsSome(u) and (takenBack(u) or not value.IsEmpty(u.Guard.Retry)) and tries > 0
     v = safely(flush, calm(u))
@@ -818,6 +811,16 @@ defn flushed(ui)
     u.Guard.Retry = dict.Dict()
   end
   calm(u)
+end
+
+defn cleared(ui)
+  (** The page with no part said to have failed in this update. *)
+  if value.IsMissing(ui.Guard) or value.IsEmpty(ui.Guard.Done)
+    return ui
+  end
+  u = ui
+  u.Guard.Done = dict.Dict()
+  u
 end
 
 defn laid(ui)
@@ -839,14 +842,19 @@ end
 
 defn Shown(ui, items = false)
   (** The page's next frame, for a back-end that draws it: {Ui, Bytes, Patch}, Bytes what Encoded gives and Patch what
-      Patch gives, or with items {Ui, Items}, Items what Frame gives; in a guarded page an error raised by the drawing of
-      a part is kept to it, and Bytes or Items is missing when the error is in no part: the frame before it stays. *)
+      Patch gives, or with items {Ui, Items}, Items what Frame gives, given first to items when it is a function, which
+      paints them; in a guarded page an error raised by the drawing of a part is kept to it, and Bytes or Items is
+      missing when the error is in no part: the frame before it stays. *)
   drawn = defn (u0)
     _ = drain(semNodes)
     _ = drain(semKids)
     u = if u0.Boxes[u0.Root].Dirty laid(u0) else u0 end
-    if items
-      return {Ui: u, Items: Frame(u)}
+    if items != false
+      all = Frame(u)
+      if value.IsFunction(items)
+        items(all)
+      end
+      return {Ui: u, Items: all}
     end
     got = Encoded(u)
     sem = Patch(got.Ui)
@@ -854,7 +862,7 @@ defn Shown(ui, items = false)
   end
   out = safely(drawn, ui, drawing = true)
   if value.IsMissing(out)
-    return if items {Ui: ui, Items: missing} else {Ui: ui, Bytes: missing, Patch: ""} end
+    return if items != false {Ui: ui, Items: missing} else {Ui: ui, Bytes: missing, Patch: ""} end
   end
   out.Ui = calm(out.Ui)
   out
@@ -1099,6 +1107,18 @@ defn popup(ui)
 end
 
 defn popupItems(ui)
+  (** What the widget with the open list or calendar draws over the page; an error in it is that widget's (workAt). *)
+  if ui.Popup == 0
+    return []
+  end
+  was = peek(workAt)
+  put([ui.Popup, was, missing, 0, false], workAt)
+  out = popupDrawn(ui)
+  put(was, workAt)
+  out
+end
+
+defn popupDrawn(ui)
   (** The items of the open list of a select, over the page: the chosen option is ink on paper turned round. *)
   o = popup(ui)
   if value.IsMissing(o)

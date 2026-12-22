@@ -2,8 +2,8 @@
    signals changed. A box is a dictionary {Id, Parent, Node, Kids, W, H, X, Y, Cw, Fit, Dirty, Items, Cache, Laid, Sem}:
    its widget, its children's ids, its size, its place in its parent, the width it was laid out for, its draw items in
    its own coordinates, when it was last laid out (an id of fresh, which only grows) and what the last patch sent of it
-   (src/web/patch.ce). A box
-   that changed is Dirty, and so are all the boxes above it. *)
+   (src/web/patch.ce), Loose when it is a widget of the frame or of a dialog in no live part (guard.ce). A box that
+   changed is Dirty, and so are all the boxes above it. *)
 use std/bug
 use std/dict
 use std/list
@@ -43,7 +43,7 @@ defn mount(node, parent, ui)
   id = fresh()
   u = ui
   u.Boxes[id] = {Id: id, Parent: parent, Node: n, Kids: [], W: 0, H: 0, X: 0, Y: 0, Cw: -1, Fit: false, Dirty: true, Items: [], Cache: missing, Laid: 0, Sem: missing, Enc: missing,
-    Gh: missing, Over: 0, Wrap: false, Spills: false}
+    Gh: missing, Over: 0, Wrap: false, Spills: false, Loose: false}
   k = n.Kind
   if k in spills
     u = spilling(parent, u)
@@ -348,8 +348,13 @@ defn flush(ui)
       before the parts inside it, which it may drop. Gives the page with the boxes they touched dirty. *)
   u = adopt(ui)
   work = dict.Dict()
-  for c in subsOf(taken(u), u)
+  ids = taken(u)
+  for c in subsOf(ids, u)
     work[c] = true
+  end
+  worded = value.IsSome(u.Guard) and not value.IsEmpty(u.Guard.Words)
+  if worded
+    u = wordsHeard(ids, u)
   end
   if value.IsSome(u.Guard) and not value.IsEmpty(u.Guard.Retry)
     (* parts that failed before their signal was put right, in the same update *)
@@ -402,6 +407,9 @@ defn flush(ui)
             u.Guard.Retry[d] = true
           end
         end
+        if worded
+          u = wordsHeard([c], u)
+        end
       end
     else if kind == "part"
       u = remount(c, place, u)
@@ -411,11 +419,15 @@ defn flush(ui)
       u = touch(c, u)
     end
     u = adopt(u)
-    for d in subsOf(taken(u), u)
+    ids = taken(u)
+    for d in subsOf(ids, u)
       work[d] = true
       if careful and d != c and d in u.Guard.Done
         u.Guard.Retry[d] = true   (* set by another part than itself: tried again once this work is done (flushed) *)
       end
+    end
+    if worded and not value.IsEmpty(ids)
+      u = wordsHeard(ids, u)
     end
     turns += 1
     if turns > 100000

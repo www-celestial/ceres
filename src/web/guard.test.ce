@@ -1,0 +1,43 @@
+(* What guard.ce knows of an error without running anything again, so that it is written once: which widget of the frame or
+   of a dialog was laid out, and which item of a frame no back-end can draw. *)
+use src/headless
+use std/bug
+use std/dict
+use std/fiber
+use std/list
+use std/result
+use std/text
+use std/value
+
+framed(over) = App([Route("/", _ -> Text("page"))], frame = (p, page) -> Stack([over, page]))
+
+defn isPlaceKnown()
+  (** A widget of the frame given a value that it can't show: the first error says which one it is. *)
+  p = headless.Open(framed(Row([Text("before"), Stack([Text("in")], gap = 4)])), guard = true)
+  id = [k for k in dict.Keys(p.Boxes) if p.Boxes[k].Node.Kind == "stack" and dict.Get("Gap", p.Boxes[k].Node) == 4][1]
+  p.Boxes[id].Node.Gap = "big"
+  page = touch(id, p)
+  put(nowhere, workAt)
+  r = attempt(() -> layout(page.Root, 300, false, page))
+  failed(r) and blamed(r.Marks, page) == id
+end
+
+defn isUndrawableAsEncoded()
+  (** An item is said undrawable when its bytes can't be made, and only then. *)
+  good = [rect(0, 0, 4, 4, 1), rect(0, 0, 4, 4, 1, 2), frame(0, 0, 4, 4, 1), words(0, 0, "a", 12, 1), words(0, 0, "a", 12, 1, "strong"), {Kind: "line", Points: [0, 0, 1, 1], Color: 1, Width: 2}, {Kind: "line", Points: [0, 0, 1, 1], Color: 1, Width: 2, Dash: [2, 1]}, {Kind: "line", Points: [0, 0, 1, 1], Color: 1, Dash: 3}, {Kind: "tris", Points: [0, 0, 1, 1, 2, 0], Color: 1, Alpha: 9}, {Kind: "edge", X: 0, Y: 0, W: 3, H: 3, Color: 1, Radius: 0, Widths: [1, 2, 1, 1]},
+    {Kind: "shadow", X: 0, Y: 0, W: 3, H: 3, Radius: 1, DX: 0, DY: 1, Blur: 2, Spread: 0, Color: 0, Alpha: 9, Inset: false}, {Kind: "shape", X: 0, Y: 0, W: 3, H: 3, View: [0, 0, 3, 3], Fit: "meet", D: "M0 0", Mode: "fill", Width: 1, Cap: "butt", Join: "miter", Dash: missing, Color: 0}, group(0, 0, 4, 4, true, [rect(0, 0, 4, 4, 1)]), group(0, 0, 4, 4, false, [])]
+  bad = [{Kind: "nothing"}, {X: 1}, 5, missing, dict.Put("Radius", "round", good[2]), dict.Put("X", missing, good[1]), dict.Put("W", "wide", good[1]), dict.Put("Color", "Paper", good[1]), dict.Put("Alpha", "half", good[1]), dict.Put("Font", "nope", good[4]), dict.Put("Text", 5, good[4]), dict.Put("Size", [1], good[4]), dict.Put("Points", [0, "a"], good[6]), dict.Put("Points", missing, good[9]), dict.Put("Widths", 3, good[10]), dict.Put("Blur", missing, good[11]), dict.Put("View", [0, 0], good[12]), dict.Put("D", missing, good[12]),
+    group(0, 0, 4, 4, true, [rect(0, 0, 4, 4, 1), {Kind: "nothing"}]), dict.Put("Items", 4, good[13])]
+  fails = one -> result.IsErr(fiber.Wait(fiber.Spawn(() -> encoded([one], 0, seq = true))))
+  for one in list.Concat(good, bad)
+    bug.Assert(undrawable(one) == fails(one), "$one: $(undrawable(one)), $(fails(one))")
+  end
+  list.All([undrawable(one) for one in bad]) and not list.Any([undrawable(one) for one in good])
+end
+
+defn isWrongItemOnlyInFrame()
+  (** The boxes of a page whose own items can't be drawn, found without drawing them; none in a page as it is. *)
+  p = headless.Open(framed(Row([Text("a"), Stack([Text("in")], fill = "Paper", radius = "round")])), guard = true)
+  bug.Assert(value.Len(undrawn(p)) == 1 and p.Boxes[undrawn(p)[1]].Node.Radius == "round", "$(undrawn(p))")
+  value.IsEmpty(undrawn(headless.Open(framed(Row([Text("a"), Stack([Text("in")], fill = "Paper", radius = 4)])), guard = true)))
+end
