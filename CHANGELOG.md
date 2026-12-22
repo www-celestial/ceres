@@ -566,7 +566,9 @@
   the document from elsewhere move the caret, the range of a link's popover and a composition with the text
   (`doc.MapSince`) before it is drawn; the popover closes when its block went, and a caret in a block hidden (a
   toggle closed over it) goes to the end of the text shown before it. What an editor keeps goes with its box. The
-  gallery has the editor's page, `/editor`, which axe-core checks. (`tests/know-editor.test.ce`.)
+  gallery has the editor's pages, `/editor` and `/editor-blocks` (every kind of block, its popup open by « / »),
+  which axe-core checks; a browser paints an editor that holds an app's block, its caret over the block's widget
+  (`tests/encode.test.ce`). (`tests/know-editor.test.ce`.)
 
 ### Drag and drop
 
