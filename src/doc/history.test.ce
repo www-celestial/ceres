@@ -1655,6 +1655,26 @@ defn isJoinedCutElsewhere()
   undoneOnce(base, [Replace("l", 1, 1, [Run("X")])], [Join("l"), Split("h", 2, "o"), Split("h", 1, "l")]) == "h:a l:b o:cdef z:fin"
 end
 
+defn isTakenAtTheirCutUndone()
+  (* the end of a line taken away; another presses Enter there, then removes the new line, empty for them, or turns it to
+     an image: the undo gives the text back in the line it was in; so when they saw it in the piece they removed *)
+  base = New([line("p", "abcd"), line("z", "fin")])
+  cut = Split("p", 2, "n")
+  one = does(base, [Replace("p", 0, 1, [])])
+  far = Received(one.Doc, one.Doc, [], [Split("p", 0, "n"), Remove(["n"])])
+  undoneOnce(base, [Replace("p", 2, 4, [])], [cut, Remove(["n"])]) == "p:abcd z:fin" and
+    undoneOnce(base, [Replace("p", 2, 4, [])], [cut, Set("n", kind = "image", attrs = {})]) == "p:abcd n: z:fin" and
+    undoneWhole(Others(one.History, Since(one.Doc, far.Doc)), far.Doc) == "p:a z:fin"
+end
+
+defn isBothCutThenJoined()
+  (* two people cut one empty line, then the other joins the next line to his piece: it goes to his, not to mine *)
+  base = New([line("e", ""), line("f", ""), line("z", "fin")])
+  got = received1(base, [Split("e", 0, "c"), Replace("c", 0, 0, [Run("12")]), Join("c"), Replace("e", 0, 1, [])],
+    [Replace("e", 0, 0, [Run("3")]), Replace("e", 0, 1, []), Split("e", 0, "n"), Set("e", kind = "divider", attrs = {}), Replace("f", 0, 0, [Run("45")]), Join("f"), Remove(["n"])])
+  got.Same and treeOf(got.Doc.Blocks) == "e: c:2 z:fin" and undoneWhole(got.History, got.Doc) == "e: z:fin"
+end
+
 defn isTypedInRemovedDivider()
   (* an empty line turned to a divider, then removed, while another typed in it: that is said, and the undo gives it back *)
   base = New([line("a", "un"), line("e", ""), line("z", "fin")])
