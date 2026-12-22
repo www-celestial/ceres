@@ -747,6 +747,24 @@ defn isManyAtOnceKeepCaret()
   text.EndsWith("abonjourXY", typed) and text.EndsWith("abonjour", texts(s.D)[1]) and value.Len(texts(s.D)[1]) == 307
 end
 
+defn isEmptiedTableSurvives()
+  (* the last row of a table taken away, by another too, stops nothing: it is drawn as one empty cell, read as a table of
+     no row, and Ctrl+A then Backspace takes it away; columns without a column stop nothing either *)
+  cell = (id) -> doc.Block(id, "cell", [run(id)])
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("un")]), doc.Block("t", "table", [], {}, [doc.Block("r", "row", [], {}, [cell("a"), cell("b")])]),
+    doc.Block("c", "columns", [], {}, [doc.Block("c1", "column", [], {}, [doc.Block("k", "paragraph", [run("ici")])])]), doc.Block("b2", "paragraph", [run("fin")])]))
+  p = startOf("un", page(d))
+  web.Set(d, doc.Apply(web.Get(d), doc.Remove(["r", "c1"])).Value)
+  p = press(["down", "down", "up", "down", "down", "end"], headless.Type("X", p))
+  p = headless.Type("Y", p)
+  typed = texts(d)
+  read = value.IsSome(headless.Tree(p))
+  p = press(["backspace"], press(["a", "a"], p, ctrl = true))
+  lone = web.Signal(doc.New([doc.Block("t", "table")]))
+  headless.Type("Z", press(["right", "delete"], page(lone)))
+  read and value.Equal(typed, ["Xun", "", "", "finY"]) and value.IsEmpty([b for b in web.Get(d).Blocks if b.Kind == "table"])
+end
+
 defn onlyOpenCopy()
   (** A link of a read-only editor under the mouse: its popover opens and copies, no more. *)
   d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("voir "), doc.Run("ici", [doc.Mark("link", {Href: "https://exemple.fr"})])])]))
