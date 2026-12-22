@@ -21,11 +21,11 @@ use std/list
 use std/result
 use std/value
 
-(* Where the page's work is, the innermost first, as [at, around, gave]: the id of a box or of a part, -k for the k-th live
+(* Where the page's work is, the innermost first, as [at, around, gave, count]: the id of a box or of a part, -k for the k-th live
    part run there (its box may not be in the page before it), ["row", key] for a row of a web.Each, or ["memo", id];
-   gave, what the part's function (track) or the row's gave, once it did. *)
-workAt = cell(missing)
-partCount = cell(0)   (* How many live parts ran in the innermost part, row or box of workAt. *)
+   gave, what the part's function (track) or the row's gave, once it did; count, how many live parts ran in it. *)
+nowhere = [0, missing, missing, 0]   (* In no box yet. *)
+workAt = cell(nowhere)
 spoilt = cell(missing)   (* The part that failed when the work was first done, {At, Message, Reads}, At its way (workAt): not run again. *)
 workTask = cell(missing)   (* The task of the innermost attempt. *)
 memoWords = cell(missing)   (* The words of the failed memo that stopped it, or missing. *)
@@ -141,7 +141,7 @@ defn gave(make, ui)
   if value.IsMissing(got)
     got = make()
   end
-  put([at[1], at[2], got], workAt)
+  put([at[1], at[2], got, at[4]], workAt)
   got
 end
 
@@ -177,9 +177,8 @@ defn safely(f, ui)
   if not ui.Guard
     return f(ui)
   end
-  put(0, partCount)
   put(missing, spoilt)
-  put(missing, workAt)
+  put(nowhere, workAt)
   r = attempt(() -> f(ui))
   u = ui
   for _ in 1..500
@@ -198,7 +197,7 @@ defn safely(f, ui)
       put(missing, spoilt)
       u = broken(id, r, u)
     end
-    put(0, partCount)
+    put(nowhere, workAt)
     page = u
     r = attempt(() -> f(page))
   end
@@ -290,11 +289,10 @@ quietLine(e) = Text(said(e.Say, "This part can't be shown."), size = "small", co
 defn guarded(id, ui)
   (** The live part id, or the web.Each of the frame, run again and mounted, where the page is written down; carefully,
       the part known to fail replaced without running it, any other that fails replaced too. *)
-  k = peek(partCount) + 1
   was = peek(workAt)
-  mine = [-k, was, missing]
+  k = was[4] + 1
+  mine = [-k, was, missing, 0]
   put(mine, workAt)
-  put(0, partCount)
   made = if ui.Boxes[id].Node.Kind == "each" rediff else remounted end
   u = ui
   if not ui.Careful
@@ -309,8 +307,7 @@ defn guarded(id, ui)
       u = if failed(r) broken(id, r, ui) else r.Value end
     end
   end
-  put(was, workAt)
-  put(k, partCount)
+  put([was[1], was[2], was[3], k], workAt)
   u
 end
 
@@ -341,7 +338,7 @@ defn told(f, ui, held = true)
   if not ui.Guard
     return f(ui)
   end
-  put(missing, workAt)
+  put(nowhere, workAt)
   r = attempt(() -> f(ui), keep = true)
   if not failed(r)
     return r.Value
