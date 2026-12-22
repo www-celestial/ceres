@@ -571,14 +571,6 @@ defn wentWith(ch, docs, steps, all)
   list.Any([id in ids for id in gonesOf(steps)])
 end
 
-defn typedInJoined(ch, c, over)
-  (** Was the letter ch typed by the client c in a block it had joined another to, one the steps over removed? It goes
-      with that text (as isRebaseJoinOverRemoved in tests/doc.test.ce says), and is said dropped. *)
-  gones = gonesOf(over)
-  held = [now[ch].Block for now in [lettersOf(e) for e in eachDoc(c.Base, c.Local)] if ch in now]
-  list.Any([s.Step == "join" and s.Block in gones and s.Into in held for s in c.Local])
-end
-
 defn eachDoc(e, steps)
   (** The document e and the one after each of steps. *)
   out = [e]
@@ -609,7 +601,7 @@ defn replayedWell(c, base, doc, over, r)
   end
   for ch in dict.Keys(mine)
     if not (ch in was) and not (ch in now) and not (ch in got)
-      if not wentWith(ch, eachDoc(c.Base, c.Local), over, all) and not typedInJoined(ch, c, over)
+      if not wentWith(ch, eachDoc(c.Base, c.Local), over, all)
         return "a letter typed was lost, its block not removed: $ch"
       else if not (ch in said)
         return "a letter typed was lost and not said dropped: $ch"
@@ -699,8 +691,18 @@ defn received(c, server, upTo)
   why = if why == "" blockKept({Doc: c.Doc, Local: local}, over, r) else why end
   out.Base = base
   out.Local = r.Steps
-  out.Doc = r.Doc
-  out.History = Replayed(c.History, r)
+  if c.Name == "a"
+    (* as an app of web.Editor does: it tells the history nothing but what changed *)
+    got = Received(c.Doc, confirmed, local, over)
+    if why == "" and not (value.Equal(got.Doc.Blocks, r.Doc.Blocks) and value.Equal(got.Base.Blocks, base.Blocks) and value.Equal(got.Pending, r.Steps) and value.Equal(got.Dropped, r.Dropped))
+      why = "Received isn't Rebase"
+    end
+    out.Doc = got.Doc
+    out.History = Others(c.History, Since(c.Doc, got.Doc))
+  else
+    out.Doc = r.Doc
+    out.History = Replayed(c.History, r)
+  end
   {C: out, Why: why}
 end
 
@@ -1081,6 +1083,42 @@ defn isUndoAfterReplay()
   TextOf(a.Doc.Blocks[1]) == "12ab3cd" and a.History.Undo.Groups == 1 and TextOf(u.Doc.Blocks[1]) == "12abcd" and value.Equal(r.Doc.Blocks, a.Doc.Blocks)
 end
 
+defn isJoinedTypedReplaced()
+  (* q joined to p, letters typed where they meet, a selection across them replaced, while another types in z or takes z
+     away: nothing of it is lost, at any place *)
+  base = New([put("p", "abc"), put("q", "def"), put("z", "ok")])
+  for theirs in [[Replace("z", 0, 0, [Run("1")])], [Remove(["z"])], [Insert([put("n", "new")])]]
+    t = does(base, theirs)
+    for at in 0..6
+      for from in 0..8
+        for to in from..8
+          a = does(base, [Join("q"), Replace("p", at, at, [Run("XY")]), Replace("p", from, to, [Run("Z")])])
+          r = Rebase(t.Doc, a.Steps, t.Steps)
+          if TextOf(findIn("p", r.Doc.Blocks)) != TextOf(findIn("p", a.Doc.Blocks)) or not value.IsEmpty(r.Dropped)
+            io.Print("typed at $at, $from to $to: $(treeOf(r.Doc.Blocks))")
+            return false
+          end
+        end
+      end
+    end
+  end
+  true
+end
+
+defn isDocumentSet()
+  (* an app that only sets the document it rebuilt with Rebase, or read again, and tells the history what Since finds:
+     the undo takes away one's own text, not theirs *)
+  base = New([put("p", "bonjour")])
+  a = does(base, [Replace("p", 7, 7, [Run("X")])])
+  t = does(base, [Replace("p", 0, 0, [Run("12")])])
+  r = Rebase(t.Doc, a.Steps, t.Steps)
+  again = {Blocks: r.Doc.Blocks, Version: 0, Log: []}
+  u = Undo(Others(a.History, Since(a.Doc, r.Doc)), r.Doc)
+  v = Undo(Others(a.History, Since(a.Doc, again)), again)
+  untold = Undo(a.History, r.Doc)
+  list.All([TextOf(findIn("p", x.Doc.Blocks)) == "12bonjour" for x in [u, v, untold]])
+end
+
 defn isPartOfUndoConfirmed()
   (* c2 removed with e, that they had moved out: its undo is two steps, the server takes the first only; the history is
      right after the replay over what came next: done again, both go *)
@@ -1132,9 +1170,180 @@ defn isJoinUndoneTakesPieces()
 end
 
 defn isTextDroppedTold()
-  (* n joined with t's text and a letter put before n's own while they remove n: it has no place left, and Rebase says so
-     though the step before it was applied; all replaced by one letter, that is kept where t's text was *)
+  (* n joined with t's text and a letter put before n's own while they remove n: it is kept with t's text, as when all is
+     replaced by one letter; when they remove t too it has no place left, and Rebase says so *)
   a = over([Remove(["n"])], [Join("t"), Replace("n", 0, 0, [Run("Z")])])
   b = over([Remove(["n"])], [Join("t"), Replace("n", 0, 6, [Run("Z")])])
-  not text.Contains("Z", treeOf(a.Doc.Blocks)) and "Z" in list.FlatMap(textIn, a.Dropped) and TextOf(findIn("t", b.Doc.Blocks)) == "Z" and value.IsEmpty(b.Dropped)
+  c = over([Remove(["n", "t"])], [Join("t"), Replace("n", 0, 0, [Run("Z")])])
+  TextOf(findIn("t", a.Doc.Blocks)) == "Zuvw" and TextOf(findIn("t", b.Doc.Blocks)) == "Z" and value.IsEmpty(a.Dropped) and value.IsEmpty(b.Dropped) and
+    not text.Contains("Z", treeOf(c.Doc.Blocks)) and "Z" in list.FlatMap(textIn, c.Dropped)
 end
+
+(* ---- All the short sessions of two people on a tiny document *)
+
+defn tiny()
+  (** p "ab", q "cd", a toggle t "ef" with u "gh" under it, no letter twice. *)
+  New([para("p", 0, 2), para("q", 2, 2), Block("t", "toggle", [Run(text.Str(fresh(4), fresh(5)))], {Open: true}, [para("u", 6, 2)])])
+end
+
+defn acts(d, mine, k)
+  (** What a person can do next on d in one step, new letters and ids from k on: the steps, "undo" and "redo" for mine.
+      What needs a block that isn't there is left out. *)
+  has = (id) -> value.IsSome(findIn(id, d.Blocks))
+  x = [Run(fresh(k))]
+  out = []
+  if has("p")
+    n = Length(findIn("p", d.Blocks))
+    out = list.Concat(out, [Replace("p", list.Min(n, 1), list.Min(n, 1), x), Replace("p", list.Min(n, 1), list.Min(n, 3), x), Split("p", list.Min(n, 1), "n$k"), Replace("p", 0, list.Min(n, 2), [])])
+  end
+  if has("q")
+    out = list.Append(Replace("q", 0, 0, x), out)
+    if value.IsSome(kidsOf(missing, d.Blocks)) and placeOf("q", d.Blocks).Index > 1
+      out = list.Append(Join("q"), out)
+    end
+    out = list.Append(Remove(["q"]), out)
+    if has("t") and value.IsMissing(placeOf("q", d.Blocks).Parent)
+      out = list.Append(Move("q", parent = "t"), out)
+    end
+  end
+  if has("t") and value.Len(d.Blocks) > 1
+    out = list.Append(Remove(["t"]), out)
+  end
+  if has("u")
+    n = Length(findIn("u", d.Blocks))
+    out = list.Append(Replace("u", n, n, x), out)
+  end
+  if mine
+    return list.Concat(out, ["undo", "redo"])
+  end
+  if has("p") and value.Len(d.Blocks) > 1 list.Append(Remove(["p"]), out) else out end
+end
+
+defn sessions(d, mine, count, first, k)
+  (** All a person can do on d in one to count steps, their first the first-th of acts (all when 0): {Doc, Base, Local,
+      History, Put, Blocks} after each, as the clients of played are. *)
+  start = {Name: "a", Base: d, Doc: d, Local: [], At: 0, History: History(), Put: dict.Dict(), Blocks: dict.Dict()}
+  all = []
+  last = [start]
+  for depth in 1..count
+    next = []
+    for c in last
+      can = acts(c.Doc, mine, k + depth)
+      for i in 1..value.Len(can)
+        if depth > 1 or first == 0 or i == first
+          got = stepped(c, can[i], k + depth)
+          if value.IsSome(got)
+            next = list.Append(got, next)
+          end
+        end
+      end
+    end
+    all = joinedTo(all, next)
+    last = next
+  end
+  all
+end
+
+defn stepped(c, s, at)
+  (** The client c after s, a step, "undo" or "redo"; missing when it can't be or does nothing. *)
+  if value.IsText(s)
+    u = if s == "undo" Undo(c.History, c.Doc) else Redo(c.History, c.Doc) end
+    return if value.IsMissing(u) or value.IsEmpty(u.Steps) missing else turned(c, u) end
+  end
+  got = Apply(c.Doc, s)
+  return missing if result.IsErr(got)
+  step = list.Last(got.Value.Log).Step
+  out = c
+  out.History = Record(c.History, [s], c.Doc, at, kind = "other")
+  out.Doc = got.Value
+  out.Local = list.Append(step, c.Local)
+  for ch in textIn(step)
+    out.Put[ch] = true
+  end
+  out
+end
+
+defn metWell(c, o)
+  (** What is off once the client c, its steps not confirmed, got those of the client o; "" when right. *)
+  base = o.Doc
+  r = Rebase(base, c.Local, o.Local)
+  why = replayedWell(c, base, r.Doc, o.Local, r)
+  if not list.Any([s.Step == "join" and list.Any([x.Step == "join" and x.Block == s.Block for x in o.Local]) for s in c.Local])
+    why = if why == "" orderKept(c.Doc, r.Doc, lettersOf(base)) else why end
+  end
+  why = if why == "" orderKept(base, r.Doc, dict.Dict()) else why end
+  why = if why == "" blockKept(c, o.Local, r) else why end
+  if why == "" and not value.Equal(applyAll(base, r.Steps).Blocks, r.Doc.Blocks)
+    why = "the steps don't make the document"
+  end
+  h = Replayed(c.History, r)
+  why = if why == "" unsound(h.Woven) else why end
+  now = c
+  now.Doc = r.Doc
+  now.History = h
+  if why == "" allUndone(now) else why end
+end
+
+defn isEachMet(first, mineMost, theirsMost)
+  (** Is every session of one to mineMost steps that starts with the first-th act right over every one of one to
+      theirsMost steps of another? *)
+  d = tiny()
+  others = sessions(d, false, theirsMost, 0, 40)
+  count = 0
+  bad = 0
+  for c in sessions(d, true, mineMost, first, 20)
+    for o in others
+      count += 1
+      why = metWell(c, o)
+      if why != ""
+        bad += 1
+        if bad <= 5
+          io.Print("$why\n  mine $([told(s) for s in c.Local])\n  theirs $([told(s) for s in o.Local])\n  $(treeOf(c.Doc.Blocks)) | $(treeOf(o.Doc.Blocks)) | $(treeOf(Rebase(o.Doc, c.Local, o.Local).Doc.Blocks))")
+        end
+      end
+    end
+  end
+  io.Print("first act $first: $bad wrong of $count")
+  bad == 0
+end
+
+defn told(s)
+  (** The step s in a few words. *)
+  if s.Step == "replace"
+    return "replace $(s.Block) $(s.From)-$(s.To) '$(text.Join("", textIn(s)))'"
+  else if s.Step == "split"
+    return "split $(s.Block) $(s.At) $(s.Id)"
+  else if s.Step == "join"
+    return "join $(s.Block)"
+  else if s.Step == "remove"
+    return "remove $(s.Ids)"
+  else if s.Step == "move"
+    return "move $(s.Id) in $(s.Parent)"
+  else if s.Step == "insert"
+    return "insert $(treeOf(s.Blocks))"
+  end
+  s.Step
+end
+
+(* All of them, by the first act, so that each test stays under half a minute (one to three acts of one, one or two of the
+   other: about 122000 meetings). *)
+
+isEachMetFrom1() = isEachMet(1, 3, 2)
+
+isEachMetFrom2() = isEachMet(2, 3, 2)
+
+isEachMetFrom3() = isEachMet(3, 3, 2)
+
+isEachMetFrom4() = isEachMet(4, 3, 2)
+
+isEachMetFrom5() = isEachMet(5, 3, 2)
+
+isEachMetFrom6() = isEachMet(6, 3, 2)
+
+isEachMetFrom7() = isEachMet(7, 3, 2)
+
+isEachMetFrom8() = isEachMet(8, 3, 2)
+
+isEachMetFrom9() = isEachMet(9, 3, 2)
+
+isEachMetFrom10() = isEachMet(10, 3, 2)

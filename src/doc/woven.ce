@@ -213,26 +213,76 @@ defn anchored(w, tx, a)
 end
 
 defn surviving(w, tx, e)
-  (** Where the last letter up to the anchor e.After of e.Near (the items of the block it was read in) that is in the
-      document is: {W, At}, At as anchored says, or missing. *)
+  (** The place beside the nearest letter to the anchor e.After, among e.Near (the items of the block it was read in),
+      that is in a block of the document, before it if there is one, else after: {W, At}, At as anchored says, or
+      missing. *)
   near = dict.GetOr("Near", [], e)
+  k = e.After.K
   i = value.Len(near)
-  while i > 0 and not (near[i].O == e.After.O and near[i].K <= e.After.K and e.After.K < near[i].K + near[i].N)
+  while i > 0 and not (near[i].O == e.After.O and near[i].K <= k and k < near[i].K + near[i].N)
     i -= 1
   end
-  while i > 0
-    a = {O: near[i].O, K: near[i].K + near[i].N - 1, B: e.After.B}
-    w = wovenFor(w, a)
-    at = anchored(w, tx, a)
-    return {W: w, At: at} if value.IsSome(at) and not (at.B in w.Held)
-    i -= 1
+  if i == 0
+    return {W: w, At: missing}
+  end
+  for j in list.Reverse([j for j in 1..i])
+    seg = near[j]
+    got = thereOf(w, {O: seg.O, K: seg.K, N: if j == i k + 1 - seg.K else seg.N end, B: e.After.B})
+    w = got.W
+    if not value.IsEmpty(got.Spans)
+      last = list.Reduce((a, b) -> if b.K > a.K b else a end, got.Spans[1], got.Spans)
+      return {W: w, At: anchored(w, tx, {O: seg.O, K: last.K + last.N - 1, B: last.B})}
+    end
+  end
+  for j in i..value.Len(near)
+    seg = near[j]
+    from = if j == i k + 1 else seg.K end
+    got = thereOf(w, {O: seg.O, K: from, N: seg.K + seg.N - from, B: e.After.B})
+    w = got.W
+    if not value.IsEmpty(got.Spans)
+      one = list.Reduce((a, b) -> if b.K < a.K b else a end, got.Spans[1], got.Spans)
+      at = anchored(w, tx, {O: seg.O, K: one.K, B: one.B})
+      if one.K >= 0
+        head = at.Items[at.I]
+        if head.K < one.K
+          at.Items = joinedTo(list.Append(part(head, one.K, 1), list.Append(part(head, head.K, one.K - head.K), list.Take(at.I - 1, at.Items))), list.Skip(at.I, at.Items))
+        else
+          at.I -= 1
+        end
+      end
+      return {W: w, At: at}
+    end
   end
   {W: w, At: missing}
 end
 
+defn thereOf(w, s)
+  (** The letters of the span s that are in a block of the document, taken away or not, or the start of such a block:
+      {W, Spans}. *)
+  if s.N <= 0
+    return {W: w, Spans: []}
+  end
+  w = wovenFor(w, s)
+  if s.K < 0
+    return {W: w, Spans: if s.O in w.Text and not (s.O in w.Held) [{O: s.O, K: -1, N: 1, B: s.O}] else [] end}
+  end
+  out = []
+  for b in seekable(w, s)
+    if not (b in w.Held)
+      for seg in dict.GetOr(b, [], w.Text)
+        if seg.O == s.O and seg.K < s.K + s.N and s.K < seg.K + seg.N
+          k = list.Max(seg.K, s.K)
+          out = list.Append({O: s.O, K: k, N: list.Min(seg.K + seg.N, s.K + s.N) - k, B: b}, out)
+        end
+      end
+    end
+  end
+  {W: w, Spans: out}
+end
+
 defn seekable(w, s)
   (** The blocks to look for the letters of the span or anchor s in: the block s.B, that of their origin, those the
-      letters of these went to; all when none of them has a letter of that origin. *)
+      letters of these went to; then the others, when some letter isn't in these. *)
   todo = if value.IsText(s.O) and s.O != s.B [s.B, s.O] else [s.B] end
   at = 1
   while at <= value.Len(todo)
@@ -243,11 +293,17 @@ defn seekable(w, s)
     end
     at += 1
   end
-  return todo if list.Any([hasLetters(w, b, s) for b in todo])
-  dict.Keys(w.Text)
+  left = dict.GetOr("N", 1, s)
+  for b in todo
+    for seg in dict.GetOr(b, [], w.Text)
+      if seg.O == s.O
+        left -= list.Max(0, list.Min(seg.K + seg.N, s.K + dict.GetOr("N", 1, s)) - list.Max(seg.K, s.K))
+      end
+    end
+    return todo if left <= 0
+  end
+  joinedTo(todo, [b for b in dict.Keys(w.Text) if not (b in todo)])
 end
-
-hasLetters(w, b, s) = list.Any([seg.O == s.O for seg in dict.GetOr(b, [], w.Text)])   (* Has the block b letters of the origin of the span s? *)
 
 defn wovenFor(w, s)
   (** w with the text of the blocks the span or anchor s names woven. *)
@@ -401,7 +457,7 @@ end
 
 defn textDone(w, e, by, bias)
   (** w once the letters of e.Hide went, those of e.Show came back and the text e.Put, {O, K, N, Runs, After, Near}, came
-      after its anchor After, or after the nearest letter of Near before it when the block of that is gone. *)
+      after its anchor After, or beside the nearest letter of Near when the block of that is gone. *)
   tx = dict.Dict()
   w.Tick += if w.All 1 else 0 end
   put = dict.Get("Put", e)
@@ -1223,7 +1279,7 @@ defn removeDone(w, e, by)
   gone = []
   for id in here
     if id in w.Held and not (id in w.Gone)
-      w.Gone[id] = {By: by, Joined: false}
+      w.Gone[id] = if id in e.Ids {By: by, Joined: false} else {By: by, Joined: false, With: e.Ids[1]} end
       gone = list.Append(id, gone)
     end
   end
@@ -1237,7 +1293,9 @@ defn restoreDone(w, e, by)
   (** w once the blocks e.Ids by removed are back in their places; in a history, those only whose place is still in the
       document. The letters e.Texts that by took with them, elsewhere now, come back there. *)
   mine = dict.Dict()
-  for id in e.Ids
+  (* what a Remove took besides, the pieces the other had cut from them, comes back with them *)
+  more = if w.All [id for id in dict.Keys(w.Gone) if "With" in w.Gone[id] and w.Gone[id].With in e.Ids] else [] end
+  for id in list.Concat(e.Ids, more)
     if isRemoved(w, id) and w.Gone[id].By == by
       mine[id] = true
     end

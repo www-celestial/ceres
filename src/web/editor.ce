@@ -62,8 +62,17 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       peers, a signal of [{Name, Color, Selection, Id}] (Id, optional, tells two of one name apart), are the others
       who edit: each one's caret a bar of 1.5 in its colour, its name in a flag for 2 seconds after it moves and
       while the mouse is over it, its selection tinted.
-      Steps that reach d from elsewhere move the selection, a link's popover and a composition with the text and
-      leave the history the person's own. A screen reader has a text box of many lines: headings at their level,
+      With others, through a server that puts all steps in one order: keep d, Base (the document the server
+      confirmed) and Pending (what onSteps gave, not confirmed yet). When steps of others come:
+
+        got = doc.Received(Get(d), base, pending, steps)
+
+      then Set(d, got.Doc), got.Base and got.Pending in their places, got.Pending sent anew, and the text of
+      got.Dropped, if any, shown to the person: its block was removed by another. When the server confirms the
+      person's own steps, they are applied to Base and leave Pending, d stays. There is nothing else to tell the editor:
+      set to any document, it finds what changed (doc.Since), moves the selection, a link's popover and a composition
+      with the text, and an undo takes back the person's own changes only. Base is the document to store; d is this
+      editor's. A screen reader has a text box of many lines: headings at their level,
       lists and their items, to-dos as check boxes, toggles as buttons, the block of the caret the text box it types
       in.
       readOnly: the text can be selected and copied, links followed, toggles opened for the reader alone; nothing
@@ -84,14 +93,14 @@ editorFns() = {Lay: layEditor, Sem: semEditor, Down: edDown, Liftable: edLiftabl
 defn edOf(id, ui)
   (** What an editor keeps between frames: {Anchor, Head, Goal, History, Seen, Comp, Stored, Off}, the ends of its
       selection ({Block, Offset}, Head at the caret), the x that Up and Down keep, its history (doc.History), the
-      version of the document it last saw, the text an IME composes ({Block, From, To, Text}), the marks Ctrl+B and
+      document it last saw (Seen), the text an IME composes ({Block, From, To, Text}), the marks Ctrl+B and
       the like keep for the letters typed next ({kind: on}) and the place they hold at (StoredAt), and whether the
       caret is in the off half of its blink; caught up with the steps of others the document took since (edCaughtUp),
       before the page is laid out again. *)
   e = dict.Get(id, dict.GetOr("Editors", dict.Dict(), ui.Plus))
   if value.IsSome(e) and value.IsSome(e.Seen) and id in ui.Boxes
     d = docOf(ui.Boxes[id].Node)
-    return if d.Version == e.Seen e else edCaughtUp(e, d) end
+    return edCaughtUp(e, d)
   end
   if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, Comp: missing, Stored: {}, StoredAt: missing, Off: false, Drop: missing, Picked: [], Grip: missing, Sweep: missing, Bar: missing, BarMenu: false, Link: missing, Hov: missing} end
 end
@@ -364,41 +373,46 @@ defn layEditor(id, maxW, ui)
 end
 
 defn edCaughtUp(st, d)
-  (** What an editor keeps once the document moved on without it (another's steps, applied by the app): its
-      selection, the range of its link's popover and the text an IME composes mapped over them (doc.MapSince; the
-      popover closes when its block went, a composition split or gone is let go until the next), its history rebased
-      (doc.Others). *)
+  (** What an editor keeps once the document is d without it (another's steps, applied by the app, or a document the app
+      made again): its selection, the range of its link's popover and the text an IME composes mapped over what
+      changed (doc.Since; the popover closes when its block went, a composition split or gone is let go until the
+      next), what changed noted as others' in its history (doc.Others). *)
   out = st
-  if value.IsMissing(st.Seen) or st.Seen == d.Version
-    out.Seen = d.Version
+  if value.IsMissing(st.Seen) or isSeen(st.Seen, d)
+    out.Seen = d
     return out
   end
-  if value.IsSome(st.Head)
-    out.Head = doc.MapSince(st.Head, d, st.Seen)
-  end
-  if value.IsSome(st.Anchor)
-    out.Anchor = doc.MapSince(st.Anchor, d, st.Seen)
-  end
-  if value.IsSome(dict.Get("StoredAt", st))
-    out.StoredAt = doc.MapSince(st.StoredAt, d, st.Seen)
-  end
+  steps = doc.Since(st.Seen, d)
+  now = (pos) -> list.Reduce((p, s) -> if value.IsMissing(p) p else doc.MapPos(p, s) end, pos, steps)
+  out.Head = now(st.Head)
+  out.Anchor = now(st.Anchor)
+  out.StoredAt = now(dict.Get("StoredAt", st))
   lk = dict.Get("Link", st)
   if value.IsSome(lk)
     (* its block gone, the popover closes *)
-    lo = doc.MapSince(lk.Lo, d, st.Seen)
-    hi = doc.MapSince(lk.Hi, d, st.Seen)
+    lo = now(lk.Lo)
+    hi = now(lk.Hi)
     out.Link = if value.IsSome(lo) and value.IsSome(hi) dict.Merge(lk, {Lo: lo, Hi: hi}) else missing end
   end
   c = dict.Get("Comp", st)
   if value.IsSome(c)
-    from = doc.MapSince({Block: c.Block, Offset: c.From}, d, st.Seen)
-    to = doc.MapSince({Block: c.Block, Offset: c.To}, d, st.Seen)
+    from = now({Block: c.Block, Offset: c.From})
+    to = now({Block: c.Block, Offset: c.To})
     out.Comp = if value.IsSome(from) and value.IsSome(to) and from.Block == to.Block {Block: from.Block, From: from.Offset, To: to.Offset, Text: c.Text} else missing end
   end
-  others = [e.Step for e in d.Log if dict.GetOr("Version", 0, e) > st.Seen]
-  out.History = doc.Others(st.History, others)
-  out.Seen = d.Version
+  out.History = doc.Others(st.History, steps)
+  out.Seen = d
   out
+end
+
+defn isSeen(was, d)
+  (** Is d the document was? Told by the version and the last step of the Log (the first block, with none), so that it is
+      asked at each key: two documents an app made by other ways have other steps. *)
+  n = value.Len(d.Log)
+  if d.Version != was.Version or n != value.Len(was.Log)
+    return false
+  end
+  if n > 0 value.Equal(d.Log[n], was.Log[n]) else value.Len(d.Blocks) == value.Len(was.Blocks) and (value.IsEmpty(d.Blocks) or value.Equal(d.Blocks[1], was.Blocks[1])) end
 end
 
 defn blinked(id, ui)

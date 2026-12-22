@@ -668,6 +668,85 @@ defn isRemoteKeepsCaret()
   texts(d)[1] == "BabconjoXur monde"
 end
 
+defn shared(blocks)
+  (** What an app keeps of a document edited with others: {D, Base, Pending, Dropped}, signals, as web.Editor says. *)
+  d = doc.New(blocks)
+  {D: web.Signal(d), Base: web.Signal(d), Pending: web.Signal([]), Dropped: web.Signal([])}
+end
+
+waiting(s) = steps -> web.Set(s.Pending, list.Concat(web.Get(s.Pending), steps))   (* The editor's onSteps of such an app. *)
+
+defn arrive(s, steps)
+  (** Steps of others that came from the server, taken as web.Editor says. *)
+  got = doc.Received(web.Get(s.D), web.Get(s.Base), web.Get(s.Pending), steps)
+  web.Set(s.D, got.Doc)
+  web.Set(s.Base, got.Base)
+  web.Set(s.Pending, got.Pending)
+  web.Set(s.Dropped, got.Dropped)
+end
+
+defn isSharedTypedThenUndone()
+  (* X typed at the end, not confirmed; 12 of another comes before it: the caret stays after X, Ctrl+Z takes X only,
+     what waits applies to the base *)
+  s = shared([doc.Block("b1", "paragraph", [run("bonjour")])])
+  p = headless.Type("X", press(["end"], startOf("bonjour", page(s.D, onSteps = waiting(s)))))
+  arrive(s, [doc.Replace("b1", 0, 0, [run("12")])])
+  q = headless.Type("Y", p)
+  typed = texts(s.D)[1]
+  sent = list.Reduce((d, x) -> doc.Apply(d, x).Value, web.Get(s.Base), web.Get(s.Pending))
+  q = press(["z"], q, ctrl = true)
+  typed == "12bonjourXY" and value.Equal(sent.Blocks[1].Runs, [run("12bonjourXY")]) and texts(s.D)[1] == "12bonjour"
+end
+
+defn isDocumentReplacedKeepsUndo()
+  (* an app that sets the document it rebuilt with doc.Rebase, and no more: the same *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("bonjour")])]))
+  base = web.Get(d)
+  log = web.Signal([])
+  p = headless.Type("X", press(["end"], startOf("bonjour", page(d, onSteps = steps -> web.Set(log, steps)))))
+  theirs = doc.Apply(base, doc.Replace("b1", 0, 0, [run("12")])).Value
+  web.Set(d, doc.Rebase(theirs, web.Get(log), [theirs.Log[1].Step]).Doc)
+  q = headless.Type("Y", p)
+  typed = texts(d)[1]
+  q = press(["z"], q, ctrl = true)
+  typed == "12bonjourXY" and texts(d)[1] == "12bonjour"
+end
+
+defn isSharedJoinTypedReplaced()
+  (* « madame » joined to « bonjour », XY typed where they meet, « urXYma » replaced by X, while another writes
+     elsewhere: « bonjoXdame », and undone wholly « bonjour » and « madame », the other's text kept *)
+  s = shared([doc.Block("b1", "paragraph", [run("bonjour")]), doc.Block("b2", "paragraph", [run("madame")]), doc.Block("b3", "paragraph", [run("fin")])])
+  p = headless.Type("XY", press(["backspace"], startOf("madame", page(s.D, onSteps = waiting(s)))))
+  p = press(["left", "left", "left", "left"], p)
+  p = press(["right", "right", "right", "right", "right", "right"], p, shift = true)
+  p = headless.Type("X", p)
+  arrive(s, [doc.Replace("b3", 0, 0, [run("la ")])])
+  one = texts(s.D)
+  for _ in 1..6
+    p = press(["z"], p, ctrl = true)
+  end
+  value.Equal(one, ["bonjoXdame", "la fin"]) and value.Equal(texts(s.D), ["bonjour", "madame", "la fin"])
+end
+
+defn isSharedDroppedTold()
+  (* letters typed in a block another removed: gone with it, and told *)
+  s = shared([doc.Block("b1", "paragraph", [run("un")]), doc.Block("b2", "paragraph", [run("deux")])])
+  p = headless.Type("X", press(["end"], startOf("deux", page(s.D, onSteps = waiting(s)))))
+  arrive(s, [doc.Remove(["b2"])])
+  value.Equal(texts(s.D), ["un"]) and value.IsEmpty(web.Get(s.Pending)) and doc.TextOf(doc.Block("x", "paragraph", web.Get(s.Dropped)[1].Runs)) == "X"
+end
+
+defn isManyAtOnceKeepCaret()
+  (* 300 steps of others at once, more than a Log keeps: the caret and the undo hold *)
+  s = shared([doc.Block("b1", "paragraph", [run("bonjour")])])
+  p = headless.Type("X", press(["end"], startOf("bonjour", page(s.D, onSteps = waiting(s)))))
+  arrive(s, [doc.Replace("b1", 0, 0, [run("a")]) for _ in 1..300])
+  p = headless.Type("Y", p)
+  typed = texts(s.D)[1]
+  p = press(["z"], p, ctrl = true)
+  text.EndsWith("abonjourXY", typed) and text.EndsWith("abonjour", texts(s.D)[1]) and value.Len(texts(s.D)[1]) == 307
+end
+
 defn onlyOpenCopy()
   (** A link of a read-only editor under the mouse: its popover opens and copies, no more. *)
   d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("voir "), doc.Run("ici", [doc.Mark("link", {Href: "https://exemple.fr"})])])]))
