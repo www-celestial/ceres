@@ -237,7 +237,8 @@ end
 
 defn Tree(items, chosen = missing, closed = [], label = "", indent = missing, move = missing)
   (** An outliner: rows of web.Item under rows, each under its parent and further in; a triangle opens or closes a
-      row that has some, and a click chooses a row, which runs its on(). items is a list, a signal of one or a
+      row that has some, and a click anywhere else on a row chooses it, which runs its on() (one with neither on nor to
+      opens or closes too). A label too long ends with « … ». items is a list, a signal of one or a
       function, a live part; chosen is the key of the row chosen at first, closed those of the rows closed at first.
       Up and Down choose the row above or under, Left closes a row or goes to its parent, Right opens it, Enter runs
       it. label names it for a screen reader. indent is the pixels a level goes further in: the theme's TreeIndent, or 14.
@@ -1314,12 +1315,13 @@ defn treeDesk(id, maxW, rows, chosen, kids, indent, rh, ui)
       items = list.Append(iconItem(x, y + iy, one.Icon, ic, ink if on else t.Muted), items)
       x += ic + 6
     end
-    items = list.Append(words(x, y + ty, shown(one.Label), t.Size, ink), items)
     right = treeTools(id, kids[k].Tools, maxW - 4, y, rh, u)
     u = right.Ui
-    if value.IsSome(one.Count)
-      s = shown(one.Count)
-      items = list.Append(words(right.X - 4 - widthOf(s, t.Size, "code", u), y + ty, s, t.Size, soft, "code"), items)
+    s = if value.IsSome(one.Count) shown(one.Count) else "" end
+    cx = right.X - 4 - if s == "" 0 else widthOf(s, t.Size, "code", u) end
+    items = list.Append(words(x, y + ty, cutText(shown(one.Label), cx - (if s == "" 0 else 6 end) - x, t.Size, "body", u), t.Size, ink), items)
+    if s != ""
+      items = list.Append(words(cx, y + ty, s, t.Size, soft, "code"), items)
     end
     spans = list.Append([first, value.Len(items)], spans)
   end
@@ -1370,10 +1372,15 @@ defn treePaged(id, maxW, rows, chosen, hov, kids, indent, rh, ui)
     end
     right = treeTools(id, kids[k].Tools, maxW - 4, y, hh, u)
     u = right.Ui
-    items = list.Append(group(x, y, list.Max(0, right.X - 4 - x), hh, true, [words(0, ty, shown(one.Label), ls, ink, "strong" if on else "medium")]), items)
-    if value.IsSome(one.Count) and right.X == maxW - 4
-      s = shown(one.Count)
-      items = list.Append(words(maxW - 8 - widthOf(s, cs, "body", u), y + math.Div(hh - lineOf(cs, u), 2), s, cs, faint), items)
+    s = if value.IsSome(one.Count) and right.X == maxW - 4 shown(one.Count) else "" end
+    cw = if s == "" 0 else widthOf(s, cs, "body", u) end
+    room = list.Max(0, right.X - 4 - x)
+    face = "strong" if on else "medium"
+    (* the label ends with « … » before the row's actions, or its count *)
+    said = cutText(shown(one.Label), if s == "" room else room - cw - 6 end, ls, face, u)
+    items = list.Append(group(x, y, room, hh, true, [words(0, ty, said, ls, ink, face)]), items)
+    if s != ""
+      items = list.Append(words(maxW - 8 - cw, y + math.Div(hh - lineOf(cs, u), 2), s, cs, faint), items)
     end
     spans = list.Append([first, value.Len(items)], spans)
   end
@@ -1699,8 +1706,8 @@ defn dropItems(ui)
 end
 
 defn treeDown(h, ui, e = missing)
-  (** A press on a row of a tree: on its arrow, or on a row that only holds others, it opens or closes it; else it
-      chooses it. In a tree that moves its rows (move), a press elsewhere than on the arrow may drag the row: it is
+  (** A press on a row of a tree: on its arrow (isOnArrow), or on a row that only holds others, which has nothing to
+      open, it opens or closes it; anywhere else it chooses it. In a tree that moves its rows (move), a press elsewhere than on the arrow may drag the row: it is
       chosen when the button comes up. *)
   u = focus(h.Id, ui)
   b = u.Boxes[h.Id]
@@ -1710,16 +1717,24 @@ defn treeDown(h, ui, e = missing)
   end
   r = b.Cache.Rows[k]
   page = dict.GetOr("Paged", false, b.Cache)
-  arrow = if page 8 + (r.Level - 1) * b.Cache.Indent + 14 else 4 + (r.Level - 1) * b.Cache.Indent + role("Icon", u.Theme) + 2 end
-  if value.IsFunction(dict.Get("Move", b.Node)) and value.IsSome(e) and not (r.Kids and h.X < arrow)
+  onArrow = r.Kids and isOnArrow(h.X, r.Level, b.Cache.Indent, page, u.Theme)
+  if value.IsFunction(dict.Get("Move", b.Node)) and value.IsSome(e) and not onArrow
     return treePressed(h.Id, k, e, u)
   end
-  if r.Kids and (h.X < arrow or value.IsMissing(r.Item.On) and value.IsMissing(dict.Get("To", r.Item)))
+  if r.Kids and (onArrow or value.IsMissing(r.Item.On) and value.IsMissing(dict.Get("To", r.Item)))
     toggleRow(b.Node, r)
   else
     chooseRow(b.Node, r, u)
   end
   u
+end
+
+defn isOnArrow(x, level, indent, page, t)
+  (** Is x on the arrow of a row at level of a tree: in a target of 24 (more when the text is grown), that ends where the
+      row's mark or label starts, the same at every level? What is at the left of it is the row's. *)
+  w = if page grownBy(12, t) else role("Icon", t) end + 2
+  to = (if page 8 else 4 end) + (level - 1) * indent + w
+  x < to and x >= to - list.Max(24, w)
 end
 
 defn toggleRow(n, r)
@@ -1856,8 +1871,10 @@ defn treeSem(b, x, y, ui, inner = [])
   for k in 1..value.Len(c.Rows)
     r = c.Rows[k]
     tools = if k <= value.Len(per) per[k].Tools else [] end
+    (* an action may be a widget around its button (a web.Tooltip): its nodes are those in it *)
+    acts = if value.IsEmpty(tools) [] else [s for s in inner if list.Any([within(s.Id, a, ui) for a in tools])] end
     one = {Id: "$(b.Id)t$k", Role: "treeitem", Name: shown(r.Item.Label), Value: if value.IsMissing(r.Item.Count) missing else shown(r.Item.Count) end,
-      X: x, Y: y + (k - 1) * c.Row, W: b.W, H: c.Row, Focused: false, Kids: [s for s in inner if s.Id in tools], Level: r.Level, Selected: r.Item.Key == c.Chosen}
+      X: x, Y: y + (k - 1) * c.Row, W: b.W, H: c.Row, Focused: false, Kids: acts, Level: r.Level, Selected: r.Item.Key == c.Chosen}
     if r.Kids
       one.Expanded = r.Open
     end

@@ -219,3 +219,52 @@ defn isActionsShownToAFinger()
   m = headless.Move(600, 300, q)
   value.IsEmpty(icons(p)) and value.Len(icons(q)) == 2 and value.IsEmpty(icons(m))
 end
+
+deep(n, opened) = web.Item("L$n", kids = if n < 9 [deep(n + 1, opened)] else [] end, on = () -> web.Set(opened, list.Append(n, web.Get(opened))))   (* Rows one under the other, down to level 9; opened keeps those opened. *)
+
+defn isArrowAloneFolds()
+  (* at each level, a press on the arrow folds; one just at its left, or on the label, opens the page, whether the rows
+     move or not *)
+  for move in [missing, (k, parent, i) -> missing]
+    for lvl in 1..8
+      for spotOf in ["arrow", "left", "label"]
+        opened = web.Signal([])
+        p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Tree([deep(1, opened)], label = "Pages", move = move)], width = 260, pad = 0))], theme = look.Light), width = 1000, height = 400)
+        r = row("L$lvl", p)
+        x = r.X + 8 + (lvl - 1) * 14
+        at = if spotOf == "arrow" x + 6 else if spotOf == "left" x - 11 else x + 20 end
+        if at > r.X
+          p = headless.Click(at, r.Y + 14, p)
+          folds = value.IsMissing(row("L$(lvl + 1)", p))
+          if folds != (spotOf == "arrow") or value.IsEmpty(web.Get(opened)) != folds
+            return false
+          end
+        end
+      end
+    end
+  end
+  true
+end
+
+long = "A very long title of a page that no sidebar of this width can ever show whole"
+
+defn isLongLabelEllipsis()
+  (* a long label ends with « … » inside its room, before the row's actions once they show, and before its count *)
+  items = [web.Item(long, key = "a", actions = [web.IconButton("plus", "Add a page", () -> missing)]), web.Item(long, key = "b", count = 128)]
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Tree(items, label = "Pages")], width = 260, pad = 0))], theme = look.Light), width = 1000, height = 400)
+  cuts = [l for l in drawn(p) if text.Contains("A very long", l)]
+  r = row(long, p)
+  q = headless.Move(r.X + 60, r.Y + 10, p)
+  over = [l for l in drawn(q) if text.Contains("A very long", l)]
+  value.Len(cuts) == 2 and list.All([text.Contains("…\"", l) for l in list.Concat(cuts, over)]) and value.Len(cuts[2]) < value.Len(cuts[1]) and value.Len(over[1]) < value.Len(cuts[1]) and value.IsSome(row(long, p))
+end
+
+defn isTippedActionSaid()
+  (* an action under a web.Tooltip is known in its row, with its tip *)
+  items = [web.Item("A", actions = [web.Tooltip(web.IconButton("plus", "Add a page", () -> missing), "Add a page under this one")]), web.Item("B")]
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Tree(items, label = "Pages")], width = 260))], theme = look.Light), width = 1000, height = 400)
+  r = row("A", p)
+  p = headless.Move(r.X + 60, r.Y + 10, p)
+  kids = row("A", p).Kids
+  value.Equal([k.Name for k in kids], ["Add a page"]) and kids[1].Desc == "Add a page under this one"
+end
