@@ -269,12 +269,13 @@ end
 defn Rebase(d, local, over, bias = 1)
   (** The steps local, made one after the other on a document, replayed on the document d, that document once the
       steps over were applied to it first; both as Apply logged them. Each local step is mapped through the local steps
-      before it undone, the steps over and the local steps before it done again, then applied: {Doc, Steps, Dropped, Each, Over}:
-      d with them; those applied, as Apply logged them; the local steps left out (their block went), as they were, so
-      that an app can show the text they put in (their Runs, or their Blocks) to keep or let go, one the person had
-      undone since not among them; then the steps each local one gave and over, for Replayed. The steps after one left
-      out map through its undoing. Text put in at one place by both comes after that of over with bias
-      1, before it with -1; of two Sets of one field, local's stays with bias 1.
+      before it undone, the steps over and the local steps before it done again, then applied: {Doc, Steps, Dropped,
+      Each, Over}. Doc is d with them, Steps those applied, as Apply logged them.
+      Dropped are the local steps, as they were, left out (their block went) or applied without the text they put in, so
+      that an app can show that text (their Runs, or their Blocks) to keep or let go; one the person had undone since
+      is not among them. Each, what each local step gave, and Over are for Replayed.
+      The steps after one left out map through its undoing. Text put in at one place by both comes after that of over
+      with bias 1, before it with -1; of two Sets of one field, local's stays with bias 1.
 
         Rebase(New([Block("b1", "paragraph", [Run("xyBonjour")])]), [Replace("b1", 5, 5, [Run("!")])], [Replace("b1", 0, 0, [Run("xy")])]).Steps[1].From --> 7 *)
   flat = list.FlatMap(alone, local)
@@ -288,6 +289,8 @@ defn Rebase(d, local, over, bias = 1)
   again = replay(d, flat, over, bias, out)
   if list.All([list.Any([not value.IsEmpty(again.Each[j]) for j in movesOf(flat, i)]) for i in out]) again else r end
 end
+
+putsText(s) = s.Step == "replace" and runsLength(s.Runs) > 0 or s.Step == "insert"   (* Does the step s put text, or blocks, in? *)
 
 movesOf(flat, i) = [j for j in (i + 1)..value.Len(flat) if flat[j].Step == "move" and flat[j].Id == flat[i].Blocks[1].Id]   (* The steps of flat that move the block its i-th puts in. *)
 
@@ -345,7 +348,8 @@ defn replay(d, flat, over, bias, first)
       depth += 1
       k = dict.Get(k, own)
     end
-    if value.IsEmpty(each[i]) and not (i in undid) and math.Mod(depth, 2) == 0
+    untold = putsText(flat[i]) and not list.Any([putsText(s) for s in each[i]])
+    if (value.IsEmpty(each[i]) or untold) and not (i in undid) and math.Mod(depth, 2) == 0
       dropped = list.Append(flat[i], dropped)
     end
   end
