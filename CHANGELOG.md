@@ -472,13 +472,16 @@
   joins letters typed one after the other within 0.5 s into one group; `doc.Undo(h, d)` and `doc.Redo(h, d)` give
   the document, the history and the steps to send to the others. `doc.Others(h, steps)` maps the history over a
   colleague's steps, so an undo takes away only one's own text. `doc.Rebase(d, local, over, bias)` replays steps not
-  yet confirmed on `d`, the document once those confirmed first were applied, and gives `{Doc, Steps}` (after
+  yet confirmed on `d`, the document once those confirmed first were applied, and gives `{Doc, Steps, Dropped, Each,
+  Over}` (after
   prosemirror-collab and prosemirror-transform, MIT; our own code): each step keeps its map, and a step is mapped
   through all applied after the document it was made on, never applied unmapped; one that no longer applies is
   left out and the steps after it map through its undoing; a Join is replayed into the block it named, wherever it
   is. Steps on the same place meet by fixed rules (text put in at one place, two Sets of one field, two Moves of a
-  block: `bias` decides; a block one removes while the other joins it: the joined text goes with it), so both
-  orders give one document. `doc.Rules(d, pos)` gives the steps of the Markdown shortcut that ends at the caret:
+  block: `bias` decides; a block one removes while the other joins it: the joined text goes with it).
+  With one server that puts all steps in one order, every client ends on its document. `Dropped` are the steps left
+  out, or whose text was, for an app to show that text, to keep or let go; `doc.Replayed(h, r)` gives the history
+  right after the replay `r`, so an undo still takes away only one's own. `doc.Rules(d, pos)` gives the steps of the Markdown shortcut that ends at the caret:
   `# ` to `### `, `- `, `* `, `1. `, `[] `, `> `, three backquotes and `---` at a block's start, `**bold**`,
   `*italic*`, `_italic_`, `` `code` `` and `~~strike~~` in the text, none in code. (`tests/doc.test.ce`.)
 - `doc.FromMarkdown(text, prefix)` and `doc.ToMarkdown(d, other)` read and write CommonMark with GitHub's task lists
