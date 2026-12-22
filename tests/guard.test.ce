@@ -593,6 +593,66 @@ end
 
 (* ---- Parts that keep setting each other's signals *)
 
+defn isSpinStopped()
+  (** Two parts that answer each other's signals for ever: one of them is replaced, long before the hundred thousand runs
+      that a page once took, what else changed in the same update shows, and later updates don't begin again. *)
+  a = web.Signal(0)
+  b = web.Signal(0)
+  go = web.Signal(false)
+  k = web.Signal(0)
+  answer = (from, to) -> defn ()
+    if web.Get(go)
+      web.Set(to, web.Get(from) + 1)
+    end
+    web.Text("part")
+  end
+  p = shown(one(web.Stack([answer(a, b), answer(b, a), () -> web.Text("k $(web.Get(k))")])))
+  web.Set(go, true)
+  web.Set(k, 1)
+  t = sys.Usage().Cpu
+  p = web.Update(p)
+  runs = web.Get(a)
+  bug.Assert(sys.Usage().Cpu - t < 10, "$(sys.Usage().Cpu - t) s")   (* about 1.5; once 38, each part's work slower than the one before *)
+  bug.Assert(runs > 5000 and runs < 40000 and times(quiet, p) == 1 and has("part", p) and has("k 1", p), "$runs $(headless.Tree(p))")
+  for j in 2..4
+    web.Set(k, j)
+    p = web.Update(p)
+  end
+  bug.Assert(web.Get(a) == runs and has("k 4", p), "$runs, then $(web.Get(a))")
+  web.Set(go, false)
+  p = web.Update(p)
+  times("part", p) == 2 and not has(quiet, p)
+end
+
+defn isSpinToldInATest()
+  (** Without the guard, a test's way, such parts stop the program with words that say why. *)
+  n = web.Signal(0)
+  part = defn ()
+    web.Set(n, web.Get(n) + 1)
+    web.Text("Total $(math.Div(web.Get(n), 1000000))")
+  end
+  got = fiber.Wait(fiber.Spawn(() -> headless.Open(one(part))))
+  result.IsErr(got) and text.Contains("sets a signal that it reads", got.Error.Message) and text.Contains("shows \"Total 0\"", got.Error.Message)
+end
+
+defn isLongChainKept()
+  (** A long work that ends is done whole in one update: a part that counts down by itself, and a line of memos each made
+      of the one before it. *)
+  n = web.Signal(0)
+  first = web.Signal(0)
+  last = list.Reduce((m, _) -> web.Memo(() -> web.Get(m) + 1), first, 1..3000)
+  p = shown(one(web.Stack([defn ()
+    if web.Get(n) > 0
+      web.Set(n, web.Get(n) - 1)
+    end
+    web.Text("n $(web.Get(n))")
+  end, () -> web.Text("last $(web.Get(last))")])))
+  web.Set(n, 9000)
+  web.Set(first, 5)
+  p = web.Update(p)
+  has("n 0", p) and has("last 3005", p) and not has(quiet, p)
+end
+
 (* ---- The title of a dialog, the labels of a menu, a tip *)
 
 defn isDialogTitleKept()

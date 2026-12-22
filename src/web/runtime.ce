@@ -314,7 +314,7 @@ defn adopt(ui)
   end
   u = ui
   if value.IsSome(u.Guard)
-    put(list.Concat(peek(bornHere), news), bornHere)
+    notedBorn(news)
   end
   for m in news
     u.Memos[m.Id] = m
@@ -338,10 +338,14 @@ defn taken(ui)
   (** The signals set since they were last taken; a guarded page writes them down, to give them back after an error. *)
   ids = drain(dirty)
   if not value.IsEmpty(ids) and value.IsSome(ui.Guard)
-    put(list.Concat(peek(heardIds), ids), heardIds)
+    notedSet(ids)
   end
   ids
 end
+
+longWork = 5000   (* The runs of an update past which each part's are counted: a page that opens or changes whole makes fewer, or pays little for it. *)
+mostRuns = 10000   (* How many times one part may run in an update past those: a part that counts down does it a few times, two that answer each other for ever. *)
+mostTurns = 100000   (* How many runs an update may take in all. *)
 
 defn flush(ui)
   (** Runs the parts whose signals changed, each once, in the order of their ids: memos before what reads them, a part
@@ -365,13 +369,32 @@ defn flush(ui)
     u.Guard.Retry = dict.Dict()
   end
   turns = 0
+  renewed = 0
+  runs = dict.Dict()   (* How many times each part ran, once the work is a long one. *)
   careful = isCareful(u)
   while not value.IsEmpty(work)
     c = list.Min(dict.Keys(work))
     work = dict.Drop(c, work)
     kind = dict.Get(c, u.Comps)
-    if careful and c in u.Guard.Done
+    if careful and (c in u.Guard.Done or c in u.Guard.Spun)
       kind = missing   (* a part that failed in this update is tried again at the next change *)
+    end
+    turns += 1
+    if turns == renewed + 500
+      renewed = turns
+      left = dict.Dict()   (* a dict keeps the room of the keys taken out: a long work would look through it at each part *)
+      for d in dict.Keys(work)
+        left[d] = true
+      end
+      work = left
+    end
+    if turns > longWork and value.IsSome(kind)
+      runs[c] = dict.GetOr(c, 0, runs) + 1
+      if runs[c] > mostRuns or turns > mostTurns
+        u = spun(c, kind, u)
+        careful = isCareful(u)
+        kind = missing
+      end
     end
     place = [if kind == "memo" ["memo", c] else c end, missing, missing, 0, false]
     if kind != "part"
@@ -399,11 +422,11 @@ defn flush(ui)
       if mended or not same(old.Value, got.Value)
         put({Value: got.Value, Version: old.Version + 1}, m.Cell)
         if value.IsSome(u.Guard)
-          put(list.Append(c, peek(heardIds)), heardIds)
+          notedSet([c])
         end
         for d in subsOf([c], u)
           work[d] = true
-          if careful and d in u.Guard.Done
+          if careful and d in u.Guard.Done and not (d in u.Guard.Spun)
             u.Guard.Retry[d] = true
           end
         end
@@ -422,16 +445,12 @@ defn flush(ui)
     ids = taken(u)
     for d in subsOf(ids, u)
       work[d] = true
-      if careful and d != c and d in u.Guard.Done
+      if careful and d != c and d in u.Guard.Done and not (d in u.Guard.Spun)
         u.Guard.Retry[d] = true   (* set by another part than itself: tried again once this work is done (flushed) *)
       end
     end
     if worded and not value.IsEmpty(ids)
       u = wordsHeard(ids, u)
-    end
-    turns += 1
-    if turns > 100000
-      bug.Panic("The live parts of this page keep setting signals that they read: a part must not set what it reads.")
     end
   end
   u

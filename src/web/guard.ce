@@ -27,7 +27,7 @@ use std/value
 spoilt = cell(missing)   (* The part that failed when the work was first done, {At, Message, Reads}, At its way (workAt): not run again. *)
 workTask = cell(missing)   (* The task of the innermost attempt. *)
 memoWords = cell(missing)   (* The words of the failed memo that stopped it, or missing. *)
-heardIds = cell([])   (* The signals taken as changed by this work, which gives them back when it fails. *)
+heardIds = cell(dict.Dict())   (* The signals taken as changed by this work, by id, which gives them back when it fails. *)
 bornHere = cell([])   (* The memos that this work began to follow. *)
 orphans = cell(missing)   (* The memos made by works that failed, by id, or missing: not followed, unless a part reads one (kept in a cell of the app). *)
 
@@ -42,6 +42,25 @@ defn Part(f, broken = missing)
   {Kind: "live", Fn: f, Broken: broken}
 end
 
+defn notedSet(ids)
+  (** Notes the signals ids as taken by the work: each once, whatever the number of times, since a long work takes the
+      same ones again and again. *)
+  all = lift(heardIds)
+  for s in ids
+    all[s] = true
+  end
+  fiber.Send(all, heardIds)
+end
+
+defn notedBorn(memos)
+  (** Notes the memos as followed by the work. *)
+  all = lift(bornHere)
+  for m in memos
+    all = list.Append(m, all)
+  end
+  fiber.Send(all, bornHere)
+end
+
 defn attempt(f, keep = false)
   (** f() in a fiber of its own: {Value}, or, when it raised an error, {Message, Marks, Reads}, where it was and the
       signals it had read, what it had taken as changed given back. The memos that it made go with it, since the work
@@ -51,7 +70,7 @@ defn attempt(f, keep = false)
   around = peek(outer)
   before = peek(heardIds)
   bornBefore = peek(bornHere)
-  put([], heardIds)
+  put(dict.Dict(), heardIds)
   put([], bornHere)
   waiting = drain(born)
   for m in waiting
@@ -65,13 +84,16 @@ defn attempt(f, keep = false)
   ids = peek(heardIds)
   memos = peek(bornHere)
   if result.IsOk(got)
-    put(if value.IsEmpty(before) ids else list.Concat(before, ids) end, heardIds)
+    if not value.IsEmpty(before)
+      put(before, heardIds)
+      notedSet(dict.Keys(ids))
+    end
     put(if value.IsEmpty(bornBefore) memos else list.Concat(bornBefore, memos) end, bornHere)
     return {Value: got.Value}
   end
   put(before, heardIds)
   put(bornBefore, bornHere)
-  for s in ids
+  for s in dict.Keys(ids)
     fiber.Send(s, dirty)
   end
   mine = dict.Dict()
@@ -461,6 +483,30 @@ defn unmade(c, r, ui)
     end
   end
   u
+end
+
+defn spun(c, kind, ui)
+  (** The page after its part c, of a kind, ran without end in one update (flush): the part replaced, the error written
+      once, and not tried again in this update. Without the guard the program stops there. *)
+  if kind == "box" and value.IsSome(ui.Guard)
+    return touch(c, ui)   (* a box is only laid out again, later *)
+  end
+  id = if kind == "memo" or not (c in ui.Boxes) 0 else liveOver(c, ui) end
+  shows = if id == 0 "" else firstWords(id, ui) end
+  what = if kind == "memo" "A web.Memo" else if shows == "" "A part of the page" else "The part of the page that shows \"$shows\"" end
+  words = "$what runs without end: it sets a signal that it reads, or two parts keep setting each other's. A part must not set what it reads."
+  if value.IsMissing(ui.Guard) or id == 0 and kind != "memo"
+    bug.Panic(words)
+  end
+  r = attempt(() -> bug.Panic(words))
+  u = ui
+  u.Guard.Careful = true
+  u.Guard.Spun[c] = true
+  if kind == "memo"
+    return unmade(c, r, u)
+  end
+  u.Guard.Spun[id] = true
+  broken(id, r, u)
 end
 
 defn firstWords(id, ui)
