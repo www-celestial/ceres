@@ -17,12 +17,13 @@ AtomSign = text.Char(65532)   (** What an atom is in a block's plain text (TextO
 
 plainOf(b) = text.Join("", [if isAtom(r) AtomSign else r.Text end for r in b.Runs])   (* The text of a block's runs, an atom one sign. *)
 
-defn Rules(d, pos)
+defn Rules(d, pos, id = missing)
   (** The steps of the shortcut of Markdown that ends at pos ({Block, Offset}) in the document d, or [] when none
       does: at the start of a block "# ", "## ", "### " a heading, "- " or "* " a bulleted item, "1. " a numbered one,
       "[] " or "[ ] " a to-do, "> " a quote, three backquotes code, "---" a divider with an empty paragraph after it;
       in the text **x** bold, *x* or _x_ italic, `x` code, ~~x~~ struck through. None in a block of code or a run of
-      code.
+      code. id is that of the paragraph after a divider: a new one, as an editor gives the blocks it makes, that no
+      other person's can be; left out, rule-1, rule-2..., for a document that one person alone edits.
 
         Rules(New([Block("b1", "paragraph", [Run("# ")])]), {Block: "b1", Offset: 2})[2].Kind --> "heading"
         Rules(New([Block("b1", "paragraph", [Run("a")])]), {Block: "b1", Offset: 1}) --> [] *)
@@ -41,21 +42,19 @@ defn Rules(d, pos)
   end
   if before == "---" and value.IsEmpty(b.Kids)
     (* a divider holds no blocks: a block that has some stays text *)
-    id = freeId(d, "$(b.Id)-$(d.Version)")
+    id = if value.IsSome(id) id else freeId(d) end
     return [Replace(b.Id, 0, 3, []), Split(b.Id, 0, id, kind = "paragraph"), Set(b.Id, kind = "divider", attrs = {})]
   end
   inlineSteps(b, before)
 end
 
-defn freeId(d, id)
-  (** id, or id with a number after it, that no block of d has. *)
+defn freeId(d)
+  (** The first of rule-1, rule-2... that no block of d has. *)
   k = 1
-  one = id
-  while value.IsSome(Find(d, one))
+  while value.IsSome(Find(d, "rule-$k"))
     k += 1
-    one = "$id-$k"
   end
-  one
+  "rule-$k"
 end
 
 defn inCode(b, offset)
