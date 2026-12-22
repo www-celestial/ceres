@@ -231,6 +231,10 @@ defn done(x)
   if "Cuts" in x and not ("Cross" in x)
     x = dict.Drop("Cuts", x)
   end
+  if "Unmove" in x
+    back = done(x.Unmove)
+    x = if value.IsMissing(back) dict.Drop("Unmove", x) else dict.Put("Unmove", back, x) end
+  end
   dict.Drop("Pend", x)
 end
 
@@ -259,6 +263,14 @@ defn through(x, r, i, fwd, restores, bias, part = missing)
         return missing
       end
       out = partDone(out, i, fwd, j, n)
+    end
+    if restores and (out.Step == "insert" or out.Step == "move") and value.IsSome(out.After) and r.Steps[1].Step == "move" and r.Steps[1].Id == out.After
+      (* after a block its person moved, which took along what another cut from it: after that too *)
+      for one in list.Skip(1, r.Steps)
+        if one.Step == "move" and value.Equal(one.After, out.After) and one.Id != dict.Get("Id", out)
+          out.After = one.Id
+        end
+      end
     end
     return out
   end
@@ -1119,6 +1131,13 @@ defn joinThrough(x, r, i, fwd, restores, bias)
     (* both joined to the end of one block: the text of bias -1 first, so the other is cut again, and joined after *)
     len = dict.GetOr("Len", 0, out)
     return {Step: "steps", Steps: [cutAgain(x, r, i, bias), out, withPend(dict.Merge(r, {At: r.At + len}))], Pend: dict.Dict()}
+  end
+  if "Unmove" in out
+    back = through(out.Unmove, r, i, fwd, restores, bias)
+    out = if value.IsMissing(back) dict.Drop("Unmove", out) else dict.Put("Unmove", back, out) end
+  else if alone and r.Step == "move" and not waits(out, "Into", i) and (r.Id == out.Into or r.Id in dict.GetOr("Above", [], out))
+    (* should the joined block come above the one it joins by a step of its person done again: that Move undone *)
+    out = dict.Put("Unmove", withPend(inverseOf(r)), out)
   end
   out = movedPos(out, "Into", r, i, fwd, 1)
   if value.IsSome(out) and value.IsMissing(fwd) and not restores and r.Step == "move" and x.Block in dict.GetOr("Under", [], r) and
