@@ -39,11 +39,11 @@ defn indexOf(part, lines)
 end
 
 defn page(d, render = missing, placeholder = missing, width = 708, onSteps = missing, readOnly = false, clip = missing, onFiles = missing, suggest = missing,
-  peers = missing, motion = false)
+  peers = missing, motion = false, blockLink = missing)
   (** An editor of the signal d in a page of 1000 by 700, the clipboard clip; moving (motion), or under less motion as
       a headless page is. *)
   ed = web.Editor(d, "Page", "me", render = render, placeholder = placeholder, width = width, onSteps = onSteps, readOnly = readOnly, onFiles = onFiles,
-    suggest = suggest, peers = peers)
+    suggest = suggest, peers = peers, blockLink = blockLink)
   headless.Open(web.App([web.Route("/", _ -> web.Stack([ed]))], theme = look.Light), width = 1000, height = 700, clip = clip, motion = motion)
 end
 
@@ -1125,4 +1125,25 @@ defn isHoldOnTodoBoxTicksOnce()
   q = web.Handle({Kind: "mouse", Action: "down", X: x, Y: y, Button: 1, Amount: 0, Touch: true}, q)
   q = web.Handle({Kind: "mouse", Action: "up", X: x, Y: y, Button: 1, Amount: 0, Touch: true}, q)
   still and not web.Get(d).Blocks[1].Attrs.Done and web.Get(sent) == 1
+end
+
+defn isNestedItemUnderParentText()
+  (* an item under another starts its marker where the parent's text starts, its own text 22 further: a nested list
+     goes in by the board's padding-left: 22px, under the parent's text *)
+  d = web.Signal(doc.New([doc.Block("l1", "bullet", [run("liste")], {}, [doc.Block("l2", "bullet", [run("sous")])])]))
+  lines = drawn(page(d))
+  xOf(lineOf("\"sous\"", lines)) - xOf(lineOf("\"liste\"", lines)) == 22
+end
+
+defn isBlockLinkOnlyWithAnAnchor()
+  (* the block's menu has « Copy link to block » only when the app gives a block its address (blockLink), which the
+     item puts on the clipboard; without it, no item that leads nowhere *)
+  got = web.Signal(missing)
+  clip = {Put: r -> web.Set(got, r), Write: f -> missing, Read: () -> missing}
+  p = headless.Press("/", startOf("deux", page(three(), clip = clip)), ctrl = true)
+  none = has("\"Duplicate\"", drawn(p)) and not has("\"Copy link to block\"", drawn(p))
+  p = headless.Press("/", startOf("deux", page(three(), clip = clip, blockLink = b -> "https://app.example/p/1#$(b.Id)")), ctrl = true)
+  shown = has("\"Copy link to block\"", drawn(p))
+  p = headless.ClickOn("Copy link to block", p)
+  none and shown and web.Get(got) == "https://app.example/p/1#b2"
 end

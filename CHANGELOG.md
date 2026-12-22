@@ -535,8 +535,9 @@
   block with `/` typed in it, so the commands open; `⋮⋮` lifts the block once the mouse moves 4 pixels (a line of 2
   shows where it goes, Escape puts it back), and a click on it opens the block menu: Delete, Duplicate (Ctrl+D), Turn
   into, Colour (the palette's roles for the text and the background, `Color` and `Back` of the block's attrs, drawn
-  as such), Copy link to block, then the app's `blockMenu(block)` items. A block dropped between two others moves in
-  one step; at the left or the right fifth of a block it makes columns with it, or a column more in its columns, and
+  as such), Copy link to block when the app gives a block its address (`blockLink(block)`, put on the clipboard;
+  without it the item does not show), then the app's `blockMenu(block)` items. A block dropped between two others
+  moves in one step; at the left or the right fifth of a block it makes columns with it, or a column more in its columns, and
   a column left empty goes. Escape selects the block of the caret whole, as does a drag from the margin, or Shift and
   a click on a handle; the blocks selected are filled, and Up, Down (with Shift, one more), Delete, Ctrl+C, X, D, Tab
   and Ctrl+Shift+Up and Down act on them; typing goes back to the caret. Ctrl+Shift+Up and Down move the caret's
