@@ -116,6 +116,8 @@ defn moved(h, d, from, to)
     o = dict.Get("Mirror", items[j])
     maps = list.Append({Step: items[j].Map, Mirror: if value.IsSome(o) and j - o >= start j - o - start + 1 else missing end}, maps)
   end
+  (* a step that undoes one before it, of the same person (the person's own, or others'), is its mirror too *)
+  found = undoings(maps, 1, value.Len(maps), same = (a, b) -> ("Step" in items[start + a - 1]) == ("Step" in items[start + b - 1]))
   now = d
   done = []
   kept = []
@@ -125,7 +127,7 @@ defn moved(h, d, from, to)
     one = items[j]
     kept = list.Prepend({Map: one.Map, Mirror: dict.Get("Mirror", one)}, kept)
     if value.IsSome(dict.Get("Step", one))
-      s = mapStep(one.Step, maps, j - start + 2, 1, paired = true)
+      s = mapStep(one.Step, maps, j - start + 2, 1, paired = true, found = found)
       got = applyEach(now, s)
       if not value.IsEmpty(got.Steps)
         now = got.Doc
@@ -239,18 +241,49 @@ defn Rebase(d, local, over, bias = 1)
   flat = list.FlatMap(alone, local)
   n = value.Len(flat)
   maps = list.Concat([{Step: inverseOf(s)} for s in list.Reverse(flat)], [{Step: s} for s in over])
+  (* a step of over that undoes one before it is its mirror; a local step that undoes one before it is replayed as
+     the undoing of that one as replayed (the way of an undo), not mapped *)
+  found = undoings(maps, n + 1, value.Len(maps))
+  own = if n > 1 undone([{Step: s} for s in flat]) else dict.Dict() end
+  done = dict.Dict()
   now = d
   out = []
   for i in 1..n
-    s = mapStep(flat[i], maps, n - i + 2, bias)
+    k = dict.Get(i, own)
+    if value.IsSome(k) and k < i
+      w = dict.Get(k, done)
+      s = if value.IsMissing(w) missing else mapStep(inverseOf(w.Step), maps, w.At + 1, bias, found = found) end
+    else
+      s = mapStep(flat[i], maps, n - i + 2, bias, found = found)
+    end
     got = applyEach(now, s)
     if not value.IsEmpty(got.Steps)
       now = got.Doc
       out = list.Concat(out, got.Steps)
       maps = list.Append({Step: oneStep(got.Steps), Mirror: n - i + 1}, maps)
+      done[i] = {At: value.Len(maps), Step: oneStep(got.Steps)}
+      if value.IsSome(k) and k in done
+        (* the undoing replayed is the mirror of the one it undoes, replayed, and so their undoings, first; a pair the
+           one undone was in before (as an undoing itself) is let go *)
+        found = paired(paired(found, done[k].At, value.Len(maps)), n - i + 1, n - k + 1)
+      end
     end
   end
   {Doc: now, Steps: out}
+end
+
+defn paired(found, a, b)
+  (** found with a and b each other's mirror, the pairs they were in before let go. *)
+  out = found
+  for e in [a, b]
+    old = dict.Get(e, out)
+    if value.IsSome(old)
+      out = dict.Drop(old, dict.Drop(e, out))
+    end
+  end
+  out[a] = b
+  out[b] = a
+  out
 end
 
 alone(s) = if s.Step == "steps" list.FlatMap(alone, s.Steps) else [s] end   (* The steps of s one by one. *)

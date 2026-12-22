@@ -225,13 +225,15 @@ defn seenBy(p)
 end
 
 defn edges(p)
-  (** The blocks a person's steps cut from or joined to others: a dict of a block's id to those its letters may go to. *)
+  (** The blocks a person's steps cut from or joined to others: a dict of a block's id to those its letters may go to:
+      the one cut from it, the one it was joined to, and back (a Join lost or undone gives the block back). *)
   out = dict.Dict()
   for s in p.Steps
     if s.Step == "split"
       out[s.Block] = list.Append(s.Id, dict.GetOr(s.Block, [], out))
     else if s.Step == "join"
       out[s.Block] = list.Append(s.Into, dict.GetOr(s.Block, [], out))
+      out[s.Into] = list.Append(s.Block, dict.GetOr(s.Into, [], out))
     end
   end
   out
@@ -380,103 +382,132 @@ defn intended(base, a, b, f)
   ""
 end
 
-defn isConcurrentConverge()
-  (* 300 cases of one to five actions each side on the nested document, from the seed 20261222 *)
+defn converged(seed)
+  (** One case drawn from the state seed: one to five actions each side on the nested document. {Why, S}: Why "" when
+      both orders give one document that keeps what each meant, else what is off (the case printed); S the next state. *)
   base = start()
+  s = seed
+  na = pick(s, 5)
+  a = side(base, na.S, 1000, "a", na.N)
+  nb = pick(a.S, 5)
+  b = side(base, nb.S, 2000, "b", nb.N)
+  (* a client's own steps undone give back the first document *)
+  back = a.Doc
+  for st in list.Reverse(a.Steps)
+    back = Apply(back, inverseOf(st)).Value
+  end
+  one = Rebase(applyAll(base, b.Steps), a.Steps, b.Steps, bias = 1).Doc
+  two = Rebase(applyAll(base, a.Steps), b.Steps, a.Steps, bias = 0 - 1).Doc
+  why = if not value.Equal(back.Blocks, base.Blocks) "undone, not the first" else if not value.Equal(one.Blocks, two.Blocks) "two orders, two documents" else intended(base, a, b, one) end
+  if why != ""
+    io.Print("converge, seed $seed: $why")
+    io.Print("a: $(a.Steps)")
+    io.Print("b: $(b.Steps)")
+    io.Print("one: $(one.Blocks)")
+    io.Print("two: $(two.Blocks)")
+  end
+  {Why: why, S: b.S}
+end
+
+defn isConcurrentConverge()
+  (* 300 cases from the state 20261222 *)
   s = 20261222
   for n in 1..300
-    seed = s
-    na = pick(s, 5)
-    a = side(base, na.S, 1000, "a", na.N)
-    nb = pick(a.S, 5)
-    b = side(base, nb.S, 2000, "b", nb.N)
-    s = b.S
-    (* a client's own steps undone give back the first document *)
-    back = a.Doc
-    for st in list.Reverse(a.Steps)
-      back = Apply(back, inverseOf(st)).Value
-    end
-    one = Rebase(applyAll(base, b.Steps), a.Steps, b.Steps, bias = 1).Doc
-    two = Rebase(applyAll(base, a.Steps), b.Steps, a.Steps, bias = 0 - 1).Doc
-    why = if not value.Equal(back.Blocks, base.Blocks) "undone, not the first" else if not value.Equal(one.Blocks, two.Blocks) "two orders, two documents" else intended(base, a, b, one) end
-    if why != ""
-      io.Print("case $n, seed $seed: $why")
-      io.Print("a: $(a.Steps)")
-      io.Print("b: $(b.Steps)")
-      io.Print("one: $(one.Blocks)")
-      io.Print("two: $(two.Blocks)")
+    c = converged(s)
+    if c.Why != ""
       return false
     end
+    s = c.S
   end
   true
+end
+
+defn undoneAmong(seed)
+  (** One case drawn from the state seed: my steps (each its own group) and others', all kinds, one after the other;
+      then every group of mine undone: the first letters and those of the others stay, less those the others took away
+      and those they put in a block I put in (or one cut from it); then every group done again: the document as it was before the undoing.
+      {Why, S}: Why "" when so, else what is off (the case printed); S the next state. *)
+  base = start()
+  s = seed
+  e = base
+  h = History()
+  cuts = []
+  mine = []
+  k = 3000
+  c = pick(s, 7)
+  s = c.S
+  for j in 1..(c.N + 1)
+    who = pick(s, 2)
+    one = drawn(e, who.S, k, if who.N == 1 "m" else "o" end)
+    s = one.S
+    k = one.K
+    if value.IsSome(one.Step) and result.IsOk(Apply(e, one.Step))
+      if who.N == 1
+        h = Record(h, [one.Step], e, j * 10, kind = "other")
+        e = Apply(e, one.Step).Value
+        mine = list.Append(list.Last(e.Log).Step, mine)
+      else
+        e = Apply(e, one.Step).Value
+        h = Others(h, [list.Last(e.Log).Step])
+      end
+      if list.Last(e.Log).Step.Step == "split"
+        cuts = list.Append(list.Last(e.Log).Step, cuts)
+      end
+    end
+  end
+  before = e
+  u = Undo(h, e)
+  while value.IsSome(u)
+    e = u.Doc
+    h = u.History
+    u = Undo(h, e)
+  end
+  undone = e
+  r = Redo(h, e)
+  while value.IsSome(r)
+    e = r.Doc
+    h = r.History
+    r = Redo(h, e)
+  end
+  why = wantedAfterUndo(base, mine, cuts, before, undone)
+  if why == "" and not value.Equal(e.Blocks, before.Blocks)
+    why = "done again, not as it was"
+  end
+  if why != ""
+    io.Print("undo, seed $seed: $why")
+    io.Print("mine: $mine")
+    io.Print("before: $(before.Blocks)")
+    io.Print("undone: $(undone.Blocks)")
+    io.Print("again: $(e.Blocks)")
+  end
+  {Why: why, S: s}
 end
 
 defn isUndoAmongOthers()
-  (* 200 cases from the seed 7: my steps (each its own group) and others', all kinds, one after the other; then every
-     group of mine undone: the first letters and those of the others stay, less those the others took away and those
-     they put in a block I put in; then every group done again: the document as it was before the undoing *)
-  base = start()
+  (* 200 cases from the state 7 *)
   s = 7
   for n in 1..200
-    seed = s
-    e = base
-    h = History()
-    theirs = []
-    mine = []
-    k = 3000
-    c = pick(s, 7)
-    s = c.S
-    for j in 1..(c.N + 1)
-      who = pick(s, 2)
-      one = drawn(e, who.S, k, if who.N == 1 "m" else "o" end)
-      s = one.S
-      k = one.K
-      if value.IsSome(one.Step) and result.IsOk(Apply(e, one.Step))
-        if who.N == 1
-          h = Record(h, [one.Step], e, j * 10, kind = "other")
-          e = Apply(e, one.Step).Value
-          mine = list.Append(list.Last(e.Log).Step, mine)
-        else
-          e = Apply(e, one.Step).Value
-          h = Others(h, [list.Last(e.Log).Step])
-          theirs = list.Append(e, theirs)
-        end
-      end
-    end
-    before = e
-    u = Undo(h, e)
-    while value.IsSome(u)
-      e = u.Doc
-      h = u.History
-      u = Undo(h, e)
-    end
-    undone = e
-    r = Redo(h, e)
-    while value.IsSome(r)
-      e = r.Doc
-      h = r.History
-      r = Redo(h, e)
-    end
-    why = wantedAfterUndo(base, mine, before, undone)
-    if why == "" and not value.Equal(e.Blocks, before.Blocks)
-      why = "done again, not as it was"
-    end
-    if why != ""
-      io.Print("case $n, seed $seed: $why")
-      io.Print("mine: $mine")
-      io.Print("before: $(before.Blocks)")
-      io.Print("undone: $(undone.Blocks)")
-      io.Print("again: $(e.Blocks)")
+    c = undoneAmong(s)
+    if c.Why != ""
       return false
     end
+    s = c.S
   end
   true
 end
 
-defn wantedAfterUndo(base, mine, before, undone)
+(* Cases that once failed, each its state: they come back the same, and stay right. *)
+convergeSeeds = [492465484, 347620977, 1462249151, 799330114, 1669768282]
+undoSeeds = [662919818, 1938403159, 114966291, 264920999, 872447076]
+
+isConvergeSeeds() = list.All([converged(s).Why == "" for s in convergeSeeds])   (* The cases of two people that once failed. *)
+
+isUndoSeeds() = list.All([undoneAmong(s).Why == "" for s in undoSeeds])   (* The cases of undo among others that once failed. *)
+
+defn wantedAfterUndo(base, mine, cuts, before, undone)
   (** What the document undone, all my steps undone from before, lacks or has too much of: "" when right. The letters
       there: the first ones and those the others put in, less those the others took away (not there before and not mine)
-      and those the others put in blocks I put in. *)
+      and those the others put in blocks I put in, or cut from one I put in (cuts, the Splits of both, in order). *)
   got = lettersOf(undone)
   was = lettersOf(before)
   first = lettersOf(base)
@@ -498,6 +529,11 @@ defn wantedAfterUndo(base, mine, before, undone)
           minePut[ch] = true
         end
       end
+    end
+  end
+  for s in cuts
+    if s.Block in myBlocks
+      myBlocks[s.Id] = true
     end
   end
   for ch in dict.Keys(got)
