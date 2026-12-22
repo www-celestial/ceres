@@ -451,11 +451,12 @@
   `{From, To, Options}`, each option a `web.Command`, which takes `insert`, the text put in place of the letters
   `From` to `To` with the caret after it (`on()` runs when it has none), and `about`, a text or a widget that says what
   it is. A popup lists them under the caret's line (over it when there is no room), at most 8 of 30 pixels before it
-  scrolls, under the titles of their groups, with their icons and keys, and a pane at its right about the one active;
-  Down and Up move, Enter or Tab take it, Escape closes it until the text changes, the mouse makes an option active
-  and a click takes it. The focus stays in the area; for a screen reader it controls the popup's listbox
-  (`aria-autocomplete`, `aria-controls`, `aria-activedescendant`). (`tests/know-suggest.test.ce`; `tests/web/know.ce`,
-  route `/suggest`, the formula line of the Formules board.)
+  scrolls, under the titles of their groups, with their icons and keys, and a pane at its right about the one active
+  (under the options in a window of a phone's width); Down and Up move, Enter or Tab take it, Escape closes it until
+  the text changes, the mouse makes an option active and a click takes it. The focus stays in the area; for a screen
+  reader it controls the popup's listbox (`aria-autocomplete`, `aria-controls`, `aria-activedescendant`) and hears
+  how many options there are each time they change (« 2 suggestions »).
+  (`tests/know-suggest.test.ce`; `tests/web/know.ce`, route `/suggest`, the formula line of the Formules board.)
 - A new package, `doc` (`use src/doc`): a document of rich text without any UI, which the editor, a server and the
   readers of Markdown and HTML share. `doc.New(blocks)` holds blocks (`doc.Block(id, kind, runs, attrs, kids)`:
   paragraphs, headings, lists, to-dos, toggles, quotes, callouts, code, columns, tables, dividers, or an app's own

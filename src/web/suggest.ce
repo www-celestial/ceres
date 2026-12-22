@@ -106,11 +106,12 @@ defn sugStateOf(a, ui)
   f(a, ui)
 end
 
-defn suggestLayer(st, w, aboutW, least, ui)
-  (** The items of a popup of state st, w pixels wide for its options and aboutW for its pane (0 for none), least
-      pixels high at least (a widget about the option active): its card,
-      the titles of the groups, the options in view, the one active lit, the about of the active one as a text: {Items,
-      H, Spots}, Spots each option's {Y, H, I} in view. *)
+defn suggestLayer(st, w, aboutW, least, ui, under = false)
+  (** The items of a popup of state st, w pixels wide for its options and aboutW for its pane (0 for none), at their
+      right or, with under, under them as wide (a window of a phone's width), least pixels high at least (a widget
+      about the option active): its card, the titles of the groups, the options in view, the one active lit, the about
+      of the active one as a text: {Items, H, ListH, Spots}, Spots each option's {Y, H, I} in view, ListH where the
+      options end. *)
   t = ui.Theme
   size = t.Size
   small = size - 1
@@ -169,31 +170,36 @@ defn suggestLayer(st, w, aboutW, least, ui)
     room = h - 2 * sugIn - bar
     out = list.Append(rect(w - 5, sugIn + math.Div(room * top, value.Len(opts) - sugMost), 3, bar, t.Muted, 2), out)
   end
+  listH = h
   if aboutW > 0
     about = dict.Get("About", opts[list.Max(1, list.Min(value.Len(opts), st.Active))])
+    ax = if under 16 else w + 16 end
+    top0 = if under listH else 0 end
     if value.IsText(about) and about != ""
       ls = wrapped(about, aboutW - 32, size - 0.5, "body", ui)
       ah = lineOf(size - 0.5, ui)
-      ay = 12
+      ay = top0 + 12
       for one in ls
-        out = list.Append(words(w + 16, ay, one, size - 0.5, t.Muted), out)
+        out = list.Append(words(ax, ay, one, size - 0.5, t.Muted), out)
         ay += ah
       end
       h = list.Max(h, ay + 12)
     end
-    h = list.Max(h, least)
-    out = list.Append(rect(w, sugIn, 1, h - 2 * sugIn, role("Edge", t)), out)
+    h = list.Max(h, top0 + least)
+    out = list.Append(if under rect(sugIn, listH, w - 2 * sugIn, 1, role("Edge", t)) else rect(w, sugIn, 1, h - 2 * sugIn, role("Edge", t)) end, out)
   end
-  all = w + aboutW
+  all = if under w else w + aboutW end
   under = lifted("Menu", all, h, card, t, [{Kind: "rect", X: 1, Y: 3, W: all, H: h, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}])
   out = list.Concat(list.Append(rect(0, 0, all, h, role("Raised", t), card), under), out)
   out = list.Append(frame(0, 0, all, h, liftEdge(t), card), out)
-  {Items: out, H: h, Spots: spots}
+  {Items: out, H: h, ListH: listH, Spots: spots}
 end
 
 defn laySuggest(id, maxW, ui)
   (** The popup of its owner over the page: its options at the left, the pane about the option active at their right
-      when an option has one (a text drawn, a widget mounted, its one kid); nothing while the owner shows none. *)
+      (under them, as wide, in a window too narrow for both side by side, a phone's) when an option has one (a text
+      drawn, a widget mounted, its one kid); nothing while the owner shows none. A screen reader hears how many
+      options there are each time they change. *)
   b = ui.Boxes[id]
   a = b.Node.Owner
   st = if a in ui.Boxes sugStateOf(a, ui) else missing end
@@ -203,8 +209,10 @@ defn laySuggest(id, maxW, ui)
   u = ui
   opts = st.Got.Options
   panes = list.Any([value.IsSome(dict.Get("About", o)) for o in opts])
-  aboutW = if panes sugPane else 0 end
-  w = list.Min(sugWide, list.Max(160, u.Width - aboutW - 8))
+  (* a window too narrow for the pane beside the options (a phone's) has it under them, as wide *)
+  under = panes and u.Width < 160 + sugPane + 16
+  w = if under list.Min(sugWide, u.Width - 8) else list.Min(sugWide, list.Max(160, u.Width - (if panes sugPane else 0 end) - 8)) end
+  aboutW = if not panes 0 else if under w else sugPane end
   active = opts[list.Max(1, list.Min(value.Len(opts), st.Active))]
   about = dict.Get("About", active)
   (* a widget about the option active: mounted as the popup's one kid, again when the option active changes *)
@@ -224,12 +232,20 @@ defn laySuggest(id, maxW, ui)
   least = 0
   for k in u.Boxes[id].Kids
     u = layout(k, aboutW - 32, true, u)
-    u = place(k, w + 16, 12, u)
     least = list.Max(least, u.Boxes[k].H + 24)
   end
-  drawn1 = suggestLayer(st, w, aboutW, least, u)
+  drawn1 = suggestLayer(st, w, aboutW, least, u, under = under)
+  (* a screen reader hears how many options there are each time they change (the focus stays in the field) *)
+  names = [o.Label for o in opts]
+  if not (value.IsDict(b.Cache) and value.Equal(dict.Get("Names", b.Cache), names))
+    n1 = value.Len(names)
+    _ = Announce(u, "$n1 $(said(dict.Get("Say", u), if n1 == 1 "suggestion" else "suggestions" end))")
+  end
+  for k in u.Boxes[id].Kids
+    u = if under place(k, 16, drawn1.ListH + 12, u) else place(k, w + 16, 12, u) end
+  end
   label = if value.IsDict(u.Boxes[a].Cache) dict.GetOr("Text", "", u.Boxes[a].Cache) else "" end
-  cached(id, w + aboutW, drawn1.H, list.Concat(drawn1.Items, kidGroups(u.Boxes[id], u)), {Spots: drawn1.Spots, Names: [o.Label for o in opts], Active: st.Active,
+  cached(id, if under w else w + aboutW end, drawn1.H, list.Concat(drawn1.Items, kidGroups(u.Boxes[id], u)), {Spots: drawn1.Spots, Names: names, Active: st.Active,
     Count: value.Len(opts), Pane: key, Label: label}, u)
 end
 
