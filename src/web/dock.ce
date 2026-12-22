@@ -258,6 +258,16 @@ defn Tree(items, chosen = missing, closed = [], label = "", indent = missing, mo
   {Kind: "tree", Items: items, Chosen: Signal(chosen), Closed: Signal(shut), Label: label, Indent: indent, Move: move, Kit: kit}
 end
 
+defn TreeHead(label, actions = [])
+  (** The heading of a part of a sidebar, over its web.Tree: label in the muted color, cut with « … » when it is too long,
+      and actions, widgets (web.IconButton) at its right, shown as those of a row of the tree are: while the mouse is over
+      the heading or the focus is in it, always on a phone and once a finger touched the page. A screen reader and Tab
+      find them at any time.
+
+        TreeHead("Private", actions = [IconButton("plus", "Add a page", () -> missing)]).Kind --> "treehead" *)
+  {Kind: "treehead", Label: label, Kids: kids(actions), Kit: kit}
+end
+
 defn Section(title, rows, open = true)
   (** A part of an inspector under its title, which a click opens or closes, as Enter or Space does while it has the
       focus: rows are widgets, web.Property for most.
@@ -330,6 +340,7 @@ defn layDesk(id, maxW, ui)
   else if k == "tabs" layTabs(id, maxW, ui)
   else if k == "scroll" layScroll(id, maxW, ui)
   else if k == "tree" layTree(id, maxW, ui)
+  else if k == "treehead" layTreeHead(id, maxW, ui)
   else if k == "section" laySection(id, maxW, ui)
   else if k == "icon" layIcon(id, ui)
   else if k == "sep" layLine(id, ui)
@@ -1164,6 +1175,24 @@ defn rowsOf(items, closed, level, parent = missing)
   out
 end
 
+defn layTreeHead(id, maxW, ui)
+  (** The heading of a part of a sidebar, as high as a row of its tree: its label, and its actions, drawn only while they
+      show (TreeHead). *)
+  u = ui
+  t = u.Theme
+  b = u.Boxes[id]
+  page = paged(t)
+  s = if page grownBy(12, t) else t.Small end
+  h = list.Max(if page 28 else t.Row end, lineOf(s, u) + 8)
+  seen = dict.GetOr("Phone", false, t) or dict.GetOr("Touched", false, u) or within(u.Hover, id, u) or within(u.Focus, id, u)
+  right = treeTools(id, b.Kids, maxW - 4, 0, h, u)
+  u = right.Ui
+  room = list.Max(0, (if seen and not value.IsEmpty(b.Kids) right.X - 4 else maxW - 8 end) - 8)
+  own = [words(8, math.Div(h - lineOf(s, u), 2), cutText(shown(b.Node.Label), room, s, "medium", u), s, t.Muted, "medium")]
+  tools = [group(u.Boxes[c].X, u.Boxes[c].Y, u.Boxes[c].W, u.Boxes[c].H, false, if seen u.Boxes[c].Items else [] end) for c in b.Kids]
+  boxed(id, maxW, h, list.Concat(own, tools), {Text: b.Node.Label}, u)
+end
+
 defn layTree(id, maxW, ui)
   (** The rows of an outliner, one under the other: further in for each level, an arrow before those that have rows
       under them, the chosen row in the color of the choice, the row under the mouse lighter. A row that is a link to
@@ -1471,6 +1500,8 @@ defn hoverDesk(h, ui)
     return {Id: if value.IsSome(part) h.Id else 0 end, Part: part, Cursor: "default"}
   else if k == "tree"
     return {Id: h.Id, Part: rowAt(h.Y, b), Cursor: "default"}
+  else if k == "treehead"
+    return {Id: h.Id, Part: missing, Cursor: "default"}
   end
   shellHover(h, ui)
 end
@@ -1851,6 +1882,8 @@ defn semDesk(b, x, y, ui, inner)
     dateSem(b, x, y, ui)
   else if k == "tree"
     [treeSem(b, x, y, ui, inner)]
+  else if k == "treehead"
+    [node("group", b.Node.Label, b, x, y, ui, kids = inner)]
   else if k == "tabs"
     tabsSem(b, x, y, ui, inner)
   else if k == "section"
@@ -1930,7 +1963,7 @@ defn patchDesk(id, at, since, ui)
     return kept(id, at, loose, [id], e, ui)
   end
   (* a toolbar, or a bar of tabs, a navigation named by its label: its node, then its children's *)
-  e = json.Text(if k == "tabbar" [id, "navigation", b.Node.Label, missing, ex, ey, b.W, b.H, f, missing] else [id, "toolbar", "", missing, ex, ey, b.W, b.H, f, missing] end)
+  e = json.Text(if k == "treehead" [id, "group", b.Node.Label, missing, ex, ey, b.W, b.H, f, missing] else if k == "tabbar" [id, "navigation", b.Node.Label, missing, ex, ey, b.W, b.H, f, missing] else [id, "toolbar", "", missing, ex, ey, b.W, b.H, f, missing] end)
   sent(e, was)
   nax = x if b.W > 0 else ax
   nay = y if b.W > 0 else ay
