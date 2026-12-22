@@ -58,7 +58,7 @@ defn Run(app, origin = missing, path = missing)
   ui = web.Start(app, page[1], page[2], Measure(), origin = if value.IsMissing(origin) page[3] else origin end,
     path = first, wake = events, net = net, dark = dark, store = Store(), native = if value.Len(page) >= 7 page[7] else 0 end,
     clip = {Put: route -> js.Call("../../web/ceres.js", "Copy", [route])}, telemetry = told, host = "browser", still = value.Len(page) >= 8 and page[8] == true,
-    prefs = startPrefs(page))
+    prefs = startPrefs(page), guard = true)
   (* what the page says to a screen reader (web.Announce): by ariaNotify, or a live region beside the page *)
   ui.Notify = (words, urgent) -> js.Call("../../web/ceres.js", "Notify", [words, urgent])
   (* an address of the web or of mail that a link of a text follows (a run's Href), in this tab *)
@@ -151,13 +151,14 @@ end
 
 defn painted(ui, check)
   (** The page painted: its draw list, what changed in its hidden DOM, and with check the whole tree. *)
-  drawn = web.Encoded(ui)
+  drawn = web.Shown(ui)
   u = drawn.Ui
+  if value.IsMissing(drawn.Bytes)
+    return web.Painted(u)
+  end
   js.Call("../../web/ceres.js", "Paint", [drawn.Bytes])
-  sem = web.Patch(u)
-  u = sem.Ui
-  if sem.Text != ""
-    js.Call("../../web/ceres.js", "Patch", [sem.Text])
+  if drawn.Patch != ""
+    js.Call("../../web/ceres.js", "Patch", [drawn.Patch])
   end
   if check
     js.Call("../../web/ceres.js", "Check", [json.Text(web.Semantics(u))])

@@ -30,7 +30,7 @@ use std/value
       App([], say = t -> if t == "Nothing here" "Rien ici" else t end).Say("Nothing here") --> "Rien ici"
       App([], theme = Dark).Theme.Name --> "dark"
       App([], density = "dense").Density --> "dense" *)
-App(routes, live = missing, title = "Ceres", say = missing, theme = missing, density = missing, frame = missing, look = "desktop") = {Routes: routes, Live: live, Title: title, Say: say, Theme: theme, Density: density, Frame: frame, Look: look}
+App(routes, live = missing, title = "Ceres", say = missing, theme = missing, density = missing, frame = missing, look = "desktop", broken = missing) = {Routes: routes, Live: live, Title: title, Say: say, Theme: theme, Density: density, Frame: frame, Look: look, Broken: broken}
 
 said(say, t) = if value.IsMissing(say) t else say(t) end   (* One of Ceres's own texts, in the app's language. *)
 
@@ -214,7 +214,21 @@ end
 
 defn Guarded(ui)
   (** Would leaving the page now lose changes (web.Unsaved)? A browser asks before it closes the tab when it would. *)
-  value.IsSome(ui.Router) and value.IsSome(guardOf(ui.Router))
+  if value.IsMissing(ui.Router)
+    return false
+  end
+  if not ui.Guard or value.IsMissing(peek(ui.Router.Guard))
+    return value.IsSome(guardOf(ui.Router))
+  end
+  r = attempt(() -> value.IsSome(guardOf(ui.Router)))
+  if not failed(r)
+    return r.Value
+  end
+  (* whether the view has changes can't be told any more: leaving it asks, and the error is written once *)
+  g = peek(ui.Router.Guard)
+  g.Changed = () -> true
+  put(g, ui.Router.Guard)
+  true
 end
 
 (* ---- The look a person chooses on his machine: the theme and the density, kept by the back-end's store. *)
@@ -541,7 +555,7 @@ defn heldAnswered(act, ui)
 end
 
 defn Start(app, width, height, measure, origin = missing, path = "/", theme = missing, headers = [], wake = missing, net = missing, dark = missing, store = missing, clip = missing, telemetry = missing,
-  now = missing, host = missing, native = missing, still = false, prefs = missing)
+  now = missing, host = missing, native = missing, still = false, prefs = missing, guard = false)
   (** Mounts an app in a window of width by height pixels, at a path: the state that a back-end keeps and gives to
       Handle and Frame. measure is the back-end's {Width: (text, size, font) -> pixels, Line: size -> pixels, Base:
       (size, font) -> pixels}: the width of a text, the height of a line, which holds the letters of every font in its
@@ -567,7 +581,9 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
       settings of what can be seen, {Contrast, Colors, Text, Motion} (the browser's prefers-contrast, its forced
       colors, the size of its text in percent of 16 pixels, and its prefers-reduced-motion, "reduce" or
       "no-preference", which stills the spinners too), each missing when the back-end can't tell; the events {Kind:
-      "prefs", ...} and {Kind: "motion", Still} tell when they change (drawnTheme, lessWanted). *)
+      "prefs", ...} and {Kind: "motion", Still} tell when they change (drawnTheme, lessWanted). guard = true keeps an
+      error to the part of the page that raised it (guard.ce, web.Part), as a browser and a window do; without it, a
+      test's way, an error stops the program. *)
   looks = dict.GetOr("Look", "desktop", app)
   given = if value.IsSome(theme) theme else if value.IsSome(dict.Get("Theme", app)) app.Theme else if looks == "page" PageDark
     else if value.IsDict(looks) System(dark = looks.Dark, light = looks.Light) else Theme end
@@ -625,11 +641,22 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   ui.Screens = if value.IsSome(screen) [screen] else [] end
   page = routed(app, router, screen)
   framer = dict.Get("Frame", app)
-  top = if value.IsFunction(framer) framer({Path: path, Params: {}, Screen: screen, Nav: nav, Router: router}, page) else page end
-  made = mount(Stack([top], pad = ui.Theme.Page), 0, ui)
-  u = made.Ui
-  u.Root = made.Id
-  Update(u)
+  ui.Guard = guard
+  ui.Broken = dict.Get("Broken", app)
+  start = ui
+  root = defn (u, w)
+    got = mount(Stack([w], pad = u.Theme.Page), 0, u)
+    v = got.Ui
+    v.Root = got.Id
+    v
+  end
+  p = {Path: path, Params: {}, Screen: screen, Nav: nav, Router: router}
+  u = safely(x -> root(x, if value.IsFunction(framer) framer(p, page) else page end), start)
+  if value.IsMissing(u)
+    (* the frame around the pages raised an error: the pages without it *)
+    u = safely(x -> root(x, page), start)
+  end
+  Update(calm(u))
 end
 
 defn Update(ui)
@@ -657,9 +684,12 @@ defn Update(ui)
   u = ui
   for f in drain(hostAsks)
     (* what a widget asked of the back-end (web.Emojis's file), before the parts that read what it sets *)
-    u = f(u)
+    u = told(f, u)
   end
-  u = flush(u)
+  if not value.IsEmpty(u.Done)
+    u.Done = dict.Dict()
+  end
+  u = flushed(u)
   if value.IsSome(u.Router)
     u = routeMoved(u)
     if version(u.Router.Look) != dict.GetOr("LookSeen", 0, u)
@@ -667,22 +697,19 @@ defn Update(ui)
     end
   end
   if u.Boxes[u.Root].Dirty
-    u = layout(u.Root, rootWidth(u), false, u)
-    u = scrolled(u.ScrollY, u)
-    if u.Boxes[u.Root].Dirty
-      (* a table that makes only its rows near the window, now in its place: its rows where the page stands *)
-      u = layout(u.Root, rootWidth(u), false, u)
-    end
-    if u.Bar > 0 and (u.Boxes[u.Root].H > seenHeight(u)) != u.Narrow
-      (* the back-end's bar came or went: the page laid out beside it, as a browser lays out a page of HTML *)
-      u.Narrow = not u.Narrow
-      u = layout(u.Root, rootWidth(u), false, touch(u.Root, u))
-      u = scrolled(u.ScrollY, u)
+    v = safely(laid, u)
+    if value.IsMissing(v)
+      (* an error in no part of the page: it stays as it was drawn *)
+      u.Boxes[u.Root].Dirty = false
+    else
+      u = calm(v)
     end
   end
   if value.IsSome(u.Plus)
     (* the timers that are due, and the dialogs, menus and tips over the page, opened, closed and laid out *)
-    u = u.Kit.Turn(u)
+    turn = u.Kit.Turn
+    v = safely(x -> turn(x), u)
+    u = if value.IsMissing(v) u.Kit.Shut(u) else calm(v) end
   end
   u.Calm = false
   if not value.IsEmpty(u.Later)
@@ -690,11 +717,76 @@ defn Update(ui)
     calls = u.Later
     u.Later = []
     for f in calls
-      f()
+      if u.Guard
+        _ = attempt(f)
+      else
+        f()
+      end
     end
     u = Update(u)
   end
   announced(u)
+end
+
+defn flushed(ui)
+  (** The page once the live parts whose signals changed ran (flush), in a guarded one an error kept to its part; no work
+      when nothing changed. *)
+  if not ui.Guard
+    return flush(ui)
+  end
+  ids = drain(dirty)
+  news = drain(born)
+  if value.IsEmpty(ids) and value.IsEmpty(news)
+    return ui
+  end
+  for s in ids
+    fiber.Send(s, dirty)
+  end
+  for m in news
+    fiber.Send(m, born)
+  end
+  u = safely(flush, ui)
+  if value.IsMissing(u) ui else calm(u) end
+end
+
+defn laid(ui)
+  (** The page laid out where it changed. *)
+  u = layout(ui.Root, rootWidth(ui), false, ui)
+  u = scrolled(u.ScrollY, u)
+  if u.Boxes[u.Root].Dirty
+    (* a table that makes only its rows near the window, now in its place: its rows where the page stands *)
+    u = layout(u.Root, rootWidth(u), false, u)
+  end
+  if u.Bar > 0 and (u.Boxes[u.Root].H > seenHeight(u)) != u.Narrow
+    (* the back-end's bar came or went: the page laid out beside it, as a browser lays out a page of HTML *)
+    u.Narrow = not u.Narrow
+    u = layout(u.Root, rootWidth(u), false, touch(u.Root, u))
+    u = scrolled(u.ScrollY, u)
+  end
+  u
+end
+
+defn Shown(ui, items = false)
+  (** The page's next frame, for a back-end that draws it: {Ui, Bytes, Patch}, Bytes what Encoded gives and Patch what
+      Patch gives, or with items {Ui, Items}, Items what Frame gives; in a guarded page an error raised by the drawing of
+      a part is kept to it, and Bytes or Items is missing when the error is in no part: the frame before it stays. *)
+  drawn = defn (u0)
+    _ = drain(semNodes)
+    _ = drain(semKids)
+    u = if u0.Boxes[u0.Root].Dirty laid(u0) else u0 end
+    if items
+      return {Ui: u, Items: Frame(u)}
+    end
+    got = Encoded(u)
+    sem = Patch(got.Ui)
+    {Ui: sem.Ui, Bytes: got.Bytes, Patch: sem.Text}
+  end
+  out = safely(drawn, ui)
+  if value.IsMissing(out)
+    return if items {Ui: ui, Items: missing} else {Ui: ui, Bytes: missing, Patch: ""} end
+  end
+  out.Ui = calm(out.Ui)
+  out
 end
 
 rootWidth(ui) = ui.Width - (ui.Bar if ui.Narrow else 0)   (** The page's width: the window's, but the back-end's bar. *)

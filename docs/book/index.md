@@ -24,16 +24,17 @@ platform, at three densities: as the pages of a web app on the web, as docked pa
    screen reader, dark and light.
 5. [Forms](forms.md): one set of rules for the page and for the app.
 6. [Live data](live.md): shows, actions and big tables from the app's server, over `std/live`.
-7. [Ceres in a web page](web.md): a page compiled to WebAssembly, in Chrome and Firefox, then the invoices page live.
-8. [Layout like a desktop tool](desk.md): a dock of panels with tabs, an outliner, details, a console, a toolbar and a
+7. [When a part fails](errors.md): an error stays in its part of the page, a quiet line in its place; the rest lives.
+8. [Ceres in a web page](web.md): a page compiled to WebAssembly, in Chrome and Firefox, then the invoices page live.
+9. [Layout like a desktop tool](desk.md): a dock of panels with tabs, an outliner, details, a console, a toolbar and a
    status bar; what a fresh app shows; the keyboard; the dark and light themes and their contrast.
-9. [Pages of a web app](pages.md): a side bar of the pages, each at its address, the details in a sheet, the palette of
+10. [Pages of a web app](pages.md): a side bar of the pages, each at its address, the details in a sheet, the palette of
    Ctrl+K, chips, rows checked, a board of graphs that share a crosshair, three densities, a phone.
-10. [Under the hood: the back-ends](backends.md): how a page is drawn, the draw list and the semantics tree; headless
+11. [Under the hood: the back-ends](backends.md): how a page is drawn, the draw list and the semantics tree; headless
     for tests, SDL3 in a window, and the browser.
-11. [The page look](look.md): Celestial's look for a web page, `web.PageDark` and `web.PageLight` with `look = "page"`: its
+12. [The page look](look.md): Celestial's look for a web page, `web.PageDark` and `web.PageLight` with `look = "page"`: its
     tokens and roles, what each widget does in it, a messaging page, and its fonts with their budget.
-12. [What a page reads and keeps on the device](device.md): `page.Disk` reads Ceres's own files, `page.Store` keeps
+13. [What a page reads and keeps on the device](device.md): `page.Disk` reads Ceres's own files, `page.Store` keeps
     texts on the device, with `web.Keep` and `web.Kept`; where each is, in a browser, a test and a window.
 
 The reference of the packages, every public name with its parameters, is under [Reference](ref/index.html).

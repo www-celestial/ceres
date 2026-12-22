@@ -43,6 +43,7 @@ counter = cell(0)   (* The last id given to a signal, a live part or a box. *)
 tracking = cell(false)   (* Does a live part run, whose reads count? *)
 reads = fiber.Channel()   (* The ids of the signals read while a live part runs. *)
 dirty = fiber.Channel()   (* The ids of the signals set since the last update. *)
+outer = cell(missing)   (* The reads of the parts around the one that runs, [ids, those around], for an error's (guard.ce). *)
 born = fiber.Channel()   (* The memos made since the last update, for the runtime to follow. *)
 (* What a widget asked of the page's back-end, as web.Emojis the file of its emoji: functions of the page, page ->
    page, which the next update runs. *)
@@ -134,9 +135,18 @@ defn track(f)
       stay its own. *)
   before = drain(reads)
   was = peek(tracking)
+  around = missing
+  nested = not value.IsEmpty(before)
+  if nested
+    around = peek(outer)
+    put([before, around], outer)
+  end
   put(true, tracking)
   v = f()
   put(was, tracking)
+  if nested
+    put(around, outer)
+  end
   mine = drain(reads)
   for id in before
     fiber.Send(id, reads)

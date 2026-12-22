@@ -209,6 +209,8 @@ page = headless.Type("Visit at Atelier Brun", headless.ClickOn("Title", page))
 web.Get(name) --> "Visit at Atelier Brun"
 ```
 
+![The title Visit at Atelier Brun in letters of 40 bold, without a frame, its caret at its end, over a line of text.](images/elements-textarea-bare-dark.png)
+
 ## In a browser
 
 A real `<textarea>` of the hidden DOM, under the canvas, holds the text and the selection: the browser types in it, an

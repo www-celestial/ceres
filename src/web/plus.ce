@@ -32,7 +32,7 @@ defn plus()
   (** The functions of the kit, as the page calls them. *)
   {Packs: {plus: true}, Join: joinPlus, Lay: layPlus, Sem: semPlus, Patch: patchPlus, Down: downPlus, Liftable: liftablePlus, Key: keyPlus,
     Field: fieldPlus, Typed: typedPlus, Hover: hoverPlus, Wheel: wheelPlus, Drag: dragPlus, Up: upPlus, Modal: modalPlus, Hit: hitPlus,
-    Deepest: deepest, Turn: turnPlus, Layered: layeredPlus, Told: fromJs, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes,
+    Deepest: deepest, Turn: turnPlus, Shut: shutPlus, Layered: layeredPlus, Told: fromJs, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes,
     Tabs: tabsPlus, Reveal: revealPlus, Fold: u -> false, Pane: (back, u) -> missing, Popup: u -> [], Drop: u -> [], Takers: layerTakers}
 end
 
@@ -59,7 +59,7 @@ defn joinPlus(other)
       end
       other.Modal(e, u)
     end,
-    Hit: hitPlus, Deepest: deepest, Turn: turnPlus, Layered: layeredPlus, Told: fromJs, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes, Tabs: tabsPlus,
+    Hit: hitPlus, Deepest: deepest, Turn: turnPlus, Shut: shutPlus, Layered: layeredPlus, Told: fromJs, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes, Tabs: tabsPlus,
     Reveal: (id, u) -> revealPlus(id, other.Reveal(id, u)), Fold: other.Fold, Pane: other.Pane, Popup: other.Popup, Drop: other.Drop,
     Mounted: other.Mounted, Takers: u -> if value.IsFunction(dict.Get("Takers", other)) list.Concat(layerTakers(u), other.Takers(u)) else layerTakers(u) end}
 end
@@ -675,6 +675,33 @@ defn boxOfNode(sid)
   j = k + 1
   part = if j <= value.Len(s) text.Number(text.Slice(j, value.Len(s), s)) else missing end
   [id, part]
+end
+
+defn shutPlus(ui)
+  (** The page after an error of the kit's work that is in no live part: the timers due are gone, and the layer on top,
+      with those that can't open, is closed, its dialog's signal set to false, so that the error doesn't come back at
+      each update. *)
+  u = ui
+  now = clock(u)
+  for k in dict.Keys(u.Plus.Timers)
+    if u.Plus.Timers[k].At <= now
+      u.Plus.Timers = dict.Drop(k, u.Plus.Timers)
+    end
+  end
+  gone = [a for a in dict.Keys(u.Plus.Want) if u.Plus.Want[a] == true and value.IsMissing(layerOf("d$a", u))]
+  if not value.IsEmpty(u.Plus.Layers)
+    l = list.Last(u.Plus.Layers)
+    gone = list.Append(l.Anchor, gone)
+    u = closeLayer(l.Key, u)
+  end
+  for a in gone
+    u.Plus.Want = dict.Drop(a, u.Plus.Want)
+    open = if a in u.Boxes dict.Get("Open", u.Boxes[a].Node) else missing end
+    if isSignal(open)
+      Set(open, false)
+    end
+  end
+  due(u)
 end
 
 defn wanted(ui)

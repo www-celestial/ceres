@@ -16,6 +16,13 @@
 
 - `web.TextArea(…, bare = true)`: a field without edge, fill, ring or room, for the title of a page; its placeholder and
   its empty lines in the size and the face of its first run, on a phone too (`tests/textarea.test.ce`).
+- An error stays in its part of the page. In a browser and in a window, a live part (a function given where a widget goes)
+  that raises an error as it is made, changed, laid out or drawn shows a quiet line in its place; the rest of the page
+  lives, and the part is tried again at the next change of what it read. `web.App(…, broken = e -> widget)` and
+  `web.Part(f, broken = e -> widget)` choose the replacement, `e.Again()` tries again. A handler that raises one stops
+  alone. The error goes to the console and to the telemetry, as before, when the whole page used to stop. A test keeps
+  stopping at an error; `headless.Open(app, guard = true)` tests the replacement. A back-end asks for it with
+  `web.Start(…, guard = true)` and draws with `web.Shown` (`tests/guard.test.ce`, [docs](docs/book/errors.md)).
 
 ### Fixed
 
