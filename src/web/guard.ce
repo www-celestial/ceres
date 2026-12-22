@@ -20,7 +20,8 @@ workAt = cell(missing)
 partCount = cell(0)   (* How many live parts this work ran. *)
 spoilt = cell(missing)   (* The part that failed when the work was first done, {At, Message, Reads}: not run again. *)
 heardIds = cell([])   (* The signals taken as changed by this work, which gives them back when it fails. *)
-bornHere = cell([])   (* The memos that this work began to follow, given back too. *)
+bornHere = cell([])   (* The memos that this work began to follow. *)
+orphans = cell(missing)   (* The memos made by works that failed, by id, or missing: not followed, unless a part reads one (kept in a cell of the app). *)
 
 defn Part(f, broken = missing)
   (** The live part f, a function that gives a widget, with what it shows when it raises an error: broken(e), a widget,
@@ -33,9 +34,11 @@ defn Part(f, broken = missing)
   {Kind: "live", Fn: f, Broken: broken}
 end
 
-defn attempt(f)
+defn attempt(f, keep = false)
   (** f() in a fiber of its own: {Value}, or, when it raised an error, {Message, Marks, Reads}, where it was and the
-      signals it had read, what it had taken as changed given back. *)
+      signals it had read, what it had taken as changed given back. The memos that it made go with it, since the work
+      done again makes its own: two that follow one another's signals would never rest. keep = true keeps them, for a
+      handler, which isn't done again. *)
   at = peek(workAt)
   was = peek(tracking)
   around = peek(outer)
@@ -43,6 +46,10 @@ defn attempt(f)
   bornBefore = peek(bornHere)
   put([], heardIds)
   put([], bornHere)
+  waiting = drain(born)
+  for m in waiting
+    fiber.Send(m, born)
+  end
   got = fiber.Wait(fiber.Spawn(f))
   ids = peek(heardIds)
   memos = peek(bornHere)
@@ -56,8 +63,16 @@ defn attempt(f)
   for s in ids
     fiber.Send(s, dirty)
   end
-  for m in memos
-    fiber.Send(m, born)
+  mine = dict.Dict()
+  for m in waiting
+    mine[m.Id] = true
+  end
+  for m in list.Concat(memos, drain(born))
+    if keep or m.Id in mine
+      fiber.Send(m, born)
+    else
+      put(dict.Put(m.Id, m, if value.IsMissing(peek(orphans)) dict.Dict() else peek(orphans) end), orphans)
+    end
   end
   seen = drain(reads)
   o = peek(outer)
@@ -70,6 +85,21 @@ defn attempt(f)
   put(was, tracking)
   put(around, outer)
   {Message: got.Error.Message, Marks: there, Reads: list.Unique(seen)}
+end
+
+defn takenBack(ids)
+  (** The memos of works that failed among ids, which a part reads all the same, followed again and made again. *)
+  lost = peek(orphans)
+  for s in ids
+    if s in lost
+      fiber.Send(lost[s], born)
+      for r in lost[s].Reads
+        fiber.Send(r, dirty)
+      end
+      lost = dict.Drop(s, lost)
+    end
+  end
+  put(if value.IsEmpty(lost) missing else lost end, orphans)
 end
 
 failed(r) = "Message" in r   (* Did an attempt raise an error? *)
@@ -224,7 +254,7 @@ defn told(f, ui)
     return f(ui)
   end
   put(missing, workAt)
-  r = attempt(() -> f(ui))
+  r = attempt(() -> f(ui), keep = true)
   if not failed(r)
     return r.Value
   end

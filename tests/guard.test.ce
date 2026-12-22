@@ -181,6 +181,50 @@ defn isMemoKept()
   has("memo 2", p) and not has(quiet, p)
 end
 
+defn isMemoOnce()
+  (** The memos that a part made before it failed go with it: of two that follow one signal and answer each other's
+      changes, as one kept beside the one made again would, none runs for ever. *)
+  s = web.Signal(0)
+  runs = fiber.Channel()
+  frame = defn (p, page)
+    me = fiber.Channel()
+    _ = web.Memo(defn ()
+      fiber.Send(1, runs)
+      web.Get(s)
+      if value.Len(taken(me)) == 0
+        fiber.Send(1, me)
+        web.Set(s, web.Get(s) + 1)
+      end
+      missing
+    end)
+    page
+  end
+  p = shown(web.App([web.Route("/", _ -> web.Stack([() -> web.Text("$(math.Div(1.5, 1))"), web.Text("under")]))], frame = frame))
+  first = value.Len(taken(runs))
+  web.Set(s, 0)
+  web.Set(s, 50)
+  p = web.Update(p)
+  after = value.Len(taken(runs))
+  bug.Assert(first <= 4 and after <= 2, "$first, $after")
+  has(quiet, p) and has("under", p)
+end
+
+defn isMemoCachedFollowed()
+  (** A memo made by a work that failed, but kept by the app and read again, is followed all the same. *)
+  n = web.Signal(1)
+  store = fiber.Channel(size = 1)
+  once = defn ()
+    got = taken(store)
+    m = if value.IsEmpty(got) web.Memo(() -> web.Get(n) * 10) else got[1] end
+    fiber.Send(m, store)
+    m
+  end
+  p = shown(one(web.Stack([() -> web.Text("ten $(web.Get(once()))"), () -> web.Text("$(math.Div(1.5, 1))")])))
+  bug.Assert(has("ten 10", p), headless.Tree(p))
+  web.Set(n, 3)
+  has("ten 30", web.Update(p))
+end
+
 defn isEachKept()
   (** A row of a web.Each that fails replaces the part around the list. *)
   xs = web.Signal([2, 4])
