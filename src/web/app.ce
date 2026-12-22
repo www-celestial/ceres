@@ -699,32 +699,14 @@ defn Update(ui)
       u = relooked(u)
     end
   end
-  if u.Boxes[u.Root].Dirty
-    v = safely(laid, u)
-    if value.IsMissing(v)
-      (* an error in no part of the page: it stays as it was drawn, until the next change *)
-      for id in dict.Keys(u.Boxes)
-        if u.Boxes[id].Dirty
-          u.Boxes[id].Dirty = false
-        end
-      end
-    else
-      u = calm(v)
-    end
-  end
+  u = laidKept(u)
   if value.IsSome(u.Plus)
     (* the timers that are due, and the dialogs, menus and tips over the page, opened, closed and laid out *)
-    turn = if u.Guard u.Kit.Layers else u.Kit.Turn end
     if u.Guard
-      u = u.Kit.Timers(u)   (* each apart, and run once whatever the layers do *)
-    end
-    v = safely(x -> turn(x), u)
-    if value.IsMissing(v)
-      page = u
-      shut = attempt(() -> page.Kit.Shut(page))
-      u = if failed(shut) u else shut.Value end
+      u = laidKept(flushed(u.Kit.Timers(u)))   (* each timer apart *)
+      u = turned(u.Kit.Placed, turned(u.Kit.Opened, u))
     else
-      u = calm(v)
+      u = u.Kit.Turn(u)
     end
   end
   u.Calm = false
@@ -742,6 +724,44 @@ defn Update(ui)
     u = Update(u)
   end
   announced(u)
+end
+
+defn laidKept(ui)
+  (** The page laid out when something of it changed, an error kept to its part. *)
+  if not ui.Boxes[ui.Root].Dirty
+    return ui
+  end
+  v = safely(laid, ui)
+  if value.IsSome(v)
+    return calm(v)
+  end
+  (* an error in no part of the page: it stays as it was drawn, until the next change *)
+  u = ui
+  for id in dict.Keys(u.Boxes)
+    if u.Boxes[id].Dirty
+      u.Boxes[id].Dirty = false
+    end
+  end
+  u
+end
+
+defn turned(step, ui)
+  (** The page once the step of its kit is done (web/plus.ce); an error in no part of it closes the layer on top, and the
+      others are done all the same. *)
+  u = ui
+  for _ in 1..5
+    v = safely(x -> step(x), u)
+    if value.IsSome(v)
+      return calm(v)
+    end
+    page = u
+    shut = attempt(() -> page.Kit.Shut(page))
+    if failed(shut)
+      return u
+    end
+    u = shut.Value
+  end
+  u
 end
 
 defn flushed(ui)

@@ -248,14 +248,42 @@ defn isRouteKept()
 end
 
 defn isDialogKept()
-  (** A dialog whose body can't be laid out is closed, and the page goes on. *)
+  (** A function text of a dialog's body that fails, as the dialog opens or later, is replaced alone: the dialog stays, the
+      page under it answers, and the text comes back. *)
   open = web.Signal(false)
-  n = web.Signal(0)
-  p = shown(one(web.Stack([web.Button("Open", () -> web.Set(open, true)), web.Button("Add", () -> web.Set(n, web.Get(n) + 1)), () -> web.Text("n $(web.Get(n))"),
-    web.Dialog(open, "Title", web.Text(() -> "$(math.Div(1.5, 1))"))])))
-  p = web.Update(headless.ClickOn("Open", p))
-  bug.Assert(not web.Get(open), headless.Tree(p))
-  has("n 1", headless.ClickOn("Add", p))
+  n = web.Signal(2.5)
+  k = web.Signal(0)
+  p = shown(one(web.Stack([web.Button("Open", () -> web.Set(open, true)), () -> web.Text("k $(web.Get(k))"),
+    web.Dialog(open, "Title", web.Stack([web.Text(() -> "half $(half(n))"), web.Text("beside")]))])))
+  p = headless.ClickOn("Open", p)
+  bug.Assert(web.Get(open) and has("Title", p) and has(quiet, p) and has("beside", p), headless.Tree(p))
+  web.Set(n, 4)
+  p = web.Update(p)
+  bug.Assert(has("half 2", p) and not has(quiet, p), headless.Tree(p))
+  web.Set(n, 4.5)
+  web.Set(k, 1)
+  p = web.Update(p)
+  bug.Assert(has(quiet, p) and not has("half 2", p) and has("beside", p) and has("k 1", p), headless.Tree(p))
+  p = headless.Press("escape", p)
+  not web.Get(open) and not has("Title", p) and has("k 1", p)
+end
+
+defn isDialogListKept()
+  (** A row of a web.Each in a dialog's body that fails replaces the list alone; what else changed in the same update
+      shows. *)
+  xs = web.Signal([2, 4])
+  open = web.Signal(true)
+  k = web.Signal(1)
+  p = shown(one(web.Stack([web.Dialog(open, "Form", web.Each(xs, x -> x, x -> web.Text("row $(math.Div(x, 2))"))),
+    () -> web.Text("k $(web.Get(k)) of $(value.Len(web.Get(xs)))")])))
+  bug.Assert(has("row 2", p), headless.Tree(p))
+  web.Set(xs, [2, 4, 4.5])
+  web.Set(k, 2)
+  p = web.Update(p)
+  bug.Assert(has("Form", p) and has(quiet, p) and has("k 2 of 3", p), headless.Tree(p))
+  web.Set(xs, [6])
+  p = web.Update(p)
+  has("row 3", p) and has("k 2 of 1", p) and not has(quiet, p)
 end
 
 defn isGuardedAsWithout()
@@ -342,6 +370,44 @@ defn isFrameEachAtStart()
   (** A list of the frame that fails as the page opens leaves the rest of the frame. *)
   p = shown(framed(web.Stack([web.Text("top"), web.Each([1.5], x -> x, x -> web.Text("row $(math.Div(x, 2))"))]), web.Text("page")))
   has("top", p) and has(quiet, p) and has("page", p)
+end
+
+defn isFrameMemoKept()
+  (** A function text and a web.Each of the frame that read a failed memo, one by another memo, are replaced and come back
+      when the memo has the same value again; the rest of the frame changes. *)
+  n = web.Signal(4)
+  k = web.Signal(1)
+  m = web.Memo(() -> half(n))
+  l = web.Memo(() -> [web.Get(m)])
+  over = web.Stack([web.Text(() -> "memo $(web.Get(m))"), web.Each(l, x -> 1, x -> web.Text("row $x")), web.Text(() -> "k $(web.Get(k))")])
+  p = shown(framed(over, web.Text("page")))
+  bug.Assert(has("memo 2", p) and has("row 2", p), headless.Tree(p))
+  web.Set(n, 4.5)
+  web.Set(k, 2)
+  p = web.Update(p)
+  bug.Assert(times(quiet, p) == 2 and not has("memo 2", p) and not has("row 2", p) and has("k 2", p), headless.Tree(p))
+  web.Set(n, 4)
+  p = web.Update(p)
+  has("memo 2", p) and has("row 2", p) and not has(quiet, p)
+end
+
+defn isShellKept()
+  (** With a web.Shell as the frame, a text of its side that fails leaves the shell: its links open the other pages, and the
+      text comes back over the page then shown. *)
+  n = web.Signal(2.5)
+  k = web.Signal(1)
+  side = () -> [web.Nav([web.Group("", [web.Item("Home", to = "/"), web.Item("B", to = "/b")])]), web.Text(() -> "side $(half(n))")]
+  p = shown(web.App([web.Route("/", _ -> () -> web.Text("page $(web.Get(k))")), web.Route("/b", _ -> web.Text("page b"))],
+    frame = (p, page) -> web.Shell(p, page, side = side())), width = 1100, height = 700)
+  bug.Assert(has(quiet, p) and has("page 1", p), headless.Tree(p))
+  web.Set(k, 2)
+  p = web.Update(p)
+  bug.Assert(has("page 2", p), headless.Tree(p))
+  p = headless.ClickOn("B", p)
+  bug.Assert(has("page b", p) and has(quiet, p), headless.Tree(p))
+  web.Set(n, 6)
+  p = web.Update(p)
+  has("side 3", p) and has("page b", p) and not has(quiet, p)
 end
 
 (* ---- The part that failed, and no other *)

@@ -32,7 +32,7 @@ defn plus()
   (** The functions of the kit, as the page calls them. *)
   {Packs: {plus: true}, Join: joinPlus, Lay: layPlus, Sem: semPlus, Patch: patchPlus, Down: downPlus, Liftable: liftablePlus, Key: keyPlus,
     Field: fieldPlus, Typed: typedPlus, Hover: hoverPlus, Wheel: wheelPlus, Drag: dragPlus, Up: upPlus, Modal: modalPlus, Hit: hitPlus,
-    Deepest: deepest, Turn: turnPlus, Timers: timersRun, Layers: layersTurned, Shut: shutPlus, Layered: layeredPlus, Told: fromJs, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes,
+    Deepest: deepest, Turn: turnPlus, Timers: timersRun, Opened: layersOpened, Placed: layersPlaced, Shut: shutPlus, Layered: layeredPlus, Told: fromJs, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes,
     Tabs: tabsPlus, Reveal: revealPlus, Fold: u -> false, Pane: (back, u) -> missing, Popup: u -> [], Drop: u -> [], Takers: layerTakers}
 end
 
@@ -59,7 +59,7 @@ defn joinPlus(other)
       end
       other.Modal(e, u)
     end,
-    Hit: hitPlus, Deepest: deepest, Turn: turnPlus, Timers: timersRun, Layers: layersTurned, Shut: shutPlus, Layered: layeredPlus, Told: fromJs, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes, Tabs: tabsPlus,
+    Hit: hitPlus, Deepest: deepest, Turn: turnPlus, Timers: timersRun, Opened: layersOpened, Placed: layersPlaced, Shut: shutPlus, Layered: layeredPlus, Told: fromJs, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes, Tabs: tabsPlus,
     Reveal: (id, u) -> revealPlus(id, other.Reveal(id, u)), Fold: other.Fold, Pane: other.Pane, Popup: other.Popup, Drop: other.Drop,
     Mounted: other.Mounted, Takers: u -> if value.IsFunction(dict.Get("Takers", other)) list.Concat(layerTakers(u), other.Takers(u)) else layerTakers(u) end}
 end
@@ -415,10 +415,17 @@ end
 
 defn layer(key, is, anchor, node, modal, ui, data = missing)
   (** The page with a layer opened over it: node mounted as its root, whose parent is 0. The focus it had is kept, to
-      come back to when the layer closes. *)
+      come back to when the layer closes. In a guarded page its widgets that are in no live part are Loose, as the
+      frame's: one that fails is replaced alone, the layer stays (guard.ce). *)
   u = ui
+  if u.Guard
+    u.Loose[0] = true
+  end
   made = mount(node, 0, u)
   u = made.Ui
+  if u.Guard
+    u.Loose = dict.Drop(0, dict.Drop(made.Id, u.Loose))
+  end
   u.Plus.Layers = list.Append({Key: key, Is: is, Anchor: anchor, Root: made.Id, Modal: modal, Back: u.Focus, Data: data}, u.Plus.Layers)
   u.Changed = true
   touch(made.Id, u)
@@ -592,7 +599,7 @@ end
 
 (* ---- The turn: timers, the glue's events, the layers *)
 
-turnPlus(ui) = layersTurned(timersRun(ui))   (* What the kit does at each update, after the page is laid out. *)
+turnPlus(ui) = layersPlaced(layersOpened(timersRun(ui)))   (* What the kit does at each update, after the page is laid out. *)
 
 defn timersRun(ui)
   (** The page once the timers that are due ran, each once; in a guarded page, one that raises an error stops alone. *)
@@ -610,17 +617,20 @@ defn timersRun(ui)
   if ran due(u) else u end
 end
 
-defn layersTurned(ui)
-  (** The page once what its timers changed is laid out, what web/plus.js sent is taken in (a file dropped, an upload's
-      progress, a picture loaded, a text area's text), the dialogs opened or closed as their signals say and the layers
-      laid out; Due says when the next timer is. *)
+defn layersOpened(ui)
+  (** The page once what its timers changed is laid out and the dialogs are opened or closed as their signals say. *)
   u = flush(ui)
   if u.Boxes[u.Root].Dirty
     u = layout(u.Root, u.Width, false, u)
     u = scrolled(u.ScrollY, u)
   end
-  u = wanted(u)
-  u = flush(u)
+  flush(wanted(u))
+end
+
+defn layersPlaced(ui)
+  (** The page with its layers laid out, the pictures it wants asked for; Due says when the next timer is. Apart from
+      layersOpened, so that an error in a layer that just opened finds the box it is in (guard.ce). *)
+  u = ui
   for l in u.Plus.Layers
     (* each layer laid out in the window as it is now, then put in its place: under its widget, in the middle *)
     if l.Root in u.Boxes

@@ -90,12 +90,12 @@ A replacement that fails too leaves its part empty.
 | measuring or laying out what is in it (a function text, a fill) | the part is replaced |
 | drawing it | in a browser, the part is replaced in the same frame; in a window, the frame before stays |
 | a `web.Memo` | the parts that read it are replaced, until it is made again: its old value never shows |
-| a row of a `web.Each` | the part around the list is replaced; in the frame, the list |
+| a row of a `web.Each` | the part around the list is replaced; in the frame or a dialog, the list |
 | a function text or a `web.Each` of the frame | it alone is replaced |
 | the frame's function itself, as the app opens | the pages show without their frame, until the app opens again |
 | a handler: a button's, a key's, a field's | the handler stops there, the page stays as it is |
 | a timer: the search of a `web.SearchBox`, a tip | it stops there, the page and its dialogs stay as they are |
-| a dialog's body, when it is no live part | the dialog closes |
+| a function text or a `web.Each` of a dialog's body | it alone is replaced, the dialog stays |
 
 A part that fails every time is run once for each change of what it reads, never in a loop. When another part puts right
 what it read in the same update, it is tried again at once, three times at most.
