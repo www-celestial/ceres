@@ -593,9 +593,10 @@
   button that says it can be dragged. Under less motion no ghost follows the pointer and the scroll near an edge goes
   by what it shows less 40 pixels at once, every half second. (`tests/know-dnd.test.ce`; `tests/web/know.ce`, route
   `/dnd`.)
-- In a browser a finger held still 300 ms on a `web.Draggable` lifts it, and from then on it is the mouse with its
-  button held, which drags; held still anywhere else it presses nothing and still pans, taps and flings, as before
-  (the page tells the glue it lifted something, `Held`).
+- In a browser a finger held still 300 ms on a `web.Draggable`'s handle or an editor's grip `⋮⋮` lifts it, and from then
+  on it is the mouse with its button held, which drags; held still anywhere else it runs nothing, no press (a slider
+  keeps its value, a to-do its box), and still pans, taps and flings, as before (the page tells the glue it lifted
+  something, `Held`). The page asks the widget under the finger first: a kit widget says so by `Liftable`.
 - `web.Tree(items, indent = missing, move = missing)` and `web.Item(..., mark = missing, actions = [])`: a row takes
   a mark before its label (a `web.IconTile`) and actions at its right (`web.IconButton`s), shown while the mouse is
   over it or it is chosen with the focus in the tree, always on a phone and once a finger touched the page (a tablet,

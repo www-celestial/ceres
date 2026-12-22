@@ -5,6 +5,7 @@ use src/headless
 use std/dict
 use std/io
 use std/list
+use std/math
 use std/text
 use std/value
 
@@ -181,4 +182,29 @@ defn nodeOf(name, n)
     return got if value.IsSome(got)
   end
   missing
+end
+
+defn named(name, n)
+  (* The first node of the semantics tree named name, or missing. *)
+  if n.Name == name and n.W > 0
+    return n
+  end
+  for c in n.Kids
+    got = named(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+defn isAHeldFingerMovesNoSlider()
+  (** A finger held still on a slider's track (a press with Hold, which the glue sends after 300 ms) lifts nothing:
+      the slider keeps its value; the finger let go then, a tap, sets it there. *)
+  v = web.Signal(50)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Slider(v, min = 0, max = 100, label = "Level")], pad = 10))]),
+    width = 600, height = 300)
+  n = named("Level", web.Semantics(p))
+  q = web.Handle({Kind: "mouse", Action: "down", X: n.X + 4, Y: n.Y + math.Div(n.H, 2), Button: 1, Amount: 0, Touch: true, Hold: true}, p)
+  held = web.Get(v)
+  q = headless.Click(n.X + 4, n.Y + math.Div(n.H, 2), q)
+  held == 50 and web.Get(v) < 10 and not dict.GetOr("Held", false, q)
 end

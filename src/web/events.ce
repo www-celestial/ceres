@@ -16,8 +16,12 @@ defn Handle(e, ui)
   (** The page after an event, updated and laid out: a click on a widget, a key for the widget that has the focus,
       a text typed, the wheel, a new size of the window; the page's fonts loaded, every box laid out once more, the
       caret, the selection and what was typed kept. A finger held still (a press with Hold) lifts a widget that can be
-      dragged under it (web.Draggable), Held then true; anywhere else it is no press, and the finger pans on. *)
+      dragged under it (web.Draggable, an editor's block by its grip), Held then true; anywhere else it runs nothing,
+      no press, and the finger pans on. *)
   if e.Kind == "mouse" and e.Action == "down" and dict.GetOr("Hold", false, e)
+    if not liftable(e, ui)
+      return ui
+    end
     u = mouse(e, ui)
     if value.IsMissing(u.Drag) or not dict.GetOr("Lifted", false, u.Drag)
       return ui
@@ -49,6 +53,24 @@ defn Handle(e, ui)
   else if e.Kind == "prefs" prefed(e, ui)
   else ui end
   Update(u)
+end
+
+defn liftable(e, ui)
+  (** Would a finger held still at e lift something: does its press reach, past what is over the page (a menu, a
+      dialog, a scroll's bar), a widget that says it lifts there (its kit's Liftable: a web.Draggable's handle, an
+      editor's grip)? Asked before the press runs, so that a hold that lifts nothing runs nothing. *)
+  if value.IsMissing(ui.Kit) or not value.IsFunction(dict.Get("Liftable", ui.Kit)) or value.IsSome(popup(ui))
+    return false
+  end
+  if value.IsSome(held(ui)) and e.Y >= seenHeight(ui)
+    return false
+  end
+  b = pageBar(ui)
+  if value.IsSome(b) and e.X >= b.X and e.Y < b.Seen or barBox(e.X, e.Y, ui) > 0 or jumpBox(e.X, e.Y, ui) > 0
+    return false
+  end
+  h = hit(e.X, e.Y, ui)
+  value.IsSome(h) and ui.Kit.Liftable(h, ui)
 end
 
 defn schemed(dark, ui)
