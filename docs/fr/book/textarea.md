@@ -195,6 +195,27 @@ La fonction est appelée une fois pour chaque texte, jamais pour une image où l
 coûte ce que coûtent ses mots. Des segments dont les textes mis bout à bout ne redonnent pas le texte de la zone sont
 une erreur de la page, et la zone dessine son texte simple.
 
+## Un titre : sans cadre
+
+`bare = true` dessine le texte seul : ni bord, ni fond, ni anneau autour, ni marge, le texte depuis le coin de la boîte
+sur toute sa largeur. Le curseur, toujours entier même au bout d'une ligne pleine, montre le focus. C'est le titre d'une
+page, écrit là où il se lit. Avec `runs`, les lettres de la zone sont celles du premier segment que donne `runs(" ")`,
+son `Size` et son `Font` : le texte d'attente est dessiné avec elles, et une ligne vide est aussi haute qu'une ligne
+pleine, `lineHeight` fois cette taille. Sur un téléphone aussi : un segment qui a un `Size` le garde, là où un autre
+champ passe à 16 pixels.
+
+```cesia
+name = web.Signal("")
+title = web.TextArea(name, label = "Title", placeholder = "Untitled", rows = 1, grows = 9, bare = true, lineHeight = 1.2,
+  runs = s -> [{Text: s, Size: 40, Font: "strong"}])
+page = one(title)
+text.Contains("\"Untitled\" 40 strong", headless.Draw(page)) --> true
+page = headless.Type("Visit at Atelier Brun", headless.ClickOn("Title", page))
+web.Get(name) --> "Visit at Atelier Brun"
+```
+
+![Le titre Visit at Atelier Brun en lettres grasses de 40, sans cadre, son curseur à la fin, au-dessus d'une ligne de texte.](../../book/images/elements-textarea-bare-dark.png)
+
 ## Dans un navigateur
 
 Un vrai `<textarea>` du DOM caché, sous le canvas, tient le texte et la sélection : le navigateur y tape, un IME y

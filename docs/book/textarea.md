@@ -194,7 +194,7 @@ texts put end to end are not the area's text are a mistake of the page, and the 
 ## A title: no frame
 
 `bare = true` draws the text alone: no edge, no fill, no ring around it, no room, the text from the box's own corner to
-its whole width. The caret shows the focus. It is the title of a page, written where it is read. With `runs`, the
+its whole width. The caret, whole even at the end of a full line, shows the focus. It is the title of a page, written where it is read. With `runs`, the
 area's letters are those of the first run that `runs(" ")` gives, its `Size` and its `Font`: the placeholder is drawn in
 them, and an empty line is as high as a full one, `lineHeight` times that size. On a phone too: a run with a `Size`
 keeps it, where another field goes to 16 pixels.

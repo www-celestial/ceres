@@ -28,20 +28,22 @@ application web sur le web, comme des panneaux ancrés dans une fenêtre.
 5. [Formulaires](forms.md) : un seul jeu de règles pour la page et pour l'application.
 6. [Données en direct](live.md) : affichages, actions et grands tableaux depuis le serveur de l'application, par
    `std/live`.
-7. [Ceres dans une page web](web.md) : une page compilée en WebAssembly, dans Chrome et Firefox, puis la page des
+7. [Quand une partie échoue](errors.md) : une erreur reste dans sa partie de la page, une ligne discrète à sa place ; le
+   reste vit.
+8. [Ceres dans une page web](web.md) : une page compilée en WebAssembly, dans Chrome et Firefox, puis la page des
    factures en direct.
-8. [Une mise en page d'outil de bureau](desk.md) : un dock de panneaux à onglets, un arbre, des détails, une console,
+9. [Une mise en page d'outil de bureau](desk.md) : un dock de panneaux à onglets, un arbre, des détails, une console,
    une barre d'outils et une barre d'état ; ce que montre une application neuve ; le clavier ; les thèmes sombre et
    clair et leur contraste.
-9. [Les pages d'une application web](pages.md) : une barre latérale des pages, chacune à son adresse, les détails dans
+10. [Les pages d'une application web](pages.md) : une barre latérale des pages, chacune à son adresse, les détails dans
    un panneau, la palette de Ctrl+K, des puces, des lignes cochées, un tableau de bord de graphiques qui partagent un
    réticule, trois densités, un téléphone.
-10. [Sous le capot : les back-ends](backends.md) : comment une page est dessinée, la liste de dessin et l'arbre de
+11. [Sous le capot : les back-ends](backends.md) : comment une page est dessinée, la liste de dessin et l'arbre de
     sémantique ; headless pour les tests, SDL3 dans une fenêtre, et le navigateur.
-11. [Le page look](look.md) : le look de Celestial pour une page web, `web.PageDark` et `web.PageLight` avec
+12. [Le page look](look.md) : le look de Celestial pour une page web, `web.PageDark` et `web.PageLight` avec
     `look = "page"` : ses tokens et ses rôles, ce que fait chaque widget dedans, une page de messagerie, et ses fonts
     avec leur budget.
-12. [Ce qu'une page lit et garde sur l'appareil](device.md) : `page.Disk` lit les fichiers propres à Ceres, `page.Store`
+13. [Ce qu'une page lit et garde sur l'appareil](device.md) : `page.Disk` lit les fichiers propres à Ceres, `page.Store`
     garde des textes sur l'appareil, avec `web.Keep` et `web.Kept` ; où est chacun, dans un navigateur, un test et une
     fenêtre.
 
