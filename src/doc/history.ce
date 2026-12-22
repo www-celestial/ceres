@@ -250,7 +250,7 @@ defn Rebase(d, local, over, bias = 1)
         Rebase(New([Block("b1", "paragraph", [Run("xyBonjour")])]), [Replace("b1", 5, 5, [Run("!")])], [Replace("b1", 0, 0, [Run("xy")])]).Steps[1].From --> 7 *)
   flat = list.FlatMap(alone, local)
   n = value.Len(flat)
-  maps = list.Concat([{Step: dict.Put("Own", true, inverseOf(s))} for s in list.Reverse(flat)], [{Step: s} for s in over])
+  maps = list.Concat([{Step: ownStep(inverseOf(s))} for s in list.Reverse(flat)], [{Step: s} for s in over])
   (* a step of over that undoes one before it is its mirror; a local step that undoes one before it is replayed as
      the undoing of that one as replayed (the way of an undo), not mapped *)
   found = undoings(maps, n + 1, value.Len(maps))
@@ -271,7 +271,7 @@ defn Rebase(d, local, over, bias = 1)
     if not value.IsEmpty(got.Steps)
       now = got.Doc
       out = list.Concat(out, got.Steps)
-      maps = list.Append({Step: oneStep(got.Steps), Mirror: n - i + 1}, maps)
+      maps = list.Append({Step: ownStep(oneStep(got.Steps)), Mirror: n - i + 1}, maps)
       done[i] = {At: value.Len(maps), Step: oneStep(got.Steps)}
       if value.IsSome(k) and k in done and not (k in twice)
         (* the undoing replayed is the mirror of the one it undoes, replayed, and so their undoings, first; one that
@@ -283,6 +283,14 @@ defn Rebase(d, local, over, bias = 1)
     end
   end
   {Doc: now, Steps: out}
+end
+
+defn ownStep(s)
+  (** The step s, and each of its own, noted as one of the person whose steps are mapped (Own). *)
+  if s.Step == "steps"
+    s.Steps = [ownStep(one) for one in s.Steps]
+  end
+  dict.Put("Own", true, s)
 end
 
 defn paired(found, a, b)
