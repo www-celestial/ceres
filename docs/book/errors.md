@@ -114,8 +114,8 @@ keeps errors to their parts, to test what shows then, as above.
 
 ## What it costs
 
-A page that works runs each update in a fiber of its own, a few microseconds, whatever the number of its parts. Only after an
-error is the update done again with each part apart.
+A page that works runs each update in a fiber of its own, a few microseconds, and notes where it is as it makes or lays
+out a part, some ten microseconds for each part made. Only after an error is the update done again with each part apart.
 
 ## Sources
 
