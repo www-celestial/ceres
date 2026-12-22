@@ -22,8 +22,9 @@ A back-end keeps the page's state and calls these functions of `web`:
   the window near the end of those it made); a frame follows when it changed something.
 
 `web.Start(…, guard = true)` keeps an error to [the part that raised it](errors.md), as a browser and a window do. Such a
-back-end draws with `web.Shown(page)`, `{Ui, Bytes, Patch}`, or `web.Shown(page, items = true)`, `{Ui, Items}`: the frame
-and the patch below, an error of the drawing kept to its part.
+back-end draws with `web.Shown(page)`, `{Ui, Bytes, Patch}`, or `web.Shown(page, items = paint)`, `{Ui, Items}`, `paint(items)`
+its own function that paints a frame (`true` for the items alone): the frame and the patch below, an error of the drawing
+or of `paint` kept to its part.
 
 `web.Semantics(page)` gives the tree, `web.Keys(page)` the keys of the band. A back-end that keeps what it painted
 and what it mirrored takes only what changed, as the browser's does: `web.Encoded(page)` gives the bytes of the frame,
