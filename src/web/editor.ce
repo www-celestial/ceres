@@ -63,22 +63,27 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       who edit: each one's caret a bar of 1.5 in its colour, its name in a flag for 2 seconds after it moves and
       while the mouse is over it, its selection tinted.
       With others, through a server that puts all steps in one order: keep d, Base (the document the server
-      confirmed) and Pending (what onSteps gave, not confirmed yet). When steps of others come:
-
-        got = doc.Received(Get(d), base, pending, steps)
-
-      then Set(d, got.Doc), got.Base and got.Pending in their places, got.Pending sent anew, and the text of
-      got.Dropped, if any, shown to the person: its block was removed by another. When the server confirms the
-      person's own steps, they are applied to Base and leave Pending, d stays. There is nothing else to tell the editor:
-      set to any document, it finds what changed (doc.Since), moves the selection, a link's popover and a composition
-      with the text, and an undo takes back the person's own changes only. Base is the document to store; d is this
-      editor's. A screen reader has a text box of many lines: headings at their level,
+      confirmed) and Pending (what onSteps gave, not confirmed yet). When steps of others come, doc.Received gives the
+      three to keep (Doc to set in d, Base, and Pending, to send anew) and Dropped, the steps whose text went with a
+      block that one removed while another wrote there: the app shows that text, to keep or let go. When the server
+      confirms the person's own steps, they are applied to Base and leave Pending, d stays. There is nothing else to
+      tell the editor: d set to any document, with the version of the last one or not, with a Log or not, the editor
+      finds what changed (doc.Since), moves the selection, a link's popover and a composition with the text, and an undo
+      takes back the person's own changes only. Base is the document to store; d is this editor's. A screen reader has a text box of many lines: headings at their level,
       lists and their items, to-dos as check boxes, toggles as buttons, the block of the caret the text box it types
       in.
       readOnly: the text can be selected and copied, links followed, toggles opened for the reader alone; nothing
       changes.
 
-        Editor(Signal(doc.New()), "Page", "me").Is --> "editor" *)
+        Editor(Signal(doc.New()), "Page", "me").Is --> "editor"
+
+        base = doc.New([doc.Block("a", "paragraph", [doc.Run("un")])])
+        mine = [doc.Replace("a", 2, 2, [doc.Run("!")])]
+        d = Signal(doc.Apply(base, mine[1]).Value)
+        got = doc.Received(Get(d), base, mine, [doc.Replace("a", 0, 0, [doc.Run("1, ")])])
+        Set(d, got.Doc)
+        doc.TextOf(Get(d).Blocks[1]) --> "1, un!"
+        got.Pending[1].From --> 5 *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
     Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Pack: "plus",
     Kit: plus, Fns: editorFns}
@@ -91,19 +96,24 @@ editorFns() = {Lay: layEditor, Sem: semEditor, Down: edDown, Liftable: edLiftabl
 (* ---- What an editor keeps *)
 
 defn edOf(id, ui)
-  (** What an editor keeps between frames: {Anchor, Head, Goal, History, Seen, Comp, Stored, Off}, the ends of its
+  (** What an editor keeps between frames: {Anchor, Head, Goal, History, Seen, SeenAt, Comp, Stored, Off}, the ends of its
       selection ({Block, Offset}, Head at the caret), the x that Up and Down keep, its history (doc.History), the
-      document it last saw (Seen), the text an IME composes ({Block, From, To, Text}), the marks Ctrl+B and
+      document it last saw (Seen, set at SeenAt), the text an IME composes ({Block, From, To, Text}), the marks Ctrl+B and
       the like keep for the letters typed next ({kind: on}) and the place they hold at (StoredAt), and whether the
       caret is in the off half of its blink; caught up with the steps of others the document took since (edCaughtUp),
       before the page is laid out again. *)
   e = dict.Get(id, dict.GetOr("Editors", dict.Dict(), ui.Plus))
-  if value.IsSome(e) and value.IsSome(e.Seen) and id in ui.Boxes
-    d = docOf(ui.Boxes[id].Node)
-    return edCaughtUp(e, d)
+  if value.IsMissing(e)
+    e = {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, SeenAt: missing, Comp: missing, Stored: {}, StoredAt: missing, Off: false, Drop: missing, Picked: [], Grip: missing, Sweep: missing, Bar: missing, BarMenu: false, Link: missing, Hov: missing}
   end
-  if value.IsSome(e) e else {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, Comp: missing, Stored: {}, StoredAt: missing, Off: false, Drop: missing, Picked: [], Grip: missing, Sweep: missing, Bar: missing, BarMenu: false, Link: missing, Hov: missing} end
+  return e if not (id in ui.Boxes)
+  n = ui.Boxes[id].Node
+  at = setAt(n)
+  return e if value.IsSome(at) and value.Equal(at, dict.Get("SeenAt", e))
+  dict.Put("SeenAt", at, edCaughtUp(e, docOf(n)))
 end
+
+setAt(n) = if isSignal(n.Doc) {Id: n.Doc.Id, Version: version(n.Doc)} else missing end   (* Which setting of its signal the document of the editor n is: the same, the same document, with nothing to compare. *)
 
 defn withEd(id, e, ui)
   (** The page with what the editor id keeps. *)
@@ -378,12 +388,12 @@ defn edCaughtUp(st, d)
       changed (doc.Since; the popover closes when its block went, a composition split or gone is let go until the
       next), what changed noted as others' in its history (doc.Others). *)
   out = st
-  if value.IsMissing(st.Seen) or isSeen(st.Seen, d)
+  if value.IsMissing(st.Seen) or st.Seen.Version == d.Version and value.Equal(st.Seen.Blocks, d.Blocks)
     out.Seen = d
     return out
   end
   steps = doc.Since(st.Seen, d)
-  now = (pos) -> list.Reduce((p, s) -> if value.IsMissing(p) p else doc.MapPos(p, s) end, pos, steps)
+  now = (pos) -> posIn(list.Reduce((p, s) -> if value.IsMissing(p) p else doc.MapPos(p, s) end, pos, steps), d)
   out.Head = now(st.Head)
   out.Anchor = now(st.Anchor)
   out.StoredAt = now(dict.Get("StoredAt", st))
@@ -405,14 +415,12 @@ defn edCaughtUp(st, d)
   out
 end
 
-defn isSeen(was, d)
-  (** Is d the document was? Told by the version and the last step of the Log (the first block, with none), so that it is
-      asked at each key: two documents an app made by other ways have other steps. *)
-  n = value.Len(d.Log)
-  if d.Version != was.Version or n != value.Len(was.Log)
-    return false
-  end
-  if n > 0 value.Equal(d.Log[n], was.Log[n]) else value.Len(d.Blocks) == value.Len(was.Blocks) and (value.IsEmpty(d.Blocks) or value.Equal(d.Blocks[1], was.Blocks[1])) end
+defn posIn(pos, d)
+  (** The position pos when it is one of the document d, the end of its block when it is past it, missing when the block
+      isn't there. *)
+  return missing if value.IsMissing(pos)
+  b = doc.Find(d, pos.Block)
+  if value.IsMissing(b) missing else dict.Put("Offset", list.Min(pos.Offset, doc.Length(b)), pos) end
 end
 
 defn blinked(id, ui)
@@ -1174,7 +1182,7 @@ end
 defn edTake(id, o, ui)
   (** The option o of the completions of the editor id taken: the trigger and what was typed after it out, then its
       insert put in: runs (a mention, a link to a page) or a text at their place, {Blocks} after the block, {Kind,
-      Attrs} the block turned that kind (its colours kept); or, without one, its on() run, as the palette's (the app
+      Attrs} the block turned that kind (its colours kept; a kind without text goes after a block that has some); or, without one, its on() run, as the palette's (the app
       has at, where the trigger was, from suggest). *)
   n = ui.Boxes[id].Node
   st = edOf(id, ui)
@@ -1204,7 +1212,15 @@ defn edTake(id, o, ui)
     p = doc.Place(d, b.Id)
     steps = list.Append(doc.Insert(renumbered(ins.Blocks, got.Ids[1]).Blocks, parent = p.Parent, after = b.Id), steps)
   else if value.IsDict(ins) and value.IsText(dict.Get("Kind", ins))
-    steps = list.Append(doc.Set(b.Id, ins.Kind, turnedAttrs(b, dict.GetOr("Attrs", {}, ins))), steps)
+    turned = turnedAttrs(b, dict.GetOr("Attrs", {}, ins))
+    if doc.HoldsText(doc.Block("", ins.Kind)) or doc.Length(b) == to - from and value.IsEmpty(b.Kids)
+      steps = list.Append(doc.Set(b.Id, ins.Kind, turned), steps)
+    else
+      (* a block with a text of its own isn't turned to a kind that would hide it: the new one goes after it *)
+      got = freshIds(id, d, 1, u)
+      u = got.Ui
+      steps = list.Append(doc.Insert([doc.Block(got.Ids[1], ins.Kind, attrs = dict.GetOr("Attrs", {}, ins))], parent = doc.Place(d, b.Id).Parent, after = b.Id), steps)
+    end
   end
   sg.Shut = true
   st.Sug = sg

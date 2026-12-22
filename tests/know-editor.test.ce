@@ -747,6 +747,117 @@ defn isManyAtOnceKeepCaret()
   text.EndsWith("abonjourXY", typed) and text.EndsWith("abonjour", texts(s.D)[1]) and value.Len(texts(s.D)[1]) == 307
 end
 
+defn sharedLines(lines)
+  (** What shared gives for a document of paragraphs, lines as [id, text]. *)
+  shared([doc.Block(l[1], "paragraph", if l[2] == "" [] else [run(l[2])] end) for l in lines])
+end
+
+defn onServer(s)
+  (** The texts of the server's document once it has what waits, or "differs" when it isn't what is shown. *)
+  d = list.Reduce((d, x) -> doc.Apply(d, x).Value, web.Get(s.Base), web.Get(s.Pending))
+  if value.Equal(d.Blocks, web.Get(s.D).Blocks) texts(s.D) else "differs" end
+end
+
+defn isSharedJoinedToRemovedThenCut()
+  (* a line taken away while another joined the next one to it, then pressed Enter in that: both halves stay *)
+  defn all(first)
+    s = sharedLines([["a", "titre"], ["e", first], ["g", "bonjour madame"], ["z", "fin"]])
+    p = press(["down", "escape", "backspace"], startOf("titre", page(s.D, onSteps = waiting(s))))
+    arrive(s, [doc.Join("g"), doc.Split("e", value.Len(first) + 7, "o")])
+    onServer(s)
+  end
+  value.Equal(all(""), ["titre", "bonjour", " madame", "fin"]) and value.Equal(all("un"), ["titre", "bonjour", " madame", "fin"])
+end
+
+defn isSharedRemovalUndone()
+  (* text taken away, by a selection over it or its block picked, while another pressed Enter in it and typed there:
+     Ctrl+Z gives back both halves, with what the other typed, also on the server *)
+  lines = [["a", "un deux"], ["b", "bonjour madame"], ["c", "trois fin"]]
+  theirs = [doc.Split("b", 7, "o"), doc.Replace("o", 0, 0, [run("chere")])]
+  s = sharedLines(lines)
+  p = press(["right", "right", "right"], startOf("un deux", page(s.D, onSteps = waiting(s))))
+  p = press(["backspace"], press(["down", "down"], p, shift = true))
+  arrive(s, theirs)
+  gone = onServer(s)
+  p = press(["z"], p, ctrl = true)
+  t = sharedLines(lines)
+  q = press(["escape", "backspace"], startOf("bonjour madame", page(t.D, onSteps = waiting(t))))
+  arrive(t, theirs)
+  told = [x.Runs[1].Text for x in web.Get(t.Dropped)]
+  q = press(["z"], q, ctrl = true)
+  whole = ["un deux", "bonjour", "chere madame", "trois fin"]
+  value.Len(gone) == 1 and value.Equal(onServer(s), whole) and value.Equal(told, ["chere"]) and value.Equal(onServer(t), whole)
+end
+
+defn isSharedDividerOverText()
+  (* --- typed in an empty line where another's words came first: they are seen, on both sides; the other way round, what
+     was typed is told; Ctrl+Z after more of the other's letters stops nothing *)
+  s = sharedLines([["a", ""], ["z", "fin"]])
+  p = headless.Type("---", headless.Click(200, 20, page(s.D, onSteps = waiting(s))))
+  arrive(s, [doc.Replace("a", 0, 0, [run("Bonjour a tous")])])
+  shown = onServer(s)
+  seen = has("Bonjour", drawn(headless.Pass(0.1, p)))
+  arrive(s, [doc.Replace("z", 0, 0, [run("la ")])])
+  p = press(["z", "z", "z"], p, ctrl = true)
+  t = sharedLines([["a", ""], ["z", "fin"]])
+  q = headless.Type("bonjour", headless.Click(200, 20, page(t.D, onSteps = waiting(t))))
+  arrive(t, [doc.Set("a", kind = "divider", attrs = {})])
+  told = value.Len(web.Get(t.Dropped))
+  arrive(t, [doc.Replace("z", 0, 0, [run("la ")])])
+  q = press(["z"], q, ctrl = true)
+  value.Equal(shown, ["Bonjour a tous", "", "fin"]) and seen and value.Equal(onServer(s)[1], "Bonjour a tous") and
+    value.Equal(onServer(t), ["", "la fin"]) and web.Get(t.D).Blocks[1].Kind == "divider" and told == 1
+end
+
+defn isSharedTypedInCutLine()
+  (* typed in an empty line where another pressed Enter: Ctrl+Z takes that, and then the letter before it *)
+  s = sharedLines([["a", "titre"], ["b", ""], ["z", "fin"]])
+  p = headless.Type("A", press(["end"], startOf("titre", page(s.D, onSteps = waiting(s)))))
+  p = headless.Type("bonjour", press(["down"], p))
+  arrive(s, [doc.Split("b", 0, "o")])
+  p = press(["z"], p, ctrl = true)
+  one = onServer(s)
+  p = press(["z"], p, ctrl = true)
+  value.Equal(one, ["titreA", "", "", "fin"]) and value.Equal(onServer(s), ["titre", "", "", "fin"])
+end
+
+defn isDocumentReadAgain()
+  (* a document its app read again, at the same version and with no Log: the caret goes with its text, and is at the end
+     of a block that got shorter; the undo takes one's own only *)
+  mk = (s) -> doc.New([doc.Block("b1", "paragraph", [run("un")]), doc.Block("b2", "paragraph", [run(s)])], 7)
+  defn typed(now)
+    d = web.Signal(mk("abcd"))
+    p = press(["end"], startOf("abcd", page(d)))
+    web.Set(d, mk(now))
+    p = headless.Type("X", p)
+    t = texts(d)[2]
+    p = press(["z"], p, ctrl = true)
+    [t, texts(d)[2]]
+  end
+  value.Equal([typed(x) for x in ["ZZZZabcd", "abZZcd", "a"]], [["ZZZZabcdX", "ZZZZabcd"], ["abZZcdX", "abZZcd"], ["aX", "a"]])
+end
+
+defn isForgedStepHarmless()
+  (* a step from elsewhere with what only the editor's own steps hold (Over), at any depth: typing goes on *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("un")])]))
+  p = headless.Type("X", press(["end"], startOf("un", page(d))))
+  web.Set(d, doc.Apply(web.Get(d), {Step: "steps", Steps: [{Step: "steps", Steps: [], Over: {Woven: 3}}]}).Value)
+  p = headless.Type("Y", p)
+  texts(d)[1] == "unXY"
+end
+
+defn isSlashDividerAfterText()
+  (* a kind without text chosen on a line that has some: after it, the text stays; on an empty line, the line turned *)
+  rule = (trigger, query, at) -> [web.Command("Ligne", insert = {Kind: "divider"})]
+  defn kinds(first)
+    d = web.Signal(doc.New([doc.Block("b1", "paragraph", if first == "" [] else [run(first)] end)]))
+    p = headless.Type(if first == "" "/" else " /" end, press(["end"], headless.Click(70, 20, page(d, suggest = rule))))
+    p = headless.Press("enter", p)
+    [[b.Kind, if doc.HoldsText(b) doc.TextOf(b) else "" end] for b in web.Get(d).Blocks]
+  end
+  value.Equal(kinds("un"), [["paragraph", "un "], ["divider", ""]]) and value.Equal(kinds(""), [["divider", ""]])
+end
+
 defn isEmptiedTableSurvives()
   (* the last row of a table taken away, by another too, stops nothing: it is drawn as one empty cell, read as a table of
      no row, and Ctrl+A then Backspace takes it away; columns without a column stop nothing either *)
