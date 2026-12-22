@@ -2546,15 +2546,24 @@ defn mineAgain(w, two, far)
   w
 end
 
-defn holdingText(w, id, two)
-  (** The woven document w, the block id, which the person had turned to a kind without text, of the kind it has in that of
-      the replay, two, when that one holds text: the text another put there kept it so, and has its place in it. *)
-  b = if id in w.Held w.Held[id] else findIn(id, w.Blocks) end
-  return w if value.IsMissing(b) or isText(b)
-  is = if id in two.Held two.Held[id] else findIn(id, two.Blocks) end
-  return w if value.IsMissing(is) or not isText(is)
-  got = emittedIn(w, id, Set(id, is.Kind, is.Attrs))
-  if value.IsMissing(got) w else got end
+defn holdingText(w, two)
+  (** The woven document w of a history, the blocks that the person had made or turned of a kind without text, and that the
+      replay, two, left of one that holds text since another put some there, of that kind too, before what the other did is
+      done: his text has its place in them. *)
+  bare = dict.Dict()
+  for b in list.Concat(allIn(w.Blocks, []), dict.Values(w.Held))
+    if not isText(b)
+      bare[b.Id] = true
+    end
+  end
+  return w if value.IsEmpty(dict.Keys(bare))
+  for is in list.Concat(allIn(two.Blocks, []), dict.Values(two.Held))
+    if is.Id in bare and isText(is) and not isJoined(w, is.Id)
+      got = emittedIn(w, is.Id, Set(is.Id, is.Kind, is.Attrs))
+      w = if value.IsMissing(got) w else got end
+    end
+  end
+  w
 end
 
 defn joinedAgain(w, two)
@@ -2743,10 +2752,8 @@ defn met(w, over)
     end
     w = twinned(w, id, one.Text[id])
   end
-  w = unjoinedAgain(w, over)
+  w = holdingText(unjoinedAgain(w, over), over.Result)
   for e in over.Does
-    at = if e.Do == "join" e.After.B else if value.IsSome(dict.Get("Put", e)) e.Put.After.B else missing end
-    w = if value.IsSome(at) holdingText(w, at, over.Result) else w end
     got = asKnown(w, e, one)
     w = done(got.W, got.E, 2, -1)
   end
