@@ -621,3 +621,25 @@ defn isMarkdownLongParagraphQuick()
   took = sys.Now() - t0
   value.Len(e.Blocks) == 1 and list.Any([r.Text == "b" and not value.IsEmpty(r.Marks) for r in e.Blocks[1].Runs]) and took < 3
 end
+
+defn isUndoTurnKeepsOthersColour()
+  (* the person turns a paragraph into a heading, a colleague then colours it red: undo turns it back into a
+     paragraph and the red stays, the colleague's own work (two Sets meet field by field) *)
+  e = doc.New([doc.Block("b", "paragraph", [doc.Run("Titre")])])
+  s = doc.Set("b", kind = "heading", attrs = {Level: 2})
+  h = doc.Record(doc.History(), [s], e, 0)
+  f = ok(doc.Apply(e, s))
+  f = ok(doc.Apply(f, doc.Set("b", attrs = {Level: 2, Color: "red"})))
+  h = doc.Others(h, [f.Log[value.Len(f.Log)].Step])
+  b = doc.Find(doc.Undo(h, f).Doc, "b")
+  b.Kind == "paragraph" and dict.GetOr("Color", "", b.Attrs) == "red"
+end
+
+defn isRebaseInsertAfterJoined()
+  (* a block put after « jour » while another joins « jour » to « Bon »: it goes after « Bon », where « jour » went,
+     not first in the page *)
+  e = doc.New([doc.Block("h", "heading", [doc.Run("Titre")], {Level: 2}), doc.Block("a", "paragraph", [doc.Run("Bon")]), doc.Block("b", "paragraph", [doc.Run("jour")]),
+    doc.Block("c", "paragraph", [doc.Run("fin")])])
+  f = replayed(e, logged(e, [doc.Join("b")]), logged(e, [doc.Insert([doc.Block("n", "paragraph", [doc.Run("neuf")])], after = "b")]))
+  value.Equal([b.Id for b in f.Blocks], ["h", "a", "n", "c"]) and textOf(doc.Find(f, "a")) == "Bonjour"
+end
