@@ -16,7 +16,7 @@ use std/text
 use std/value
 
 defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabled = missing, readOnly = false, most = missing, keys = missing, grows = missing,
-  focus = missing, runs = missing, selection = missing, lineHeight = missing, suggest = missing)
+  focus = missing, runs = missing, selection = missing, lineHeight = missing, suggest = missing, bare = false)
   (** A field of many lines bound to a signal v of a text: label names it for a screen reader, placeholder shows,
       muted, while it is empty; rows is its height in lines, width its width in pixels (the width it is given by
       default); most, the most letters it takes; readOnly, its text can be selected and copied, not changed; disabled
@@ -48,21 +48,25 @@ defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabl
       active); Down and Up move in it, Enter or Tab take the option active, which puts its insert in place of the
       letters From to To (after From letters, up to To) with the caret after it, or runs its on(); Escape closes it
       until the text changes; a click takes an option. It is asked again as the text or the caret moves while the area
-      has the focus.
+      has the focus. bare = true draws no edge, no fill, no ring of the focus and no room around the text, which starts
+      at the box's own corner and takes its whole width: the title of a page, where the caret alone shows the focus. With
+      runs, its letters are then those of the first run that runs(" ") gives, in its Size and its Font: so are its
+      placeholder and the height of an empty line (lineHeight times that size), on a phone too, where a run with a Size
+      keeps it.
 
         TextArea(Signal(""), label = "Notes").Is --> "textarea"
         TextArea(Signal(""), lineHeight = 22 / 14).LineHeight > 1.5 --> true *)
   {Kind: "control", Is: "textarea", Value: v, Label: label, Placeholder: placeholder, Rows: rows, Width: width, Disabled: disabled, ReadOnly: readOnly,
     Most: most, Keys: keys, Grows: grows, Focus: focus, Runs: runs, Selection: selection, Pack: "plus", Kit: plus, Fns: areaTextFns,
-    LineHeight: if value.IsNumber(lineHeight) lineHeight else missing end, Suggest: if value.IsFunction(suggest) suggest else missing end}
+    LineHeight: if value.IsNumber(lineHeight) lineHeight else missing end, Suggest: if value.IsFunction(suggest) suggest else missing end, Bare: bare}
 end
 
 areaTextFns() = {Lay: layTextArea, Sem: semTextArea, Down: textDown, Drag: textDrag, Up: (d, e, ui) -> ui, Key: textKey, Typed: textTyped,
   Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "text"}, Scroll: textScroll, From: textFrom, Act: (id, ui) -> ui, Tab: textTab, Open: openSuggest,
   SugOf: areaSugOf, SugSet: areaSugSet, SugTake: areaTake, SugAt: areaSugAt}   (* The functions of a text area. *)
 
-padX = 8   (* The room at the left and the right of a text area's text. *)
-padY = 6   (* The room over and under its text. *)
+roomX(n) = if n.Bare 0 else 8 end   (* The room at the left and the right of the text of a text area of the node n. *)
+roomY(n) = if n.Bare 0 else 6 end   (* The room over and under its text. *)
 
 defn editOf(id, ui)
   (** What a text area keeps between frames: {C, A, Top, Undo, Redo, Goal, Last, At, Had, Sel, Asked, RunsOf, Runs},
@@ -521,8 +525,9 @@ defn linkUnder(id, x, y, ui)
   if value.IsEmpty(c.Lines)
     return missing
   end
-  l = c.Lines[lineAtY(c.Lines, y - padY + c.Top)]
-  into = x - padX
+  n = ui.Boxes[id].Node
+  l = c.Lines[lineAtY(c.Lines, y - roomY(n) + c.Top)]
+  into = x - roomX(n)
   at = if dict.GetOr("Mirrored", false, c) c.Inner - into else into end
   for p in dict.GetOr("P", [], l)
     if at >= p.X and at < p.X + p.W and "Href" in p.Run
@@ -546,16 +551,21 @@ defn layTextArea(id, maxW, ui)
   k = dict.Get("Tokens", t)
   s = got.Value.Text
   phone = dict.GetOr("Phone", false, t)
-  size = if phone 16 else t.Size end   (* on a phone in a page theme, 16 pixels: a browser zooms on less *)
+  padX = roomX(n)
+  padY = roomY(n)
+  ed = editOf(id, u)
+  (* a bare area's letters are its first run's, asked once *)
+  face = if not n.Bare or value.IsMissing(n.Runs) missing else if "Face" in ed ed.Face else firstRun(n.Runs(" ")) end
+  own = value.IsSome(face) and value.IsNumber(dict.Get("Size", face))
+  size = if own face.Size else if phone 16 else t.Size end   (* on a phone in a page theme, 16 pixels: a browser zooms on less *)
   base = lineOf(size, u)
   (* a line height of its own (lineHeight): each line that high, its letters and its caret in its middle, dy under its
      top; on a phone, where the text is 16, the phone's own line *)
-  lh = if value.IsNumber(dict.Get("LineHeight", n)) and not phone math.Round(size * n.LineHeight) else base end
+  lh = if value.IsNumber(dict.Get("LineHeight", n)) and (own or not phone) math.Round(size * n.LineHeight) else base end
   dy = math.Div(lh - base, 2)
   w = list.Min(maxW, if value.IsSome(n.Width) n.Width else maxW end)
-  inner = list.Max(20, w - 2 * padX - 8)
+  inner = list.Max(20, if n.Bare w else w - 2 * padX - 8 end)
   ink = if got.Value.Off role("Disabled", t) else t.Ink end
-  ed = editOf(id, u)
   asks = value.IsSome(n.Runs) and dict.Get("RunsOf", ed) != s
   kept = if asks runsGiven(n.Runs(s), s, ink, t) else dict.Get("Runs", ed) end
   runs = if value.IsSome(n.Runs) and value.IsSome(kept) [runOf(x, {Font: missing}, ink, t) for x in kept] else missing end
@@ -565,7 +575,7 @@ defn layTextArea(id, maxW, ui)
   (* each line its top and its height: the area's line, or as tall as a run of a size of its own needs; the lines of
      the last layout when nothing they come from changed (a caret moved, a focus): its text, room, size, line, runs,
      whether it is off, and the look (Styles, which a theme or fonts that change move on) *)
-  lead = {Step: lh, Dy: dy, N: if phone {} else n end}
+  lead = {Step: lh, Dy: dy, N: if phone and not own {} else n end}
   made = [s, inner, size, lh, got.Value.Off, phone, dict.GetOr("Styles", 0, u)]
   was = u.Boxes[id].Cache
   lines = if not asks and value.IsDict(was) and value.Equal(dict.Get("Made", was), made) was.Lines
@@ -580,6 +590,7 @@ defn layTextArea(id, maxW, ui)
   given = pageSet(ed, n)
   fit = caught(ed, s, n)
   if asks
+    fit.Face = face
     fit.RunsOf = s
     fit.Runs = kept
   end
@@ -630,7 +641,7 @@ defn layTextArea(id, maxW, ui)
   r = dict.GetOr("Radius", 4, t)
   out = [rect(0, 0, w, h, field, r), frame(0, 0, w, h, edge, r)]
   (* in a page theme, a box above the area that has a border is its frame (layout's decor): the area draws none *)
-  bare = paged(t) and borderedAbove(id, u) != 0
+  bare = n.Bare or paged(t) and borderedAbove(id, u) != 0
   if bare
     out = []
   else if paged(t) and not got.Value.Off
@@ -669,7 +680,7 @@ defn layTextArea(id, maxW, ui)
     end
   end
   if s == "" and shown(n.Placeholder) != ""
-    shown1 = list.Append(words(padX, padY + dy, shown(n.Placeholder), size, t.Muted), shown1)
+    shown1 = list.Append(words(padX, padY + dy, shown(n.Placeholder), size, t.Muted, if value.IsSome(face) and value.IsText(dict.Get("Font", face)) face.Font else "body" end), shown1)
   end
   if u.Focus == id and not got.Value.Off
     cl = lines[lineAt(lines, c)]
@@ -704,6 +715,8 @@ defn runsGiven(xs, s, ink, t)
   if text.Join("", [runOf(x, {Font: missing}, ink, t).Text for x in some]) == s some else missing end
 end
 
+firstRun(xs) = if value.IsArray(xs) and not value.IsEmpty(xs) and value.IsDict(xs[1]) xs[1] else missing end   (* The first of the runs xs, when it says more than its text. *)
+
 asking(id, ui) = if id in ui.Boxes and not off(ui.Boxes[id].Node) focus(id, ui, ring = ui.Ring) else ui end   (* The focus given to the text area id, as its page asked. *)
 
 defn semTextArea(b, x, y, ui, inner)
@@ -714,7 +727,7 @@ defn semTextArea(b, x, y, ui, inner)
   ed = editOf(b.Id, ui)
   one = semNode("textarea", b.Cache.Text, b, x, y, ui, v = b.Cache.Value)
   one.Sel = [list.Min(ed.A, ed.C), list.Max(ed.A, ed.C)]
-  one.Font = [b.Cache.Size, b.Cache.Line, padY, padX]
+  one.Font = [b.Cache.Size, b.Cache.Line, roomY(n), roomX(n)]
   if value.IsSome(n.Runs)
     one.Runs = true
   end
@@ -997,8 +1010,9 @@ end
 defn caretUnder(id, x, y, ui)
   (** The place of the text area id nearest x, y in its box, between two clusters. *)
   c = ui.Boxes[id].Cache
-  into = x - padX
-  caretNear(c.Lines[lineAtY(c.Lines, y - padY + c.Top)], if dict.GetOr("Mirrored", false, c) c.Inner - into else into end, c.Value, c.Size, ui)
+  n = ui.Boxes[id].Node
+  into = x - roomX(n)
+  caretNear(c.Lines[lineAtY(c.Lines, y - roomY(n) + c.Top)], if dict.GetOr("Mirrored", false, c) c.Inner - into else into end, c.Value, c.Size, ui)
 end
 
 defn textDown(h, e, ui)
@@ -1143,5 +1157,5 @@ defn areaSugAt(id, ui)
   k = list.Max(0, list.Min(value.Len(c.Value), st.Got.From))
   l = c.Lines[lineAt(c.Lines, k)]
   into = xIn(l, k - l.S, c.Size, ui)
-  {X: p.X + padX + (if dict.GetOr("Mirrored", false, c) c.Inner - into else into end), Y: p.Y + padY + l.Y - c.Top, H: l.H}
+  {X: p.X + roomX(b.Node) + (if dict.GetOr("Mirrored", false, c) c.Inner - into else into end), Y: p.Y + roomY(b.Node) + l.Y - c.Top, H: l.H}
 end

@@ -3,6 +3,7 @@
    area as it was; and its caret and selection when the page sets its text from outside. *)
 use src/web
 use src/headless
+use std/bug
 use std/fiber
 use std/io
 use std/list
@@ -1035,4 +1036,69 @@ defn isRunsTakenAway()
   web.Set(runsOn, false)
   q = headless.Pass(0.01, p)
   bold and not text.Contains("\"bold\" 14 strong", headless.Draw(q))
+end
+
+(* The title of a page: a bare area, its letters at 40 bold, a line 48 high, and its placeholder. *)
+titleArea(v, width = 400) = web.TextArea(v, label = "Title", placeholder = "Untitled", rows = 1, grows = 9, width = width, bare = true, lineHeight = 1.2, runs = s -> [{Text: s, Size: 40, Font: "strong"}])
+alone(w, width = 600) = headless.Open(web.App([web.Route("/", _ -> web.Stack([w, web.Text("under")], gap = 0))], theme = web.PageLight), width = width, height = 500)
+defn placed(p)
+  (** Where the area Title is, and its size, as [x, y, size]. *)
+  words = text.Split(" ", text.Split("\n", text.Split(" at ", text.Split("\"Title\"", headless.Tree(p))[2])[2])[1])
+  xy = text.Split(",", words[1])
+  [text.Number(xy[1]), text.Number(xy[2]), words[2]]
+end
+
+defn isBareWithoutFrame()
+  (** Bare, in focus by the keyboard or not, an area has no edge, no fill and no ring, and its text is where a web.Text of
+      the same size and line height in its place has it; the caret alone shows the focus. *)
+  p = alone(titleArea(web.Signal("Plan")))
+  q = headless.Press("tab", p)
+  edged = d -> text.Contains("frame", d) or text.Contains("shadow", d)
+  line = d -> text.Trim(list.FindFirst(l -> text.Contains("\"Plan\"", l), text.Split("\n", d)))
+  same = line(headless.Draw(alone(web.Text([{Text: "Plan", Size: 40, Font: "strong"}], lineHeight = 1.2))))
+  bug.Assert(line(headless.Draw(p)) == same and not edged(headless.Draw(p)), "$same\n$(headless.Draw(p))")
+  bug.Assert(text.Contains("focused", headless.Tree(q)) and not edged(headless.Draw(q)), headless.Draw(q))
+  text.Contains("rect $(placed(q)[1]),", headless.Draw(headless.Press("home", q)))
+end
+
+defn isBarePlaceholderSized()
+  (** The placeholder of a bare area is in the size and the face of the first run of its runs, and its empty line is as
+      high as a line of its text. *)
+  p = alone(titleArea(web.Signal("")))
+  bug.Assert(text.Contains("\"Untitled\" 40 strong", headless.Draw(p)), headless.Draw(p))
+  placed(p)[3] == "400x48"
+end
+
+defn isBareGrows()
+  (** A title of three lines is three lines of 48 high, and takes the whole width it is given: twenty letters of 20 fill
+      400 pixels, one letter more, without a space to break at, makes a second line. *)
+  high = v -> placed(alone(titleArea(web.Signal(v))))[3]
+  got = [high(v) for v in ["one", "one\n", "one\ntwo\nthree", "abcdefghijklmnopqrst", "abcdefghijklmnopqrstu"]]
+  bug.Assert(value.Equal(got, ["400x48", "400x96", "400x144", "400x48", "400x96"]), "$got")
+  true
+end
+
+defn isBareSizedOnPhone()
+  (** On a phone, runs with a size of their own keep it, and their line: the 16 pixels of a field are for the others. *)
+  p = alone(titleArea(web.Signal("Plan"), width = 300), width = 390)
+  plain = alone(web.TextArea(web.Signal("Plan"), label = "Title", rows = 1, bare = true), width = 390)
+  bug.Assert(text.Contains("\"Plan\" 40 strong", headless.Draw(p)) and placed(p)[3] == "300x48", headless.Draw(p))
+  text.Contains("\"Plan\" 16", headless.Draw(plain))
+end
+
+defn isBareEdited()
+  (** A bare area is edited as another: a click puts the caret among its letters, what is typed goes there. *)
+  v = web.Signal("Plan")
+  p = alone(titleArea(v))
+  xy = placed(p)
+  p = headless.Type("e", headless.Click(xy[1] + 41, xy[2] + 20, p))
+  bug.Assert(web.Get(v) == "Plean", web.Get(v))
+  headless.Type("!", headless.Press("end", p))
+  web.Get(v) == "Plean!"
+end
+
+defn isFramedAsBefore()
+  (** bare = false is an area as it was, in every theme. *)
+  one = (t, b) -> headless.Draw(headless.Press("tab", headless.Open(web.App([web.Route("/", _ -> if b web.TextArea(web.Signal("one"), label = "A", bare = false) else web.TextArea(web.Signal("one"), label = "A") end)], theme = t), width = 400, height = 200)))
+  list.All([one(t, true) == one(t, false) and text.Contains("frame", one(t, true)) for t in [web.Theme, web.Dark, web.PageLight]])
 end

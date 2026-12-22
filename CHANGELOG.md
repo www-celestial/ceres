@@ -12,6 +12,11 @@
   comes first at the server; `doc.Undo` and `doc.Redo` give one step at most, and `Dropped`; `doc.Rebase` and
   `doc.Received` may give a step that changes nothing on the page, to send with the others.
 
+### Added
+
+- `web.TextArea(…, bare = true)`: a field without edge, fill, ring or room, for the title of a page; its placeholder and
+  its empty lines in the size and the face of its first run, on a phone too (`tests/textarea.test.ce`).
+
 ### Fixed
 
 - A word wider than its box (a long address) is broken at the box's edge, between two of its letters, in every theme:

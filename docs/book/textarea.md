@@ -191,6 +191,24 @@ The text between two stars is bold, the stars in the theme's Muted, a star witho
 asked once for each text, never for a frame where the text stays: a long draft costs what its words do. Runs whose
 texts put end to end are not the area's text are a mistake of the page, and the area draws its text plain.
 
+## A title: no frame
+
+`bare = true` draws the text alone: no edge, no fill, no ring around it, no room, the text from the box's own corner to
+its whole width. The caret shows the focus. It is the title of a page, written where it is read. With `runs`, the
+area's letters are those of the first run that `runs(" ")` gives, its `Size` and its `Font`: the placeholder is drawn in
+them, and an empty line is as high as a full one, `lineHeight` times that size. On a phone too: a run with a `Size`
+keeps it, where another field goes to 16 pixels.
+
+```cesia
+name = web.Signal("")
+title = web.TextArea(name, label = "Title", placeholder = "Untitled", rows = 1, grows = 9, bare = true, lineHeight = 1.2,
+  runs = s -> [{Text: s, Size: 40, Font: "strong"}])
+page = one(title)
+text.Contains("\"Untitled\" 40 strong", headless.Draw(page)) --> true
+page = headless.Type("Visit at Atelier Brun", headless.ClickOn("Title", page))
+web.Get(name) --> "Visit at Atelier Brun"
+```
+
 ## In a browser
 
 A real `<textarea>` of the hidden DOM, under the canvas, holds the text and the selection: the browser types in it, an
