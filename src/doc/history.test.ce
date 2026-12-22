@@ -1632,6 +1632,43 @@ defn isMissedTold()
   treeOf(got.Doc.Blocks) == "a:Xun" and value.Equal([s.Block for s in got.Missed], ["k"]) and value.IsEmpty(Received(d, d, [], []).Missed)
 end
 
+defn undoneOnce(base, mine, theirs)
+  (** The document, as treeOf, once all that a person did on base, mine, all confirmed, is undone after the steps theirs of
+      another; "unsound" when what the history knows isn't the document. *)
+  a = does(base, mine)
+  got = Received(a.Doc, a.Doc, [], does(a.Doc, theirs).Steps)
+  h = Others(a.History, Since(a.Doc, got.Doc))
+  if unsound(h.Woven) == "" undoneWhole(h, got.Doc) else "unsound: $(unsound(h.Woven))" end
+end
+
+defn isRemovedGivenBackEmpty()
+  (* q removed; then another, who had joined it to p, undoes that: q comes back empty, and the undo of the removal gives
+     it its text *)
+  base = New([line("p", "ab"), line("q", "cd"), line("z", "fin")])
+  undoneOnce(base, [Remove(["q"])], [Split("p", 2, "q")]) == "p:ab q:cd z:fin"
+end
+
+defn isJoinedCutElsewhere()
+  (* X typed in l; another joins l to h, cuts h in its own text, then makes a block named l again elsewhere: X is still
+     one's own to undo *)
+  base = New([line("h", "abcd"), line("l", "ef"), line("z", "fin")])
+  undoneOnce(base, [Replace("l", 1, 1, [Run("X")])], [Join("l"), Split("h", 2, "o"), Split("h", 1, "l")]) == "h:a l:b o:cdef z:fin"
+end
+
+defn isTypedInRemovedDivider()
+  (* an empty line turned to a divider, then removed, while another typed in it: that is said, and the undo gives it back *)
+  base = New([line("a", "un"), line("e", ""), line("z", "fin")])
+  got = received1(base, [Set("e", kind = "divider"), Remove(["e"])], [Replace("e", 0, 0, [Run("Bonjour")])])
+  got.Same and treeOf(got.Doc.Blocks) == "a:un z:fin" and value.Len(got.Dropped) == 1 and undoneWhole(got.History, got.Doc) == "a:un e:Bonjour z:fin"
+end
+
+defn isCutInTurnedLineKept()
+  (* Enter in an empty line that another turned to an image, then typed: the new line is there, after the image *)
+  base = New([line("e", ""), line("z", "fin")])
+  got = received1(base, [Split("e", 0, "n"), Replace("n", 0, 0, [Run("Bonjour")])], [Set("e", kind = "image", attrs = {To: "x"})])
+  got.Same and treeOf(got.Doc.Blocks) == "e: n:Bonjour z:fin" and value.IsEmpty(got.Dropped) and undoneWhole(got.History, got.Doc) == "e: z:fin"
+end
+
 (* ---- All the short sessions of two people on a tiny document *)
 
 defn tiny()

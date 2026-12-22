@@ -1056,7 +1056,7 @@ defn insertRead(w, s, by)
   w = got.W
   ids = idsIn(s.Blocks)
   names = dict.Dict()
-  old = [id for id in ids if id in w.Gone]
+  old = [id for id in ids if id in w.Gone or id in w.Held]
   if not value.IsEmpty(old)
     if value.Len(old) == value.Len(ids) and list.All([isRemoved(w, id) and w.Gone[id].By == by for id in ids]) and list.All([asRemoved(w, b) for b in s.Blocks])
       trial = restoreDone(w, {Do: "restore", Ids: ids}, by)
@@ -1450,7 +1450,8 @@ defn removeDone(w, e, by)
     end
   end
   if not value.IsEmpty(gone)
-    w = backed(w, {Do: "restore", Ids: gone, Moved: moved})
+    (* the letters too: a block of that name may come back without them (revived) *)
+    w = backed(w, {Do: "restore", Ids: gone, Moved: moved, Texts: if w.All [] else shownSpans(w, gone) end})
   end
   if value.IsEmpty(e.Texts) w else textDone(w, {Do: "text", Hide: e.Texts, Show: [], Seen: true}, by, 1) end
 end
@@ -1675,13 +1676,69 @@ defn splitHeld(w, c, x, at, kind, attrs)
   w
 end
 
+defn isAtItsStart(w, e, by)
+  (** Is the cut e, that makes a block of the joined block e.Id, where the text of this one starts, but for what the other
+      put in between? *)
+  start = anchored(w, dict.Dict(), {O: e.Id, K: -1, B: e.Id})
+  w = wovenFor(w, e.After)
+  at = anchored(w, dict.Dict(), e.After)
+  return true if value.IsMissing(start) or value.IsMissing(at)
+  return false if start.B != at.B
+  passed = false
+  for seg in w.Text[at.B]
+    if seg.K == -1 and value.Equal(seg.O, e.Id)
+      return passed
+    else if passed and showing(seg) > 0 and seg.P != 3 - by
+      return false
+    else if seg.O == e.After.O and seg.K <= e.After.K and e.After.K < seg.K + seg.N
+      return false if showing(seg) > 0 and seg.K + seg.N - 1 > e.After.K
+      passed = true
+    end
+  end
+  false
+end
+
+defn revived(w, x)
+  (** w, the block x, removed by the person and that another's cut now gives back empty (he had joined it, and undid that),
+      no longer removed: {W, Items}, its letters, taken away by the person, to go in it, for the undo to give back. *)
+  runs = w.Held[x].Runs
+  at = 0
+  out = []
+  for seg in list.Skip(1, w.Text[x])
+    n = showing(seg)
+    if n > 0
+      seg.R = slicedRuns(runs, at, at + n)
+      seg.D = 1
+      at += n
+    end
+    out = list.Append(seg, out)
+  end
+  w.Gone = dict.Drop(x, w.Gone)
+  w.Held = dict.Drop(x, w.Held)
+  {W: w, Items: out}
+end
+
 defn cutDone(w, e, by, bias)
   (** w once the block of e.After is cut there, what follows in the block e.Id: what the other typed at that place stays
       before the cut. A block by had joined comes out where it was joined. *)
   x = e.Id
-  return unjoinDone(w, x, by, true, []) if isJoined(w, x)
-  return w if x in w.Gone or x in w.Held or value.IsSome(findIn(x, w.Blocks))
   w0 = w
+  own = []   (* What the block held before it was removed (revived). *)
+  if isJoined(w, x)
+    if isAtItsStart(w, e, by)
+      w = unjoinDone(w, x, by, true, [])
+      if w.All and not (x in w.Gone)
+        w.CutBy[x] = by
+      end
+      return w
+    end
+    w = forgotten(w, x)
+  else if by == 2 and isRemoved(w, x) and w.Gone[x].By == 1 and x in w.Held and e.Kind in textKinds
+    got = revived(w, x)
+    w = got.W
+    own = got.Items
+  end
+  return w0 if x in w.Gone or x in w.Held or value.IsSome(findIn(x, w.Blocks))
   w = wovenFor(w, e.After)
   (* the text cut was joined to a block that stays, its own block taken away by the other: the cut goes beside it, so that
      what is typed after it has its place *)
@@ -1736,8 +1793,14 @@ defn cutDone(w, e, by, bias)
     w = pl.W
     pl = if holds(w, realOf(w, pl.Key)) pl else missing end
   end
+  now = if held missing else findIn(c, w.Blocks) end
+  bare = value.IsSome(now) and not isText(now)   (* Turned by the other to a kind that holds no text: the new block just goes after it. *)
   if held
     w = splitHeld(w, c, x, off, e.Kind, e.Attrs)
+  else if bare
+    one = {Id: x, Kind: e.Kind, Attrs: e.Attrs, Runs: [], Kids: []}
+    w = emitted(w, if value.IsSome(pl) Insert([one], parent = parentOf(realOf(w, pl.Key)), after = blockBefore(w, pl.Key, pl.I)) else Insert([one], parent = placeOf(c, w.Blocks).Parent, after = c) end)
+    return w0 if value.IsMissing(w)
   else
     s = dict.Merge(Split(c, off, x, kind = e.Kind), {Attrs: e.Attrs, Kids: list.FlatMap(p -> if p.G standingIds(w, p.B) else [p.B] end, goes)})
     if value.IsSome(pl)
@@ -1747,20 +1810,26 @@ defn cutDone(w, e, by, bias)
     return w0 if value.IsMissing(w)
   end
   w.Text[c] = if holds1 list.Take(j, items) else items end
-  w.Text[x] = joinedTo([item(x, -1, 1, noted(w, by))], if holds1 list.Skip(j, items) else [] end)
+  w.Text[x] = joinedTo(joinedTo([item(x, -1, 1, noted(w, by))], own), if holds1 list.Skip(j, items) else [] end)
   w = linked(w, c, x)
   w = pieceOf(w, c, x)
-  own = list.Last([seg for seg in list.Take(j, items) if seg.K == -1]).O   (* The block whose text is cut, joined to c or c itself. *)
-  w.Pieces[x] = dict.GetOr(own, [], w.Pieces)   (* What was cut from that text before comes after x. *)
-  w.Pieces[own] = [x]
+  first = list.Last([seg for seg in list.Take(j, items) if seg.K == -1]).O   (* The block whose text is cut, joined to c or c itself. *)
+  w.Pieces[x] = dict.GetOr(first, [], w.Pieces)   (* What was cut from that text before comes after x. *)
+  w.Pieces[first] = [x]
   if w.All
     w.CutBy[x] = by
   end
-  w.Kids[x] = []
+  w.Kids[x] = if value.IsEmpty(own) [] else dict.GetOr(x, [], w.Kids) end
+  slot = x
+  if x in w.Slot
+    (* the block of that name had places before *)
+    w.Next += 2
+    slot = w.Next - 2
+  end
   if value.IsSome(pl)
-    w = stood(w, x, pl.Key, pl.I, x, by)
+    w = stood(w, x, pl.Key, pl.I, slot, by)
   else
-    w = stood(w, x, w.Slot[c].L, slotIndex(w, w.Slot[c].L, w.Slot[c].S), x, by, cut = c)
+    w = stood(w, x, w.Slot[c].L, slotIndex(w, w.Slot[c].L, w.Slot[c].S), slot, by, cut = c)
   end
   for p in goes
     if p.G
@@ -1768,6 +1837,8 @@ defn cutDone(w, e, by, bias)
     else if not held
       w.Next += 2
       w = stood(w, p.B, x, value.Len(w.Kids[x]), w.Next - 2, by)
+      got = if bare shownAt(w, p.B) else w end
+      w = if value.IsMissing(got) w else got end
     end
   end
   backed(w, {Do: "join", Id: x, After: lastOf(items, j, c)})
@@ -2004,6 +2075,11 @@ defn joinDone(w, e, by, bias)
     end
   end
   return w0 if c == x or (x in w.Held) != (c in w.Held) or c in w.Held and not w.All
+  into = if c in w.Held missing else findIn(c, w.Blocks) end
+  if value.IsSome(into) and not isText(into) and shownIn(w.Text[x]) == 0 and value.IsEmpty(findIn(x, w.Blocks).Kids)
+    (* an empty line cut from one that another turned to a kind without text since: it just goes *)
+    return removeDone(w, {Do: "remove", Ids: [x], Texts: []}, by)
+  end
   if isUnder(w, c, x)
     w = if w.All loosened(w, c, x, by) else missing end
     return w0 if value.IsMissing(w)
@@ -2473,11 +2549,11 @@ end
 defn holdingText(w, id, two)
   (** The woven document w, the block id, which the person had turned to a kind without text, of the kind it has in that of
       the replay, two, when that one holds text: the text another put there kept it so, and has its place in it. *)
-  b = findIn(id, w.Blocks)
+  b = if id in w.Held w.Held[id] else findIn(id, w.Blocks) end
   return w if value.IsMissing(b) or isText(b)
-  is = findIn(id, two.Blocks)
+  is = if id in two.Held two.Held[id] else findIn(id, two.Blocks) end
   return w if value.IsMissing(is) or not isText(is)
-  got = emitted(w, Set(id, is.Kind, is.Attrs))
+  got = emittedIn(w, id, Set(id, is.Kind, is.Attrs))
   if value.IsMissing(got) w else got end
 end
 
