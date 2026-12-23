@@ -284,6 +284,21 @@ web.Guarded(asked) --> true
 web.Path(web.Handle({Kind: "key", Key: "d", Ctrl: true, Shift: false, Alt: false}, asked)) --> "/"
 ```
 
+An app that goes on saving once the view is left, as one that sends what is typed a moment later, loses nothing on the
+way to another route. `closing = true` then asks only when the tab closes or another page is loaded, and lets every
+route through:
+
+```cesia
+sending = web.Signal(true)
+view = p -> web.Stack([web.Unsaved(p, sending, closing = true), web.Link("Home", "/")])
+app = web.App([web.Route("/", p -> web.Title("Home")), web.Route("/note", view)])
+page = headless.Open(app, path = "/note")
+web.Guarded(page) --> true
+web.Path(headless.ClickOn("Home", page)) --> "/"
+```
+
+The view that comes says it too, on every route, for as long as something waits.
+
 ## The band of keys
 
 Every action is in sight with its key: at the bottom of the window, a band lists the keys of the widget in focus and

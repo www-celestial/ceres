@@ -4,6 +4,7 @@ A field of many lines: a note, an address, the text of a message. Its text break
 inside its rows, and is edited as a field of a desktop's.
 
 ```cesia
+use deps/www-celestial/ceres/src/doc
 use deps/www-celestial/ceres/src/web
 use deps/www-celestial/ceres/src/headless
 use std/list
@@ -210,6 +211,30 @@ web.Get(name) --> "Visit at Atelier Brun"
 ```
 
 ![The title Visit at Atelier Brun in letters of 40 bold, without a frame, its caret at its end, over a line of text.](images/elements-textarea-bare-dark.png)
+
+### Enter goes to the text
+
+Under a title, `web.Editor` holds the text of the page, a document of blocks. Its `focus` is a signal, as the area's:
+each change of it gives the editor the focus, its caret at the start of its first text, scrolled into sight. Set by the
+title's `enter`, it makes Enter go from the title to the text. The editor takes no focus as it first shows.
+
+```cesia
+name = web.Signal("")
+into = web.Signal(0)
+text1 = web.Signal(doc.New())
+title = web.TextArea(name, label = "Title", rows = 1, bare = true, keys = {enter: t -> web.Set(into, web.Get(into) + 1)})
+page = one(web.Stack([title, web.Editor(text1, "Page", "me", focus = into)]))
+page = headless.Type("Visit", headless.ClickOn("Title", page))
+page = headless.Type("At nine", headless.Press("enter", page))
+[web.Get(name), doc.TextOf(web.Get(text1).Blocks[1])] --> ["Visit", "At nine"]
+```
+
+## Made again
+
+The part of a page that holds a field may run again: a column folds, the window's width changes. The new widget on the
+same signal takes the place of the old one: a `web.TextArea` and a `web.Editor` keep the caret, the selection and what
+Ctrl+Z undoes, a `web.Input` its caret, and the one that had the focus keeps it. A field on another signal is another
+field, and starts anew.
 
 ## In a browser
 

@@ -17,7 +17,7 @@ gutter = 48   (* The room at the left of the blocks, where a block's handles sho
 blinkHalf = 0.53   (* The caret blinks 530 ms on and 530 off, as the systems' carets do. *)
 
 defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
-  readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, onMissed = missing)
+  readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, focus = missing, onMissed = missing)
   (** An editor of the document in the signal d (doc.New's), named label for a screen reader; client prefixes the ids
       of the blocks it makes ("client-1", "client-2"...), so that two people editing one document never make the same.
       Its blocks are drawn as a page's: paragraphs, headings 1 to 3, lists bulleted, numbered and to check, toggles,
@@ -73,6 +73,10 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       takes back the person's own changes only. Base is the document to store; d is this editor's. A screen reader has a text box of many lines: headings at their level,
       lists and their items, to-dos as check boxes, toggles as buttons, the block of the caret the text box it types
       in.
+      focus, a signal: each change of it gives the editor the focus, its caret at the start of its first text, in
+      sight (Enter in a page's title, its keys' enter, goes to the text so); it takes none as it first shows.
+      The part of the page that holds the editor may be made again, on the same signal d: the caret, the selection,
+      the history and the focus stay.
       onMissed(why) runs when an inner fault of doc was met (doc.IsFault), why its text. The document stays on screen, with
       all that was typed before, given to onSteps as ever. The key, the paste or the act that met the fault either did
       what it does, and only what was done before can't be undone any more (the fault was in the history), or did
@@ -92,7 +96,7 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
         doc.TextOf(Get(d).Blocks[1]) --> "1, un!"
         got.Pending[1].From --> 5 *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
-    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, OnMissed: onMissed, Pack: "plus",
+    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, Pack: "plus",
     Kit: plus, Fns: editorFns}
 end
 
@@ -192,10 +196,12 @@ end
 defn shownDoc(d, st)
   (** The document as it is drawn: with the text an IME composes put in its place, underlined, not yet a step. *)
   c = st.Comp
-  if value.IsMissing(c) or value.IsMissing(doc.Find(d, c.Block))
+  on = d
+  on.Blocks = shownBlocks(d)
+  if value.IsMissing(c) or value.IsMissing(doc.Find(on, c.Block))
     return d
   end
-  got = doc.Apply(d, doc.Replace(c.Block, c.From, c.To, [doc.Run(c.Text, [doc.Mark("underline")])]))
+  got = doc.Apply(on, doc.Replace(c.Block, c.From, c.To, [doc.Run(c.Text, [doc.Mark("underline")])]))
   if result.IsOk(got) got.Value else d end
 end
 
@@ -275,7 +281,7 @@ defn layEditor(id, maxW, ui)
       children, again when their block changes; the selection behind its letters, the caret. Cache keeps the spots of
       the texts and the places of the blocks, for the caret, the keys and the mouse. *)
   n = ui.Boxes[id].Node
-  got = watched(id, () -> {Doc: valueOf(n.Doc), Peers: valueOf(n.Peers)}, ui)
+  got = watched(id, () -> {Doc: valueOf(n.Doc), Peers: valueOf(n.Peers), Ask: valueOf(n.Focus)}, ui)
   u = got.Ui
   t = u.Theme
   d0 = if value.IsMissing(got.Value.Doc) doc.New() else got.Value.Doc end
@@ -320,6 +326,15 @@ defn layEditor(id, maxW, ui)
   if focused and value.IsMissing(st.Head) and not value.IsEmpty(spots)
     st.Head = {Block: spots[1].Id, Offset: 0}
     st.Anchor = st.Head
+  end
+  if value.IsSome(n.Focus)
+    (* the first value seen takes no focus: only a change does, once the page is laid out *)
+    ask = [got.Value.Ask]
+    if value.IsSome(dict.Get("Asked", st)) and not value.Equal(ask, st.Asked) and not value.IsEmpty(spots)
+      st = dict.Merge(st, {Head: {Block: spots[1].Id, Offset: 0}, Anchor: {Block: spots[1].Id, Offset: 0}, Goal: missing, Picked: [], Bar: missing, Link: missing})
+      u = later("ask$id", 0, x -> if id in x.Boxes seenSoon(id, asking(id, x)) else x end, u)
+    end
+    st.Asked = ask
   end
   picked = dict.GetOr("Picked", [], st)
   under = list.Concat(pickedItems(st, c.Places, focused, u), selItems(st, spots, focused, u))
@@ -690,7 +705,8 @@ defn edEdited(m, id, ui)
   if n.ReadOnly or value.IsMissing(st.Head)
     return ui
   end
-  b = doc.Find(docOf(n), st.Head.Block)
+  empty = value.IsEmpty(docOf(n).Blocks)
+  b = if empty shownBlocks(docOf(n))[1] else doc.Find(docOf(n), st.Head.Block) end
   if value.IsMissing(b)
     return ui
   end
@@ -703,13 +719,18 @@ defn edEdited(m, id, ui)
     (* the keys are on the popover of a link, where what was typed goes, or on the format bar, where it goes nowhere *)
     return if m[1] == "edit" and value.IsSome(dict.Get("Link", st)) and ch.Text != "" linkTyped(id, ch.Text, ui) else touch(id, ui) end
   end
+  if m[1] == "edit" and ui.Focus != id and ui.Focus in ui.Boxes and value.IsMissing(st.Comp) and ch.Text != ""
+    (* the page moved the focus, and the browser, told of it at the next frame, typed here meanwhile: to the field in
+       focus; a composition that the move ended stays where it was drawn *)
+    return typed(ch.Text, touch(id, ui))
+  end
   if m[1] == "compose"
     st.Comp = if span {Block: b.Id, From: ch.From, To: ch.To, Text: ch.Text} else {Block: s.Lo.Block, From: s.Lo.Offset, To: s.Lo.Offset, Text: ch.Text} end
     return touch(id, withEd(id, st, ui))
   end
   st.Comp = missing
   u = withEd(id, st, ui)
-  if not span
+  if not span or empty   (* the first letters of a document without a block make its first paragraph *)
     return typedAt(id, ch.Text, u)
   end
   if ch.Text == "" and ch.From == ch.To
@@ -987,19 +1008,21 @@ defn pasted(id, forms, ui)
     return ui
   end
   d = docOf(n)
-  steps = deleteSteps(d, s.Lo, s.Hi)
+  got = freshIds(id, d, 2, ui)
+  empty = value.IsEmpty(d.Blocks)   (* a document without a block: its first paragraph is made, then pasted in *)
+  lo = if empty {Block: got.Ids[2], Offset: 0} else s.Lo end
+  steps = if empty [doc.Insert([doc.Block(lo.Block, "paragraph")])] else deleteSteps(d, s.Lo, s.Hi) end
   d1 = applied(d, steps)
   if value.IsMissing(d1)
     return ui
   end
-  got = freshIds(id, d, 1, ui)
-  more = doc.PasteSteps(d1, s.Lo, part, got.Ids[1])
-  b = doc.Find(d1, s.Lo.Block)
+  more = doc.PasteSteps(d1, lo, part, got.Ids[1])
+  b = doc.Find(d1, lo.Block)
   first = part.Blocks[1]
   if b.Kind == "paragraph" and doc.Length(b) == 0 and doc.HoldsText(first) and first.Kind != "paragraph"
     more = list.Append(doc.Set(b.Id, first.Kind, dict.GetOr("Attrs", {}, first)), more)
   end
-  caret = s.Lo
+  caret = lo
   for one in more
     if one.Step == "replace"
       caret = {Block: one.Block, Offset: one.From + list.Sum([if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end for r in one.Runs])}

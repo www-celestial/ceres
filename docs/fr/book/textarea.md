@@ -4,6 +4,7 @@ Un champ de plusieurs lignes : une note, une adresse, le texte d'un message. Son
 sa largeur, défile dans ses lignes, et s'édite comme un champ d'une application de bureau.
 
 ```cesia
+use deps/www-celestial/ceres/src/doc
 use deps/www-celestial/ceres/src/web
 use deps/www-celestial/ceres/src/headless
 use std/list
@@ -215,6 +216,31 @@ web.Get(name) --> "Visit at Atelier Brun"
 ```
 
 ![Le titre Visit at Atelier Brun en lettres grasses de 40, sans cadre, son curseur à la fin, au-dessus d'une ligne de texte.](../../book/images/elements-textarea-bare-dark.png)
+
+### Entrée va au texte
+
+Sous un titre, `web.Editor` tient le texte de la page, un document fait de blocs. Son `focus` est un signal, comme
+celui de la zone : chacun de ses changements donne le focus à l'éditeur, le curseur au début de son premier texte, amené
+à la vue. Posé par le `enter` du titre, il fait qu'Entrée passe du titre au texte. L'éditeur ne prend pas le focus quand
+il apparaît.
+
+```cesia
+name = web.Signal("")
+into = web.Signal(0)
+text1 = web.Signal(doc.New())
+title = web.TextArea(name, label = "Title", rows = 1, bare = true, keys = {enter: t -> web.Set(into, web.Get(into) + 1)})
+page = one(web.Stack([title, web.Editor(text1, "Page", "me", focus = into)]))
+page = headless.Type("Visit", headless.ClickOn("Title", page))
+page = headless.Type("At nine", headless.Press("enter", page))
+[web.Get(name), doc.TextOf(web.Get(text1).Blocks[1])] --> ["Visit", "At nine"]
+```
+
+## Refaite
+
+La partie d'une page qui tient un champ peut être refaite : une colonne se replie, la largeur de la fenêtre change. Le
+nouveau widget sur le même signal prend la place de l'ancien : `web.TextArea` et `web.Editor` gardent le curseur, la
+sélection et ce que Ctrl+Z annule, `web.Input` son curseur, et celui qui avait le focus le garde. Un champ sur un autre
+signal est un autre champ, et repart de zéro.
 
 ## Dans un navigateur
 

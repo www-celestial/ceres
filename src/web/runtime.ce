@@ -112,8 +112,12 @@ defn remount(id, at, ui)
   if value.Len(b.Kids) == 1 and ui.Boxes[b.Kids[1]].Node.Kind in ["dock", "shell"]
     return dockKept(id, ranPart(b.Node.Fn, at), ui)
   end
+  if value.IsEmpty(b.Kids)
+    return mounted(id, ranPart(b.Node.Fn, at), ui)
+  end
+  had = fieldsKept(id, ui)
   u = dropKids(id, ui)
-  mounted(id, ranPart(b.Node.Fn, at), u)
+  fieldsBack(id, had, mounted(id, ranPart(b.Node.Fn, at), u))
 end
 
 defn dockKept(id, got, ui)
@@ -124,14 +128,103 @@ defn dockKept(id, got, ui)
     partDone(got.Was)
     return follow(id, "part", got.Reads, ui)
   end
-  mounted(id, got, dropKids(id, ui))
+  swapped(id, got, ui)
+end
+
+defn swapped(id, got, ui)
+  (** The live part id with what it gives now, got, in place of what it gave before, its fields kept (fieldsKept). *)
+  had = fieldsKept(id, ui)
+  fieldsBack(id, had, mounted(id, got, dropKids(id, ui)))
+end
+
+defn fieldOf(n)
+  (** What tells the field n (web.Input, web.TextArea, web.Editor) from the others as a part is made again: its kind
+      and the signal it edits; missing for another widget, or a field without a signal. *)
+  s = if n.Kind == "input" or dict.Get("Is", n) == "textarea" n.Value else if dict.Get("Is", n) == "editor" n.Doc else missing end
+  if isSignal(s) "$(dict.GetOr("Is", "input", n)) $(s.Id)" else missing end
+end
+
+defn isUnder(id, over, ui)
+  (** Is the box id under the box over? *)
+  at = id
+  while at != 0 and at in ui.Boxes
+    at = ui.Boxes[at].Parent
+    return true if at == over
+  end
+  false
+end
+
+defn fieldsKept(id, ui)
+  (** What the fields under the live part id keep between frames, before it is made again: [{Of (fieldOf), In
+      ("Editors", "Edits" or missing), State, Focus}], in their order in the page. A part made again gives new widgets;
+      a field on the same signal is the same to who writes in it: its caret, its selection, its history and the focus
+      go to the new one (fieldsBack). *)
+  ids = dict.Dict()
+  if ui.Focus in ui.Boxes and ui.Boxes[ui.Focus].Node.Kind == "input"
+    ids[ui.Focus] = [missing, missing]
+  end
+  if value.IsSome(ui.Plus)
+    for key in ["Editors", "Edits"]
+      all = dict.GetOr(key, dict.Dict(), ui.Plus)
+      for k in dict.Keys(all)
+        ids[k] = [key, all[k]]
+      end
+    end
+  end
+  out = []
+  for k in list.Sort(dict.Keys(ids))
+    of = if k in ui.Boxes and isUnder(k, id, ui) fieldOf(ui.Boxes[k].Node) else missing end
+    if value.IsSome(of)
+      out = list.Append({Of: of, In: ids[k][1], State: ids[k][2], Focus: ui.Focus == k}, out)
+    end
+  end
+  out
+end
+
+(* What of a field's state is about its popups and the mouse over it, which go with the old widget. *)
+passing = {Drop: missing, Grip: missing, Sweep: missing, Bar: missing, BarMenu: false, Link: missing, Hov: missing}
+askedAnew = ["Sug", "Face", "RunsOf", "Runs"]   (* What it asked of its functions, which the new widget may give otherwise. *)
+
+defn fieldsBack(id, had, ui)
+  (** The page with what its fields kept (had, of fieldsKept) given to the fields on the same signals that the part id
+      made anew, the first to the first when several are on one. *)
+  if value.IsEmpty(had)
+    return ui
+  end
+  u = ui
+  taken = dict.Dict()
+  for k in boxesIn(id, u)
+    of = fieldOf(u.Boxes[k].Node)
+    i = if value.IsSome(of) list.FindFirst(j -> had[j].Of == of and not (j in taken), list.Range(1, value.Len(had))) else missing end
+    if value.IsSome(i)
+      h = had[i]
+      taken[i] = true
+      if value.IsSome(h.In)
+        all = dict.GetOr(h.In, dict.Dict(), u.Plus)
+        st = list.Reduce((e, x) -> dict.Drop(x, e), h.State, askedAnew)
+        for x in dict.Keys(passing)
+          if x in st
+            st[x] = passing[x]
+          end
+        end
+        all[k] = st
+        u.Plus = dict.Put(h.In, all, u.Plus)
+      end
+      if h.Focus and not off(u.Boxes[k].Node)
+        u.Focus = k
+        u.Lost = 0
+        u = touch(k, u)
+      end
+    end
+  end
+  u
 end
 
 defn remounted(id, ui)
   (** remount after an error, where guarded wrote the part down: what the parts around the one that failed gave is kept. *)
   b = ui.Boxes[id]
   got = dict.Put("Was", missing, gave(() -> track(b.Node.Fn)))
-  if value.Len(b.Kids) == 1 and ui.Boxes[b.Kids[1]].Node.Kind in ["dock", "shell"] dockKept(id, got, ui) else mounted(id, got, dropKids(id, ui)) end
+  if value.Len(b.Kids) == 1 and ui.Boxes[b.Kids[1]].Node.Kind in ["dock", "shell"] dockKept(id, got, ui) else swapped(id, got, ui) end
 end
 
 defn ranPart(f, at)

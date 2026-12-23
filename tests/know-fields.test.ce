@@ -1,0 +1,198 @@
+(* web.Editor beside the fields of its page: what is typed, pasted or composed in an empty document, the caret and the
+   history that stay as the part around it is made again, the focus that goes from a field to another. *)
+use src/doc
+use src/headless
+use src/web
+use std/bug
+use std/list
+use std/text
+use std/value
+
+run(s) = doc.Run(s)
+texts(d) = [doc.TextOf(b) for b in web.Get(d).Blocks]   (* The texts of the blocks at the top of the document in d. *)
+opened(widget, width = 800) = headless.Open(web.App([web.Route("/", _ -> widget)]), width = width, height = 600)
+
+defn area(name, n)
+  (** The hidden text area named name in the semantics tree n, or missing. *)
+  if n.Role == "textarea" and n.Name == name
+    return n
+  end
+  for c in n.Kids
+    got = area(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+defn told(kind, words, p, name = "Page", before = "")
+  (** The page once the browser's text area name says it holds words, typed ("edit") or composed ("compose"). *)
+  headless.Tell([kind, area(name, web.Semantics(p)).Id, words, value.Len(words), value.Len(words), before], p)
+end
+
+empty(d) = headless.Click(100, 12, opened(web.Editor(d, "Page", "me")))   (* An editor of d, the caret in it. *)
+
+defn isBrowserTypesInEmpty()
+  (** The browser types in a document without a block: its first paragraph takes the letters, one undo empties it. *)
+  d = web.Signal(doc.New())
+  p = told("edit", "a", empty(d))
+  p = told("edit", "ab", p, before = "a")
+  bug.Assert(value.Equal(texts(d), ["ab"]) and web.Get(d).Blocks[1].Kind == "paragraph", "$(web.Get(d))")
+  p = headless.Type("c", p)
+  typed = value.Equal(texts(d), ["abc"])
+  p = headless.Press("z", p, ctrl = true)
+  typed and text.Join("", texts(d)) == ""
+end
+
+defn isBrowserTypesStaleInEmpty()
+  (** Two letters typed before the page drew the first: both go in, in their order. *)
+  d = web.Signal(doc.New())
+  p = empty(d)
+  sid = area("Page", web.Semantics(p)).Id
+  p = headless.Tell(["edit", sid, "a", 1, 1, ""], p)
+  p = headless.Tell(["edit", sid, "ab", 2, 2, "a"], p)
+  value.Equal(texts(d), ["ab"])
+end
+
+defn isMarkdownInEmpty()
+  (** « # » then a space in an empty document makes its first block a heading, as in an empty paragraph. *)
+  d = web.Signal(doc.New())
+  p = told("edit", "# ", told("edit", "#", empty(d)), before = "#")
+  web.Get(d).Blocks[1].Kind == "heading"
+end
+
+defn isComposedInEmpty()
+  (** A text composed in an empty document is drawn there, underlined, no step, then committed once. *)
+  d = web.Signal(doc.New())
+  log = web.Signal(0)
+  p = headless.Click(100, 12, opened(web.Editor(d, "Page", "me", onSteps = s -> web.Set(log, web.Get(log) + 1))))
+  sid = area("Page", web.Semantics(p)).Id
+  p = headless.Tell(["compose", sid, "^", 1, 1, ""], p)
+  p = headless.Tell(["compose", sid, "ê", 1, 1, ""], p)
+  bug.Assert(text.Contains("\"ê\"", headless.Draw(p)), headless.Draw(p))
+  quiet = value.IsEmpty(web.Get(d).Blocks) and web.Get(log) == 0
+  p = headless.Tell(["edit", sid, "ê", 1, 1, ""], p)
+  quiet and value.Equal(texts(d), ["ê"]) and web.Get(log) == 1
+end
+
+defn isPastedInEmpty()
+  (** A paste in an empty document: a text, then the blocks of an HTML, the first one's kind kept. *)
+  d = web.Signal(doc.New())
+  p = empty(d)
+  p = headless.Tell(["paste", area("Page", web.Semantics(p)).Id, "collé", "", "", []], p)
+  p = headless.Type("!", p)
+  bug.Assert(value.Equal(texts(d), ["collé!"]), "$(web.Get(d))")
+  d2 = web.Signal(doc.New())
+  p = empty(d2)
+  p = headless.Tell(["paste", area("Page", web.Semantics(p)).Id, "Notes", "<h1>Notes</h1><p>Un</p>", "", []], p)
+  value.Equal(texts(d2), ["Notes", "Un"]) and web.Get(d2).Blocks[1].Kind == "heading"
+end
+
+defn isCaretKeptAsPartMadeAgain()
+  (** The part that holds an editor and a title runs again (a column folded): the caret, the selection and the history
+      of each stay, and the one in focus keeps it. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Bonjour")])]))
+  title = web.Signal("Titre")
+  folded = web.Signal(false)
+  page = () -> web.Stack([web.TextArea(title, label = "Title", rows = 1), web.Editor(d, "Page", "me")], pad = if web.Get(folded) 0 else 40 end)
+  p = headless.ClickOn("Bonjour", opened(page))
+  p = headless.Type("x", headless.Press("right", headless.Press("home", p)))
+  p = headless.Press("right", p, shift = true)
+  web.Set(folded, true)
+  p = headless.Type("_", web.Update(p))
+  bug.Assert(value.Equal(texts(d), ["Bx_njour"]), "$(texts(d)) $(headless.Tree(p))")
+  p = headless.Press("z", headless.Press("z", p, ctrl = true), ctrl = true)
+  undone = value.Equal(texts(d), ["Bonjour"])
+  p = headless.Type("1", headless.Press("home", headless.ClickOn("Title", p)))
+  web.Set(folded, false)
+  p = headless.Type("2", web.Update(p))
+  undone and web.Get(title) == "12Titre"
+end
+
+defn isCaretKeptAsWindowResized()
+  (** The part reads the window's width, which changes. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Bonjour")])]))
+  app = web.App([web.Route("/", p -> web.Stack([() -> web.Stack([web.Editor(d, "Page", "me")], pad = if web.Wider(p, 700) 40 else 0 end)]))])
+  p = headless.Press("home", headless.ClickOn("Bonjour", headless.Open(app, width = 800, height = 600)))
+  p = web.Handle({Kind: "resize", Width: 650, Height: 600}, headless.Press("right", p))
+  p = headless.Type("x", p)
+  value.Equal(texts(d), ["Bxonjour"])
+end
+
+defn isInputKeptAsPartMadeAgain()
+  (** An input keeps the focus and its caret too; one of another signal takes nothing. *)
+  a = web.Signal("abc")
+  b = web.Signal("")
+  other = web.Signal(false)
+  n = web.Signal(0)
+  p = headless.ClickOn("Name", opened(() -> web.Stack([web.Text("$(web.Get(n))"), web.Input(if web.Get(other) b else a end, label = "Name")])))
+  p = headless.Press("home", p)
+  web.Set(n, 1)
+  p = headless.Type("x", web.Update(p))
+  same = web.Get(a) == "xabc"
+  web.Set(other, true)
+  p = headless.Type("y", web.Update(p))
+  same and web.Get(a) == "xabc" and web.Get(b) == ""
+end
+
+defn isFocusNotStolenAsPartMadeAgain()
+  (** The focus in a field outside of the part stays there as the part runs again. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Bonjour")])]))
+  v = web.Signal("")
+  n = web.Signal(0)
+  p = opened(web.Stack([web.Input(v, label = "Name"), () -> web.Stack([web.Text("$(web.Get(n))"), web.Editor(d, "Page", "me")])]))
+  p = headless.ClickOn("Name", headless.ClickOn("Bonjour", p))
+  web.Set(n, 1)
+  p = headless.Type("z", web.Update(p))
+  web.Get(v) == "z" and value.Equal(texts(d), ["Bonjour"])
+end
+
+defn isLateLetterInTheFieldInFocus()
+  (** A letter that the browser still typed in the editor's element after a click in the title, before the page was
+      drawn again: it goes to the title, not to the text left; a composition that ends there stays the text's. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Bonjour")])]))
+  title = web.Signal("Titre")
+  p = opened(web.Stack([web.TextArea(title, label = "Title", rows = 1), web.Editor(d, "Page", "me")], pad = 40))
+  p = headless.Press("end", headless.ClickOn("Bonjour", p))
+  sid = area("Page", web.Semantics(p)).Id
+  p = headless.Press("end", headless.ClickOn("Title", p))
+  p = headless.Tell(["edit", sid, "Bonjour ", 8, 8, "Bonjour"], p)
+  bug.Assert(value.Equal(texts(d), ["Bonjour"]) and web.Get(title) == "Titre ", "$(texts(d)) [$(web.Get(title))]")
+  p = headless.Press("end", headless.ClickOn("Page", p))
+  p = headless.Tell(["compose", sid, "Bonjour^", 8, 8, "Bonjour"], p)
+  p = headless.ClickOn("Title", p)
+  p = headless.Tell(["edit", sid, "Bonjourê", 8, 8, "Bonjour"], p)
+  value.Equal(texts(d), ["Bonjourê"]) and web.Get(title) == "Titre "
+end
+
+defn isFocusAsked()
+  (** The editor doesn't take the focus as it first shows; each change of its focus signal gives it, the caret at the
+      start of its first text: Enter in a title goes to the text, an empty document's too. *)
+  for d in [web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Bonjour")]), doc.Block("b2", "paragraph", [run("deux")])])), web.Signal(doc.New())]
+    title = web.Signal("")
+    asked = web.Signal(0)
+    was = texts(d)
+    field = web.TextArea(title, label = "Title", rows = 1, keys = {enter: t -> web.Set(asked, web.Get(asked) + 1)})
+    p = opened(web.Stack([field, web.Editor(d, "Page", "me", focus = asked)], pad = 40))
+    untaken = not text.Contains("focused", headless.Tree(p))
+    if not value.IsEmpty(was)
+      p = headless.Press("end", headless.ClickOn("deux", p))   (* where it was left is not where it comes back *)
+    end
+    p = headless.Type("T", headless.ClickOn("Title", p))
+    p = headless.Type("x", headless.Press("enter", p))
+    want = if value.IsEmpty(was) ["x"] else ["xBonjour", "deux"] end
+    bug.Assert(untaken and web.Get(title) == "T" and value.Equal(texts(d), want), "$(texts(d)) $(web.Get(title)) $(headless.Tree(p))")
+  end
+  true
+end
+
+defn isFocusAskedInSight()
+  (** An editor scrolled away whose focus is asked shows its caret. *)
+  d = web.Signal(doc.New([doc.Block("b$k", "paragraph", [run("ligne $k")]) for k in 1..80]))
+  asked = web.Signal(0)
+  p = opened(web.Stack([web.Editor(d, "Page", "me", focus = asked)]))
+  p = headless.Press("end", headless.ClickOn("ligne 2", p), ctrl = true)
+  far = p.ScrollY > 0
+  web.Set(asked, 1)
+  p = headless.Type("x", web.Update(p))
+  far and p.ScrollY == 0 and texts(d)[1] == "xligne 1"
+end

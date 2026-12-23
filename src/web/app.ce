@@ -98,17 +98,19 @@ defn RouteOf(app, path)
   ""
 end
 
-defn Unsaved(p, changed, save = missing)
+defn Unsaved(p, changed, save = missing, closing = false)
   (** Says that the view of the page p has changes that aren't saved while changed() is true (a function, or a signal
       of true or false). Going to another route then asks first, in the band at the bottom of the window: save and
       leave (Ctrl+S, which runs save(), the function that saves them, when there is one), leave without saving
       (Ctrl+D) or stay (Esc); in a browser, closing the tab or loading another address asks too. A page calls it as it
       makes its widgets; it gives nothing to show.
+      closing = true asks only as the tab closes or another address is loaded, never on the way to another route: for
+      an app that goes on saving once the view is left.
 
         Unsaved({Path: "/"}, () -> false) --> missing *)
   r = dict.Get("Router", p)
   if value.IsSome(r)
-    put({Path: p.Path, Changed: changed, Save: save}, r.Guard)
+    put({Path: p.Path, Changed: changed, Save: save, Closing: closing}, r.Guard)
   end
   missing
 end
@@ -124,7 +126,7 @@ defn changedNow(g)
 end
 
 defn guardOf(r)
-  (** The guard of the view shown, when its changes aren't saved: {Path, Changed, Save}, or missing. *)
+  (** The guard of the view shown, when its changes aren't saved: {Path, Changed, Save, Closing}, or missing. *)
   g = peek(r.Guard)
   if value.IsSome(g) and g.Path == nowOf(r.Nav) and changedNow(g) g else missing end
 end
@@ -136,7 +138,8 @@ defn going(r, path, way)
   if path == nowOf(r.Nav)
     return Set(r.Held, missing)
   end
-  if value.IsSome(guardOf(r))
+  g = peek(r.Guard)
+  if (value.IsMissing(g) or not g.Closing) and value.IsSome(guardOf(r))
     return Set(r.Held, {To: path, Way: way})
   end
   put(missing, r.Guard)

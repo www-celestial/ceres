@@ -14,6 +14,10 @@
 
 ### Added
 
+- `web.Editor(…, focus = signal)`: each change of the signal gives the editor the focus, its caret at the start of its
+  first text, so that Enter in a page's title goes to its text (`tests/know-fields.test.ce`).
+- `web.Unsaved(…, closing = true)`: asks only as the tab closes or another address is loaded, not on the way to another
+  route, for an app that goes on saving once the view is left (`tests/route.test.ce`). Without it, nothing changes.
 - `web.TextArea(…, bare = true)`: a field without edge, fill, ring or room, for the title of a page; its placeholder and
   its empty lines in the size and the face of its first run, on a phone too (`tests/textarea.test.ce`).
 - An error stays in its part of the page. In a browser and in a window, a live part (a function given where a widget
@@ -29,6 +33,12 @@
 
 ### Fixed
 
+- `web.Editor`: what a browser types, pastes or composes in a document without a block makes its first paragraph; the
+  letters were lost, and a paste stopped the page.
+- A live part made again (a column folded, a window resized) keeps the caret, the selection, the history and the focus
+  of its `web.Editor`, `web.TextArea` and `web.Input` that are still on the same signals.
+- A letter that a browser still types in an editor just after the page moved the focus to another field, before its
+  next frame, goes to that field, no longer to the text left.
 - A page scrolled to a fraction of a pixel, as a browser's may be, no longer stops at a change of route.
 - An update whose parts set signals for a long time no longer slows down as it goes; one that never ends still stops
   after 100,000 runs, with a message that names the part that keeps running (`tests/guard.test.ce`).
