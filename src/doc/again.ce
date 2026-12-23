@@ -118,10 +118,10 @@ end
 (* The step s without what Apply logs in it. *)
 bareStep(s) = list.Reduce((s, f) -> if f in s dict.Drop(f, s) else s end, s, ["Old", "Gone", "Before", "Back", "From1", "Was", "Kids", "Last", "Len", "Above", "Order", "Place", "Prev", "Did"])
 
-defn isSameState(a, b, near)
-  (** Do a and b say the same of the blocks near? *)
+defn isSameState(a, b, keys)
+  (** Do a and b say the same of the blocks keys? *)
   for f in ["Text", "Next", "Facts", "Kind", "Attrs", "Rows"]
-    for k in dict.Keys(near)
+    for k in keys
       return false if not value.Equal(dict.Get(k, a[f]), dict.Get(k, b[f])) or f == "Rows" and not value.Equal(dict.Get(postOf(k), a[f]), dict.Get(postOf(k), b[f]))
       return false if hasOver(a, k) and f == "Facts" and not value.Equal(dict.Get(overOf(k), a[f]), dict.Get(overOf(k), b[f]))
     end
@@ -140,9 +140,11 @@ defn actTold(p, q, e, by)
   s = stepFor(p, q, e.Step, e.Es)
   if value.IsSome(s)
     at = pageHere(p.W, regionNear(p.W, [s]))
-    es = if s.Step == "steps" [] else readOn(at, e.A, s, by = by) end
+    did = dict.GetOr(e.A, {Es: missing}, q.W.Acts).Es   (* What it did on this page, which may be what the step says. *)
+    es = if s.Step == "steps" [] else readOn(at, e.A, s, by = by, known = {Es: did, R: q}) end
     v = actDone(p.W, e.A, es, by = by)
-    if isSameState(v, q.W, regionOf(q.W, list.Concat(touchedBy(v, es), touchedBy(q.W, e.Es))))
+    (* The rest is as it was in both. *)
+    if isSameState(v, q.W, list.Unique([baseOf(k) for k in list.Concat(touchedBy(v, es), touchedBy(q.W, e.Es))]))
       return loggedStep(p, s)
     end
   end

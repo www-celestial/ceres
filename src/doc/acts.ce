@@ -13,7 +13,6 @@ use std/value
 
 defn actDone(w, a, effects, by = 1)
   (** w once the act a did effects. *)
-  w = pageLess(w)
   w.Tick += 1024 - math.Mod(w.Tick, 1024)
   done = []
   for e in effects
@@ -57,7 +56,7 @@ defn actDone(w, a, effects, by = 1)
     done = list.Append(e, done)
   end
   w.Acts[a] = {By: by, Es: list.Concat(dict.GetOr(a, {Es: []}, w.Acts).Es, done)}
-  w
+  untouched(w, effects)
 end
 
 defn made(w, a, e)
@@ -263,12 +262,11 @@ defn slotted(w, rows, one)
   list.Concat(list.Append(one, list.Take(i, rows)), list.Skip(i, rows))
 end
 
-pageLess(w) = if "Page" in w dict.Drop("Page", w) else w end   (* w without what was read of it (pageKept). *)
+pageLess(w) = if "Pages" in w dict.Drop("Pages", w) else w end   (* w without what was read of it (partOn). *)
 
 defn turnedOff(w, a)
   (** w with the act a undone. *)
   return w if a in w.Off
-  w = pageLess(w)
   w.Off[a] = true
   for e in dict.GetOr(a, {Es: []}, w.Acts).Es
     if e.Do == "type"
@@ -279,13 +277,12 @@ defn turnedOff(w, a)
       w = remade(w, e)
     end
   end
-  w
+  untouched(w, dict.GetOr(a, {Es: []}, w.Acts).Es)
 end
 
 defn turnedOn(w, a)
   (** w with the act a done again. *)
   return w if not (a in w.Off)
-  w = pageLess(w)
   w.Off = dict.Drop(a, w.Off)
   for e in dict.GetOr(a, {Es: []}, w.Acts).Es
     if e.Do == "type"
@@ -296,7 +293,7 @@ defn turnedOn(w, a)
       w = remade(w, e)
     end
   end
-  w
+  untouched(w, dict.GetOr(a, {Es: []}, w.Acts).Es)
 end
 
 (* An attr of a block, a mark of a kind on letters: that of the newest act that is on (Sets, by block and attr; Inks, by

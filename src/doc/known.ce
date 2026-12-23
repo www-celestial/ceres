@@ -13,9 +13,9 @@ mostWaiting = 512   (* The acts of P past which its older half is taken for conf
 (* What is known of a document that nothing is known of but its blocks. *)
 knownOf(blocks, version) = (w -> {C: w, S: w, P: []})(dict.Put("V", version, shutOf(blocks)))
 
-defn pageHere(w, near)
+defn pageHere(w, near, isExact = false)
   (** The page of w, its Blocks as they are, read for the blocks near (pageOn). *)
-  p = partOn(w, near)
+  p = partOn(w, near, isExact = isExact)
   p.Blocks = w.Blocks
   p
 end
@@ -55,14 +55,11 @@ defn alike(p, q)
     return {P: if value.IsMissing(p.Near) p else pageHere(p.W, missing) end, Q: if value.IsMissing(q.Near) q else pageHere(q.W, missing) end}
   end
   if list.Any([not (k in p.Near) and k in p.W.Kind for k in dict.Keys(q.Near)]) or list.Any([not (k in q.Near) and k in q.W.Kind for k in dict.Keys(p.Near)])
-    near = regionOf(q.W, list.Concat(dict.Keys(p.Near), dict.Keys(q.Near)))
-    near = regionOf(p.W, dict.Keys(near))
-    for k in dict.Keys(q.Near)
-      near[k] = true
-    end
-    near = dict.Merge(near, regionOf(q.W, dict.Keys(near)))
-    p = pageHere(p.W, near)
-    q = pageHere(q.W, near)
+    near = regionOf(q.W, [k for k in dict.Keys(p.Near) if not (k in q.Near)], whole = q.Near)
+    near = regionOf(p.W, [k for k in dict.Keys(near) if not (k in p.Near)], whole = p.Near)
+    near = dict.Merge(dict.Merge(near, q.Near), regionOf(q.W, dict.Keys(near), whole = q.Near))
+    p = pageHere(p.W, near, isExact = true)
+    q = pageHere(q.W, near, isExact = true)
   end
   {P: p, Q: q}
 end
@@ -75,8 +72,8 @@ defn withPage(w, p)
     w.Names = p.W.Names
     w.Keys = p.W.Keys
   end
-  if "Page" in p.W
-    w.Page = p.W.Page
+  if "Pages" in p.W
+    w.Pages = p.W.Pages
   end
   w
 end
