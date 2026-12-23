@@ -1,0 +1,349 @@
+(* What an act does to the facts (facts.ce), and what turning it off or on again does. *)
+use std/dict
+use std/list
+use std/math
+use std/value
+
+(* An effect is one of {Do: "type", At, O, Runs}, letters of the origin O typed after the letter At; {Do: "take",
+   Spans}, the letters {O, K, N} taken away; {Do: "cut", B, At, From}, a start put after At, of the new block B; {Do:
+   "new", B, Runs}, a block put in; both with its Kind and Attrs; {Do: "slot", L, S, At, Left, Piece, B}, a slot; {Do:
+   "fact", F, B, ...}, a fact of the list F of the block B. They name letters and blocks by what they are, never by
+   where: they hold in any state that knows these. *)
+
+defn actDone(w, a, effects, by = 1)
+  (** w once the act a did effects. *)
+  w.Tick += 1024 - math.Mod(w.Tick, 1024)
+  done = []
+  for e in effects
+    w.Tick += 1
+    k = e.Do
+    if k == "type"
+      w = typed(w, a, e)
+      (* Where it came to be, after what was there unseen. *)
+      e = if value.IsEmpty(w.New) e else dict.Put("At", before1(w, {O: e.O, K: e.K}), e) end
+    else if k == "take"
+      for s in e.Spans
+        w = hidden(w, a, s)
+      end
+    else if k == "cut"
+      w = tiedTo(cutAt(w, a, e), e.B, e.From)
+      e = if value.IsEmpty(w.New) e else dict.Put("At", lastBefore1(w, e.B), e) end
+    else if k == "new"
+      w = made(w, a, e)
+      if not value.IsEmpty(e.Runs)
+        w.Text[e.B] = [{O: e.B, K: 1, N: runsLength(e.Runs), H: [], R: e.Runs}]
+      end
+    else if k == "mark"
+      w = remade(inked(w, a, e, w.Tick), e)
+    else if k == "attrs"
+      w = remade(inked(w, a, e, w.Tick), e)
+    else if k == "slot"
+      w.Rows[e.L] = slotted(w, rowsOf(w, e.L), {S: e.S, At: e.At, Left: e.Left, Piece: e.Piece, B: e.B})
+    else
+      f = factOf(w, e.B)
+      f[e.F] = list.Prepend(dict.Merge(e, {A: a, S: w.Tick}), f[e.F])
+      w.Facts[e.B] = f
+      if e.F == "Shuts" or e.F == "Turns"
+        for x in [startOf(w, e.At), dict.Get("Into", e), dict.Get("Next", e)]
+          w = if value.IsText(x) tiedTo(w, e.B, x) else w end
+        end
+      end
+    end
+    done = list.Append(e, done)
+  end
+  w.Acts[a] = {By: by, Es: list.Concat(dict.GetOr(a, {Es: []}, w.Acts).Es, done)}
+  w
+end
+
+defn made(w, a, e)
+  (** w with the new block of the effect e, which the act a makes. *)
+  w.Kind[e.B] = e.Kind
+  w.Attrs[e.B] = e.Attrs
+  w.Facts[e.B] = dict.Merge(noFacts, {Born: a, S: w.Tick, From: dict.Get("From", e)})
+  named(w, e.B)
+end
+
+(* Are the letters of the item x ones that the person whose steps are replayed hadn't seen? *)
+isNewTo(w, x) = x.O in w.New and x.K >= w.New[x.O]
+
+defn itemAt(w, s, a)
+  (** The place among the items of the text s of what comes just after the letter a: {I, Cut}, after the first I items,
+      the last of them cut after Cut of its letters when it goes on (0: whole). *)
+  return {I: 0, Cut: 0} if a.K == 0
+  items = dict.GetOr(s, [], w.Text)
+  for i in 1..value.Len(items)
+    x = items[i]
+    if x.O == a.O and x.K <= a.K and a.K < x.K + x.N
+      return {I: i, Cut: if a.K == x.K + x.N - 1 0 else a.K - x.K + 1 end}
+    end
+  end
+  {I: 0, Cut: 0}
+end
+
+(* The N letters of the item x after its first k. *)
+partOf(x, k, n) = dict.Merge(x, {K: x.K + k, N: n, R: slicedRuns(x.R, k, k + n)})
+
+defn openedAt(items, at)
+  (** items cut at the place at (itemAt): {Before, After}. *)
+  return {Before: list.Take(at.I, items), After: list.Skip(at.I, items)} if at.Cut == 0
+  x = items[at.I]
+  {Before: list.Append(partOf(x, 0, at.Cut), list.Take(at.I - 1, items)), After: list.Prepend(partOf(x, at.Cut, x.N - at.Cut), list.Skip(at.I, items))}
+end
+
+defn joinedItems(a, b)
+  (** The items a and b, the last of a and the first of b one when they go on. *)
+  n = value.Len(a)
+  if n > 0 and not value.IsEmpty(b)
+    x = a[n]
+    y = b[1]
+    if x.O == y.O and x.K + x.N == y.K and value.Equal(x.H, y.H)
+      a[n] = dict.Merge(x, {N: x.N + y.N, R: mergedRuns(list.Concat(x.R, y.R))})
+      b = list.Skip(1, b)
+    end
+  end
+  list.Concat(a, b)
+end
+
+defn typed(w, a, e)
+  (** w with the letters of the effect e: after its At, and after what others typed there unseen (New). *)
+  s = startOf(w, e.At)
+  if e.K > 1 and value.IsEmpty(w.New) and e.At.O == e.O and e.At.K == e.K - 1
+    (* after the last letter one typed oneself: the same item goes on *)
+    items = w.Text[s]
+    for i in 1..value.Len(items)
+      x = items[i]
+      if x.O == e.O and x.K + x.N == e.K and value.IsEmpty(x.H)
+        x.R = mergedRuns(list.Concat(x.R, e.Runs))
+        x.N += runsLength(e.Runs)
+        items[i] = x
+        w.Text[s] = items
+        w.Last[e.O] = x.K + x.N - 1
+        return w
+      end
+    end
+  end
+  got = openedAt(dict.GetOr(s, [], w.Text), itemAt(w, s, e.At))
+  n = 0
+  if not value.IsEmpty(w.New) and not dict.GetOr("First", false, w)
+    n = value.Len(list.TakeWhile(x -> isNewTo(w, x), got.After))
+  end
+  one = {O: e.O, K: e.K, N: runsLength(e.Runs), H: [], R: e.Runs}
+  w.Text[s] = joinedItems(joinedItems(list.Concat(got.Before, list.Take(n, got.After)), [one]), list.Skip(n, got.After))
+  w.Last[e.O] = e.K + one.N - 1
+  spotted(w, e.O, s)
+end
+
+defn spotted(w, o, s)
+  (** w, the text s known to have letters of the origin o. *)
+  all = dict.GetOr(o, [o], w.Spots)
+  if not (s in all)
+    w.Spots[o] = list.Append(s, all)
+  end
+  w
+end
+
+defn cutAt(w, a, e)
+  (** w with the start of the effect e in its text. *)
+  s = startOf(w, e.At)
+  got = openedAt(dict.GetOr(s, [], w.Text), itemAt(w, s, e.At))
+  while not value.IsEmpty(w.New)
+    n = value.Len(list.TakeWhile(x -> isNewTo(w, x), got.After))
+    got = {Before: list.Concat(got.Before, list.Take(n, got.After)), After: list.Skip(n, got.After)}
+    next = dict.Get(s, w.Next)
+    break if not value.IsEmpty(got.After) or value.IsMissing(next) or not (next in w.New) or dict.GetOr("First", false, w)
+    s = next
+    got = {Before: [], After: dict.GetOr(s, [], w.Text)}
+  end
+  w = made(w, a, e)
+  w.Text[s] = got.Before
+  w.Text[e.B] = got.After
+  for x in got.After
+    w = spotted(w, x.O, e.B)
+  end
+  next = dict.Get(s, w.Next)
+  if value.IsSome(next)
+    w.Next[e.B] = next
+    w.Prev[next] = e.B
+  end
+  w.Next[s] = e.B
+  w.Prev[e.B] = s
+  w
+end
+
+(* w with the letters of span hidden by the act a. *)
+hidden(w, a, span) = changed(w, span, x -> dict.Put("H", list.Append(a, x.H), x))
+(* w with those that a hid hidden by it no more. *)
+unhidden(w, a, span) = changed(w, span, x -> dict.Put("H", [h for h in x.H if h != a], x))
+
+defn changed(w, span, f)
+  (** w with the letters of span, {O, K, N}, made f(their item). *)
+  left = span.N   (* The letters to find yet: each is there once. *)
+  end1 = span.K + span.N
+  for s in dict.GetOr(span.O, [span.O], w.Spots)
+    break if left == 0
+    items = dict.GetOr(s, [], w.Text)
+    first = 0
+    last = 0
+    for i in 1..value.Len(items)
+      x = items[i]
+      if x.O == span.O and x.K < end1 and span.K < x.K + x.N
+        first = if first == 0 i else first end
+        last = i
+        left -= list.Min(end1, x.K + x.N) - list.Max(span.K, x.K)
+        break if left == 0
+      end
+    end
+    if first > 0
+      out = list.Take(first - 1, items)
+      for i in first..last
+        x = items[i]
+        from = list.Max(x.K, span.K)
+        to = list.Min(x.K + x.N, span.K + span.N)
+        if x.O != span.O or from >= to
+          out = joinedItems(out, [x])
+        else
+          if from > x.K
+            out = joinedItems(out, [partOf(x, 0, from - x.K)])
+          end
+          out = joinedItems(out, [f(if from == x.K and to == x.K + x.N x else partOf(x, from - x.K, to - from) end)])
+          if to < x.K + x.N
+            out = joinedItems(out, [partOf(x, to - x.K, x.K + x.N - to)])
+          end
+        end
+      end
+      out = joinedItems(out, list.Skip(last, items))
+      w.Text[s] = out
+    end
+  end
+  w
+end
+
+defn hangingOn(rows, by, r, at)
+  (** The slot that hangs on at by which the slot r does, itself or one it hangs on; missing when none. by: the slots by
+      name. *)
+  while value.IsSome(r) and value.IsSome(r.At)
+    return r if r.At == at
+    r = dict.Get(r.At, by)
+  end
+  missing
+end
+
+defn slotted(w, rows, one)
+  (** The slots rows with one: before or after the slot it hangs on, after those put there the same way, those of a cut
+      first (and, what is done again going first, before those its person hadn't seen). *)
+  first = dict.GetOr("First", false, w)
+  (* Is the place of s after that of one? *)
+  goesAfter = (s) -> one.Piece and not s.Piece or first and one.Piece == s.Piece and s.S in w.New
+  by = {}
+  i = 1
+  for k in 1..value.Len(rows)
+    by[rows[k].S] = rows[k]
+    i = if value.Equal(rows[k].S, one.At) k else i end
+  end
+  if one.Left
+    j = i
+    while j > 1
+      up = hangingOn(rows, by, rows[j - 1], one.At)
+      break if value.IsMissing(up) or not up.Left
+      j -= 1
+      i = if goesAfter(up) j else i end
+    end
+    return list.Concat(list.Append(one, list.Take(i - 1, rows)), list.Skip(i - 1, rows))
+  end
+  while i < value.Len(rows)
+    up = hangingOn(rows, by, rows[i + 1], one.At)
+    break if value.IsMissing(up) or up.Left or goesAfter(up)
+    i += 1
+  end
+  list.Concat(list.Append(one, list.Take(i, rows)), list.Skip(i, rows))
+end
+
+defn turnedOff(w, a)
+  (** w with the act a undone. *)
+  return w if a in w.Off
+  w.Off[a] = true
+  for e in dict.GetOr(a, {Es: []}, w.Acts).Es
+    if e.Do == "type"
+      w = hidden(w, 0 - a, {O: e.O, K: e.K, N: runsLength(e.Runs)})
+    else if e.Do == "new" and not value.IsEmpty(e.Runs)
+      w = hidden(w, 0 - a, {O: e.B, K: 1, N: runsLength(e.Runs)})
+    else if e.Do == "mark" or e.Do == "attrs"
+      w = remade(w, e)
+    end
+  end
+  w
+end
+
+defn turnedOn(w, a)
+  (** w with the act a done again. *)
+  return w if not (a in w.Off)
+  w.Off = dict.Drop(a, w.Off)
+  for e in dict.GetOr(a, {Es: []}, w.Acts).Es
+    if e.Do == "type"
+      w = unhidden(w, 0 - a, {O: e.O, K: e.K, N: runsLength(e.Runs)})
+    else if e.Do == "new" and not value.IsEmpty(e.Runs)
+      w = unhidden(w, 0 - a, {O: e.B, K: 1, N: runsLength(e.Runs)})
+    else if e.Do == "mark" or e.Do == "attrs"
+      w = remade(w, e)
+    end
+  end
+  w
+end
+
+(* An attr of a block, a mark of a kind on letters: that of the newest act that is on (Sets, by block and attr; Inks, by
+   the origin of the letters), as for a kind; with none, what was there before the oldest. *)
+
+defn inked(w, a, e, at)
+  (** w with what the effect e of the act a, done at at, makes an attr or a mark noted among what others made it. *)
+  (* The newest first. *)
+  put = (x, xs) -> list.Concat(list.Append(x, [y for y in xs if y.S > x.S]), [y for y in xs if y.S <= x.S])
+  if e.Do == "attrs"
+    sets = dict.GetOr(e.B, {}, w.Sets)
+    for k in dict.Keys(dict.Merge(e.Was, e.To))
+      sets[k] = put({A: a, S: at, Was: dict.Get(k, e.Was), To: dict.Get(k, e.To)}, dict.GetOr(k, [], sets))
+    end
+    w.Sets[e.B] = sets
+  else
+    w.Inks[e.O] = put({A: a, S: at, K: e.K, N: e.N, Kind: e.Kind, Was: e.Was, To: e.To}, dict.GetOr(e.O, [], w.Inks))
+  end
+  w
+end
+
+defn newestOn(w, xs)
+  (** What the newest of xs that is on made, or what was before them all. *)
+  x = list.FindFirst(x -> isOn(w, x.A), xs)
+  if value.IsSome(x) x.To else list.Last(xs).Was end
+end
+
+defn remade(w, e)
+  (** w with the attrs of a block, or the marks of a kind of letters, that the effect e touches as they are to be now.
+      *)
+  if e.Do == "attrs"
+    now = dict.GetOr(e.B, {}, w.Attrs)
+    for k in dict.Keys(dict.Merge(e.Was, e.To))
+      v = newestOn(w, w.Sets[e.B][k])
+      now = if value.IsSome(v) dict.Put(k, v, now) else dict.Drop(k, now) end
+    end
+    w.Attrs[e.B] = now
+    return w
+  end
+  inks = [x for x in w.Inks[e.O] if x.Kind == e.Kind and x.K < e.K + e.N and e.K < x.K + x.N]
+  ends = [e.K, e.K + e.N]
+  for x in inks
+    ends = list.Concat(ends, [k for k in [x.K, x.K + x.N] if k > e.K and k < e.K + e.N])
+  end
+  ends = list.Unique(list.Sort(ends))
+  for i in 1..(value.Len(ends) - 1)
+    k = ends[i]
+    to = newestOn(w, [x for x in inks if x.K <= k and k < x.K + x.N])
+    w = changed(w, {O: e.O, K: k, N: ends[i + 1] - k}, x -> dict.Put("R", [remarked(r, e.Kind, to) for r in x.R], x))
+  end
+  w
+end
+
+defn remarked(r, kind, to)
+  (** The run r with its mark of kind made to (missing: none). *)
+  return r if isAtom(r)
+  rest = [m for m in r.Marks if m.Kind != kind]
+  {Text: r.Text, Marks: if value.IsMissing(to) rest else sortedMarks(list.Append(to, rest)) end}
+end

@@ -1,13 +1,13 @@
 (* What a person did to a document, to undo and redo it, in groups: the letters typed one after the other quickly are
    one group. And the steps of a person not yet confirmed by the server, replayed over those confirmed first
-   (doc.Rebase, doc.Received). Both go by the identity of the letters and the blocks (woven.ce), nothing is mapped: an
-   undo takes away the very letters its group put in and gives back those it took, wherever they are now; a replay does
-   to the same letters and blocks what the steps did to them.
+   (doc.Rebase, doc.Received). Both go by the facts of what each did (facts.ce): an undo turns off the acts of a group,
+   a replay does the same acts again on what the others made; nothing is mapped.
 
-   A history is {Undo, Redo, Limit, Last, Woven, Version, Age}: two branches, each {Items, Groups}, the last Groups groups,
-   {Does, Kind, At}, Does what undoes the group (done of woven.ce, from the last); what the last group of typing ended
-   with; the document as it is now, woven, at Version; and Age, the steps since what no group can give back was last
-   forgotten (lightened). *)
+   A history is {Undo, Redo, Limit, Last, Woven, Version, Late, Typed, Age}: two branches, each {Items, Groups}, the
+   last Groups groups, {Acts, Kind, At}, Acts those of the group; what the last group of typing ended with; what is
+   known of the document at Version (known.ce), but for the last letters typed, Late, as Apply logged them, which are
+   read together when something needs them (caughtUp), Typed the text then of the lines they are in; and Age, the steps
+   since what no group can give back was last forgotten (forget.ce). *)
 use std/dict
 use std/list
 use std/result
@@ -15,14 +15,14 @@ use std/value
 
 joinWithin = 0.5   (* The seconds within which typing joins the group before. *)
 lightenEach = 256   (* The steps after which a history forgets what no group of it can give back. *)
-overMost = 8   (* The last entries of a Log that keep what only a history reads (Over). *)
+lateMost = 64   (* The letters typed that a history leaves for later at most. *)
 noBranch = {Items: [], Groups: 0}   (* A branch with nothing to undo or redo. *)
 
 defn History(limit = 200)
   (** An empty history that keeps the last limit groups.
 
         History().Limit --> 200 *)
-  {Undo: noBranch, Redo: noBranch, Limit: limit, Last: {}, Woven: missing, Version: 0, Age: 0}
+  {Undo: noBranch, Redo: noBranch, Limit: limit, Last: {}, Woven: missing, Version: 0, Late: [], Typed: {}, Age: 0}
 end
 
 defn Record(h, steps, before, at, kind = "type")
@@ -34,84 +34,133 @@ defn Record(h, steps, before, at, kind = "type")
   if value.IsEmpty(steps)
     return h
   end
-  w = wovenAt(h, before, false)
-  count = 0
-  for s in steps
-    got = if isStep(s) ran(w, wholeOf(s), 1) else missing end
-    break if value.IsMissing(got)
-    w = got.W
-    count += 1
+  late = typedLate(h, steps, before)
+  if value.IsSome(late)
+    out = groupedAt(h, [(before.Version + 1) * 4096], steps, at, kind)
+    out.Late = list.Append(late.Step, dict.GetOr("Late", [], h))
+    out.Typed = dict.Put(late.Step.Block, late.Runs, dict.GetOr("Typed", {}, h))
+    out.Version = before.Version + 1
+    out.Age += 1
+    return if value.Len(out.Late) >= lateMost or out.Age >= lightenEach caughtUp(out) else out end
   end
+  h = caughtUp(opened(h))
+  z = knownIn(h, before, false)
+  acts = []
+  d = before
+  for s in steps
+    got = if isStep(s) Apply(d, s) else result.Err("") end
+    break if result.IsErr(got)
+    d = got.Value
+    one = ownDone(z, list.Last(d.Log).Step, d.Version, want = d.Blocks)
+    z = one.Z
+    acts = list.Append(one.A, acts)
+  end
+  count = value.Len(acts)
   if count == 0
     return h
   end
+  rested(groupedAt(h, acts, list.Take(count, steps), at, kind), z, d.Version, count)
+end
+
+defn groupedAt(h, acts, steps, at, kind)
+  (** The history h, the acts of steps, done at the time at, a group of it or the end of the last one. *)
   last = dict.GetOr("Step", {}, h.Last)
   joins = kind == "type" and h.Undo.Groups > 0 and dict.Get("Kind", h.Last) == "type" and at - h.Last.At < joinWithin and followsOn(last, steps[1])
   out = h
   if joins
     n = h.Undo.Groups
-    out.Undo.Items[n].Does = gathered(h.Undo.Items[n].Does, w.Back)
+    out.Undo.Items[n].Acts = list.Concat(h.Undo.Items[n].Acts, acts)
   else
-    out.Undo = pushed(h.Undo, {Does: gathered([], w.Back), Kind: kind, At: at}, h.Limit)
+    out.Undo = pushed(h.Undo, {Acts: acts, Kind: kind, At: at}, h.Limit)
   end
   out.Redo = noBranch
-  out.Last = {Kind: kind, At: at, Step: steps[count]}
-  rested(out, w, before.Version + count, count)
+  out.Last = {Kind: kind, At: at, Step: list.Last(steps)}
+  out
 end
 
-defn wovenAt(h, d, sure)
-  (** The document d woven, from what h knows of it. When d isn't the document h was left at (something was done that h
-      wasn't told; asked of the version, of the blocks too when sure), what differs is another's. *)
+defn typedLate(h, steps, before)
+  (** The step of steps as Apply logs it and the text of its line then, {Step, Runs}, when it is one that changes the
+      text of a line like most and h, left at the document before, can leave it for later; else missing. *)
+  z = dict.Get("Woven", h)
+  return missing if value.Len(steps) != 1 or value.IsMissing(z) or h.Version != before.Version or h.Undo.Groups + h.Redo.Groups == 0 or isBefore1(h)
+  s = steps[1]
+  return missing if not isStep(s) or s.Step != "replace" or "Did" in s or z.S.Whole or (before.Version + 1) * 4096 in z.S.Acts
+  b = findIn(s.Block, before.Blocks)
+  return missing if value.IsMissing(b) or not (b.Kind in textKinds)
+  late = dict.GetOr("Late", [], h)
+  if value.IsEmpty(late) or list.Last(late).Block != s.Block
+    was = findIn(s.Block, z.S.Blocks)
+    return missing if value.IsMissing(was) or not plainLine(lineRead(z.S, s.Block), s.Block)
+    return missing if not (s.Block in dict.GetOr("Typed", {}, h)) and not value.Equal(was.Runs, b.Runs)
+  end
+  got = applied([dict.Put("Kids", [], b)], wholeOf(s))
+  if result.IsErr(got) missing else {Step: got.Value.Step, Runs: got.Value.Blocks[1].Runs} end
+end
+
+defn caughtUp(h)
+  (** The history h, the letters it left for later read. *)
+  late = dict.GetOr("Late", [], h)
+  return h if value.IsEmpty(late)
+  z = h.Woven
+  blocks = z.S.Blocks
+  v = h.Version - value.Len(late)
+  for s in late
+    v += 1
+    (* a line like most: its text alone is read, the page is put right after all *)
+    z = ownDone(z, s, v, want = blocks).Z
+  end
+  h.Late = []
+  for id in dict.Keys(h.Typed)
+    blocks = updated(id, b -> dict.Put("Runs", h.Typed[id], b), blocks)
+  end
+  z.S.Blocks = blocks
+  h.Typed = {}
+  rested(h, z, h.Version, 0)
+end
+
+defn knownIn(h, d, sure)
+  (** What the history h knows, at the document d. When d isn't the document h was left at (something was done that h
+      wasn't told; asked of the version, of the blocks too when sure), what d's Log says of it, else what differs is
+      another's. *)
   if value.IsMissing(h.Woven) or h.Undo.Groups + h.Redo.Groups == 0
-    return wovenOf(d.Blocks, 1, false)
+    z = knownAt(d)
+    return if value.IsSome(z) and value.Equal(z.S.Blocks, d.Blocks) z else knownOf(d.Blocks, d.Version) end
   end
-  w = h.Woven
-  if h.Version != d.Version or sure
-    for s in between(w.Blocks, d.Blocks)
-      got = ran(w, s, 2)
-      w = if value.IsSome(got) got.W else w end
+  z = h.Woven
+  if h.Version != d.Version or sure and not value.Equal(z.S.Blocks, d.Blocks)
+    news = [e for e in d.Log if e.Version > h.Version and "Over" in e.Step and isOurs(e.Step.Over)]
+    if value.Len(news) == 1
+      got = learned(z, news[1].Step.Over, h.Version + 1)
+      z = if value.IsSome(got) followed(got, [e for e in d.Log if e.Version > news[1].Version]) else z end
     end
-    (* a document no steps lead to (runs in a block that holds no text) *)
-    w = if value.Equal(w.Blocks, d.Blocks) w else startedAnew(w, d.Blocks) end
-    w.Out = []
-    w.Back = []
+    k = 0
+    for s in between(z.S.Blocks, d.Blocks)
+      k += 1
+      got = othersDone(z, s, d.Version, 2048 + k)
+      z = if value.IsSome(got) got else z end
+    end
+    if not value.Equal(z.S.Blocks, d.Blocks)
+      z = knownOf(d.Blocks, d.Version)
+    end
+    if z.S.V != d.Version
+      z = atVersion(z, d.Version)
+    end
   end
-  w
+  z
 end
 
-defn rested(h, w, version, count)
-  (** The history h left at the woven document w, of version, after count more steps. *)
-  w.Out = []
-  w.Back = []
+defn rested(h, z, version, count)
+  (** The history h left at what is known, z, of the version version of the document, after count more steps. *)
   h.Age += count
+  z = halfKept(z)
   if h.Age >= lightenEach
-    w = lightened(w, list.FlatMap(g -> g.Does, list.Concat(h.Undo.Items, h.Redo.Items)))
-    h.Age = 0
+    z = forgotten(z, list.FlatMap(g -> g.Acts, list.Concat(h.Undo.Items, h.Redo.Items)))
+    (* the next time once as many steps came as acts were left: each step pays for a bounded part of it *)
+    h.Age = lightenEach - list.Max(lightenEach, value.Len(z.S.Acts))
   end
-  h.Woven = w
+  h.Woven = z
   h.Version = version
   h
-end
-
-defn gathered(does, more)
-  (** What undoes a group, does, with more of it at its end: letters put in one after the other, or taken away one after
-      the other, are one. *)
-  for e in more
-    n = value.Len(does)
-    a = if n > 0 does[n] else missing end
-    if n > 0 and a.Do == "text" and e.Do == "text" and (value.IsEmpty(a.Show) and value.IsEmpty(e.Show) or value.IsEmpty(a.Hide) and value.IsEmpty(e.Hide))
-      for s in e.Hide
-        a.Hide = withSpan(a.Hide, s.O, s.K, s.N, s.B)
-      end
-      for s in e.Show
-        a.Show = withSpan(a.Show, s.O, s.K, s.N, s.B)
-      end
-      does[n] = a
-    else
-      does = list.Append(e, does)
-    end
-  end
-  does
 end
 
 defn pushed(b, group, limit)
@@ -151,30 +200,51 @@ defn Redo(h, d)
 end
 
 defn moved(h, d, from, to)
-  (** The last group of h's branch from that still changes something undone on d, those passed over too, what undoes them
-      put on the branch to. *)
+  (** The last group of h's branch from that still changes something undone on d, those passed over too, what undoes
+      them put on the branch to. *)
   if h[from].Groups == 0
     return missing
   end
-  w = wovenAt(h, d, true)
+  h = caughtUp(opened(h))
+  z = knownIn(h, d, true)
   out = h
+  way = if from == "Undo" "Off" else "On" end
   items = h[from].Items
-  while value.IsEmpty(w.Out) and not value.IsEmpty(items)
-    group = list.Last(items)
-    items = list.Take(value.Len(items) - 1, items)
-    for e in list.Reverse(group.Does)
-      w = done(w, e, 1)
-    end
-    if not value.IsEmpty(w.Back)
-      out[to] = pushed(out[to], {Does: gathered([], w.Back), Kind: group.Kind, At: group.At}, h.Limit)
-      w.Back = []
-    end
+  got = turnedAll(z, items, way)
+  (* the groups passed over go with the one that changed the page: done again, they give the page back *)
+  taken = list.Skip(value.Len(items) - got.Count, items)
+  if from == "Redo"
+    taken = list.Reverse(taken)
   end
+  out[to] = pushed(out[to], {Acts: list.FlatMap(g -> g.Acts, taken), Kind: list.Last(taken).Kind, At: list.Last(taken).At}, h.Limit)
+  items = list.Take(value.Len(items) - got.Count, items)
   out[from] = {Items: items, Groups: value.Len(items)}
   out.Last = {}
-  steps = w.Out
-  now = loggedOn(d, steps, w.Blocks)
-  {Doc: now, History: rested(out, w, now.Version, value.Len(steps)), Steps: steps}
+  if value.IsEmpty(got.Acts)
+    return {Doc: d, History: rested(out, z, d.Version, 0), Steps: [], Dropped: got.Dropped}
+  end
+  s = composed(between(d.Blocks, got.Q.Blocks, n = got.Off.N, m = got.Off.M))
+  if list.All([a in z.S.Of for a in got.Acts])
+    s = dict.Put("Did", dict.Put(way, [z.S.Of[a] for a in got.Acts], {}), s)
+  end
+  s = loggedStep({Blocks: about(d.Blocks, got.Off)}, s)
+  act = freshAct(z.S, (d.Version + 1) * 4096)
+  z.S = atNext(withPage(got.W, got.Q), act, got.Gone)
+  z = waitedFor(z, dict.Put(way, got.Acts, {A: act, Step: s, Es: [], Gone: got.Gone}))
+  now = loggedOn(withoutOver(d), [dict.Put("Over", overOfKnown(z), s)], got.Q.Blocks)
+  {Doc: now, History: rested(out, z, now.Version, 1), Steps: [s], Dropped: got.Dropped}
+end
+
+defn withoutOver(d)
+  (** The document d, the last Over of its Log gone: only the last step done with a history has one. *)
+  log = d.Log
+  i = value.Len(log)
+  while i > 0 and not ("Over" in log[i].Step)
+    i -= 1
+  end
+  return d if i == 0
+  log[i] = bare(log[i])
+  dict.Put("Log", log, d)
 end
 
 defn loggedOn(d, steps, blocks)
@@ -196,17 +266,26 @@ defn Others(h, steps)
   if value.IsEmpty(steps)
     return h
   end
+  h = caughtUp(opened(h))
   out = h
   if value.IsSome(h.Woven) and h.Undo.Groups + h.Redo.Groups > 0
-    w = h.Woven
-    version = h.Version + value.Len(steps)
-    good = [wholeOf(s) for s in steps if isStep(s)]
-    got = ranAll(w, good, 2)
-    w = got.W
-    if value.Len(good) < value.Len(steps) or list.Any([value.IsMissing(a.Es) for a in got.Acts])
-      version = -1   (* Not the document it was: Undo looks at what differs. *)
+    z = h.Woven
+    version = h.Version
+    known = true
+    for s in steps
+      version += 1
+      if isStep(s) and "Over" in s and isOurs(s.Over)
+        got = learned(z, s.Over, version)
+        known = value.IsSome(got)
+        z = if known got else z end
+      else
+        got = if isStep(s) othersDone(z, wholeOf(s), version, 1) else missing end
+        known = known and value.IsSome(got)
+        z = if value.IsSome(got) got else z end
+      end
     end
-    out = rested(out, w, version, value.Len(steps))
+    (* -1: not the document it was: Undo looks at what differs. *)
+    out = rested(out, z, if known version else -1 end, value.Len(steps))
   end
   if value.IsSome(dict.Get("Step", h.Last))
     out.Last = dict.Put("Step", lastOver(h.Last.Step, steps), h.Last)
@@ -231,93 +310,18 @@ defn lastOver(last, over)
   dict.Merge(last, {Block: p.Block, From: p.Offset - n, To: p.Offset - n + last.To - last.From})
 end
 
-alone(s) = if not isStep(s) [] else if s.Step == "steps" list.FlatMap(alone, s.Steps) else [wholeOf(s)] end   (* The steps of s one by one, none when it hasn't the shape of one. *)
+(* The steps of s one by one, none when it hasn't the shape of one. *)
+alone(s) = if not isStep(s) [] else if s.Step == "steps" and not ("Did" in s) list.FlatMap(alone, s.Steps) else [wholeOf(s)] end
 
-harmless = ["replace", "addMark", "removeMark", "marks", "set"]   (* The steps that take away nothing but letters their person saw. *)
-putsText(s) = s.Step == "replace" and runsLength(s.Runs) > 0 or s.Step == "insert"   (* Does the step s put text, or blocks, in? *)
-
-defn bursts(steps)
-  (** steps, as Apply logged them, with the letters typed one after the other as one Replace: [{Step, Count}], Count the
-      steps each stands for. A burst costs what a letter does. *)
-  out = []
-  for s in steps
-    n = value.Len(out)
-    isTyped = s.Step == "replace" and s.From == s.To and runsLength(s.Runs) > 0
-    if isTyped and n > 0 and out[n].Typed and out[n].Step.Block == s.Block and out[n].End == s.From
-      out[n].Step.Runs = joinedTo(out[n].Step.Runs, s.Runs)
-      out[n].End = s.From + runsLength(s.Runs)
-      out[n].Count += 1
-    else
-      out = list.Append({Step: if isTyped dict.Put("Old", [], s) else s end, Count: 1, Typed: isTyped, End: if isTyped s.From + runsLength(s.Runs) else 0 end}, out)
-    end
-  end
-  [{Step: if b.Count > 1 dict.Put("Runs", mergedRuns(b.Step.Runs), b.Step) else b.Step end, Count: b.Count} for b in out]
-end
-
-defn ranAll(w, steps, by)
-  (** The steps of by applied to w one after the other: {W, Acts}, Acts what they did, [{Es, Count}], Es of ran, missing
-      for one that doesn't apply, for each step or for a burst of letters of Count steps. *)
-  acts = []
-  at = 1
-  for b in bursts(steps)
-    mine = [steps[i] for i in at..(at + b.Count - 1)]
-    at += b.Count
-    if b.Count > 1
-      got = if isNew(w, b.Step, mine, by) ran(w, b.Step, by) else missing end
-      if value.IsSome(got) and value.Len(got.Es) == 1 and "Put" in got.Es[1]
-        w = got.W
-        acts = list.Append({Es: got.Es, Count: b.Count}, acts)
-        mine = []
-      end
-    end
-    for s in mine
-      got = ran(w, s, by)
-      w = if value.IsSome(got) got.W else w end
-      acts = list.Append({Es: if value.IsSome(got) got.Es else missing end, Count: 1}, acts)
-    end
-  end
-  {W: w, Acts: acts}
-end
-
-defn isNew(w, burst, steps, by)
-  (** Are the letters of the burst new ones, none of steps putting back letters by took away there (sameAgain)? *)
-  items = dict.GetOr(burst.Block, [], w.Text)
-  not w.All or not list.Any([seg.D == by for seg in items]) or
-    list.All([value.IsEmpty(sameAgain(items, dict.Merge(s, {From: burst.From, To: burst.From}), by)) for s in list.Append(burst, steps)])
-end
-
-defn each(e, steps)
-  (** What each of steps did, a burst of letters, from e, what the burst did: [[effect]...]. *)
-  out = []
-  k = e.Put.K
-  for s in steps
-    n = runsLength(s.Runs)
-    out = list.Append([dict.Put("Put", dict.Merge(e.Put, {K: k, N: n, Runs: s.Runs}), e)], out)
-    k += n
-  end
-  out
-end
-
-defn spread(out, steps)
-  (** The steps out, the last of which put a burst of letters, with it as steps wrote it, one for each. *)
-  last = list.Last(out)
-  at = last.From
-  out = list.Take(value.Len(out) - 1, out)
-  for s in steps
-    out = list.Append({Step: "replace", Block: last.Block, From: at, To: at, Runs: s.Runs, Old: []}, out)
-    at += runsLength(s.Runs)
-  end
-  out
-end
-
-defn Rebase(d, local, over, bias = 1)
+defn Rebase(d, local, over, bias = 1, shown = missing)
   (** The steps local, made one after the other on a document, replayed on the document d, that document once the
       steps over were applied to it first; both as Apply logged them. Each does to the letters and the blocks what it
       did where it was made, wherever over left them: {Doc, Steps, Dropped, Over}. Doc is d with them, Steps those
       applied, as Apply logged them. Dropped are the steps, as they were, whose text (their Runs, or their Blocks) is not
       in Doc though who put it in didn't take it away, for an app to show it, to keep or let go: those of local whose
-      block over removed, or turned to a kind that holds no text; then those of over, with Theirs true, whose block local
-      removed, its person not having seen that text. Over is for Replayed.
+      block over removed; then those of over, with Theirs true, whose block local
+      removed, its person not having seen that text. Over is for Replayed. shown is the document with local that the person
+      sees, whose Log says what the undos among local undo: without it, such an undo is replayed by what it did to the page.
       Text put in at one place by both comes after that of over with bias 1, before it with -1; of two Sets of one field,
       two marks of a kind or two Moves of a block, local's stays with bias 1.
 
@@ -329,81 +333,27 @@ defn Rebase(d, local, over, bias = 1)
     base = d.Blocks
     theirs = []
   end
-  (* what each did, read on the document it was made on: does, by step, and acts, by burst of letters *)
-  one = wovenOf(base, 1, true)
-  does = []
-  acts = []
-  at = 1
-  got = ranAll(one, mine, 1)
-  one = got.W
-  for a in got.Acts
-    if value.IsSome(a.Es)
-      acts = list.Append({Es: a.Es, At: at, Count: a.Count}, acts)
-    end
-    does = joinedTo(does, if a.Count == 1 [a.Es] else each(a.Es[1], [mine[i] for i in at..(at + a.Count - 1)]) end)
-    at += a.Count
+  (* what the Log of shown tells, when it goes back far enough *)
+  z = if value.IsMissing(shown) missing else if value.Len(shown.Log) >= value.Len(mine) knownBefore(shown) else knownAt(shown) end
+  if value.IsMissing(z) or value.Len(z.P) < value.Len(mine)
+    v = if value.IsSome(shown) shown.Version - value.Len(mine) else 0 end
+    z = dict.Put("Most", value.Len(mine), knownOf(base, if value.IsSome(shown) v else d.Version - value.Len(theirs) end))
+    z = dict.Drop("Most", followed(z, [{Step: mine[i], Version: v + i} for i in 1..value.Len(mine)]))
   end
-  two = wovenOf(base, 2, true)
-  others = []
-  read = []   (* Their steps, with what each did. *)
-  for part in [theirs, missing]
-    got = ranAll(two, if value.IsSome(part) part else between(two.Blocks, d.Blocks) end, 2)
-    two = got.W
-    at = 1
-    for a in got.Acts
-      others = if value.IsSome(a.Es) joinedTo(others, a.Es) else others end
-      if value.IsSome(part) and value.IsSome(a.Es)
-        steps = [part[i] for i in at..(at + a.Count - 1)]
-        es = if a.Count == 1 [a.Es] else each(a.Es[1], steps) end
-        read = joinedTo(read, [{Step: steps[i], Es: es[i]} for i in 1..a.Count])
-      end
-      at += a.Count
-    end
+  waiting = list.Min(value.Len(mine), value.Len(z.P))
+  version = if value.IsSome(shown) shown.Version + 1 else value.Len(mine) + 1 end
+  r = merged(z, waiting, theirs, version, bias)
+  doc = loggedOn(withoutOver(d), r.Steps, r.Z.S.Blocks)
+  over1 = {Known: r.Z, Come: r.Come, Was: z.S, Theirs: theirs, Waiting: waiting, Bias: bias}
+  n = value.Len(doc.Log)
+  if n > 0
+    doc.Log[n].Step.Over = overOfMerge(over1)
   end
-  (* and mine done on theirs *)
-  two.Out = []
-  two.Meets = true
-  first = two
-  for a in acts
-    n = value.Len(two.Out)
-    for e in a.Es
-      two = done(two, e, 1, bias)
-    end
-    if a.Count > 1 and value.Len(two.Out) == n + 1
-      two.Out = spread(two.Out, [mine[i] for i in a.At..(a.At + a.Count - 1)])
-    end
-  end
-  dropped = []
-  if not value.IsEmpty(mine)
-    was = dict.Dict([{Key: b.Id, Value: true} for b in allIn(one.Blocks, [])])
-    now = dict.Dict([{Key: b.Id, Value: true} for b in allIn(two.Blocks, [])])
-    told = dict.Dict()   (* What is said lost already: a step done again says it, not the one before. *)
-    for i in list.Reverse([i for i in 1..value.Len(mine)])
-      if putsText(mine[i])
-        lost = if value.IsMissing(does[i]) ["step $i"] else list.FlatMap(e -> lostBy(e, one, two, was, now), does[i]) end
-        if list.Any([not (x in told) for x in lost])
-          dropped = list.Append(mine[i], dropped)
-          for x in lost
-            told[x] = true
-          end
-        end
-      end
-    end
-    dropped = list.Reverse(dropped)
-    if list.Any([not (s.Step in harmless) for s in mine])
-      (* what they put in and mine took away with a block, never seen by who removed it *)
-      was = dict.Dict([{Key: b.Id, Value: true} for b in allIn(first.Blocks, [])])
-      for one1 in read
-        if putsText(one1.Step) and list.Any([(e.Do == "insert" or value.IsSome(dict.Get("Put", e))) and not value.IsEmpty(lostBy(dict.Put("Show", [], e), first, two, was, now)) for e in one1.Es])
-          dropped = list.Append(dict.Put("Theirs", true, one1.Step), dropped)
-        end
-      end
-    end
-  end
-  {Doc: loggedOn(d, two.Out, two.Blocks), Steps: two.Out, Dropped: dropped, Over: {Woven: one, Result: two, Does: others, Next: two.Next, Count: value.Len(mine), Ours: isOurs}}
+  {Doc: doc, Steps: r.Steps, Dropped: r.Dropped, Over: over1}
 end
 
-loggedWith = {replace: ["Old"], addMark: ["Old"], removeMark: ["Old"], marks: ["Old"], remove: ["Back"], move: ["From"], set: ["Was"], split: ["Kids", "Last", "Len"], join: ["Into", "At", "Kids", "Last", "Len", "Prev"]}   (* What Apply adds to a step that its undoing needs. *)
+(* What Apply adds to a step that its undoing needs. *)
+loggedWith = {replace: ["Old"], addMark: ["Old"], removeMark: ["Old"], marks: ["Old"], remove: ["Back"], move: ["From"], set: ["Was"], split: ["Kids", "Last", "Len"], join: ["Into", "At", "Kids", "Last", "Len", "Prev"]}
 isLogged(s) = list.All([f in s for f in dict.GetOr(s.Step, [], loggedWith)])
 
 defn before(blocks, steps)
@@ -417,101 +367,18 @@ defn before(blocks, steps)
   blocks
 end
 
-defn lostBy(e, one, two, was, now)
-  (** What e put in that the woven document one shows (its blocks was), and two (its blocks now) doesn't: the ids and the
-      letters, as texts. A block joined to another isn't lost, its letters tell. *)
-  if e.Do == "insert" or e.Do == "restore"
-    if e.Do == "insert" and list.Any([isPutBy(one, id, 1) and isPutBy(two, id, 2) for id in idsIn(e.Blocks)])
-      (* the other put in a block under the same id: that one stands, this one has no place *)
-      return ["block $id mine" for id in idsIn(e.Blocks) if id in was]
-    end
-    out = ["block $id" for id in (if e.Do == "insert" idsIn(e.Blocks) else e.Ids end) if id in was and not (id in now) and not isJoined(two, id)]
-    if e.Do == "insert"
-      for b in allIn(e.Blocks, [])
-        if Length(b) > 0
-          out = joinedTo(out, lettersLost({O: dict.GetOr(b.Id, b.Id, e.Names), K: 0, N: Length(b), B: b.Id}, one, two))
-        end
-      end
-    end
-    return if e.Do == "insert" out else joinedTo(out, list.FlatMap(s -> lettersLost(s, one, two), dict.GetOr("Texts", [], e))) end
-  else if e.Do == "text"
-    put = dict.Get("Put", e)
-    out = list.FlatMap(s -> lettersLost(s, one, two), e.Show)
-    return if value.IsMissing(put) out else joinedTo(out, lettersLost({O: put.O, K: put.K, N: put.N, B: put.After.B}, one, two)) end
-  end
-  []
-end
-
-isPutBy(w, id, by) = id in w.Text and w.Text[id][1].P == by   (* Did by put in the block id of the woven document of a replay? *)
-
-defn lettersLost(s, one, two)
-  (** The letters of the span s that the woven document one shows and two doesn't, as texts. *)
-  a = shownOf(one, s)
-  b = shownOf(two, s)
-  if list.Sum([l.To - l.From for l in a]) <= list.Sum([l.To - l.From for l in b])
-    return []
-  end
-  have = dict.Dict()
-  for l in b
-    for k in l.K..(l.K + l.To - l.From - 1)
-      have[k] = true
-    end
-  end
-  list.FlatMap(l -> ["$(s.O) $k" for k in l.K..(l.K + l.To - l.From - 1) if not (k in have)], a)
-end
-
-shownOf(w, s) = [l for l in lying(w, s) if not (l.B in w.Held)]   (* Where the letters of the span s are in the document w. *)
-
-defn overMine(r)
-  (** The step (of several) that makes the document of the person whose steps were replayed, before the replay r, that of r: what
-      the others did done on it, then what differs, if anything does; missing when nothing changes. Over, in it, is for
-      the history (met of woven.ce), which learns there what no step can say: what they did to what was taken away. *)
-  w = r.Over.Woven
-  w.Out = []
-  for e in r.Over.Does
-    w = done(w, e, 2, -1)
-  end
-  for s in between(w.Blocks, r.Doc.Blocks)
-    got = emitted(w, s)
-    w = if value.IsMissing(got) w else got end
-  end
-  if value.IsEmpty(w.Out) and value.IsEmpty(r.Over.Does) missing else {Step: "steps", Steps: w.Out, Over: r.Over} end
-end
-
 defn Replayed(h, r)
   (** The history h of a person once their steps not yet confirmed were replayed over those of others, r what Rebase
-      gave; one that was dropped is no longer there to undo. With nothing waiting to be confirmed, the same as Others.
+      gave. With nothing waiting to be confirmed, the same as Others.
       An app of web.Editor needs neither: doc.Received, or the document set, is enough.
 
         Replayed(History(), Rebase(New(), [], [])).Undo.Groups --> 0 *)
-  s = overMine(r)
-  out = if value.IsMissing(s) h else Others(h, [s]) end
-  out.Version = r.Doc.Version
-  if list.Any([not dict.GetOr("Theirs", false, s) for s in r.Dropped]) and value.IsSome(out.Woven)
-    n = out.Undo.Groups
-    items = [out.Undo.Items[i] for i in 1..n if i <= n - r.Over.Count or not isVoid(out.Woven, out.Undo.Items[i]) or not isTheirLoss(out.Woven, out.Undo.Items[i])]
-    out.Undo = {Items: items, Groups: value.Len(items)}
+  if value.IsSome(h.Woven) and h.Undo.Groups + h.Redo.Groups > 0
+    h = caughtUp(opened(h))
+    z = learned(h.Woven, r.Over, h.Version + 1)
+    h = rested(h, if value.IsSome(z) z else h.Woven end, if value.IsSome(z) r.Doc.Version else -1 end, 1)
   end
-  out
-end
-
-defn isTheirLoss(w, group)
-  (** Did others take away all the letters and blocks that the group names? Of those that the person took away since, there
-      is something to undo again once that is undone. *)
-  for e in group.Does
-    ids = if "Id" in e list.Append(e.Id, dict.GetOr("Ids", [], e)) else dict.GetOr("Ids", [], e) end
-    return false if list.Any([not isGoneByOther(w, id) for id in ids])
-    return false if list.Any([not isTakenByOther(w, s) for s in list.Concat(dict.GetOr("Hide", [], e), dict.GetOr("Show", [], e))])
-  end
-  true
-end
-
-defn isVoid(w, group)
-  (** Is there nothing left to undo of group? *)
-  for e in list.Reverse(group.Does)
-    w = done(w, e, 1)
-  end
-  value.IsEmpty(w.Back)
+  h
 end
 
 defn Received(shown, base, pending, over)
@@ -541,13 +408,12 @@ defn Received(shown, base, pending, over)
       missed = list.Append(s, missed)
     end
   end
-  r = Rebase(next, pending, logs)
-  s = if value.Equal(shown.Blocks, r.Over.Woven.Blocks) overMine(r) else {Step: "steps", Steps: between(shown.Blocks, r.Doc.Blocks)} end
+  r = Rebase(next, pending, logs, shown = shown)
   now = shown
-  if value.IsSome(s)
-    now.Log = [if e.Version > shown.Version - overMost or not ("Over" in e.Step) e else dict.Put("Step", dict.Drop("Over", e.Step), e) end for e in shown.Log]
+  s = composed(between(shown.Blocks, r.Doc.Blocks))
+  if s.Step != "steps" or not value.IsEmpty(s.Steps) or not value.IsEmpty(logs)
     got = applied(now.Blocks, s)
-    now = if result.IsOk(got) loggedOn(now, [got.Value.Step], got.Value.Blocks) else {Blocks: r.Doc.Blocks, Version: shown.Version + 1, Log: []} end
+    now = if result.IsOk(got) loggedOn(withoutOver(now), [dict.Put("Over", overOfMerge(r.Over), got.Value.Step)], got.Value.Blocks) else {Blocks: r.Doc.Blocks, Version: shown.Version + 1, Log: []} end
   end
   {Doc: now, Base: next, Pending: r.Steps, Dropped: r.Dropped, Missed: missed}
 end
@@ -563,7 +429,8 @@ defn Since(was, now)
   between(was.Blocks, now.Blocks)
 end
 
-bare(e) = if "Over" in e.Step dict.Put("Step", dict.Drop("Over", e.Step), e) else e end   (* The entry e of a Log, without what the older ones lose (overMost). *)
+(* The entry e of a Log, without what only a history reads (Over). *)
+bare(e) = if "Over" in e.Step dict.Put("Step", dict.Drop("Over", e.Step), e) else e end
 
 defn goesOn(was, now)
   (** Does the Log of the document now hold all the steps since was, and the same as was's before? *)

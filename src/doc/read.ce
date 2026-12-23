@@ -1,0 +1,492 @@
+(* A step read on the page a person sees: the effects of its act (acts.ce). *)
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn blockOn(p, k)
+  (** The block of the page p whose key is k. *)
+  id = nameOf(p.W, k)
+  return findIn(id, p.Sub) if id in p.Ids
+  if value.IsMissing(p.Near) or baseOf(k) in p.Near missing else findIn(id, p.Blocks) end
+end
+
+defn seenItems(p, k)
+  (** The items of the line k of the page p that show, in order, each with S, the text it is in. *)
+  out = []
+  for e in dict.GetOr(k, [k], p.Parts)
+    s = baseOf(e)
+    for x in ownOf(p.W, s)
+      out = list.Append(dict.Put("S", s, x), out)
+    end
+  end
+  out
+end
+
+defn letterOf(p, k, n)
+  (** The n-th letter of the line k of the page p, as {O, K, S}; its start for 0. *)
+  return {O: baseOf(k), K: 0, S: baseOf(k)} if n == 0
+  for e in dict.GetOr(k, [k], p.Parts)
+    s = baseOf(e)
+    for x in dict.GetOr(s, [], p.W.Text)
+      if isShown(p.W, x)
+        return {O: x.O, K: x.K + n - 1, S: s} if n <= x.N
+        n -= x.N
+      end
+    end
+  end
+  {O: baseOf(k), K: 0, S: baseOf(k)}
+end
+
+defn spansOf(p, k, from, to)
+  (** The letters of the line k of the page p from the offset from to to. *)
+  out = []
+  at = 0
+  for x in if kindIn(p.W, k) in textKinds seenItems(p, k) else [] end
+    a = list.Max(from, at)
+    b = list.Min(to, at + x.N)
+    if a < b
+      out = list.Append({O: x.O, K: x.K + a - at, N: b - a}, out)
+    end
+    at += x.N
+  end
+  out
+end
+
+fact(f, b, more = {}) = dict.Merge({Do: "fact", F: f, B: b}, more)
+
+defn spot(rows, left)
+  (** Where a slot goes to come just after the slot left (missing: first): {At, Left}. *)
+  return {At: rows[1].S, Left: true} if value.IsMissing(left)
+  if list.Any([value.Equal(r.At, left) and not r.Left for r in rows])
+    i = list.FindFirst(k -> value.Equal(rows[k].S, left), 1..value.Len(rows))
+    return {At: rows[i + 1].S, Left: true}
+  end
+  {At: left, Left: false}
+end
+
+defn keysOn(p)
+  (** The blocks of the page p, in order: [{K, Up, After, Before}], by key, the block each is under, those beside it. *)
+  out = []
+  todo = [{Up: missing, Kids: p.Sub}]
+  while not value.IsEmpty(todo)
+    one = todo[1]
+    todo = list.Skip(1, todo)
+    ks = [keyFor(p.W, b.Id) for b in one.Kids]
+    for i in 1..value.Len(ks)
+      out = list.Append({K: ks[i], Up: one.Up, Before: if i > 1 ks[i - 1] else missing end, After: if i < value.Len(ks) ks[i + 1] else missing end}, out)
+      todo = if value.IsEmpty(one.Kids[i].Kids) todo else list.Append({Up: ks[i], Kids: one.Kids[i].Kids}, todo) end
+    end
+  end
+  out
+end
+
+defn keyFor(w, id)
+  (** The key of the block id of the page. *)
+  return w.Keys[id] if id in w.Keys
+  if id in w.Kind or not text.EndsWith("~", id) id else overOf(keyFor(w, text.Slice(1, value.Len(id) - 1, id))) end
+end
+
+defn throughIt(p, x, on)
+  (** Does a block of the page p (its blocks on) stand after the block x only through it: in its post, or, x a divider,
+      under it? *)
+  post = postOf(x)
+  isRule = holdsNothing(kindIn(p.W, x))
+  list.Any([(l -> l == post or isRule and l == x)(placeIn(p, b.K).L) for b in on])
+end
+
+defn slotFor(p, after, under, on)
+  (** Where a block goes to come just after the block after, or first under under: {L, At, Left}. *)
+  next = if value.IsMissing(after) missing else list.FindFirst(b -> b.K == after, on).After end
+  if value.IsSome(next) and not isOver(next)
+    at = placeIn(p, next)
+    rows = rowsOf(p.W, at.L)
+    if list.Any([r.Piece and value.Equal(r.S, at.S) for r in rows])
+      (* just before a piece: it goes with that piece, whose place is that of its text *)
+      last = lastOn(rows, at.S, true)
+      return {L: at.L, At: at.S, Left: true} if value.IsMissing(last)
+      return {L: at.L, At: lastUnder1(rows, last), Left: false}
+    end
+  end
+  l = under
+  left = missing
+  if value.IsSome(after)
+    if not isOver(after) and throughIt(p, after, on)
+      l = postOf(after)
+    else
+      at = placeIn(p, after)
+      l = at.L
+      left = at.S
+    end
+  end
+  dict.Merge({L: l}, spot(rowsOf(p.W, l), left))
+end
+
+defn lastOn(rows, s, isLeft)
+  (** The last slot that hangs on s on its left, or on its right; missing when none. *)
+  got = [r.S for r in rows if value.Equal(r.At, s) and r.Left == isLeft]
+  if value.IsEmpty(got) missing else list.Last(got) end
+end
+
+defn lastUnder1(rows, s)
+  (** The last of the slots that hang on s, one after the other. *)
+  next = lastOn(rows, s, false)
+  while value.IsSome(next)
+    s = next
+    next = lastOn(rows, s, false)
+  end
+  s
+end
+
+slotName(a, b) = "$a $b"   (* The name of the slot in which the act a puts the block b. *)
+
+defn putIn(p, a, b, to, move)
+  (** The effects that put the block b, by the act a, at to (slotFor). *)
+  s = slotName(a, b)
+  [{Do: "slot", L: to.L, S: s, At: to.At, Left: to.Left, Piece: false, B: b}, fact("Places", b, more = {L: to.L, Slot: s, Move: move, Rises: move or to.L in p.Hid})]
+end
+
+defn leftBehind(p, a, b, gone, beside, on)
+  (** What stands after the block b only through it, given a place of its own when b goes elsewhere: whoever does it
+      sees them as lines like the others. When b is removed (gone: with those) its place stays, and only what is under a
+      divider needs one. {Es, To}: To, the slot {L, S} of b itself, when it is to go just after one of those (beside).
+      *)
+  at = placeIn(p, b)
+  up = list.FindFirst(x -> x.K == b, on).Up
+  isRule = holdsNothing(kindIn(p.W, b))
+  those = [x.K for x in on if value.Equal(x.Up, up) and x.K != b and not (x.K in gone) and (l -> l == postOf(b) and value.IsEmpty(gone) or isRule and l == b)(placeIn(p, x.K).L)]
+  es = []
+  to = missing
+  prev = missing
+  for x in those
+    where = if value.IsMissing(prev) spot(rowsOf(p.W, at.L), at.S) else {At: prev, Left: false} end
+    s = slotName(a, x)
+    es = list.Concat(es, [{Do: "slot", L: at.L, S: s, At: where.At, Left: where.Left, Piece: false, B: x}, fact("Places", x, more = {L: at.L, Slot: s, Move: true, Rises: true})])
+    prev = s
+    if value.Equal(beside, x) and not (not isOver(x) and throughIt(p, x, on))
+      prev = slotName(a, b)
+      to = {L: at.L, S: prev}
+      es = list.Append({Do: "slot", L: at.L, S: prev, At: s, Left: false, Piece: false, B: b}, es)
+    end
+  end
+  {Es: es, To: to}
+end
+
+defn readStep(p, a, s, way, by)
+  (** The effects of the step s, done by the act a on the page p; way: how a Split puts the new block (readOn). *)
+  w = p.W
+  k = s.Step
+  on = keysOn(p)
+  if k == "replace"
+    b = keyFor(w, s.Block)
+    out = if value.IsEmpty(s.Runs) [] else [typeSeen(w, a, letterOf(p, b, s.From), s.Runs, by)] end
+    return if s.To > s.From list.Append({Do: "take", Spans: spansOf(p, b, s.From, s.To)}, out) else out end
+  else if k == "remove"
+    return removeSeen(p, a, [keyFor(w, id) for id in s.Ids], on)
+  else if k == "split"
+    return splitSeen(p, a, s, way, on)
+  else if k == "join"
+    into = dict.Get("Into", s)
+    return joinSeen(p, keyFor(w, s.Block), if value.IsSome(into) keyFor(w, into) else missing end, on)
+  else if k == "move"
+    b = keyFor(w, s.Id)
+    after = if value.IsMissing(s.After) missing else keyFor(w, s.After) end
+    got = if isOver(b) {Es: [], To: missing} else leftBehind(p, a, b, [], after, on) end
+    return list.Append(fact("Places", b, more = {L: got.To.L, Slot: got.To.S, Move: true, Rises: true}), got.Es) if value.IsSome(got.To)
+    return list.Concat(got.Es, putIn(p, a, b, slotFor(p, after, if value.IsMissing(s.Parent) 0 else keyFor(w, s.Parent) end, on), true))
+  else if k == "set"
+    b = keyFor(w, s.Id)
+    out = if value.IsMissing(s.Kind) or s.Kind == kindIn(w, b) [] else [fact("Kinds", b, more = {Kind: s.Kind})] end
+    if not value.IsEmpty(out) and not (s.Kind in textKinds) and holdsRuns(w, b)
+      parts = dict.GetOr(b, [b], p.Parts)
+      if list.Any([baseOf(e) in w.Next for e in parts])
+        known = dict.Dict(list.FlatMap(x -> if x.K == b [] else [{Key: e, Value: true} for e in p.Parts[x.K]] end, on))
+        out = list.Concat(out, stillStanding(w, dict.Dict([{Key: e, Value: true} for e in parts]), known))
+      end
+    end
+    now = dict.GetOr(b, {}, w.Attrs)
+    return out if value.IsMissing(s.Attrs) or value.Equal(s.Attrs, now)
+    differs = (x, y) -> dict.Dict([{Key: f, Value: x[f]} for f in dict.Keys(x) if not (f in y) or not value.Equal(x[f], y[f])])
+    return list.Append({Do: "attrs", B: b, Was: differs(now, s.Attrs), To: differs(s.Attrs, now)}, out)
+  else if k == "addMark" or k == "removeMark" or k == "marks"
+    return marksSeen(p, keyFor(w, s.Block), s)
+  else if k == "insert"
+    after = if value.IsMissing(s.After) missing else keyFor(w, s.After) end
+    out = []
+    to = slotFor(p, after, if value.IsMissing(s.Parent) 0 else keyFor(w, s.Parent) end, on)
+    for b in s.Blocks
+      out = list.Concat(out, treeMade(p, a, b, to))
+      to = {L: to.L, At: slotName(a, newKey(w, b.Id)), Left: false}
+    end
+    return out
+  end
+  []
+end
+
+defn typeSeen(w, a, at, runs, by)
+  (** The effect of runs typed by by after the letter at, by the act a: letters that one person types one after the
+      other are of one origin. *)
+  goesOn = value.IsNumber(at.O) and at.K > 0 and dict.GetOr(math.Floor(at.O), {By: 0}, w.Acts).By == by and dict.GetOr(at.O, 0, w.Last) == at.K
+  o = if goesOn at.O else a end
+  while not goesOn and o in w.Last
+    o += 0.0009765625   (* An act that types twice. *)
+  end
+  {Do: "type", At: {O: at.O, K: at.K}, O: o, K: if goesOn at.K + 1 else 1 end, Runs: runs}
+end
+
+defn marksSeen(p, b, s)
+  (** The effects of the step s on the marks of letters of the line b of the page p. *)
+  out = []
+  at = 0
+  to = if s.Step == "marks" letters(s.Runs) else [] end
+  for x in seenItems(p, b)
+    k = x.K
+    for r in x.R
+      n = runLength(r)
+      a = list.Max(s.From, at)
+      z = list.Min(s.To, at + n)
+      if a < z and not isAtom(r)
+        i = a
+        while i < z
+          j = i + 1
+          want = if s.Step == "addMark" list.Append(s.Mark, [m for m in r.Marks if m.Kind != s.Mark.Kind]) else if s.Step == "removeMark" [m for m in r.Marks if m.Kind != s.Kind] else to[i - s.From + 1].Marks end
+          if s.Step == "marks"
+            while j < z and value.Equal(to[j - s.From + 1].Marks, want)
+              j += 1
+            end
+          else
+            j = z
+          end
+          now = mergedRuns([{Text: "x", Marks: want}])[1].Marks
+          for kind in dict.Keys(dict.Dict([{Key: m.Kind, Value: true} for m in list.Concat(r.Marks, now)]))
+            is = list.FindFirst(m -> m.Kind == kind, r.Marks)
+            be = list.FindFirst(m -> m.Kind == kind, now)
+            if not value.Equal(is, be)
+              out = list.Append({Do: "mark", O: x.O, K: k + i - at, N: j - i, Kind: kind, Was: is, To: be}, out)
+            end
+          end
+          i = j
+        end
+      end
+      at += n
+      k += n
+    end
+  end
+  out
+end
+
+defn treeMade(p, a, b, to)
+  (** The effects that put in the block b at to, with all under it. *)
+  k = newKey(p.W, b.Id)
+  out = list.Concat([{Do: "new", B: k, Kind: b.Kind, Attrs: b.Attrs, Runs: b.Runs}], putIn(p, a, k, to, false))
+  at = 0
+  for x in b.Kids
+    out = list.Concat(out, treeMade(p, a, x, {L: k, At: at, Left: false}))
+    at = slotName(a, newKey(p.W, x.Id))
+  end
+  out
+end
+
+defn removeSeen(p, a, tops, on)
+  (** The effects of the removal of the blocks tops of the page p. *)
+  w = p.W
+  all = {}
+  for x in on
+    if x.K in tops or value.IsSome(x.Up) and x.Up in all
+      all[x.K] = true
+    end
+  end
+  gone = {}
+  known = {}
+  for x in on
+    for e in p.Parts[x.K]
+      if x.K in all
+        gone[e] = true
+      else
+        known[e] = true
+      end
+    end
+  end
+  out = []
+  for b in tops
+    out = if isOver(b) out else list.Concat(out, leftBehind(p, a, b, dict.Keys(gone), missing, on).Es) end
+  end
+  for b in dict.Keys(known)
+    if not (b in gone) and list.Any([not value.Equal(l, 0) and baseOf(l) in gone for l in placesOf(w, b)])
+      out = list.Append(fact("Floats", b), out)
+    end
+  end
+  out = list.Concat(out, stillStanding(w, gone, known))
+  for e in dict.Keys(gone)
+    if not isOver(e) and holdsNothing(kindIn(w, e)) and not (overOf(e) in gone) and isOnPage(p, nameOf(w, overOf(e)))
+      out = list.Append(keptSeen(w, overOf(e)), out)
+    end
+  end
+  spans = []
+  for b in dict.Keys(all)
+    out = list.Append(fact("Marks", b), out)
+    spans = list.Concat(spans, spansOf(p, b, 0, 1000000000))
+  end
+  for e in dict.Keys(gone)
+    out = if e in all out else list.Append(fact("Weak", e), out) end
+  end
+  if value.IsEmpty(spans) out else list.Append({Do: "take", Spans: spans}, out) end
+end
+
+(* The lists the block b was ever put in. *)
+placesOf(w, b) = list.Concat(if b in w.Base [w.Base[b].L] else [] end, [f.L for f in factOf(w, b).Places])
+
+defn splitSeen(p, a, s, way, on)
+  (** The effects of the Split s: way 1, the new block stands after the block whose text is cut; 2, after the block cut;
+      3, at that very place, whatever the order of the text. *)
+  w = p.W
+  x = keyFor(w, s.Block)
+  left = letterOf(p, x, s.At)
+  seg = left.S
+  (* after the letters gone there: they were the line's, and come back in it *)
+  items = dict.GetOr(seg, [], w.Text)
+  at = itemAt(w, seg, left)
+  if at.Cut == 0
+    i = at.I
+    while i < value.Len(items) and not isShown(w, items[i + 1])
+      i += 1
+      left = {O: items[i].O, K: items[i].K + items[i].N - 1, S: seg}
+    end
+    at = {I: i, Cut: 0}
+  end
+  z = newKey(w, s.Id)
+  out = [{Do: "cut", B: z, At: {O: left.O, K: left.K}, From: baseOf(x), Kind: if value.IsMissing(s.Kind) kindIn(w, x) else s.Kind end, Attrs: if value.IsSome(dict.Get("Attrs", s)) s.Attrs else if value.IsMissing(s.Kind) or s.Kind == kindIn(w, x) dict.GetOr(x, {}, w.Attrs) else {} end}]
+  if isOver(x) or way == 3
+    out = list.Concat(out, putIn(p, a, z, slotFor(p, x, 0, on), false))
+  else
+    host = if way == 1 and seg != x seg else x end
+    l = postOf(host)
+    to = spot(rowsOf(w, l), missing)
+    out = list.Concat(out, [{Do: "slot", L: l, S: slotName(a, z), At: to.At, Left: to.Left, Piece: true, B: z}, fact("Places", z, more = {L: l, Slot: slotName(a, z), Move: false, Rises: false})])
+  end
+  (* what goes on after the cut and doesn't hang on a letter after it is turned to the new block *)
+  tail = openedAt(items, at).After
+  later = list.Skip(1, list.DropWhile(e -> baseOf(e) != seg, p.Parts[x]))
+  texts = [baseOf(e) for e in later]
+  inTail = (l) -> l.K > 0 and list.Any([t.O == l.O and t.K <= l.K and l.K < t.K + t.N for t in tail])
+  met = false
+  turned = []
+  for e in later
+    i = p.Info[e]
+    inner = i.How != "stands" and i.T in texts
+    goes = false
+    if not inner and not met and i.How != "stands" and value.Equal(i.T, seg)
+      goes = i.How == "follows" or list.Any([f.S == i.S and inTail(f.At) for f in if i.How == "joined" factOf(w, e).Shuts else factOf(w, e).Turns end])
+    end
+    if not inner and not goes
+      met = true
+      turned = list.Append(e, turned)
+    end
+  end
+  list.Concat(out, [fact("Turns", turned[i], more = {At: {O: z, K: 0}, Rank: i}) for i in 1..value.Len(turned)])
+end
+
+defn joinSeen(p, b, into, on)
+  (** The effects of the Join of the block b to the block into, else to the one before it. *)
+  w = p.W
+  into = if value.IsSome(into) into else list.FindFirst(x -> x.K == b, on).Before end
+  last = baseOf(list.Last(p.Parts[into]))
+  own = [x for x in seenItems(p, into) if x.S == last]
+  at = if value.IsEmpty(own) {O: last, K: 0} else {O: list.Last(own).O, K: list.Last(own).K + list.Last(own).N - 1} end
+  next = dict.Get(last, w.Next)
+  next = if value.IsSome(next) and p.Info[next].How == "stands" next else missing end
+  [fact("Shuts", b, more = {At: at, Next: next, Into: into})]
+end
+
+(* The effects of the step s done by the act a on the page p (readAll). *)
+readOn(p, a, s, by = 1) = readAll(p, a, s, by).Es
+
+defn readAll(p, a, s, by)
+  (** The effects of the step s done by the act a on the page p, and what it empties kept: a line that is there only for
+      its text stays, empty, when a step takes its last letter. {Es, W, R}: W the facts once they are done, R the page
+      then. *)
+  w = p.W
+  z = if s.Step == "split" newKey(w, s.Id) else missing end
+  es = []
+  done = missing
+  q = missing
+  for way in if s.Step == "split" 1..3 else 3..3 end
+    es = readStep(p, a, s, way, by)
+    done = actDone(w, a, es, by = by)
+    q = pageAfter(done, p, es)
+    if way < 3
+      at = list.FindFirst(x -> x.K == z, keysOn(q))
+      break if value.IsSome(at) and value.Equal(at.Before, keyFor(w, s.Block))
+    end
+  end
+  n = value.Len(es)
+  was = [x.K for x in keysOn(p)]
+  (* a step that would make an older join hold again (the line it was to is back, a circle is open) leaves the line as
+     seen *)
+  gone = goneFrom(q, was, es)
+  pins = [fact("Pins", b) for b in gone if q.Info[b].How != "stands"]
+  if not value.IsEmpty(pins)
+    es = list.Concat(es, pins)
+    gone = goneFrom(pageAfter(actDone(w, a, es), p, es), was, es)
+  end
+  (* a cut piece whose first line is gone, used as a line by one who sees it so, is one for good *)
+  used = [b for b in usedBy(p, s) if (from -> value.IsSome(from) and not p.Info[from].On)(if isOver(b) baseOf(b) else dict.Get(b, w.Prev) end)]
+  es = list.Concat(list.Concat(es, [fact("Stays", b) for b in gone]), [fact("Keeps", b) for b in used])
+  if value.Len(es) > n
+    done = actDone(w, a, es, by = by)
+    q = pageAfter(done, p, es)
+  end
+  {Es: es, W: done, R: q}
+end
+
+defn goneFrom(q, was, es)
+  (** The blocks was that aren't on the page q, but those that the effects es remove or join. *)
+  now = {}
+  for x in keysOn(q)
+    now[x.K] = true
+  end
+  for e in es
+    if e.Do == "fact" and e.F in ["Marks", "Shuts"]
+      now[e.B] = true
+    end
+  end
+  [b for b in was if not (b in now)]
+end
+
+defn usedBy(p, s)
+  (** The blocks that the step s uses as lines of their own. *)
+  k = s.Step
+  ids = if k == "remove" []
+  else if k == "insert"
+    [s.Parent, s.After]
+  else if k == "move"
+    [s.Id, s.Parent, s.After]
+  else if k == "set"
+    [s.Id]
+  else
+    [s.Block]
+  end
+  out = [keyFor(p.W, id) for id in ids if value.IsSome(id)]
+  if k != "join" out else list.Append(if value.IsSome(dict.Get("Into", s)) keyFor(p.W, s.Into) else list.FindFirst(x -> x.K == out[1], keysOn(p)).Before end, out) end
+end
+
+defn before1(w, a)
+  (** The letter before the letter a in its text, or the start of it. *)
+  s = startOf(w, a)
+  was = {O: s, K: 0}
+  for x in w.Text[s]
+    if x.O == a.O and x.K <= a.K and a.K < x.K + x.N
+      return if a.K > x.K {O: x.O, K: a.K - 1} else was end
+    end
+    was = {O: x.O, K: x.K + x.N - 1}
+  end
+  was
+end
+
+defn lastBefore1(w, b)
+  (** The letter before the start b in its thread. *)
+  s = w.Prev[b]
+  items = dict.GetOr(s, [], w.Text)
+  if value.IsEmpty(items) {O: s, K: 0} else (x -> {O: x.O, K: x.K + x.N - 1})(list.Last(items)) end
+end

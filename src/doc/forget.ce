@@ -1,0 +1,189 @@
+(* What a history forgets: what no group of it can give back or hide again, and that no act still waiting names. An act
+   is forgotten whole: a step of another that names it (Did) is read as one of somebody who says nothing. *)
+use std/dict
+use std/list
+use std/math
+use std/value
+
+defn forgotten(z, acts)
+  (** What is known, z, without what none of acts, those of the groups of its person, nor of the acts that wait, needs.
+      *)
+  own = {}
+  for a in acts
+    own[a] = true
+  end
+  es = []
+  for e in z.P
+    own[e.A] = true
+    for a in list.Concat(dict.GetOr("Off", [], e), dict.GetOr("On", [], e))
+      own[a] = true
+    end
+    es = joinedTo(es, e.Es)
+  end
+  return z if list.All([a in own for a in dict.Keys(z.S.Acts)])
+  for a in dict.Keys(own)
+    es = joinedTo(es, dict.GetOr(a, {Es: []}, z.S.Acts).Es)
+  end
+  spans = lettersNamed(es)
+  (* what others did to the letters named, and to the lines they are in, is kept with them: when it is undone they come
+     back as they were, and not as another's text *)
+  more = dict.Keys(own)
+  while not value.IsEmpty(more)
+    more = tiedActs(z.S, own, spans)
+    for a in more
+      own[a] = true
+      spans = joinedTo(spans, lettersNamed(z.S.Acts[a].Es))
+    end
+  end
+  z.C = leaner(z.C, own, spans)
+  z.S = leaner(z.S, own, spans)
+  if "Mid" in z
+    z.Mid.W = leaner(z.Mid.W, own, spans)
+  end
+  z
+end
+
+defn tiedActs(w, own, spans)
+  (** The acts of w, but those of own, that hide a letter of spans or did something to a line that has one. *)
+  out = {}
+  named = spanSet(spans)
+  for s in dict.Keys(w.Text)
+    isNamed = false
+    for x in w.Text[s]
+      if x.O in named and list.Any([r.K < x.K + x.N and x.K < r.K + r.N for r in named[x.O]])
+        isNamed = true
+        for h in x.H
+          out[math.Abs(h)] = true
+        end
+      end
+    end
+    if isNamed and s in w.Facts
+      for k in factLists
+        for x in w.Facts[s][k]
+          out[x.A] = true
+        end
+      end
+    end
+  end
+  [a for a in dict.Keys(out) if a in w.Acts and not (a in own)]
+end
+
+(* The lists of facts of a block (facts.ce). *)
+factLists = ["Marks", "Weak", "Shuts", "Turns", "Places", "Kinds", "Keeps", "Floats", "Pins", "Stays"]
+
+defn lettersNamed(es)
+  (** The letters that the effects es, or facts, have to do with, as spans. *)
+  out = []
+  for e in es
+    k = dict.GetOr("Do", "fact", e)
+    if k == "type"
+      out = list.Append({O: e.O, K: e.K, N: runsLength(e.Runs)}, out)
+    else if k == "new" and not value.IsEmpty(e.Runs)
+      out = list.Append({O: e.B, K: 1, N: runsLength(e.Runs)}, out)
+    else if k == "mark"
+      out = list.Append({O: e.O, K: e.K, N: e.N}, out)
+    else if k == "take"
+      out = joinedTo(out, e.Spans)
+    end
+    if k != "slot" and value.IsDict(dict.Get("At", e)) and e.At.K > 0
+      out = list.Append({O: e.At.O, K: e.At.K, N: 1}, out)
+    end
+  end
+  out
+end
+
+defn united(spans)
+  (** The spans of one origin in order, those that meet made one. *)
+  out = []
+  for s in if value.Len(spans) > 1 list.SortBy(s -> s.K, spans) else spans end
+    n = value.Len(out)
+    if n > 0 and s.K <= out[n].K + out[n].N
+      out[n].N = list.Max(out[n].N, s.K + s.N - out[n].K)
+    else
+      out = list.Append({O: s.O, K: s.K, N: s.N}, out)
+    end
+  end
+  out
+end
+
+defn leaner(w, own, spans)
+  (** The facts w without those that are off and not of the acts own, and without the letters off the page that spans
+      and the facts left don't name. The places of the blocks stay. *)
+  seen = {}   (* The acts that what is left has to do with. *)
+  for b in dict.Keys(w.Facts)
+    f = w.Facts[b]
+    seen[f.Born] = true
+    for k in factLists
+      if not value.IsEmpty(f[k])
+        f[k] = [x for x in f[k] if x.A in own or not (x.A in w.Off) or k == "Places" and not x.Move]
+        for x in f[k]
+          seen[x.A] = true
+        end
+        spans = if k == "Shuts" or k == "Turns" joinedTo(spans, lettersNamed(f[k])) else spans end
+      end
+    end
+    w.Facts[b] = f
+  end
+  named = spanSet(spans)
+  for o in dict.Keys(named)
+    named[o] = united(named[o])
+  end
+  there = {}   (* The origins of the letters left. *)
+  off = {}   (* Those of letters that don't show. *)
+  for s in dict.Keys(w.Text)
+    items = w.Text[s]
+    if value.Len(items) > 1 or list.Any([not value.IsEmpty(x.H) for x in items])
+      out = []
+      for x in items
+        x.H = [h for h in x.H if h < 0 or h in own or not (h in w.Off)]
+        if isShown(w, x)
+          out = joinedItems(out, [x])
+        else
+          for r in dict.GetOr(x.O, [], named)
+            from = list.Max(x.K, r.K)
+            to = list.Min(x.K + x.N, r.K + r.N)
+            if from < to
+              out = joinedItems(out, [if to - from == x.N x else partOf(x, from - x.K, to - from) end])
+              off[x.O] = true
+            end
+          end
+        end
+      end
+      w.Text[s] = out
+      items = out
+    end
+    for x in items
+      there[x.O] = true
+      if value.IsNumber(x.O)
+        seen[math.Floor(x.O)] = true
+      end
+      for h in x.H
+        seen[math.Abs(h)] = true
+      end
+    end
+  end
+  for f in ["Spots", "Last"]
+    w[f] = dict.Dict([{Key: o, Value: w[f][o]} for o in dict.Keys(w[f]) if o in there or value.IsNumber(o) and math.Floor(o) in own])
+  end
+  (* what made an attr or a mark goes when none of own is among it: what is there now was there before what comes *)
+  for b in dict.Keys(w.Sets)
+    sets = w.Sets[b]
+    w.Sets[b] = dict.Dict([{Key: k, Value: sets[k]} for k in dict.Keys(sets) if list.Any([x.A in own for x in sets[k]])])
+    for k in dict.Keys(w.Sets[b])
+      for x in sets[k]
+        seen[x.A] = true
+      end
+    end
+  end
+  w.Inks = dict.Dict([{Key: o, Value: w.Inks[o]} for o in dict.Keys(w.Inks) if list.Any([x.A in own for x in w.Inks[o]])])
+  for o in dict.Keys(w.Inks)
+    for x in w.Inks[o]
+      seen[x.A] = true
+    end
+  end
+  w.Acts = dict.Dict([{Key: a, Value: if a in own w.Acts[a] else {By: w.Acts[a].By, Es: []} end} for a in dict.Keys(w.Acts) if a in own or a in seen])
+  w.Off = dict.Dict([{Key: a, Value: true} for a in dict.Keys(w.Off) if a in w.Acts])
+  w.Of = dict.Dict([{Key: a, Value: w.Of[a]} for a in dict.Keys(w.Of) if a in own])
+  w.Gone = dict.Dict([{Key: v, Value: w.Gone[v]} for v in dict.Keys(w.Gone) if list.Any([x.O in off for x in w.Gone[v]])])
+  w
+end

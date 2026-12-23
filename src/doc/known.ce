@@ -1,0 +1,353 @@
+(* What a client knows: the document as the server has it and its person's acts not confirmed yet. What is known, z, is
+   {C, S, P}: C, the facts of the document as the server confirmed it when others' steps last came; P, the person's acts
+   since, one for each entry of the document's Log, [{A, Step, Es, Off, On, Gone}]; S, the facts once they are done, the
+   document the person sees. S.V is the version that the server's document will have then, when nobody else sends a step
+   first: the acts have the numbers the server will give them. Of has, by act, that version. *)
+use std/dict
+use std/list
+use std/result
+use std/value
+
+mostWaiting = 512   (* The acts of P past which its older half is taken for confirmed. *)
+
+(* What is known of a document that nothing is known of but its blocks. *)
+knownOf(blocks, version) = (w -> {C: w, S: w, P: []})(dict.Put("V", version, shutOf(blocks)))
+
+defn pageHere(w, near)
+  (** The page of w, its Blocks as they are, read for the blocks near (pageOn). *)
+  p = partOn(w, near)
+  p.Blocks = w.Blocks
+  p
+end
+
+defn regionNear(w, steps)
+  (** The blocks that the steps name, those just before and after them on the page itself, and all that these have to do
+      with (regionOf). *)
+  ids = {}
+  for s in steps
+    for id in list.Concat([dict.Get(f, s) for f in ["Block", "Id", "Parent", "After", "Into"]], dict.GetOr("Ids", [], s))
+      if value.IsText(id)
+        ids[id] = true
+      end
+    end
+  end
+  keys = [keyFor(w, id) for id in dict.Keys(ids)]
+  n = value.Len(w.Blocks)
+  for i in 1..n
+    if w.Blocks[i].Id in ids
+      keys = if i > 1 list.Append(keyFor(w, w.Blocks[i - 1].Id), keys) else keys end
+      keys = if i < n list.Append(keyFor(w, w.Blocks[i + 1].Id), keys) else keys end
+    end
+  end
+  regionOf(w, keys)
+end
+
+defn touchedAct(w, e)
+  (** The blocks that the act e of P has to do with. *)
+  touchedBy(w, list.Concat(dict.GetOr("Es", [], e), list.FlatMap(a -> dict.GetOr(a, {Es: []}, w.Acts).Es, list.Concat(dict.GetOr("Off", [], e), dict.GetOr("On", [], e)))))
+end
+
+defn alike(p, q)
+  (** The pages p and q, the facts of one after those of the other, read for the same blocks: {P, Q}. *)
+  if value.IsMissing(p.Near) or value.IsMissing(q.Near)
+    return {P: if value.IsMissing(p.Near) p else pageHere(p.W, missing) end, Q: if value.IsMissing(q.Near) q else pageHere(q.W, missing) end}
+  end
+  if list.Any([not (k in p.Near) and k in p.W.Kind for k in dict.Keys(q.Near)]) or list.Any([not (k in q.Near) and k in q.W.Kind for k in dict.Keys(p.Near)])
+    near = regionOf(q.W, list.Concat(dict.Keys(p.Near), dict.Keys(q.Near)))
+    near = regionOf(p.W, dict.Keys(near))
+    for k in dict.Keys(q.Near)
+      near[k] = true
+    end
+    near = dict.Merge(near, regionOf(q.W, dict.Keys(near)))
+    p = pageHere(p.W, near)
+    q = pageHere(q.W, near)
+  end
+  {P: p, Q: q}
+end
+
+defn withPage(w, p)
+  (** w, whose page is p. *)
+  w.Blocks = p.Blocks
+  w.Units = p.Units
+  if not value.IsEmpty(w.Same)
+    w.Names = p.W.Names
+    w.Keys = p.W.Keys
+  end
+  w
+end
+
+defn plainLine(w, id)
+  (** Is the block id of the page a line that is there whatever its text is, its text its own alone? *)
+  k = keyFor(w, id)
+  return dict.GetOr(k, "", w.Kind) in textKinds if value.IsEmpty(w.Facts) and value.IsEmpty(w.Next)
+  not isOver(k) and k in w.Kind and not (k in w.Next) and not (k in w.Prev) and not (k in w.Ties) and holdsRuns(w, k) and not isLoose(w, k) and not hasOverText(w, k)
+end
+
+(* Was the block k turned to another kind, so that its text may be in its overflow paragraph? *)
+hasOverText(w, k) = k in w.Facts and not value.IsEmpty(w.Facts[k].Kinds)
+
+defn stepDone(w, s, a, by, want = missing)
+  (** w once by did the step s, as Apply logged it, its act a: {W, Es, Gone, Did}; or missing when it doesn't apply. *)
+  did = dict.Get("Did", s)
+  if value.IsMissing(want)
+    got = applied(w.Blocks, if "Did" in s dict.Drop("Did", s) else s end)
+    return missing if result.IsErr(got)
+    want = got.Value.Blocks
+  end
+  k = s.Step
+  w = if value.IsMissing(did) and "Block" in s and value.IsText(s.Block) lineRead(w, s.Block) else w end
+  if value.IsMissing(did) and k in ["replace", "addMark", "removeMark", "marks"] and plainLine(w, s.Block)
+    (* a line like most: nothing to read again but its text *)
+    es = readStep({W: w, Near: {}, Sub: [], Ids: {}, Parts: {}, Blocks: w.Blocks}, a, s, 3, by)
+    q = actDone(w, a, es, by = by)
+    q.Blocks = want
+    gone = list.FlatMap(e -> if e.Do == "take" e.Spans else [] end, es)
+    return {W: atNext(q, a, gone), Es: es, Gone: gone}
+  end
+  w = allRead(w)
+  steps = flatSteps(s)
+  p = pageHere(w, regionNear(w, if value.IsSome(did) list.Concat(steps, namedIn(did)) else steps end))
+  known = if value.IsSome(did) didOf(p, did, by, a) else missing end
+  es = []
+  q = w
+  r = p
+  if value.IsMissing(known)
+    got = eachRead(p, steps, a, by)
+    q = got.W
+    r = got.R
+    es = got.Es
+  else
+    q = if "Es" in known actDone(w, a, known.Es, by = by) else toggled(w, known) end
+    r = partOn(q, regionOf(q, list.Concat(if value.IsMissing(p.Near) [] else dict.Keys(p.Near) end, touchedAct(q, known))))
+    es = dict.GetOr("Es", [], known)
+  end
+  isWanted = isPageOf(r, want)
+  r = if isWanted dict.Put("Blocks", want, counted(r)) else splicedIn(r) end
+  q = withPage(q, r)
+  r.W = q
+  if not isWanted and not value.Equal(r.Blocks, want)
+    if isOdd(want) and isSameLifted(r.Blocks, want)
+      q.Whole = true
+    else
+      (* the steps say what the document is *)
+      got = eachRead(r, between(r.Blocks, want), a, by)
+      r = splicedIn(got.R)
+      q = withPage(got.W, r)
+      r.W = q
+      es = list.Concat(es, got.Es)
+      q.Anew += 1
+      if not value.Equal(r.Blocks, want)
+        q = dict.Merge(factsOf(want), {V: q.V, Anew: q.Anew})
+        r = pageOf(q)
+      end
+    end
+  end
+  gone = goneBetween(p, r)
+  q.Blocks = want
+  q = atNext(q, a, gone)
+  if value.IsSome(did) and value.IsMissing(known)
+    (* it names what was forgotten: read as it shows, it may not be the same act as its person's, so nothing is named
+       after it *)
+    q.Of = dict.Drop(a, q.Of)
+    q.Gone = dict.Drop(q.V, q.Gone)
+  end
+  out = {W: q, Es: es, Gone: gone}
+  if value.IsSome(known) and not ("Es" in known) dict.Merge(out, known) else out end
+end
+
+defn eachRead(r, steps, a, by)
+  (** The steps read one after the other by the act a, from the page r: {W, R, Es}, R what is read of the page after
+      them (partOn), which W doesn't have yet. *)
+  es = []
+  q = r.W
+  at = r
+  for i in 1..value.Len(steps)
+    if i > 1
+      q = withPage(q, splicedIn(r))
+      at = pageHere(q, regionNear(q, [steps[i]]))
+    end
+    got = readAll(at, a, steps[i], by)
+    q = got.W
+    r = got.R
+    es = list.Concat(es, got.Es)
+  end
+  {W: q, R: r, Es: es}
+end
+
+defn isSameLifted(page, blocks)
+  (** Is the page the blocks, but for the place of what is under a divider? The page puts it after what was cut from it.
+      *)
+  under = {}
+  for b in allIn(blocks, [])
+    if holdsNothing(b.Kind)
+      for x in allIn(b.Kids, [])
+        under[x.Id] = true
+      end
+    end
+  end
+  byId = (xs) -> dict.Dict([{Key: b.Id, Value: [b.Kind, b.Attrs, b.Runs]} for b in allIn(xs, [])])
+  value.Equal(without1(page, under), without1(blocks, under)) and value.Equal(byId(page), byId(blocks))
+end
+
+(* The blocks xs, with all under them, but those of under. *)
+without1(xs, under) = [dict.Put("Kids", if holdsNothing(b.Kind) [] else without1(b.Kids, under) end, b) for b in xs if not (b.Id in under)]
+
+defn namedIn(did)
+  (** The blocks that Did names, as steps that name them. *)
+  return [] if not value.IsDict(did) or not value.IsArray(dict.Get("Es", did))
+  out = []
+  for e in did.Es
+    if value.IsDict(e)
+      for x in list.Concat([e, dict.Get("At", e)], if value.IsArray(dict.Get("Spans", e)) e.Spans else [] end)
+        for f in if value.IsDict(x) ["B", "L", "From", "Into", "Next"] else [] end
+          v = dict.Get(f, x)
+          out = if value.IsText(v) list.Append({Id: baseOf(v)}, out) else out end
+        end
+      end
+    end
+  end
+  out
+end
+
+defn flatSteps(s)
+  (** The steps that s is made of, one by one. *)
+  if s.Step == "steps" list.FlatMap(flatSteps, s.Steps) else [s] end
+end
+
+defn toggled(w, t)
+  (** w with the acts t.Off undone, or t.On done again. *)
+  for a in list.Reverse(dict.GetOr("Off", [], t))
+    w = turnedOff(w, a)
+  end
+  for a in dict.GetOr("On", [], t)
+    w = turnedOn(w, a)
+  end
+  w
+end
+
+defn atNext(w, a, gone)
+  (** w at the next version, whose step was the act a and took the letters gone off the page. *)
+  w.V += 1
+  w.Of[a] = w.V
+  if not value.IsEmpty(gone)
+    w.Gone[w.V] = gone
+  end
+  w
+end
+
+defn redoneAll(w, es)
+  (** w once the acts es of P are done as they were, nothing else having come before them; the page read once for all,
+      but where ids were used again: names depend on what was there at each step. *)
+  late = []
+  for e in es
+    if w.Shut
+      w = if "Block" in e.Step and value.IsText(e.Step.Block) lineRead(w, e.Step.Block) else w end
+      isLine = isOfText(w, [e]) and ("Off" in e or "On" in e or not ("Did" in e.Step) and "Block" in e.Step and dict.GetOr(e.Step.Block, "", w.Kind) in textKinds)
+      w = if isLine w else allRead(w) end
+    end
+    if not value.IsEmpty(w.Same)
+      w = reread(w, late)
+      late = []
+    end
+    w = if "Off" in e or "On" in e toggled(w, e) else actDone(w, e.A, e.Es) end
+    late = list.Append(e, late)
+    if not value.IsEmpty(w.Same)
+      w = reread(w, late)
+      late = []
+    end
+    w = atNext(w, e.A, e.Gone)
+  end
+  reread(w, late)
+end
+
+defn reread(w, es)
+  (** w, its page read again where the acts es of P, done since it was read, touch it. *)
+  return w if value.IsEmpty(es)
+  keys = list.Unique(list.FlatMap(e -> touchedAct(w, e), es))
+  if isOfText(w, es) and isOfLines(w, keys)
+    off = offLines(linesOf(w, keys))
+    return if value.IsMissing(off) w else dict.Put("Blocks", off.Blocks, w) end
+  end
+  w = allRead(w)
+  withPage(w, pageOn(w, regionOf(w, keys)))
+end
+
+defn isOfText(w, es)
+  (** Do the acts es of P change nothing but letters and their marks? *)
+  for e in es
+    for x in dict.GetOr("Es", [], e)
+      return false if not (x.Do in textDone)
+    end
+    for a in list.Concat(dict.GetOr("Off", [], e), dict.GetOr("On", [], e))
+      for x in dict.GetOr(a, {Es: []}, w.Acts).Es
+        return false if not (x.Do in textDone)
+      end
+    end
+  end
+  true
+end
+
+(* Are the blocks keys all lines like most (plainLine)? *)
+isOfLines(w, keys) = not w.Whole and list.All([plainLine(w, nameOf(w, k)) for k in keys])
+textDone = ["type", "take", "mark"]   (* The effects on text alone. *)
+
+defn lettersOn(p)
+  (** The spans of the letters of the page p, in order. *)
+  list.FlatMap(b -> spansOf(p, b, 0, 1000000000), [x.K for x in keysOn(p)])
+end
+
+defn goneBetween(p, q)
+  (** The letters of the page p that aren't on the page q, in order, as spans. *)
+  both = alike(p, q)
+  p = both.P
+  q = both.Q
+  was = {}
+  for b in allIn(q.Sub, [])
+    was[b.Id] = b.Runs
+  end
+  out = []
+  have = missing
+  for x in keysOn(p)
+    id = nameOf(p.W, x.K)
+    if x.K in p.Parts and not value.Equal(dict.Get(id, was), blockOn(p, x.K).Runs)
+      have = if value.IsMissing(have) spanSet(lettersOn(q)) else have end
+      out = list.Concat(out, spansLess(spansOf(p, x.K, 0, 1000000000), have))
+    end
+  end
+  out
+end
+
+defn spanSet(spans)
+  (** The spans by origin. *)
+  out = {}
+  for s in spans
+    out[s.O] = list.Append(s, dict.GetOr(s.O, [], out))
+  end
+  out
+end
+
+defn spansLess(spans, set)
+  (** The parts of spans that no span of set has. *)
+  out = []
+  for s in spans
+    parts = [s]
+    for t in dict.GetOr(s.O, [], set)
+      next = []
+      for x in parts
+        if t.K >= x.K + x.N or x.K >= t.K + t.N
+          next = list.Append(x, next)
+        else
+          if t.K > x.K
+            next = list.Append({O: x.O, K: x.K, N: t.K - x.K}, next)
+          end
+          if t.K + t.N < x.K + x.N
+            next = list.Append({O: x.O, K: t.K + t.N, N: x.K + x.N - t.K - t.N}, next)
+          end
+        end
+      end
+      parts = next
+    end
+    out = list.Concat(out, parts)
+  end
+  out
+end

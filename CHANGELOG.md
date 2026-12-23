@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed
+
+- `doc`: undo and redo by several people at once are rebuilt on facts (see `doc.History`). Changed by it: text typed in
+  a line that a colleague turned to a divider or an image is a paragraph after it, no longer dropped, and the divider
+  holds; a block put or moved just under a divider goes after it, one put just after a divider goes after the paragraph
+  that has its text; a block can't be moved under the paragraph that has its own text; an attr or a mark that two
+  people set has the last one still on; `doc.Undo` and `doc.Redo` give one step at most, and `Dropped`; `doc.Rebase` and
+  `doc.Received` may give a step that changes nothing on the page, to send with the others.
+
 ### Fixed
 
 - A word wider than its box (a long address) is broken at the box's edge, between two of its letters, in every theme:
@@ -471,22 +480,27 @@
 - `doc.History(limit)` keeps what a person did in groups, to undo and redo: `doc.Record(h, steps, before, at, kind)`
   joins letters typed one after the other within 0.5 s into one group; `doc.Undo(h, d)` and `doc.Redo(h, d)` give the
   document, the history and the steps to send to the others. `doc.Others(h, steps)` tells the history what a colleague
-  did: an undo takes away what one put in oneself, gives back what one took away (a block a colleague cut meanwhile
-  whole again, with what was typed in it), and leaves the rest; undoing all then redoing all gives the same document.
-  What was taken out of a block that a colleague removed, or emptied and turned to a divider, has no place to come
-  back to, unless that block was cut from one still there. A block that a colleague removed too stays removed, even once
-  the colleague undid that. A history forgets what none of its groups can give back, so it grows with the document and its groups, not
-  with the length of the session. `doc.Rebase(d, local, over, bias)` replays steps not yet confirmed on `d`, the
-  document once those confirmed first were applied, and gives `{Doc, Steps, Dropped, Over}`. Both know each letter and
-  each block by an identity of its own (after Yjs's YATA and Automerge's Peritext, MIT; our own code), which stays in
-  the program: nothing of it is sent or stored. So a change is made to the very letters it was made to, wherever they
-  went; what was typed beside something now gone lands beside the nearest neighbour left. `Dropped` has the steps
-  whose text is gone though nobody who saw it took it away, for an app to show it, to keep or let go: one's own when a
-  colleague removed its block, turned it to a kind without text or put in another under the same id, and, with
-  `Theirs` true, a colleague's in a block one removed. A line that got a colleague's text is not turned to a divider
-  or an image: the text stays seen. Text put in at one place, two Sets of one field and two Moves of a block are
-  decided by `bias`. With one server that puts all steps in one order, every client ends on its document. 1000 letters
-  not yet sent are replayed in about 30 ms, and an undo after 5000 letters of others takes less than 1 ms.
+  did. What each person did is kept as facts of that person's own act: this letter was put in, this line was removed,
+  joined there, moved here. An undo turns one's own act off and a redo turns it on again, nobody undoes what another
+  did, and the page is what the facts that are on give. So an undo takes away what one put in oneself, gives back what
+  one took away, and leaves the rest; undoing all then redoing all gives the same document. What a colleague removed
+  stays removed, whatever one undoes; text of one's own that an undo or a redo can't show for that reason is in
+  `Dropped`, which `doc.Undo` and `doc.Redo` give too. Text in a line that somebody turned to a divider or an image is
+  not lost: it is a paragraph just after it (its id is the line's and `~`), and goes back in the line when that is
+  undone. A history forgets what none of its groups can give back, so it grows with the document and its groups, not
+  with the length of the session; one saved by the version before is read as it is.
+  `doc.Rebase(d, local, over, bias, shown)` replays steps not yet confirmed on `d`, the document once those confirmed
+  first were applied, and gives `{Doc, Steps, Dropped, Over}`; `shown`, the document the person sees, says what the
+  undos among them undo. Each letter and each block has an identity of its own (after Yjs's YATA, Automerge's Peritext
+  and Fugue; our own code), so a change is made to the very letters it was made to, wherever they went. A step that
+  does more than it can say, as an undo does, has a field `Did` that says it to the others; a server hands it on as it
+  came, and a client that doesn't know it applies the step alone and has the same page. Such a step may change nothing
+  on the page (`{Step: "steps", Steps: []}`): it is to send all the same. A step of `over` may have `By`, a number for
+  the person who made it (1 is oneself, 2 when it isn't said). `Dropped` has the steps whose text is gone though nobody
+  who saw it took it away, for an app to show it, to keep or let go: one's own when a colleague removed its line, and,
+  with `Theirs` true, a colleague's in a line one removed. Of a step with `Did` it has the lost letters alone. Text put
+  in at one place, two Sets of one field and two Moves of a block are decided by `bias`. With one server that puts all
+  steps in one order, every client ends on its document.
 - `doc.Received(shown, base, pending, over)` is all that a client of `web.Editor` calls when steps of others come: it
   gives what to keep (`Doc`, `Base`, `Pending`), what was `Dropped`, and `Missed`, the steps that don't apply to
   `Base` (some were lost on the way: read the document again). The editor given `Doc` keeps its caret and its undo

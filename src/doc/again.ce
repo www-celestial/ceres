@@ -1,0 +1,546 @@
+(* The acts of a person done again after those of others, and the steps that tell them on that page. *)
+use std/dict
+use std/list
+use std/math
+use std/result
+use std/value
+
+defn posAfter(p, w, a)
+  (** Where the letter a ends in the page p: {K, Offset}, the line that has its text and the letters of it up to a,
+      those of that text as w has it; missing when its line isn't there. *)
+  s = startOf(w, a)
+  return missing if value.IsMissing(s)
+  h = lineWith(p, s)
+  return missing if value.IsMissing(h)
+  n = 0
+  for e in dict.GetOr(h, [h], p.Parts)
+    if value.Equal(baseOf(e), s)
+      for x in dict.GetOr(s, [], w.Text)
+        hit = x.O == a.O and x.K <= a.K and a.K < x.K + x.N
+        n += if not isShown(w, x) 0 else if hit a.K - x.K + 1 else x.N end
+        break if hit or a.K == 0
+      end
+      return {K: h, Offset: if a.K == 0 n * 0 + lengthTo(p, h, s) else n end}
+    end
+    n += list.Sum([x.N for x in ownOf(p.W, baseOf(e))])
+  end
+  missing
+end
+
+defn lengthTo(p, h, s)
+  (** The letters of the line h of the page p before the text s. *)
+  n = 0
+  for e in dict.GetOr(h, [h], p.Parts)
+    return n if value.Equal(baseOf(e), s)
+    n += list.Sum([x.N for x in ownOf(p.W, baseOf(e))])
+  end
+  n
+end
+
+defn rangeOn(p, spans)
+  (** Where the letters of spans that show on the page p are, side by side in one line: {K, From, To}; missing when they
+      aren't so, {} when none shows. *)
+  out = {}
+  for s in spans
+    for k in s.K..(s.K + s.N - 1)
+      at = shownPlace(p, {O: s.O, K: k})
+      if value.IsSome(at)
+        if value.IsEmpty(out)
+          out = {K: at.K, From: at.Offset - 1, To: at.Offset}
+        else if value.Equal(at.K, out.K) and at.Offset - 1 == out.To
+          out.To = at.Offset
+        else
+          return missing
+        end
+      end
+    end
+  end
+  out
+end
+
+defn shownPlace(p, a)
+  (** Where the letter a is on the page p, {K, Offset}, Offset after it; missing when it doesn't show. *)
+  s = startOf(p.W, a)
+  return missing if value.IsMissing(s) or not list.Any([x.O == a.O and x.K <= a.K and a.K < x.K + x.N for x in ownOf(p.W, s)])
+  posAfter(p, p.W, a)
+end
+
+defn stepFor(p, q, s, es)
+  (** The step that does on the page p what the step s did where it was made, its effects es: the page q after it;
+      missing when none does by itself. *)
+  k = s.Step
+  w = q.W
+  on = (id) -> isOnPage(p, id)
+  out = missing
+  if k == "replace"
+    typed1 = list.FindFirst(e -> e.Do == "type", es)
+    r = rangeOn(p, list.FlatMap(e -> if e.Do == "take" e.Spans else [] end, es))
+    return missing if value.IsMissing(r)
+    if value.IsSome(typed1)
+      at = shownPlace(q, {O: typed1.O, K: typed1.K})
+      return missing if value.IsMissing(at)
+      out = Replace(nameOf(w, at.K), at.Offset - 1, if value.IsEmpty(r) or not value.Equal(r.K, at.K) or r.From != at.Offset - 1 at.Offset - 1 else r.To end, s.Runs)
+    else
+      out = if value.IsEmpty(r) missing else Replace(nameOf(w, r.K), r.From, r.To, []) end
+    end
+  else if k in ["addMark", "removeMark", "marks"]
+    r = rangeOn(p, [{O: e.O, K: e.K, N: e.N} for e in es if e.Do == "mark"])
+    return missing if value.IsMissing(r) or value.IsEmpty(r)
+    out = dict.Merge(s, {Block: nameOf(w, r.K), From: r.From, To: r.To})
+    if k == "marks"
+      out.Runs = slicedRuns(blockOn(q, r.K).Runs, r.From, r.To)
+    end
+  else if k == "remove"
+    ids = [id for id in s.Ids if on(id)]
+    out = if value.IsEmpty(ids) missing else Remove(ids) end
+  else if k == "split" and s.Id in w.Prev
+    t = w.Prev[s.Id]
+    h = infoFor(p, t).H
+    if isOnPage(p, nameOf(w, h)) and not on(s.Id)
+      out = dict.Merge(s, {Block: nameOf(w, h), At: lengthTo(p, h, t) + list.Sum([x.N for x in ownOf(w, t)])})
+    end
+  else if k == "join" and on(s.Block)
+    out = dict.Put("Into", nameOf(w, infoFor(q, keyFor(w, s.Block)).H), s)
+  else if k == "move" and on(s.Id) and isOnPage(q, s.Id)
+    at = placeOf(s.Id, q.Blocks)
+    out = Move(s.Id, parent = at.Parent, after = afterOf(at, q.Blocks))
+  else if k == "set" and on(s.Id)
+    out = s
+  else if k == "insert" and not value.IsEmpty(s.Blocks) and isOnPage(q, s.Blocks[1].Id)
+    at = placeOf(s.Blocks[1].Id, q.Blocks)
+    out = Insert(s.Blocks, parent = at.Parent, after = afterOf(at, q.Blocks))
+  end
+  return missing if value.IsMissing(out)
+  got = applied(p.Blocks, bareStep(out))
+  if result.IsOk(got) and value.Equal(got.Value.Blocks, q.Blocks) bareStep(out) else missing end
+end
+
+(* The step s without what Apply logs in it. *)
+bareStep(s) = list.Reduce((s, f) -> if f in s dict.Drop(f, s) else s end, s, ["Old", "Gone", "Before", "Back", "From1", "Was", "Kids", "Last", "Len", "Above", "Order", "Place", "Prev", "Did"])
+
+defn isSameState(a, b, near)
+  (** Do a and b say the same of the blocks near? *)
+  for f in ["Text", "Next", "Facts", "Kind", "Attrs", "Rows"]
+    for k in dict.Keys(near)
+      return false if not value.Equal(dict.Get(k, a[f]), dict.Get(k, b[f])) or f == "Rows" and not value.Equal(dict.Get(postOf(k), a[f]), dict.Get(postOf(k), b[f]))
+      return false if hasOver(a, k) and f == "Facts" and not value.Equal(dict.Get(overOf(k), a[f]), dict.Get(overOf(k), b[f]))
+    end
+  end
+  value.Equal(rowsOf(a, 0), rowsOf(b, 0))
+end
+
+defn actTold(p, q, e, by)
+  (** The step, as Apply logs it, that tells the act e of P, done on the page p, which it makes q: {Step, Blocks}. *)
+  (* p.W and q.W are the facts before and after *)
+  if "Off" in e or "On" in e
+    way = if "Off" in e "Off" else "On" end
+    did = dict.Put(way, [p.W.Of[a] for a in e[way]], {})
+    return loggedStep(p, dict.Put("Did", did, composed(between(p.Blocks, q.Blocks))))
+  end
+  s = stepFor(p, q, e.Step, e.Es)
+  if value.IsSome(s)
+    at = pageHere(p.W, regionNear(p.W, [s]))
+    es = if s.Step == "steps" [] else readOn(at, e.A, s, by = by) end
+    v = actDone(p.W, e.A, es, by = by)
+    if isSameState(v, q.W, regionOf(q.W, list.Concat(touchedBy(v, es), touchedBy(q.W, e.Es))))
+      return loggedStep(p, s)
+    end
+  end
+  did = didSaid(p, q.W, e.A, e.Es)
+  s = if value.IsSome(s) s else composed(between(p.Blocks, q.Blocks)) end
+  loggedStep(p, if value.IsSome(did) dict.Put("Did", did, s) else s end)
+end
+
+composed(steps) = if value.Len(steps) == 1 steps[1] else {Step: "steps", Steps: steps} end
+
+defn about(blocks, off)
+  (** Those of blocks that a step changes, off.N at the start and off.M at the end staying the same, and one on each
+      side: all it names is there. *)
+  from = list.Max(off.N - 1, 0)
+  to = value.Len(blocks) - list.Max(off.M - 1, 0)
+  if to - from > 16 list.Take(to - from, list.Skip(from, blocks)) else [blocks[i] for i in (from + 1)..to] end
+end
+
+defn loggedStep(p, s)
+  (** The step s, on the page p, as Apply logs it. *)
+  got = applied(p.Blocks, wholeOf(s))
+  got.Value.Step
+end
+
+(* ---- The acts of a person done again after those of others *)
+
+defn newIn(new, es)
+  (** new, the letters and the blocks that a person hasn't seen (New), with those that es put in. *)
+  for e in es
+    if e.Do == "type"
+      new[e.O] = list.Min(e.K, dict.GetOr(e.O, e.K, new))
+    else if e.Do == "cut" or e.Do == "new"
+      new[e.B] = 0
+    else if e.Do == "slot"
+      new[e.S] = 0
+    end
+  end
+  new
+end
+
+defn lineTold(w, e, new, bias)
+  (** The act e of P, that types in a line like most and does nothing else, done again on the facts w: {W, Step, Es,
+      Gone}; missing when it isn't one, or when its step wouldn't be read as what it does. *)
+  es = dict.GetOr("Es", [], e)
+  return missing if bias < 0 or "Did" in e.Step or value.Len(es) != 1 or es[1].Do != "type" or e.Step.Step != "replace"
+  k = keyFor(w, e.Step.Block)
+  w = lineRead(w, e.Step.Block)
+  return missing if w.Whole or not plainLine(w, e.Step.Block) or es[1].At.K == 0 and es[1].At.O != k
+  v = w
+  v.New = new
+  v = dict.Put("New", {}, actDone(v, e.A, es))
+  t = v.Acts[e.A].Es[1]
+  n = 0
+  at = missing
+  for x in dict.GetOr(k, [], v.Text)
+    if x.O == t.O and x.K <= t.K and t.K < x.K + x.N
+      at = n + t.K - x.K
+      break
+    end
+    n += if isShown(v, x) x.N else 0 end
+  end
+  return missing if value.IsMissing(at)
+  s = Replace(e.Step.Block, at, at, t.Runs)
+  read = readStep({W: w, Near: {}, Sub: [], Ids: {}, Parts: {}, Blocks: w.Blocks}, e.A, s, 3, 1)
+  return missing if not value.Equal(actDone(w, e.A, read, by = 1).Text[k], v.Text[k])
+  got = applied(v.Blocks, s)
+  return missing if result.IsErr(got)
+  v.Blocks = got.Value.Blocks
+  {W: v, Step: got.Value.Step, Es: v.Acts[e.A].Es, Gone: [], Run: {Id: e.Step.Block, O: t.O, K: t.K + runsLength(t.Runs), At: at + runsLength(t.Runs), Late: false}}
+end
+
+defn runTold(w, e, run)
+  (** lineTold for an act that types just after the letters run, its person's own, told just before: nobody else can
+      have put anything there. The page is left as it was (Late), for lineShown at the end of the run. Missing when it
+      isn't one. *)
+  es = dict.GetOr("Es", [], e)
+  return missing if "Did" in e.Step or value.Len(es) != 1 or es[1].Do != "type" or e.Step.Step != "replace" or e.Step.Block != run.Id
+  t = es[1]
+  return missing if not value.Equal(t.O, run.O) or t.K != run.K or not value.Equal(t.At.O, run.O) or t.At.K != run.K - 1
+  n = runsLength(t.Runs)
+  {W: actDone(w, e.A, es), Step: dict.Put("Old", [], Replace(run.Id, run.At, run.At, t.Runs)), Es: es, Gone: [], Run: {Id: run.Id, O: run.O, K: run.K + n, At: run.At + n, Late: true}}
+end
+
+defn lineShown(w, id)
+  (** w, its page with the text that the line id has now. *)
+  runs = shownRuns(w, [keyFor(w, id)])
+  w.Blocks = updated(id, b -> dict.Put("Runs", runs, b), w.Blocks)
+  w
+end
+
+defn replayedOn(c, acts, new, bias, tick = 0)
+  (** The acts P done again on the facts c, new being what their person hadn't seen: {S, P, Steps}; with bias -1 as if
+      they came before, at the stamp tick. An act that puts in a block whose id another took meanwhile isn't done (Lost,
+      by act). *)
+  steps = []
+  out = []
+  lost = dict.Dict([{Key: e.A, Value: true} for e in acts if list.Any([(x.Do == "new" or x.Do == "cut") and x.B in c.Kind for x in dict.GetOr("Es", [], e)])])
+  w = c
+  run = missing   (* The letters just told, that the next act may go on from. *)
+  for e in if value.IsEmpty(lost) acts else [e for e in acts if not (e.A in lost)] end
+    line = if value.IsSome(run) runTold(w, e, run) else missing end
+    if value.IsMissing(line)
+      w = if value.IsSome(run) and run.Late lineShown(w, run.Id) else w end
+      line = lineTold(w, e, new, bias)
+    end
+    run = missing
+    if value.IsSome(line)
+      w = atNext(line.W, e.A, line.Gone)
+      run = line.Run
+      steps = list.Append(line.Step, steps)
+      out = list.Append(dict.Merge(e, {Es: line.Es, Gone: line.Gone}), out)
+    else
+      w = allRead(w)
+      v = w
+      v.New = new
+      v.First = bias < 0   (* What it types goes before what they typed at the same place. *)
+      if bias < 0
+        last = v.Tick
+        v.Tick = tick
+      end
+      v = if "Off" in e or "On" in e toggled(v, e) else actDone(v, e.A, e.Es) end
+      if bias < 0
+        tick = v.Tick
+        v.Tick = last
+      end
+      v = dict.Drop("First", dict.Put("New", {}, v))
+      near = regionOf(v, touchedAct(v, e))
+      p = pageHere(w, near)
+      q = pageOn(v, near)
+      v = withPage(v, q)
+      q.W = v
+      told = actTold(p, q, e, 1)
+      gone = goneBetween(p, q)
+      w = atNext(v, e.A, gone)
+      steps = list.Append(told, steps)
+      e = if "Es" in e and e.A in v.Acts dict.Put("Es", v.Acts[e.A].Es, e) else e end
+      out = list.Append(dict.Put("Gone", gone, e), out)
+    end
+  end
+  w = if value.IsSome(run) and run.Late lineShown(w, run.Id) else w end
+  {S: w, P: out, Steps: steps, Lost: lost}
+end
+
+defn ownDone(z, s, version, want = missing)
+  (** z once its person did the step s, as Apply logged it, that made the document version version, its blocks want: {Z,
+      A}, A the act, missing when it doesn't apply. *)
+  a = freshAct(z.S, version * 4096)
+  got = stepDone(z.S, s, a, 1, want = want)
+  return {Z: z, A: missing} if value.IsMissing(got)
+  e = {A: a, Step: s, Es: got.Es, Gone: got.Gone}
+  for way in ["Off", "On"]
+    e = if way in got dict.Put(way, got[way], e) else e end
+  end
+  z.S = got.W
+  {Z: waitedFor(z, e), A: a}
+end
+
+defn waitedFor(z, e)
+  (** z with the act e, which S has already, at the end of those that wait: past mostWaiting of them the older half is
+      taken for confirmed. What was known once that half was done is kept (Mid, after its first N acts: halfKept), not
+      to do them again. Most, in z, says otherwise how many may wait: those that a replay is given all do. *)
+  z.P = list.Append(e, z.P)
+  n = value.Len(z.P)
+  if n > dict.GetOr("Most", mostWaiting, z)
+    z = confirmed(z, if "Mid" in z z.Mid.N else mostWaiting / 2 end)
+  end
+  z
+end
+
+defn halfKept(z)
+  (** z, what is known now kept in it (Mid) once half of the acts that may wait do. *)
+  n = value.Len(z.P)
+  if n >= mostWaiting / 2 and not ("Mid" in z) dict.Put("Mid", {N: n, W: z.S}, z) else z end
+end
+
+defn confirmed(z, n)
+  (** z once the first n acts of P are confirmed. *)
+  done = 0
+  if "Mid" in z
+    if n < z.Mid.N
+      z.Mid.N -= n
+    else
+      done = z.Mid.N
+      z.C = z.Mid.W
+      z = dict.Drop("Mid", z)
+    end
+  end
+  z.C = redoneAll(z.C, list.Take(n - done, list.Skip(done, z.P)))
+  z.P = list.Skip(n, z.P)
+  z
+end
+
+defn othersDone(z, s, version, k)
+  (** z once the step s of another came after all of P, the k-th of those that made the document version version. *)
+  got = stepDone(z.S, s, freshAct(z.S, version * 4096 + k), dict.GetOr("By", 2, s))
+  if value.IsMissing(got)
+    return missing
+  end
+  {C: got.W, S: got.W, P: []}
+end
+
+defn knownAt(d)
+  (** What is known of the document d by its Log: from the last entry that says it (Over), the entries after it done by
+      its person; missing when none does. *)
+  for i in list.Reverse(1..value.Len(d.Log))
+    if "Over" in d.Log[i].Step and isOurs(d.Log[i].Step.Over)
+      return followed(d.Log[i].Step.Over.Known, list.Skip(i, d.Log))
+    end
+  end
+  missing
+end
+
+defn followed(z, entries)
+  (** z once its person did the steps of the entries of a Log. The letters typed in lines like most are read one after
+      the other, and the page is put right after them (behind: the lines to put right). *)
+  behind = {}
+  for e in entries
+    if isTypedInLine(z.S, e.Step)
+      z = ownDone(z, e.Step, e.Version, want = z.S.Blocks).Z
+      behind[e.Step.Block] = true
+    else
+      z.S = linesShown(z.S, behind)
+      behind = {}
+      z = halfKept(ownDone(z, e.Step, e.Version).Z)
+    end
+  end
+  z.S = linesShown(z.S, behind)
+  halfKept(z)
+end
+
+defn isTypedInLine(w, s)
+  (** Does the step s, that says nothing more (Did), change the text of a line like most (plainLine), and is its place
+      there? *)
+  return false if s.Step != "replace" or "Did" in s or value.IsEmpty(s.Runs) and s.From == s.To
+  w = lineRead(w, s.Block)
+  k = keyFor(w, s.Block)
+  return false if w.Whole or not (k in w.Kind) or not plainLine(w, s.Block) or not (k in w.Text)
+  n = 0
+  for x in w.Text[k]
+    n += if isShown(w, x) x.N else 0 end
+  end
+  s.From >= 0 and s.From <= s.To and s.To <= n
+end
+
+defn linesShown(w, ids)
+  (** w, its page with the texts that the lines ids have now. *)
+  for id in dict.Keys(ids)
+    w = lineShown(w, id)
+  end
+  w
+end
+
+defn knownBefore(d)
+  (** What is known of the document d by its Log (knownAt), else from the document its Log began with, else of its
+      blocks alone. *)
+  z = knownAt(d)
+  return z if value.IsSome(z)
+  first = before(d.Blocks, [e.Step for e in d.Log])
+  if value.IsMissing(first) or value.IsEmpty(d.Log) knownOf(d.Blocks, d.Version) else followed(knownOf(first, d.Log[1].Version - 1), d.Log) end
+end
+
+(* Is over what Received made, and not something that came from elsewhere? *)
+isOurs(over) = value.IsDict(over) and value.IsFunction(dict.Get("Ours", over))
+overOfKnown(z) = {Known: z, Ours: isOurs}
+overOfMerge(over) = dict.Put("Ours", isOurs, dict.Drop("Come", over))
+
+(* Do the facts a and b know the same acts? *)
+isSameActs(a, b) = a.V == b.V and value.Len(a.Acts) == value.Len(b.Acts) and list.All([k in b.Acts for k in dict.Keys(a.Acts)])
+
+defn freshAct(w, a)
+  (** The number a for an act of w, or, when w has that one (a document opened again may count its versions from 0), one
+      after all. *)
+  if a in w.Acts (math.Floor(list.Max(dict.Keys(w.Acts)) / 4096) + 1) * 4096 else a end
+end
+
+defn learned(z, over, version)
+  (** What a history that knew z knows once the steps that over tells came, in the version version: what over knows,
+      when it began from the same acts; else, the document having been opened again with a Log that doesn't go back as
+      far, the same merge done on z. Missing when z hasn't as many acts waiting. *)
+  return over.Known if not ("Was" in over) or isSameActs(over.Was, z.S)
+  if value.Len(z.P) >= over.Waiting merged(z, over.Waiting, over.Theirs, version, over.Bias).Z else missing end
+end
+
+defn atVersion(z, version)
+  (** z for a document whose version is now version: the versions it knew aren't said any more. *)
+  for f in ["C", "S"]
+    z[f] = dict.Merge(z[f], {V: version, Of: {}, Gone: {}})
+  end
+  z.C.V = version - value.Len(z.P)
+  dict.Drop("Mid", z)
+end
+
+defn readBoth(was, now, keys, isText)
+  (** The pages of the facts was and now read for the blocks keys: {P, Q}; isText: nothing but text changed from one to
+      the other. *)
+  if isText
+    for k in keys
+      was = lineRead(was, k)
+      now = lineRead(now, k)
+    end
+    return {P: linesOf(was, keys), Q: linesOf(now, keys)} if isOfLines(was, keys) and isOfLines(now, keys)
+  end
+  was = allRead(was)
+  now = allRead(now)
+  alike(pageHere(was, regionOf(was, keys)), pageHere(now, regionOf(now, keys)))
+end
+
+defn merged(z, waiting, theirs, version, bias)
+  (** z once the steps theirs of others, as Apply logged them, came before the last waiting acts of P, in the version
+      version of the document its person sees: {Z, Steps, Dropped, Theirs}: Steps the acts told again, as Apply logs
+      them; Dropped the steps whose text isn't on the page though nobody took it away; Theirs what the others' steps do
+      on the page of before. *)
+  z = confirmed(z, value.Len(z.P) - waiting)
+  c = z.C
+  tick = c.Tick
+  c.Tick += if bias < 0 1024 * (value.Len(z.P) + 1) * 64 else 0 end
+  come = []
+  new = {}
+  for i in 1..value.Len(theirs)
+    a = freshAct(c, version * 4096 + i)
+    got = stepDone(c, theirs[i], a, dict.GetOr("By", 2, theirs[i]))
+    if value.IsSome(got)
+      c = got.W
+      e = {A: a, Step: theirs[i], Es: got.Es}
+      for way in ["Off", "On"]
+        e = if way in got dict.Put(way, got[way], e) else e end
+      end
+      come = list.Append(e, come)
+      new = newIn(new, got.Es)
+    end
+  end
+  mine = replayedOn(c, z.P, new, bias, tick = tick)
+  keys = list.FlatMap(e -> touchedAct(mine.S, e), list.Concat(z.P, come))
+  both = readBoth(z.S, mine.S, list.Unique(keys), isOfText(mine.S, list.Concat(z.P, come)))
+  {Z: {C: c, S: mine.S, P: mine.P}, Steps: mine.Steps, Dropped: lostIn(both.P, both.Q, z.P, come, mine.Lost), Come: come}
+end
+
+defn spansIn(es)
+  (** The letters that the effects es put in, as spans. *)
+  out = []
+  for e in es
+    if e.Do == "type"
+      out = list.Append({O: e.O, K: e.K, N: runsLength(e.Runs)}, out)
+    else if e.Do == "new" and not value.IsEmpty(e.Runs)
+      out = list.Append({O: e.B, K: 1, N: runsLength(e.Runs)}, out)
+    end
+  end
+  out
+end
+
+defn unseen(w, spans, shown, isTold = missing)
+  (** The letters of spans that aren't among shown (spanSet) and that nobody took away in w (or whose items are as
+      isTold says), by the text they are in: [{S, Runs}]. *)
+  out = []
+  for s in spansLess(spans, shown)
+    for t in dict.GetOr(s.O, [s.O], w.Spots)
+      for x in dict.GetOr(t, [], w.Text)
+        a = list.Max(x.K, s.K)
+        b = list.Min(x.K + x.N, s.K + s.N)
+        if x.O == s.O and a < b and (if value.IsMissing(isTold) isShown(w, x) else isTold(x) end)
+          n = value.Len(out)
+          runs = slicedRuns(x.R, a - x.K, b - x.K)
+          if n > 0 and value.Equal(out[n].S, t)
+            out[n].Runs = mergedRuns(list.Concat(out[n].Runs, runs))
+          else
+            out = list.Append({S: t, Runs: runs}, out)
+          end
+        end
+      end
+    end
+  end
+  out
+end
+
+defn lostIn(was, now, mine, come, lost)
+  (** The steps whose text isn't on the page now, and that nobody took away: those of the acts mine, then those of come,
+      with Theirs true; lost, those of mine not done; then what was on the page was, as steps that would put it back. *)
+  w = now.W
+  shown = spanSet(lettersOn(now))
+  out = []
+  said = []
+  for part in [mine, come]
+    for e in part
+      spans = if e.A in lost [] else spansIn(e.Es) end
+      away = unseen(w, spans, shown)
+      if e.A in lost and value.Equal(part, mine) or not value.IsEmpty(away)
+        (* a step with Did isn't what its text says: what is lost of it is told alone *)
+        for s in if "Did" in e.Step and not value.IsEmpty(away) [Replace(baseOf(u.S), 0, 0, u.Runs) for u in away] else [e.Step] end
+          out = list.Append(if value.Equal(part, come) dict.Put("Theirs", true, s) else s end, out)
+        end
+        said = list.Concat(said, spans)
+      end
+    end
+  end
+  rest = spansLess(goneBetween(was, now), spanSet(said))
+  back = list.FlatMap(e -> if "Off" in e list.FlatMap(a -> takenBy(w, a), e.Off) else if "On" in e list.FlatMap(a -> spansIn(dict.GetOr(a, {Es: []}, w.Acts).Es), e.On) else [] end, come)
+  list.Concat(out, [Replace(baseOf(u.S), 0, 0, u.Runs) for u in unseen(w, list.Concat(rest, spansLess(back, spanSet(list.Concat(rest, said)))), shown)])
+end
+
+(* The letters that the act a took away, as spans. *)
+takenBy(w, a) = list.FlatMap(e -> if e.Do == "take" e.Spans else [] end, dict.GetOr(a, {Es: []}, w.Acts).Es)

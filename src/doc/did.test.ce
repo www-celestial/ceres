@@ -1,0 +1,115 @@
+(* Did, the field of a step that says what no step can, comes from outside: whatever it holds, it stops nothing, the page
+   is the one that the steps give, and it does nothing to what another person did. *)
+use std/dict
+use std/list
+use std/result
+use std/text
+use std/value
+
+pageOfDid() = New([Block("a", "paragraph", [Run("un deux")]), Block("b", "paragraph", [Run("trois")]), Block("c", "paragraph", [Run("quatre")])])
+
+defn loggedLast(d, s)
+  (** The step s as Apply logs it on d. *)
+  list.Last(result.Unwrap(Apply(d, s)).Log).Step
+end
+
+oneOfEach = [   (* A step of every kind, right on pageOfDid(). *)
+  Replace("a", 0, 2, [Run("x")]), AddMark("a", 0, 2, Mark("bold")), RemoveMark("a", 0, 2, "bold"),
+  {Step: "marks", Block: "a", From: 0, To: 2, Runs: [Run("un", [Mark("bold")])]}, Insert([Block("n", "paragraph", [Run("neuf")])], after = "a"),
+  Remove(["b"]), Move("c", after = "a"), Set("b", kind = "heading"), Split("a", 2, "z"), Join("b"),
+  {Step: "steps", Steps: [Replace("a", 0, 0, [Run("y")]), Remove(["c"])]}, {Step: "steps", Steps: []}]
+
+defn isDidKept()
+  (* the server's Apply hands the field on as it came, for every kind of step, and does what the step alone does *)
+  did = {Off: [3, 5]}
+  d = pageOfDid()
+  list.All([(got -> value.Equal(dict.Get("Did", list.Last(got.Log).Step), did) and value.Equal(got.Blocks, result.Unwrap(Apply(d, s)).Blocks))(result.Unwrap(Apply(d, dict.Put("Did", did, s)))) for s in oneOfEach])
+end
+
+defn isDidNotInverted()
+  (* what undoes a step isn't the act that the step told *)
+  d = pageOfDid()
+  list.All([not ("Did" in inverseOf(loggedLast(d, dict.Put("Did", {Off: [1]}, s)))) for s in oneOfEach])
+end
+
+wrongDids = [
+  missing, 3, "Off", [], {}, {Off: missing}, {Off: 3}, {Off: {}}, {Off: ["1"]}, {Off: [1.5]}, {Off: [0 - 1]}, {Off: [999]}, {On: [1]}, {On: [missing]}, {Off: [1], On: [1]},
+  {Es: missing}, {Es: 3}, {Es: {}}, {Es: [missing]}, {Es: [3]}, {Es: [{}]}, {Es: [{Do: 3}]}, {Es: [{Do: "nothing"}]},
+  {Es: [{Do: "type"}]}, {Es: [{Do: "type", At: 3, Runs: [{Text: "x", Marks: []}]}]}, {Es: [{Do: "type", At: {B: "zz", I: 1}, Runs: [{Text: "x", Marks: []}]}]},
+  {Es: [{Do: "type", At: {B: "a", I: 0 - 4}, Runs: [{Text: "x", Marks: []}]}]}, {Es: [{Do: "type", At: {B: "a", I: 9999}, Runs: [{Text: "x", Marks: []}]}]},
+  {Es: [{Do: "type", At: {Me: 1, I: 1}, Runs: [{Text: "x", Marks: []}]}]}, {Es: [{Do: "type", At: {B: "a", I: 1}, Runs: "x"}]}, {Es: [{Do: "type", At: {B: "a", I: 1}, Runs: []}]},
+  {Es: [{Do: "type", At: {V: 1, I: 999999}, Runs: [{Text: "x", Marks: []}]}]}, {Es: [{Do: "type", At: {T: 1, I: 0}, Runs: [{Text: "x", Marks: []}]}]},
+  {Es: [{Do: "take"}]}, {Es: [{Do: "take", Spans: 3}]}, {Es: [{Do: "take", Spans: [3]}]}, {Es: [{Do: "take", Spans: [{B: "a", I: 1, N: 0 - 1}]}]}, {Es: [{Do: "take", Spans: [{B: "a", I: 1, N: 1000000000}]}]},
+  {Es: [{Do: "mark", Spans: [{B: "a", I: 1, N: 1}], Kind: 3}]}, {Es: [{Do: "attrs", B: "a", Was: 3, To: {}}]},
+  {Es: [{Do: "new", B: "a", Kind: "paragraph", Attrs: {}, Runs: []}]}, {Es: [{Do: "new", B: "", Kind: "paragraph", Attrs: {}, Runs: []}]}, {Es: [{Do: "new", B: "k", Kind: 3, Attrs: {}, Runs: []}]},
+  {Es: [{Do: "cut", B: "k", At: {B: "a", I: 1}, From: "zz", Kind: "paragraph", Attrs: {}}]}, {Es: [{Do: "cut", B: "a", At: {B: "a", I: 1}, From: "a", Kind: "paragraph", Attrs: {}}]},
+  {Es: [{Do: "slot", B: "a", L: 7, At: 0, Left: false, Piece: false}]}, {Es: [{Do: "slot", B: "a", L: 0, At: {B: "a", V: 77}, Left: false, Piece: false}]}, {Es: [{Do: "slot", B: "a", L: 0, At: 0, Left: 3, Piece: false}]},
+  {Es: [{Do: "fact", F: "Nothing", B: "a"}]}, {Es: [{Do: "fact", F: "Marks", B: "zz"}]}, {Es: [{Do: "fact", F: "Marks", B: 3}]}, {Es: [{Do: "fact", F: "Born", B: "a"}]},
+  {Es: [{Do: "fact", F: "Keeps", B: "a", Knew: 3}]}, {Es: [{Do: "fact", F: "Keeps", B: "a", Knew: ["1"]}]},
+  {Es: [{Do: "fact", F: "Kinds", B: "a", Kind: 3}]}, {Es: [{Do: "fact", F: "Places", B: "a", L: "zz", Move: true, Rises: true}]}, {Es: [{Do: "fact", F: "Places", B: "a", L: 0, Move: 3, Rises: true}]},
+  {Es: [{Do: "fact", F: "Shuts", B: "b", At: {B: "a", I: 1}, Next: 3, Into: "a"}]}, {Es: [{Do: "fact", F: "Shuts", B: "b", At: {B: "a", I: 1}, Into: "zz"}]}, {Es: [{Do: "fact", F: "Turns", B: "b", At: {B: "a", I: 1}, Rank: "x"}]}]
+
+defn metWithDid(s, did)
+  (** I type "MOI" in a and "!" in c while another does the step s, its Did did: "" when all is right, else what is off. *)
+  base = pageOfDid()
+  h = History()
+  mine = []
+  now = base
+  for one in [Replace("a", 2, 2, [Run("MOI")]), Replace("c", 6, 6, [Run("!")])]
+    h = Record(h, [one], now, value.Len(mine) * 10, kind = "other")
+    now = result.Unwrap(Apply(now, one))
+    mine = list.Append(list.Last(now.Log).Step, mine)
+  end
+  theirs = result.Unwrap(Apply(base, dict.Put("Did", did, s)))
+  r = Rebase(theirs, mine, [list.Last(theirs.Log).Step], shown = now)
+  (* the page is that of the steps told: those of the server, then mine *)
+  told = theirs
+  for one in r.Steps
+    got = Apply(told, one)
+    return "a step told doesn't apply" if result.IsErr(got)
+    told = got.Value
+  end
+  return "not the page of the steps" if not value.Equal(told.Blocks, r.Doc.Blocks)
+  (* what I did is still mine to undo, and nothing else *)
+  u = Undo(Replayed(h, r), r.Doc)
+  return "nothing to undo" if value.IsMissing(u)
+  u = Undo(u.History, u.Doc)
+  if text.Contains("MOI", text.Join(" ", [TextOf(b) for b in u.Doc.Blocks])) "my letters stay" else "" end
+end
+
+defn isWrongDidHarmless()
+  offs = [did for did in wrongDids if metWithDid(Replace("b", 1, 1, [Run("--")]), did) != "" or metWithDid(Remove(["b"]), did) != ""]
+  value.IsEmpty(offs)
+end
+
+defn isHugeDidRefused()
+  (* more effects, or more names, than one act has: not read *)
+  many = {Es: [{Do: "fact", F: "Marks", B: "b"} for _ in 1..(didMost + 1)]}
+  names = {Off: [1 for _ in 1..5000]}
+  metWithDid(Replace("b", 1, 1, [Run("--")]), many) == "" and metWithDid(Replace("b", 1, 1, [Run("--")]), names) == ""
+end
+
+defn isDidOfAnother()
+  (* a step of 3 that says it undoes what 2 typed, the page as it was: the letters stay 2's, and there *)
+  base = pageOfDid()
+  h = Record(History(), [Replace("a", 0, 0, [Run("m")])], base, 0, kind = "other")
+  d = result.Unwrap(Apply(base, Replace("a", 0, 0, [Run("m")])))
+  one = result.Unwrap(Apply(d, Replace("b", 0, 0, [Run("deux ")])))
+  h = Others(h, [dict.Put("By", 2, list.Last(one.Log).Step)])
+  two = result.Unwrap(Apply(one, {Step: "steps", Steps: [], Did: {Off: [one.Version]}}))
+  h = Others(h, [dict.Put("By", 3, list.Last(two.Log).Step)])
+  w = h.Woven.S
+  u = Undo(h, two)
+  value.IsEmpty(w.Off) and TextOf(findIn("b", u.Doc.Blocks)) == "deux trois" and TextOf(findIn("a", u.Doc.Blocks)) == "un deux"
+end
+
+defn isDidOfMine()
+  (* nor can another's step undo what I typed: the page is that of the steps, and my undo still finds it *)
+  base = pageOfDid()
+  h = Record(History(), [Replace("a", 0, 0, [Run("m")])], base, 0, kind = "other")
+  d = result.Unwrap(Apply(base, Replace("a", 0, 0, [Run("m")])))
+  two = result.Unwrap(Apply(d, {Step: "steps", Steps: [], Did: {Off: [d.Version]}}))
+  h = Others(h, [dict.Put("By", 3, list.Last(two.Log).Step)])
+  u = Undo(h, two)
+  value.IsEmpty(h.Woven.S.Off) and TextOf(findIn("a", u.Doc.Blocks)) == "un deux"
+end

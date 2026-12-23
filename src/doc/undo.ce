@@ -1,0 +1,124 @@
+(* Undoing and doing again: the groups of a history turned off or on until the page changes. *)
+use std/dict
+use std/list
+use std/value
+
+defn linesOf(w, keys)
+  (** The page of w read for the lines keys alone (plainLine), what is under them left out; those that aren't there are
+      not. *)
+  sub = []
+  parts = {}
+  near = {}
+  ids = {}
+  for k in keys
+    b = findIn(nameOf(w, k), w.Blocks)
+    near[k] = true
+    if value.IsSome(b)
+      sub = list.Append(dict.Merge(b, {Runs: shownRuns(w, [k]), Kids: []}), sub)
+      parts[k] = [k]
+      ids[b.Id] = true
+    end
+  end
+  {W: w, Near: near, Sub: sub, Parts: parts, Ids: ids, Info: {}, Blocks: w.Blocks, Units: w.Units, Spans: [], Got: {}}
+end
+
+defn goneOf(w, keys, spans)
+  (** Those of the letters spans that show in the texts keys of w, in order. *)
+  out = []
+  set = spanSet(spans)
+  left = list.Sum([s.N for s in spans])   (* The letters to find yet: each is there once. *)
+  for k in if value.IsEmpty(spans) [] else keys end
+    for x in dict.GetOr(k, [], w.Text)
+      break if left <= 0
+      if x.O in set
+        for s in set[x.O]
+          left -= list.Max(0, list.Min(x.K + x.N, s.K + s.N) - list.Max(x.K, s.K))
+        end
+      end
+      if x.O in set and isShown(w, x)
+        for s in set[x.O]
+          a = list.Max(x.K, s.K)
+          b = list.Min(x.K + x.N, s.K + s.N)
+          out = if a < b list.Append({O: x.O, K: a, N: b - a}, out) else out end
+        end
+      end
+    end
+  end
+  out
+end
+
+defn offLines(q)
+  (** Where the lines q (linesOf) differ from the blocks before them: {N, M, Blocks}, as offIn, and all the blocks then;
+      missing when nowhere. *)
+  blocks = q.Blocks
+  first = missing
+  last = 0
+  for i in 1..value.Len(q.Sub)
+    b = q.Sub[i]
+    at = 1
+    while blocks[at].Id != b.Id and (value.IsEmpty(blocks[at].Kids) or value.IsMissing(findIn(b.Id, blocks[at].Kids)))
+      at += 1
+    end
+    if not value.Equal(b.Runs, findIn(b.Id, [blocks[at]]).Runs)
+      first = if value.IsMissing(first) at else list.Min(first, at) end
+      last = list.Max(last, at)
+      blocks = updated(b.Id, x -> dict.Put("Runs", b.Runs, x), blocks)
+    end
+  end
+  if value.IsMissing(first) missing else {N: first - 1, M: value.Len(blocks) - last, Blocks: blocks} end
+end
+
+defn turnedAll(z, groups, way)
+  (** The groups, from the last, undone (way "Off") or done again ("On") on what is known, z, until the page changes:
+      {Q, Count, Acts, Dropped}: Q the page then, Count the groups taken, Acts those of their acts that are known,
+      Dropped the text they should have given back, or that they hide. *)
+  w = z.S
+  lines = missing
+  q = missing
+  acts = []
+  count = 0
+  off = missing
+  for g in list.Reverse(groups)
+    count += 1
+    mine = [a for a in g.Acts if a in w.Acts and (way == "Off") != (a in w.Off)]
+    w = toggled(w, dict.Put(way, mine, {}))
+    acts = if way == "Off" list.Concat(mine, acts) else list.Concat(acts, mine) end
+    keys = list.Unique(touchedAct(w, {On: acts}))
+    if isOfText(w, [{On: acts}]) and isOfLines(w, keys) and isOfLines(z.S, keys)
+      (* lines like most: only their text changes *)
+      lines = keys
+      q = linesOf(w, keys)
+      off = offLines(q)
+      q = if value.IsMissing(off) q else dict.Put("Blocks", off.Blocks, q) end
+    else
+      lines = missing
+      w = allRead(w)
+      z.S = allRead(z.S)
+      q = partOn(w, regionOf(w, keys))
+      off = if value.IsMissing(q.Near) (if value.Equal(q.Sub, w.Blocks) missing else {N: 0, M: 0} end) else offIn(q) end
+      q = splicedIn(q)
+      if value.IsSome(off) and value.Len(q.Blocks) == value.Len(w.Blocks)
+        (* a block may go from one slot to the next, and the page be the same *)
+        n = value.Len(w.Blocks) - off.N - off.M
+        off = if value.Equal(list.Take(n, list.Skip(off.N, q.Blocks)), list.Take(n, list.Skip(off.N, w.Blocks))) missing else off end
+      end
+    end
+    break if value.IsSome(off)
+  end
+  q.W = withPage(q.W, q)
+  back = list.FlatMap(a -> if way == "Off" takenBy(w, a) else spansIn(w.Acts[a].Es) end, acts)
+  (* Does nothing else its person did hide the item x? *)
+  own = (x) -> not list.Any([h > 0 and not (h in w.Off) and h in w.Acts and w.Acts[h].By == 1 for h in x.H])
+  gone = []
+  told = []
+  if value.IsSome(lines)
+    gone = goneOf(z.S, lines, list.FlatMap(a -> if way == "Off" spansIn(w.Acts[a].Es) else takenBy(w, a) end, acts))
+    told = if value.IsEmpty(back) [] else unseen(w, back, spanSet(lettersOn(q)), isTold = own) end
+  else
+    both = alike(pageHere(z.S, q.Near), q)
+    shown = spanSet(lettersOn(both.Q))
+    gone = goneBetween(both.P, both.Q)
+    told = list.Concat(unseen(w, back, shown, isTold = own), unseen(w, spansLess(gone, spanSet(back)), shown))
+  end
+  {W: w, Q: q, Off: if value.IsSome(off) off else {N: 0, M: 0} end, Gone: gone, Count: count, Acts: acts, Dropped: [Replace(baseOf(u.S), 0, 0, u.Runs) for u in told]}
+end

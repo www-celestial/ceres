@@ -1,0 +1,471 @@
+(* What a history, or a replay, knows of a document beside its blocks: facts, each of one act of one person, and the
+   page that follows from them (pageOf). Undo turns an act off, redo turns it on again; nobody writes a fact of another.
+
+   A thread is a run of text with all that was ever typed in it, cut at the starts of its blocks: a Split puts a start
+   in it, no letter moves. Text has, by start, the letters after it up to the next start of its thread (Prev, Next), as
+   items {O, K, N, H, R}: N letters of the origin O from K, which the acts H hide (-A: the act A that typed them is
+   undone), with the runs R. A start is the letter 0 of its block's id. A letter is on the page when none of H is on,
+   and the block its text belongs to is there.
+
+   A list of blocks (0: the page; else that of the block of the key) has slots, in order, {S, At, Left, Piece, B}: S its
+   name, B the block put there, At the slot it hangs on, before it when Left, Piece for a block that a cut made.
+
+   What was done to a block (Facts, by block; noFacts for the others), each list from the last: - From, the block it was
+   cut from; Born, the act of the Split or the Insert that made it (0: there at first); S, its stamp; - Marks, the acts
+   that removed it; Weak, those that removed the line its text was in: it is there again only with text; - Shuts, the
+   joins of it, {At, Next, Into}: to the text that has the letter At; Next, the start that came after that text and
+   stood by itself then; Into, the block it was; - Turns, {At, Rank}, the cuts that sent its text, joined to a line, to
+   the block At that they made; - Places, {L, Slot, Move, Rises}; the last one holds, but one that would put a block
+   under itself; - Kinds, {Kind}; Kind, that of before them all; - Keeps, by those who removed the line before it and
+   saw it as a line of its own; Floats, by those who removed a block it had once stood in, and saw it elsewhere; - Pins,
+   by those who used it as a line of its own, that an older join would else have taken: older joins hold no more; Stays,
+   by those that emptied it where it was there for its text only: it stays, as an empty line. Each fact has A, its act,
+   and S, its stamp, which gives the order.
+
+   Two more things need no act. The overflow paragraph of a block holds its text when it is of a kind that holds none,
+   and stands just after it, in the first slot of the block's post, the list of what stands just after it and goes with
+   it. Their keys are the block's id after a sign (overSign, postSign).
+
+   After Yu, Elvinger, Ignat, "A Generic Undo Support for State-Based CRDTs", OPODIS 2019; Kleppmann, "Moving Elements
+   in List CRDTs", PaPoC 2020; Kleppmann, Mulligan, Gomes, Beresford, "A highly-available move operation for replicated
+   trees", 2021; Weidner, Kleppmann, "The Art of the Fugue", 2023. *)
+use std/dict
+use std/list
+use std/text
+use std/value
+
+(* A block nothing was done to. *)
+noFacts = {From: missing, Born: 0, S: 0, Marks: [], Weak: [], Shuts: [], Turns: [], Places: [], Kinds: [], Keeps: [], Floats: [], Pins: [], Stays: []}
+
+(* There in every list, that of the overflow paragraph in a post. *)
+firstSlot = {S: 0, At: missing, Left: false, Piece: false, B: missing}
+
+defn factsOf(blocks)
+  (** The blocks of a document with nothing done to them yet. *)
+  texts = {}
+  rows = {}
+  base = {}
+  kind = {}
+  attrs = {}
+  todo = [{L: 0, Kids: blocks}]
+  while not value.IsEmpty(todo)
+    one = todo[value.Len(todo)]
+    todo = list.Take(value.Len(todo) - 1, todo)
+    row = [firstSlot]
+    at = 0
+    for b in one.Kids
+      id = b.Id
+      row = list.Append({S: id, At: at, Left: false, Piece: false, B: id}, row)
+      at = id
+      base[id] = {L: one.L, S: id}
+      kind[id] = b.Kind
+      if not value.IsEmpty(b.Attrs)
+        attrs[id] = b.Attrs
+      end
+      if not value.IsEmpty(b.Runs)
+        texts[id] = [{O: id, K: 1, N: runsLength(b.Runs), H: [], R: b.Runs}]
+      end
+      if not value.IsEmpty(b.Kids)
+        todo = list.Append({L: id, Kids: b.Kids}, todo)
+      end
+    end
+    rows[one.L] = row
+  end
+  {Blocks: blocks, Text: texts, Prev: {}, Next: {}, Spots: {}, Facts: {}, Rows: rows, Base: base, Kind: kind, Attrs: attrs, Off: {}, New: {}, Tick: 0, Acts: {}, V: 0, Of: {}, Gone: {}, Last: {}, Anew: 0, Ties: {}, Units: {}, Whole: isOdd(blocks), Keys: {}, Names: {}, Same: {}, Sets: {}, Inks: {}, Shut: false}
+end
+
+(* The same, its blocks not read yet: typing reads its line alone (lineRead), all else the whole (allRead). *)
+shutOf(blocks) = {Blocks: blocks, Text: {}, Prev: {}, Next: {}, Spots: {}, Facts: {}, Rows: {}, Base: {}, Kind: {}, Attrs: {}, Off: {}, New: {}, Tick: 0, Acts: {}, V: 0, Of: {}, Gone: {}, Last: {}, Anew: 0, Ties: {}, Units: {}, Whole: false, Keys: {}, Names: {}, Same: {}, Sets: {}, Inks: {}, Shut: true}
+
+defn lineRead(w, id)
+  (** w with the line id read, when it is one like most and w isn't read whole. *)
+  return w if not w.Shut or id in w.Kind or text.EndsWith("~", id)
+  b = findIn(id, w.Blocks)
+  if value.IsSome(b) and b.Kind in textKinds
+    w.Kind[id] = b.Kind
+    w.Text[id] = if value.IsEmpty(b.Runs) [] else [{O: id, K: 1, N: runsLength(b.Runs), H: [], R: b.Runs}] end
+  end
+  w
+end
+
+defn allRead(w)
+  (** w with all its blocks read; the text of those that were typed in is known already. *)
+  return w if not w.Shut
+  all = factsOf(w.Blocks)
+  for f in ["Kind", "Rows", "Base", "Attrs", "Whole"]
+    w[f] = all[f]
+  end
+  w.Text = dict.Merge(all.Text, w.Text)
+  w.Shut = false
+  w
+end
+
+defn isOdd(blocks)
+  (** Do the blocks hold what facts can't say: something under a divider, or text in a block of a kind without text? *)
+  for b in blocks
+    return true if holdsNothing(b.Kind) and not value.IsEmpty(b.Kids) or not (b.Kind in textKinds) and not value.IsEmpty(b.Runs) or not value.IsEmpty(b.Kids) and isOdd(b.Kids)
+  end
+  false
+end
+
+rowsOf(w, l) = dict.GetOr(l, [firstSlot], w.Rows)   (* The slots of the list l. *)
+
+isOn(w, a) = not (a in w.Off)
+factOf(w, k) = dict.GetOr(k, noFacts, w.Facts)
+(* Those of facts whose act is on. *)
+holding(w, facts) = if value.IsEmpty(facts) facts else [f for f in facts if not (f.A in w.Off)] end
+overSign = text.Char(1)   (* What the key of an overflow paragraph begins with, before the id of its block. *)
+postSign = text.Char(2)   (* The same for a post. *)
+overOf(k) = "$overSign$k"   (* The key of the overflow paragraph of the block k. *)
+postOf(k) = "$postSign$k"   (* The key of the list of what stands just after the block k. *)
+isOver(k) = value.IsText(k) and text.StartsWith(overSign, k)
+isPost(k) = value.IsText(k) and text.StartsWith(postSign, k)
+(* The block of the overflow paragraph or of the post k; k itself for a block. *)
+baseOf(k) = if isOver(k) or isPost(k) text.Slice(2, value.Len(k), k) else k end
+(* Can the block k have an overflow paragraph on the page? *)
+hasOver(w, k) = k in w.Facts or overOf(k) in w.Facts or overOf(k) in w.Rows
+
+defn kindIn(w, k)
+  (** The kind of the block k. *)
+  ks = holding(w, factOf(w, k).Kinds)
+  if value.IsEmpty(ks) dict.GetOr(k, "paragraph", w.Kind) else ks[1].Kind end
+end
+
+holdsRuns(w, k) = kindIn(w, k) in textKinds
+defn isShown(w, seg)
+  (** Do the letters of the item seg show, where their text does? *)
+  for h in seg.H
+    return false if h < 0 or not (h in w.Off)
+  end
+  true
+end
+ownOf(w, s) = [seg for seg in dict.GetOr(s, [], w.Text) if isShown(w, seg)]   (* The items of the text s that show. *)
+
+defn startOf(w, a)
+  (** The start whose text has the letter a, {O, K}. *)
+  return a.O if a.K == 0
+  for s in dict.GetOr(a.O, [a.O], w.Spots)
+    for seg in dict.GetOr(s, [], w.Text)
+      return s if seg.O == a.O and seg.K <= a.K and a.K < seg.K + seg.N
+    end
+  end
+  missing
+end
+
+(* ---- Whose line a text is in *)
+
+(* A reading v is {W, Where, Info, Kids, Path, Cut, R}: Where, the place of each block, {L, S, Rises}; Info and Kids
+   what is read already, by block; Path what is being read, [{K, R, S}], each followed by a join (R 2) or an undone cut
+   (1) of the stamp S; Cut, when joins and moves make a circle, the block of its last join, else of its last undone cut,
+   where it is cut, so that where the reading began doesn't matter; R what was asked. *)
+
+defn readingOf(w, ids)
+  (** The start of a reading of the blocks ids of w. *)
+  where = w.Base
+  all = []
+  for k in ids
+    for p in factOf(w, k).Places
+      if not p.Move or isOn(w, p.A)
+        all = list.Append(dict.Put("B", k, p), all)
+      end
+    end
+  end
+  for p in if value.Len(all) > 1 list.SortBy(p -> p.S, all) else all end
+    if not isUnderItself(w, where, p)
+      where[p.B] = {L: p.L, S: p.Slot, Rises: p.Rises}
+    end
+  end
+  {W: w, Where: where, Info: {}, Kids: {}, Path: [], Cut: missing, R: missing}
+end
+
+defn isUnderItself(w, where, p)
+  (** Would the place p put its block under itself? *)
+  return false if isOver(p.B) and isPost(p.L) and baseOf(p.L) == baseOf(p.B)
+  l = p.L
+  while l != 0
+    b = baseOf(l)
+    return true if b == p.B
+    at = dict.Get(b, where)
+    l = if value.IsMissing(at) 0 else at.L end
+  end
+  false
+end
+
+gave(v, r) = dict.Put("R", r, v)
+left(v) = dict.Put("Path", list.Take(value.Len(v.Path) - 1, v.Path), v)   (* v, the last of Path read. *)
+
+defn entered(v, k)
+  (** v, about to read k; Cut set when it is being read already. *)
+  n = value.Len(v.Path)
+  i = n
+  while i > 0 and not value.Equal(v.Path[i].K, k)
+    i -= 1
+  end
+  if i > 0
+    best = v.Path[i]
+    for p in list.Skip(i, v.Path)
+      best = if p.R > best.R or p.R == best.R and p.S > best.S p else best end
+    end
+    v.Cut = best.K
+    return v
+  end
+  v.Path = list.Append({K: k, R: 0, S: 0}, v.Path)
+  v
+end
+
+defn by(v, r, s)
+  (** v, what is read last followed by a join or an undone cut (r) of stamp s; 0 for neither. *)
+  n = value.Len(v.Path)
+  v.Path[n].R = r
+  v.Path[n].S = s
+  v
+end
+
+defn infoOf(v, k)
+  (** Whose line the text of k is in: v, R {H, On, How, T, S, Rank}: the block H, is it on the page, and How: "stands"
+      by itself, "joined" to the text T, "follows" it, "turned" to it. Cut may be set instead. *)
+  return gave(v, v.Info[k]) if k in v.Info
+  v = entered(v, k)
+  return v if value.IsSome(v.Cut)
+  v = left(infoRead(v, k))
+  if value.IsMissing(v.Cut)
+    v.Info[k] = v.R
+  end
+  v
+end
+
+(* The stamp under which the joins of k don't hold. *)
+pinnedAt(w, k) = list.Reduce((n, f) -> if f.S > n f.S else n end, 0, holding(w, factOf(w, k).Pins))
+
+defn joinsOf(w, k)
+  (** The joins of k that hold, the last first. *)
+  all = holding(w, factOf(w, k).Shuts)
+  return all if value.IsEmpty(all)
+  n = pinnedAt(w, k)
+  [s for s in all if s.S > n]
+end
+
+defn turnsOf(w, k)
+  (** The turns of k that hold. *)
+  all = holding(w, factOf(w, k).Turns)
+  return all if value.IsEmpty(all)
+  n = pinnedAt(w, k)
+  [s for s in all if s.S > n]
+end
+
+isBorn(w, k) = not isOver(k) and isOn(w, factOf(w, k).Born)
+isDead(w, k) = not isOver(k) and not isBorn(w, k) or not value.IsEmpty(joinsOf(w, k))
+(* Is the block k there only for its text? *)
+isLoose(w, k) = isDead(w, k) or not value.IsEmpty(holding(w, factOf(w, k).Weak))
+isStaying(w, k) = not value.IsEmpty(holding(w, factOf(w, k).Stays))
+isKept(w, k) = not value.IsEmpty(holding(w, factOf(w, k).Keeps))
+isMoved(w, k) = list.Any([p.Move for p in holding(w, factOf(w, k).Places)])
+
+defn rises(v, k)
+  (** Does k stay where what holds it goes? *)
+  dict.GetOr("Rises", false, dict.GetOr(k, {}, v.Where)) or isMoved(v.W, k) or not value.IsEmpty(holding(v.W, factOf(v.W, k).Floats))
+end
+
+defn hasText(w, s)
+  (** Does the text of the start s show a letter, or that of the undone cuts that go on from it? *)
+  while true
+    return true if not value.IsEmpty(ownOf(w, s))
+    n = dict.Get(s, w.Next)
+    return false if value.IsMissing(n) or isBorn(w, n) or not value.IsEmpty(joinsOf(w, n)) or pinnedAt(w, n) > 0 or not value.IsEmpty(turnsOf(w, n))
+    s = n
+  end
+end
+
+defn stands(v, k)
+  (** v, k read as a line of its own. *)
+  v = chainShown(v, k)
+  return v if value.IsSome(v.Cut)
+  on = value.IsEmpty(holding(v.W, factOf(v.W, k).Marks)) and (v.R or rises(v, k))
+  if on and isOver(k)
+    (* the overflow paragraph of a divider that somebody removed, not having seen it, goes with it, unless it was moved
+       *)
+    p = baseOf(k)
+    on = isKept(v.W, k) or rises(v, k) or not holdsNothing(kindIn(v.W, p)) or value.IsEmpty(holding(v.W, factOf(v.W, p).Marks))
+  else if on and isBorn(v.W, k) and k in v.W.Prev and value.IsSome(factOf(v.W, k).From) and not value.IsEmpty(unseenBy(v.W, k))
+    (* so does a piece cut from a line that somebody removed without having seen that cut *)
+    on = false
+    for t in [v.W.Prev[k], factOf(v.W, k).From]
+      v = infoOf(v, t)
+      if value.Equal(v.Cut, k)
+        v.Cut = missing
+        on = true
+      else if value.IsSome(v.Cut)
+        return v
+      else
+        on = on or v.R.On
+      end
+      break if on
+    end
+  end
+  gave(v, {H: k, On: on, How: "stands"})
+end
+
+defn unseenBy(w, k)
+  (** The acts that removed the line that the start k was cut from, by who hadn't seen that cut. *)
+  return [] if not (k in w.Prev) or isBorn(w, k) and isMoved(w, k)
+  p = w.Prev[k]
+  f = factOf(w, p)
+  acts = list.Concat([m.A for m in list.Concat(holding(w, f.Marks), holding(w, f.Weak))], unseenBy(w, p))
+  return acts if value.IsEmpty(acts)
+  (* seen as a line of its own, or its text as a line after the divider that alone was removed; an older removal that
+     was known then is answered too *)
+  kept = list.Concat(holding(w, factOf(w, k).Keeps), holding(w, factOf(w, overOf(p)).Keeps))
+  saw = list.Concat([m.A for m in kept], list.FlatMap(m -> dict.GetOr("Knew", [], m), kept))
+  [a for a in acts if not (a in saw)]
+end
+defn keptSeen(w, k)
+  (** The effect of a step that takes away what is before the line k in its text, by one who sees k stand by itself. *)
+  knew = []
+  s = if isOver(k) baseOf(k) else dict.Get(k, w.Prev) end
+  while value.IsSome(s)
+    f = factOf(w, s)
+    knew = list.Concat(knew, [m.A for m in list.Concat(holding(w, f.Marks), holding(w, f.Weak))])
+    s = dict.Get(s, w.Prev)
+  end
+  if value.IsEmpty(knew) fact("Keeps", k) else fact("Keeps", k, more = {Knew: list.Unique(list.Sort(knew))}) end
+end
+defn stillStanding(w, gone, known)
+  (** What is cut from the texts gone and doesn't go with them stands by itself, whatever becomes of the cut. known: the
+      other starts and overflow paragraphs on the page. *)
+  out = []
+  for e in dict.Keys(gone)
+    if not isOver(e)
+      (* those gone before don't stand between *)
+      n = dict.Get(e, w.Next)
+      while value.IsSome(n) and not (n in gone or n in known or overOf(n) in gone or overOf(n) in known)
+        n = dict.Get(n, w.Next)
+      end
+      if value.IsSome(n) and not (n in gone)
+        out = list.Append(keptSeen(w, n), out)
+      end
+    end
+  end
+  out
+end
+
+defn infoRead(v, k)
+  (** infoOf, not read yet. *)
+  w = v.W
+  isO = isOver(k)
+  if isO
+    p = baseOf(k)
+    v = infoOf(v, p)
+    return v if value.IsSome(v.Cut)
+    return v if (holdsRuns(w, p) or v.R.H != p) and (v.R.On or not isKept(w, k))
+  end
+  return stands(v, k) if not isDead(w, k)
+  turns = [{T: startOf(w, t.At), S: t.S, How: "turned", Rank: t.Rank} for t in turnsOf(w, k)]
+  for j in list.Concat(turns, [{T: startOf(w, s.At), S: s.S, How: "joined", Rank: 0} for s in joinsOf(w, k)])
+    v = accepted(by(v, 2, j.S), k, j.T)
+    v = by(v, 0, 0)
+    return v if value.IsSome(v.Cut)
+    return gave(v, {H: v.R.H, On: true, How: j.How, T: j.T, S: j.S, Rank: j.Rank}) if value.IsSome(v.R)
+  end
+  (* a cut undone: its text is again that of what is before it, though that isn't on the page; but it stays when the one
+     who removed what is before it saw it as a line *)
+  t = if isO or isBorn(w, k) or pinnedAt(w, k) > 0 missing else dict.Get(k, w.Prev) end
+  return stands(v, k) if value.IsMissing(t)
+  v = infoOf(by(v, 1, factOf(w, k).S), t)
+  if value.IsMissing(v.Cut) and v.R.H == t and v.R.How == "stands" and not (v.R.On and holdsRuns(w, t))
+    v = infoOf(v, overOf(t))
+  end
+  v = by(v, 0, 0)
+  if value.IsSome(v.Cut)
+    return v if not value.Equal(v.Cut, k)
+    v.Cut = missing
+    return stands(v, k)
+  end
+  i = v.R
+  return stands(v, k) if value.Equal(i.H, k) or not i.On and isKept(w, k)
+  gave(v, {H: i.H, On: i.On, How: "follows", T: t})
+end
+
+defn accepted(v, k, t)
+  (** v, R whose line k joined to the text of the start t is in: one on the page that holds text; one there only for its
+      text must have some; missing when none is. *)
+  return gave(v, missing) if value.IsMissing(t) or value.Equal(t, k)
+  v = infoOf(v, t)
+  if value.IsMissing(v.Cut)
+    return v if takes(v.W, v.R, k)
+    return gave(v, missing) if not (value.Equal(v.R.H, t) and v.R.How == "stands")
+    v = infoOf(v, overOf(t))   (* A divider, or a line removed: its overflow paragraph may stand. *)
+    if value.IsMissing(v.Cut)
+      return if takes(v.W, v.R, k) v else gave(v, missing) end
+    end
+  end
+  if value.Equal(v.Cut, k)
+    v.Cut = missing
+    return gave(v, missing)
+  end
+  v
+end
+
+(* Does the line i says take the text of k? *)
+takes(w, i, k) = i.On and not value.Equal(i.H, k) and holdsRuns(w, i.H) and (not (isLoose(w, i.H) or isOver(i.H)) or hasText(w, baseOf(i.H)) or isStaying(w, i.H))
+
+chainShown(v, k) = listShown(v, placeIn(v, k).L)   (* v, R whether the list that k stands in is on the page. *)
+placeIn(v, k) = dict.GetOr(k, {L: postOf(baseOf(k)), S: 0}, v.Where)   (* The place of the block k, {L, S}. *)
+
+defn listShown(v, l)
+  (** v, R whether the list l is on the page. *)
+  return gave(v, true) if value.Equal(l, 0)
+  if isPost(l)
+    p = baseOf(l)
+    v = chainShown(v, p)
+    return if value.IsMissing(v.Cut) gave(v, v.R or rises(v, p)) else v end
+  end
+  v = kidHost(v, l)
+  return v if value.IsSome(v.Cut)
+  v = infoOf(v, v.R)
+  if value.IsMissing(v.Cut) gave(v, v.R.On) else v end
+end
+
+defn kidHost(v, c)
+  (** v, R the block that has the blocks under c: those of a block joined go under the one it was joined to, and an
+      undone cut gives them back to the one it was cut from. *)
+  return gave(v, v.Kids[c]) if c in v.Kids
+  v = infoOf(v, c)
+  return v if value.IsSome(v.Cut)
+  i = v.R
+  got = c
+  if isOver(c) and not value.Equal(i.H, c) and value.IsEmpty(joinsOf(v.W, c))
+    (* an overflow paragraph whose text is its block's again *)
+    v = kidHost(v, baseOf(c))
+    return v if value.IsSome(v.Cut)
+    got = v.R
+  else if i.How != "stands"
+    w = v.W
+    got = i.H
+    ups = [{T: baseOf(s.Into), R: 2, S: s.S} for s in joinsOf(w, c)]
+    f = factOf(w, c)
+    ups = if isBorn(w, c) or value.IsMissing(f.From) ups else list.Append({T: f.From, R: 1, S: f.S}, ups) end
+    for u in ups
+      if not value.Equal(u.T, c)
+        v = entered(v, [c])
+        if value.IsMissing(v.Cut)
+          v = infoOf(by(v, u.R, u.S), u.T)
+          if value.IsMissing(v.Cut)
+            v = if v.R.On kidHost(v, u.T) else gave(v, missing) end
+          end
+          v = left(v)
+        end
+        if value.IsSome(v.Cut)
+          return v if not value.Equal(v.Cut, [c])
+          v.Cut = missing
+          v.R = missing
+        end
+        if value.IsSome(v.R) and not value.Equal(v.R, c)
+          got = v.R
+          break
+        end
+      end
+    end
+  end
+  v.Kids[c] = got
+  gave(v, got)
+end

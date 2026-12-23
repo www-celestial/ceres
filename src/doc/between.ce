@@ -1,0 +1,171 @@
+(* From one document to another: the steps that make the one the other. *)
+use std/dict
+use std/list
+use std/text
+use std/value
+
+defn joinedTo(out, xs)
+  (** The list out with those of xs at its end, at the cost of xs. *)
+  for x in xs
+    out = list.Append(x, out)
+  end
+  out
+end
+
+defn allIn(blocks, out)
+  (** The list out with blocks and every block under them at its end. *)
+  for b in blocks
+    out = allIn(b.Kids, list.Append(b, out))
+  end
+  out
+end
+
+defn swept(blocks, want, inside, out)
+  (** out, {Tops, Strange}, with the blocks of want among blocks and under them that are under none other of want, and
+      those not of want right under one. *)
+  for b in blocks
+    mine = b.Id in want
+    if mine and not inside
+      out.Tops = list.Append(b, out.Tops)
+    else if inside and not mine
+      out.Strange = list.Append(b.Id, out.Strange)
+    end
+    out = swept(b.Kids, want, mine, out)
+  end
+  out
+end
+
+defn between(a, b, n = 0, m = 0)
+  (** The steps that make the blocks a the blocks b: the others put, moved and set in their places, their text changed
+      between its first and its last letter that differ, and what isn't in b removed. n and m: how many are known to be
+      the same at the start and at the end. *)
+  (* what is the same at the start and at the end of the page is left out *)
+  most = list.Min(value.Len(a), value.Len(b))
+  while n < most and value.Equal(a[n + 1], b[n + 1])
+    n += 1
+  end
+  while m < most - n and value.Equal(a[value.Len(a) - m], b[value.Len(b) - m])
+    m += 1
+  end
+  return [] if n == value.Len(a) and n == value.Len(b)
+  if n + m + 1 == value.Len(a) and value.Len(a) == value.Len(b)
+    x = a[n + 1]
+    y = b[n + 1]
+    if x.Id == y.Id and x.Kind == y.Kind and value.Equal(x.Attrs, y.Attrs) and value.Equal(x.Kids, y.Kids)
+      (* the text of one line, as when one types *)
+      return [betweenRuns(x.Id, x.Runs, y.Runs)]
+    end
+  end
+  after = if n > 0 a[n].Id else missing end
+  a = list.Take(value.Len(a) - n - m, list.Skip(n, a))
+  b = list.Take(value.Len(b) - n - m, list.Skip(n, b))
+  have = dict.Dict([{Key: x.Id, Value: x} for x in allIn(a, [])])
+  keep = dict.Dict([{Key: x.Id, Value: true} for x in allIn(b, [])])
+  out = betweenKids(missing, a, b, have, keep, [], after = after)
+  gone = [id for id in dict.Keys(have) if not (id in keep)]
+  tops = [x.Id for x in swept(a, dict.Dict([{Key: id, Value: true} for id in gone]), false, {Tops: [], Strange: []}).Tops]
+  if value.IsEmpty(tops) out else list.Append(Remove(tops), out) end
+end
+
+defn betweenKids(parent, a, b, have, keep, out, after = missing)
+  (** The steps out, and those that make the kids of parent, a now, the blocks b, and what is under them. *)
+  there = dict.Dict([{Key: x.Id, Value: true} for x in b])
+  stay = [x.Id for x in a if x.Id in there]
+  at = 1
+  moved = dict.Dict()
+  for x in b
+    while at <= value.Len(stay) and stay[at] in moved
+      at += 1
+    end
+    old = dict.Get(x.Id, have)
+    if value.IsMissing(old)
+      out = list.Append(Insert([dict.Put("Kids", [], x)], parent = parent, after = after), out)
+    else if at <= value.Len(stay) and stay[at] == x.Id
+      at += 1
+    else
+      moved[x.Id] = true
+      out = list.Append(Move(x.Id, parent = parent, after = after), out)
+    end
+    after = x.Id
+    if value.IsSome(old)
+      turn = if old.Kind == x.Kind and value.Equal(old.Attrs, x.Attrs) missing else Set(x.Id, kind = if old.Kind == x.Kind missing else x.Kind end, attrs = if value.Equal(old.Attrs, x.Attrs) missing else x.Attrs end) end
+      write = betweenRuns(x.Id, old.Runs, x.Runs)
+      (* the text goes before the block turns to a kind that holds none, and comes once it is one that does *)
+      for s in if isText(x) [turn, write] else [write, turn] end
+        out = if value.IsSome(s) list.Append(s, out) else out end
+      end
+    end
+    kids = if value.IsMissing(old) [] else old.Kids end
+    if not value.Equal(kids, x.Kids)
+      out = betweenKids(x.Id, kids, x.Kids, have, keep, out)
+    end
+  end
+  out
+end
+
+defn mostSame(n, f)
+  (** The greatest k up to n for which f(k), true up to some k and false after it, holds; f(0) does. *)
+  return n if n == 0 or f(n)
+  halves = [1]   (* 1, 2, 4... below n: whole numbers, which a division doesn't give *)
+  while 2 * halves[1] < n
+    halves = list.Prepend(2 * halves[1], halves)
+  end
+  yes = 0
+  for k in halves
+    yes = if yes + k < n and f(yes + k) yes + k else yes end
+  end
+  yes
+end
+defn betweenRuns(id, a, b)
+  (** The step that makes the runs a of the block id the runs b, or missing when they are the same. *)
+  if value.Equal(a, b)
+    return missing
+  end
+  if value.Len(a) == 1 and value.Len(b) == 1 and not isAtom(a[1]) and not isAtom(b[1]) and value.Equal(a[1].Marks, b[1].Marks)
+    (* a line like most, all its text of one kind *)
+    x = a[1].Text
+    y = b[1].Text
+    n = runLength(a[1])
+    m = runLength(b[1])
+    least = list.Min(n, m)
+    from = mostSame(least, k -> text.Slice(1, k, x) == text.Slice(1, k, y))
+    tail = mostSame(least - from, k -> text.Slice(n - k + 1, n, x) == text.Slice(m - k + 1, m, y))
+    return Replace(id, from, n - tail, if from + tail == m [] else [dict.Put("Text", text.Slice(from + 1, m - tail, y), b[1])] end)
+  end
+  n = runsLength(a)
+  m = runsLength(b)
+  ca = letters(a)
+  cb = letters(b)
+  least = list.Min(n, m)
+  from = 0
+  while from < least and value.Equal(ca[from + 1], cb[from + 1])
+    from += 1
+  end
+  tail = 0
+  while tail < least - from and value.Equal(ca[n - tail], cb[m - tail])
+    tail += 1
+  end
+  mid = slicedRuns(b, from, m - tail)
+  same = n == m and list.All([sameLetter(ca[k], cb[k]) for k in (from + 1)..(n - tail)])
+  if same {Step: "marks", Block: id, From: from, To: n - tail, Runs: mid} else Replace(id, from, n - tail, mid) end
+end
+
+defn letters(runs)
+  (** The letters of runs, one by one, as runs. *)
+  out = []
+  for r in runs
+    if isAtom(r)
+      out = list.Append(r, out)
+    else
+      for c in text.Chars(r.Text)
+        out = list.Append({Text: c, Marks: r.Marks}, out)
+      end
+    end
+  end
+  out
+end
+
+(* The same letter, whatever its marks? *)
+sameLetter(a, b) = if isAtom(a) or isAtom(b) value.Equal(a, b) else a.Text == b.Text end
+keyOf(parent) = if value.IsMissing(parent) 0 else parent end   (* The key in Kids of the blocks under parent. *)
+parentOf(key) = if key == 0 missing else key end   (* The block of a key of Kids, missing for the top. *)

@@ -1,0 +1,639 @@
+(* The page that follows from the facts (facts.ce): which texts show and where, the lists of blocks in order; whole, or
+   only what is near the blocks that a step touches. *)
+use std/dict
+use std/list
+use std/text
+use std/value
+
+(* The page p of a reading is {W, Where, Info, Kids, Blocks, Parts, Hid, Into, Up, Ranks, At}: the blocks, by block of
+   the page the texts of its line (Parts), the lists that aren't on it (Hid); Into, what goes on from each text; Up, by
+   block, those whose blocks went under it; Ranks, the order of the starts and of their overflow paragraphs in their
+   thread; At, by slot, the blocks there. *)
+
+pageOf(w) = pageOn(w, missing)   (* The page that the facts of w give. *)
+
+(* The page that the facts of w give, read for the blocks near (partOn), its Blocks the whole page: w.Blocks but there.
+   *)
+pageOn(w, near) = splicedIn(partOn(w, near))
+
+defn partOn(w, near, spans = missing)
+  (** The page that the facts of w give, read for the blocks near alone (missing: all), a region (regionOf): Sub, those
+      of them on the page, and what holds them; Spans, the slots of the page itself where they are (rowsNear); Got, the
+      blocks that each of these gives now. Blocks are those of w still. spans: the Spans, when they are known. *)
+  w = allRead(w)
+  near = if w.Whole missing else near end
+  ids = if value.IsMissing(near) dict.Keys(w.Kind) else [k for k in dict.Keys(near) if k in w.Kind] end
+  ids = list.SortBy(k -> factOf(w, k).S, ids)
+  overs = [k for k in ids if hasOver(w, k)]
+  v = readingOf(w, list.Concat(ids, [overOf(k) for k in overs]))
+  for k in ids
+    v = infoOf(v, k)
+  end
+  for k in overs
+    v = infoOf(v, overOf(k))
+  end
+  (* An overflow paragraph has blocks under it, as any line. *)
+  filled = [overOf(k) for k in overs if overOf(k) in w.Rows]
+  for k in list.Concat(ids, filled)
+    v = kidHost(v, k)
+  end
+  into = {}
+  ups = {}
+  at = {}
+  for k in ids
+    for e in if hasOver(w, k) [k, overOf(k)] else [k] end
+      i = v.Info[e]
+      if not isOver(e) or value.Equal(i.H, e) or not value.Equal(i.H, v.Info[k].H) and i.How in ["joined", "turned"]
+        g = goesOnFrom(w, e, i)
+        if value.IsSome(g)
+          into[i.T] = list.Append(g, dict.GetOr(i.T, [], into))
+        end
+      end
+      s = placeIn(v, e)
+      key = spotKey(s.L, s.S)
+      at[key] = list.Append(e, dict.GetOr(key, [], at))
+    end
+  end
+  for k in list.Concat(ids, filled)
+    h = v.Kids[k]
+    if not value.Equal(h, k)
+      ups[h] = list.Append(k, dict.GetOr(h, [], ups))
+    end
+  end
+  p = {W: w, Near: near, Where: v.Where, Info: v.Info, Kids: v.Kids, Sub: [], Blocks: w.Blocks, Units: w.Units, Spans: if value.IsMissing(spans) rowsNear(w, near) else spans end, Got: {}, Parts: {}, Hid: {}, Into: dict.MapValues(xs -> sortedKeys(xs), into), Up: ups, Ranks: ranksOf(w, ids), At: at}
+  if value.IsEmpty(w.Same)
+    got = unitsRead(p)
+  else
+    bare = p
+    bare.W = renamed(unitsRead(p).P, near).W
+    got = unitsRead(bare)
+  end
+  p = got.P
+  sub = got.Sub
+  p.Sub = sub
+  p.Ids = dict.Dict([{Key: id, Value: true} for id in idsIn(sub)])
+  p.Got = got.Units
+  p
+end
+
+(* The blocks that the slot r of the page itself gives when nothing is said of it: a block of the first document. *)
+unitsFirst(r) = if value.Equal(r.S, r.B) 1 else 0 end
+
+defn rowsNear(w, near)
+  (** The slots of the page itself where blocks of near are put (missing: all): [{S, B, I, N}], N the blocks that the
+      slot gave on the page as it is, after I others. *)
+  rows = rowsOf(w, 0)
+  units = w.Units
+  return [{S: r.S, B: r.B, I: 0, N: 0} for r in rows] if value.IsMissing(near)
+  known = near
+  for k in dict.Keys(near)
+    known[overOf(k)] = true
+  end
+  known[0] = true
+  (* the others are blocks of the first document that give one block each: only counted *)
+  told = [k for k in 1..value.Len(rows) if rows[k].S != rows[k].B or rows[k].B in known or rows[k].S in units]
+  out = []
+  i = 0
+  last = 0
+  for k in told
+    i += k - last - 1
+    last = k
+    r = rows[k]
+    n = if r.S in units units[r.S] else if value.Equal(r.S, r.B) 1 else 0 end
+    if value.Equal(r.S, 0) or r.B in known
+      out = list.Append({S: r.S, B: r.B, I: i, N: n}, out)
+    end
+    i += n
+  end
+  out
+end
+
+defn unitsRead(p)
+  (** The page p with what is on it of the blocks it is read for (Parts), what each slot of the page itself gives
+      (Units), and all that (Sub). *)
+  w = p.W
+  at = p.At
+  units = {}
+  sub = []
+  for r in p.Spans
+    out = []
+    for b in dict.GetOr(spotKey(0, r.S), [], at)
+      got = unitOf(p, b, true, "last")
+      p = got.P
+      out = list.Concat(out, list.FlatMap(u -> u.B, got.U))
+    end
+    units[r.S] = out
+    sub = list.Concat(sub, out)
+  end
+  {P: p, Units: units, Sub: sub}
+end
+
+defn counted(p)
+  (** The page p with the number of blocks that each of its slots gives now. *)
+  for r in p.Spans
+    n = value.Len(p.Got[r.S])
+    if value.IsMissing(p.Near)
+      p.Units = if n == unitsFirst(r) dict.Drop(r.S, p.Units) else dict.Put(r.S, n, p.Units) end
+    else if n != r.N
+      p.Units[r.S] = n
+    end
+  end
+  p
+end
+
+defn splicedIn(p)
+  (** The page p with its Blocks: what its slots give put in those of before. *)
+  p = counted(p)
+  if value.IsMissing(p.Near)
+    p.Blocks = p.Sub
+    return p
+  end
+  all = p.W.Blocks
+  out = []
+  from = 0   (* those of all in out, or left out *)
+  for r in p.Spans
+    out = if r.I > from list.Concat(out, list.Take(r.I - from, list.Skip(from, all))) else out end
+    out = list.Concat(out, p.Got[r.S])
+    from = r.I + r.N
+  end
+  p.Blocks = if value.Len(all) > from list.Concat(out, list.Skip(from, all)) else out end
+  p
+end
+
+defn isPageOf(p, want)
+  (** Is want the whole page once p is spliced in it, where p was read? What the steps did elsewhere isn't looked at:
+      they name all they touch, and p is read there. *)
+  return false if value.IsMissing(p.Near)
+  more = 0
+  for r in p.Spans
+    got = p.Got[r.S]
+    n = value.Len(got)
+    return false if n > 0 and not value.Equal(got, list.Take(n, list.Skip(r.I + more, want)))
+    more += n - r.N
+  end
+  value.Len(want) == value.Len(p.W.Blocks) + more
+end
+
+defn offIn(p)
+  (** Where the page p differs from that of before it: {N, M}, the blocks that are the same before and after; missing
+      when it doesn't. *)
+  all = p.W.Blocks
+  first = missing
+  last = 0
+  for r in p.Spans
+    if not value.Equal(p.Got[r.S], list.Take(r.N, list.Skip(r.I, all)))
+      first = if value.IsMissing(first) r.I else first end
+      last = r.I + r.N
+    end
+  end
+  if value.IsMissing(first) missing else {N: first, M: value.Len(all) - last} end
+end
+
+defn tiedTo(w, a, b)
+  (** w, the blocks a and b known to have to do with each other: a page read for one is read for the other. *)
+  a = baseOf(a)
+  b = baseOf(b)
+  return w if a == b
+  for pair in [[a, b], [b, a]]
+    all = dict.GetOr(pair[1], [], w.Ties)
+    w.Ties[pair[1]] = if pair[2] in all all else list.Append(pair[2], all) end
+  end
+  w
+end
+
+defn regionOf(w, keys)
+  (** The blocks keys with all that they have to do with: what is cut from them or joined to them, what they are or were
+      under, and what is under that; as a dict. *)
+  w = allRead(w)
+  near = {}
+  todo = [baseOf(k) for k in keys if value.IsText(k)]
+  while not value.IsEmpty(todo)
+    next = []
+    for k in todo
+      if not (k in near) and k in w.Kind
+        near[k] = true
+        next = list.Concat(next, dict.GetOr(k, [], w.Ties))
+        for d in [w.Prev, w.Next]
+          next = if k in d list.Append(d[k], next) else next end
+        end
+        for l in [k, postOf(k), overOf(k)]
+          next = if l in w.Rows list.Concat(next, [r.B for r in w.Rows[l] if value.IsText(r.B)]) else next end
+        end
+        for l in list.Concat(placesOf(w, k), if hasOver(w, k) [f.L for f in factOf(w, overOf(k)).Places] else [] end)
+          next = if value.IsText(l) list.Append(baseOf(l), next) else next end
+        end
+      end
+    end
+    todo = [baseOf(k) for k in next if not (baseOf(k) in near)]
+  end
+  near
+end
+
+defn touchedBy(w, es)
+  (** The blocks that the effects es have to do with. *)
+  out = []
+  for e in es
+    if e.Do in ["type", "take", "mark"]
+      for o in if e.Do == "take" [s.O for s in e.Spans] else [e.O] end
+        out = list.Concat(out, [s for s in dict.GetOr(o, [o], w.Spots) if value.IsText(s)])
+      end
+      s = if e.Do == "type" startOf(w, e.At) else missing end
+      out = if value.IsText(s) list.Append(s, out) else out end
+    else
+      out = list.Append(e.B, out)
+      if e.Do == "cut"
+        s = startOf(w, e.At)
+        out = list.Concat(out, if value.IsText(s) [s, e.From] else [e.From] end)
+      else if e.Do == "slot"
+        r = if e.At == 0 missing else list.FindFirst(r -> r.S == e.At, rowsOf(w, e.L)) end
+        out = if value.IsSome(r) list.Append(r.B, out) else out end
+        out = if value.IsText(e.L) list.Append(e.L, out) else out end
+      else if e.Do == "fact" and e.F in ["Shuts", "Turns"]
+        s = startOf(w, e.At)
+        out = list.Concat(out, [x for x in [s, dict.Get("Into", e), dict.Get("Next", e)] if value.IsText(x)])
+      end
+    end
+  end
+  out
+end
+
+defn pageAfter(w, p, es)
+  (** The page of w, what the page p was once es were done, read where p is and where they are. *)
+  return partOn(w, missing) if value.IsMissing(p.Near)
+  near = regionOf(w, list.Concat(dict.Keys(p.Near), touchedBy(w, es)))
+  isSame = list.All([k in p.Near or not (k in p.W.Kind) for k in dict.Keys(near)]) and not list.Any([e.Do == "slot" and value.Equal(e.L, 0) for e in es])
+  partOn(w, near, spans = if isSame p.Spans else missing end)
+end
+
+defn isOnPage(p, id)
+  (** Is the block id on the page p? *)
+  id in p.Ids or value.IsSome(p.Near) and not (baseOf(keyFor(p.W, id)) in p.Near) and value.IsSome(findIn(id, p.Blocks))
+end
+
+spotKey(l, s) = "$l $overSign $s"   (* The key of the slot s of the list l. *)
+
+defn goesOnFrom(w, e, i)
+  (** The text e, whose line i says, as what goes on from the text i.T: {Key, K}, or missing when it stands. *)
+  if i.How == "joined"
+    sh = list.FindFirst(s -> s.S == i.S, factOf(w, e).Shuts)
+    return {Key: [if value.IsSome(sh.Next) and value.Equal(dict.Get(sh.Next, w.Prev), i.T) 0 else 2 end, i.S, 0], K: e}
+  else if i.How == "follows"
+    return {Key: [1, 0, 0], K: e}
+  else if i.How == "turned"
+    return {Key: [3, i.S, i.Rank], K: e}
+  end
+  missing
+end
+
+defn isBefore(a, b)
+  (** Is the key a before the key b? *)
+  for i in 1..value.Len(a)
+    return a[i] < b[i] if a[i] != b[i]
+  end
+  false
+end
+
+defn sortedKeys(xs)
+  (** xs in the order of their Key. *)
+  out = []
+  for x in xs
+    i = value.Len(out)
+    while i > 0 and isBefore(x.Key, out[i].Key)
+      i -= 1
+    end
+    out = list.Concat(list.Append(x, list.Take(i, out)), list.Skip(i, out))
+  end
+  out
+end
+
+defn ranksOf(w, ids)
+  (** The order of the starts of each thread that was cut, and of their overflow paragraphs: by block, {Root, N}. *)
+  out = {}
+  for s in ids
+    if s in w.Next and not (s in w.Prev)
+      n = 0
+      k = s
+      while value.IsSome(k)
+        out[k] = {Root: s, N: n}
+        out[overOf(k)] = {Root: s, N: n + 1}
+        n += 2
+        k = dict.Get(k, w.Next)
+      end
+    end
+  end
+  out
+end
+
+defn partsOf(p, e)
+  (** The texts of the line e: its own, with those of the cuts undone in it; then what was joined to its end, in the
+      order of the joins, to whichever of these texts each was joined. *)
+  l = lineOf(p, e)
+  out = l.Head
+  for x in sortedKeys(l.Ends)
+    out = joinedTo(out, partsOf(p, x.K))
+  end
+  out
+end
+
+defn lineOf(p, e)
+  (** The text e with the texts in it, and what was joined to its end: {Head, Ends}. *)
+  head = [e]
+  ends = []
+  on = []
+  for x in dict.GetOr(baseOf(e), [], p.Into)
+    if x.Key[1] == 0
+      head = joinedTo(head, partsOf(p, x.K))
+    else if x.Key[1] == 1
+      on = list.Append(lineOf(p, x.K), on)
+    else
+      ends = list.Append(x, ends)
+    end
+  end
+  for l in on
+    head = joinedTo(head, l.Head)
+    ends = joinedTo(ends, l.Ends)
+  end
+  {Head: head, Ends: ends}
+end
+
+defn kidsOrder(p, h)
+  (** h, then those whose blocks went under it, as their texts were joined: each after the one it was joined to; last,
+      those whose block went elsewhere, in the order of the joins too. *)
+  mine = dict.GetOr(h, [], p.Up)
+  return [h] if value.IsEmpty(mine)
+  w = p.W
+  up = {}
+  loose = []
+  for b in mine
+    s = joinsOf(w, b)
+    f = factOf(w, b)
+    u = if not value.IsEmpty(s) baseOf(s[1].Into) else if isOver(b) baseOf(b) else if value.IsMissing(f.From) h else f.From end
+    one = {Key: if value.IsEmpty(s) [1, f.S] else [0, s[1].S] end, K: b}
+    if value.Equal(u, h) or u in mine and not value.Equal(u, b)
+      up[u] = list.Append(one, dict.GetOr(u, [], up))
+    else
+      loose = list.Append(one, loose)
+    end
+  end
+  loose = [y.K for y in sortedKeys(loose)]
+  out = []
+  todo = list.Prepend(h, loose)
+  while not value.IsEmpty(todo)
+    x = todo[1]
+    out = list.Append(x, out)
+    todo = list.Concat([y.K for y in sortedKeys(dict.GetOr(x, [], up))], list.Skip(1, todo))
+  end
+  (* a circle of joins: none is first *)
+  rest = {}
+  for u in dict.Keys(up)
+    for y in up[u]
+      rest = if y.K in out rest else dict.Put(y.K, y, rest) end
+    end
+  end
+  list.Concat(out, [y.K for y in sortedKeys([rest[k] for k in dict.Keys(rest)])])
+end
+
+defn isPiece(p, b)
+  (** Does b stand where the cut that made it put it? *)
+  return false if isOver(b) or value.IsMissing(factOf(p.W, b).From) or isMoved(p.W, b)
+  at = p.Where[b]
+  return false if not isPost(at.L)
+  for r in rowsOf(p.W, at.L)
+    return r.Piece if r.S == at.S
+  end
+  false
+end
+
+isThere(p, b) = isBorn(p.W, b) or value.Equal(p.Info[b].H, b)
+
+(* Two people who cut one line at once: the pieces that stand after it, unless moved, are in the order of its text. What
+   was put just before a piece, or just after it, goes with it; what was put after the line by one who saw no piece of
+   it comes after them all. So a unit is a piece with what goes with it: {Tag, B}, Tag its rank, or "next", "last" or
+   "tail". *)
+defn ordered(units)
+  (** The units, those of one thread in its order. *)
+  roots = {}
+  for u in units
+    if value.IsSome(u.Tag)
+      roots[u.Tag.Root] = list.Append({Key: [u.Tag.N], U: u}, dict.GetOr(u.Tag.Root, [], roots))
+    end
+  end
+  roots = dict.MapValues(sortedKeys, roots)
+  out = []
+  for u in units
+    if value.IsSome(u.Tag)
+      r = u.Tag.Root
+      out = list.Append(roots[r][1].U, out)
+      roots[r] = list.Skip(1, roots[r])
+    else
+      out = list.Append(u, out)
+    end
+  end
+  out
+end
+
+defn unitsGathered(units)
+  (** The units as they stand, with what goes with each piece in it. *)
+  out = []
+  fwd = []
+  for u in units
+    if value.IsDict(u.Tag)
+      out = list.Append({Tag: u.Tag, B: list.Concat(fwd, u.B)}, out)
+      fwd = []
+    else if u.Tag == "next"
+      fwd = list.Concat(fwd, u.B)
+    else if u.Tag == "tail"
+      out = list.Append({Tag: missing, B: list.Concat(fwd, u.B)}, out)
+      fwd = []
+    else if value.IsEmpty(out)
+      out = [{Tag: missing, B: u.B}]
+    else
+      n = value.Len(out)
+      out[n].B = list.Concat(out[n].B, u.B)
+    end
+  end
+  if value.IsEmpty(fwd) out else list.Append({Tag: missing, B: fwd}, out) end
+end
+
+defn listed(p, l, shown)
+  (** The blocks of the list l: {P, B}. *)
+  got = unitsOf(p, l, shown)
+  {P: got.P, B: list.FlatMap(u -> u.B, got.U)}
+end
+
+defn unitsOf(p, l, shown)
+  (** The units of the list l: {P, U}. *)
+  if not shown
+    p.Hid[l] = true
+  end
+  rows = rowsOf(p.W, l)
+  own = if isPost(l) and not isPiece(p, baseOf(l)) "tail" else "last" end
+  tags = if isPost(l) tagsOf(p, l, rows, own) else {} end
+  out = []
+  for r in rows
+    for b in dict.GetOr(spotKey(l, r.S), [], p.At)
+      got = unitOf(p, b, shown, dict.GetOr(r.S, own, tags))
+      p = got.P
+      out = list.Concat(out, got.U)
+    end
+  end
+  {P: p, U: out}
+end
+
+defn tagsOf(p, l, rows, own)
+  (** With what goes a thing that isn't a piece in each slot of the list l: that of the slot it hangs on, or a piece
+      there. *)
+  ranked = {}
+  hangs = {}
+  for r in rows
+    ranked[r.S] = r.Piece and list.Any([not isOver(b) and isPiece(p, b) and isThere(p, b) for b in dict.GetOr(spotKey(l, r.S), [], p.At)])
+    hangs[r.S] = r
+  end
+  out = {}
+  for r in rows
+    x = r
+    tag = own
+    while value.IsSome(x.At) and x.At in hangs
+      if ranked[x.At]
+        tag = if x.Left "next" else "last" end
+        break
+      end
+      x = hangs[x.At]
+    end
+    out[r.S] = tag
+  end
+  out
+end
+
+defn shownRuns(w, parts)
+  (** The runs of the texts parts, as they show. *)
+  runs = []
+  for e in parts
+    for x in dict.GetOr(baseOf(e), [], w.Text)
+      if isShown(w, x)
+        runs = list.Concat(runs, x.R)
+      end
+    end
+  end
+  return mergedRuns(runs) if value.Len(runs) < 2
+  for r in runs
+    return mergedRuns(runs) if isAtom(r) or not value.IsEmpty(r.Marks)
+  end
+  mergedRuns([{Text: text.Join("", [r.Text for r in runs]), Marks: []}])
+end
+
+defn unitOf(p, b, shown, tag)
+  (** The block b, in a list shown or not, with what stands after it: {P, U}. *)
+  w = p.W
+  i = p.Info[b]
+  here = value.Equal(i.H, b) and i.On and (shown or rises(p, b))
+  k = kindIn(w, b)
+  if isOver(b)
+    kids = []
+    if value.Equal(i.H, b) and value.Equal(dict.GetOr(b, missing, p.Kids), b)
+      for c in kidsOrder(p, b)
+        got = listed(p, c, here)
+        p = got.P
+        kids = list.Concat(kids, got.B)
+      end
+    end
+    return {P: p, U: if value.IsEmpty(kids) [] else [{Tag: tag, B: kids}] end} if not here
+    parts = if k in textKinds partsOf(p, b) else [b] end
+    runs = shownRuns(w, parts)
+    return {P: p, U: []} if value.IsEmpty(runs) and value.IsEmpty(kids) and not isStaying(w, b)
+    p.Parts[b] = parts
+    return {P: p, U: [{Tag: if isMoved(w, b) tag else dict.GetOr(b, tag, p.Ranks) end, B: [blockMade(p, b, k, runs, kids)]}]}
+  end
+  kids = []
+  if value.Equal(i.H, b) and value.Equal(p.Kids[b], b)
+    for c in kidsOrder(p, b)
+      got = listed(p, c, here)
+      p = got.P
+      kids = list.Concat(kids, got.B)
+    end
+  end
+  after = []
+  if hasOver(w, b) or postOf(b) in w.Rows
+    got = unitsOf(p, postOf(b), shown or rises(p, b))
+    p = got.P
+    after = got.U
+  end
+  me = []
+  last = kids
+  if here
+    isRule = holdsNothing(k)
+    parts = if isRule or not (k in textKinds) [b] else partsOf(p, b) end
+    runs = if k in textKinds shownRuns(w, parts) else [] end
+    if not (isLoose(w, b) and value.IsEmpty(runs) and (isRule or value.IsEmpty(kids)) and not isStaying(w, b))
+      p.Parts[b] = parts
+      me = [blockMade(p, b, k, runs, if isRule [] else kids end)]
+    end
+    last = if isRule kids else [] end
+  end
+  if isPiece(p, b)
+    return {P: p, U: list.Concat([{Tag: if isThere(p, b) dict.GetOr(b, tag, p.Ranks) else tag end, B: me}], list.Append({Tag: "last", B: last}, after))}
+  end
+  if not value.IsEmpty(after)
+    me = list.Concat(me, list.FlatMap(u -> u.B, ordered(unitsGathered(after))))
+  end
+  {P: p, U: [{Tag: tag, B: list.Concat(me, last)}]}
+end
+
+holdsNothing(kind) = kind == "divider"   (* Does a block of the kind hold neither text nor blocks? *)
+blockMade(p, b, kind, runs, kids) = {Id: nameOf(p.W, b), Kind: kind, Attrs: dict.GetOr(b, {}, p.W.Attrs), Runs: runs, Kids: kids}
+(* The id on the page of the block k. *)
+nameOf(w, k) = if isOver(k) "$(nameOf(w, baseOf(k)))~" else dict.GetOr(k, k, w.Names) end
+
+(* The key of a new block id: another than that of a block of that id that was there once. *)
+newKey(w, id) = if id in w.Kind "$id $overSign $(w.Tick)" else id end
+
+defn named(w, k)
+  (** w, the new block k known by the id it was made for, that of blocks no longer there: Same has them all, by id. *)
+  i = text.Find(" $overSign ", k)
+  return w if value.IsMissing(i)
+  id = text.Slice(1, i - 1, k)
+  w.Same[id] = list.Append(k, dict.GetOr(id, [id], w.Same))
+  w = tiedTo(w, id, k)
+  w.Names[k] = id
+  w.Keys[id] = k
+  w
+end
+
+defn renamed(p, near)
+  (** The page p with the blocks that were made for one id named: each keeps the name it has while it is there; one that
+      comes back has its id again, or another when a block there has it. *)
+  w = p.W
+  for id in dict.Keys(w.Same)
+    if value.IsMissing(near) or id in near
+      out = []
+      held = {}
+      for k in w.Same[id]
+        if k in p.Parts
+          out = list.Append(k, out)
+          if k in w.Names
+            held[w.Names[k]] = true
+          end
+        else
+          w.Names = dict.Drop(k, w.Names)
+        end
+      end
+      for n in list.Prepend(id, ["$id~$i" for i in 1..value.Len(w.Same[id])])
+        w.Keys = dict.Drop(n, w.Keys)
+      end
+      for k in out
+        n = 0
+        while not (k in w.Names)
+          name = if n == 0 id else "$id~$n" end
+          if not (name in held) and (n == 0 or not (name in w.Kind))
+            w.Names[k] = name
+            held[name] = true
+          end
+          n += 1
+        end
+        w.Keys[w.Names[k]] = k
+      end
+    end
+  end
+  p.W = w
+  p
+end

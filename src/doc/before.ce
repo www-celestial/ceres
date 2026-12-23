@@ -1,0 +1,289 @@
+(* A history that an app saved with the version before facts.ce: turned to facts once, when it is opened.
+
+   There each letter had, in D, who had taken it away (0 nobody, 1 the person, 2 another, 3 both), the starts of the
+   blocks joined to a block were among its letters (K -1), and a group kept what undoes it (Does). Here each group is an
+   act: on when it is to undo, off when it is to redo, its Does what turning it does. What another did is of one act,
+   that nobody undoes; so is what the person did in a group no longer kept. *)
+use std/dict
+use std/list
+use std/value
+
+theirsBefore = 1   (* The act of all that others had done. *)
+mineBefore = 2   (* The act of what the person had done in groups no longer kept. *)
+
+(* Was the history h saved by the version before? *)
+isBefore1(h) = value.IsDict(dict.Get("Woven", h)) and "Held" in h.Woven
+
+defn opened(h)
+  (** The history h, turned to facts when it was saved by the version before. *)
+  return h if not isBefore1(h)
+  old = h.Woven
+  w = factsOf(old.Blocks)
+  w.Whole = false
+  w.V = h.Version
+  w.Tick = 1024 * 1024
+  w.Acts[theirsBefore] = {By: 2, Es: []}
+  w.Acts[mineBefore] = {By: 1, Es: []}
+  acts = []
+  for way in ["Undo", "Redo"]
+    groups = h[way].Items
+    n = value.Len(groups)
+    for i in 1..n
+      (* in the order they were done: those to undo, then those to redo from the last *)
+      g = groups[if way == "Undo" i else n - i + 1 end]
+      acts = list.Append({A: 2 + value.Len(acts) + 1, Does: g.Does, On: way == "Undo"}, acts)
+    end
+  end
+  (* the blocks, and where they stand *)
+  for id in dict.Keys(old.Held)
+    b = old.Held[id]
+    w.Kind[id] = b.Kind
+    w.Attrs[id] = b.Attrs
+  end
+  for l in dict.Keys(old.Kids)
+    rows = [firstSlot]
+    at = 0
+    for s in old.Kids[l]
+      if not s.G
+        rows = list.Append({S: s.S, At: at, Left: false, Piece: false, B: s.B}, rows)
+        at = s.S
+      end
+    end
+    w.Rows[l] = rows
+  end
+  for id in dict.Keys(old.Slot)
+    if id in w.Kind
+      w.Base[id] = {L: old.Slot[id].L, S: old.Slot[id].S}
+    end
+  end
+  for a in acts
+    w.Acts[a.A] = {By: 1, Es: []}
+    if not a.On
+      w.Off[a.A] = true
+    end
+  end
+  w = lettersBefore(w, old, acts)
+  for a in list.Reverse(acts)
+    for e in a.Does
+      w = actBefore(w, old, a, e)
+    end
+  end
+  (* what is gone and that no group gives back *)
+  for id in dict.Keys(old.Gone)
+    f = factOf(w, id)
+    if not old.Gone[id].Joined and id in w.Kind and (old.Gone[id].By == 2 or value.IsEmpty(holding(w, f.Marks)) and isOn(w, f.Born))
+      w = factPut(w, id, "Marks", if old.Gone[id].By == 1 mineBefore else theirsBefore end, {})
+    end
+  end
+  w = withPage(w, pageOf(w))
+  h.Undo.Items = [{Acts: [2 + i], Kind: h.Undo.Items[i].Kind, At: h.Undo.Items[i].At} for i in 1..value.Len(h.Undo.Items)]
+  n = value.Len(acts)
+  h.Redo.Items = [{Acts: [2 + n - i + 1], Kind: h.Redo.Items[i].Kind, At: h.Redo.Items[i].At} for i in 1..value.Len(h.Redo.Items)]
+  if not value.Equal(w.Blocks, old.Blocks)
+    (* not as it was: better nothing to undo than something wrong *)
+    w = dict.Put("V", h.Version, factsOf(old.Blocks))
+    h.Undo = {Items: [], Groups: 0}
+    h.Redo = {Items: [], Groups: 0}
+  end
+  h.Woven = {C: w, S: w, P: []}
+  h
+end
+
+(* The origin o there, as it is here: numbers of its own, below 0. *)
+originBefore(o) = if value.IsNumber(o) 0 - o else o end
+spanBefore(s) = {O: originBefore(s.O), K: s.K + 1, N: s.N}
+
+defn factPut(w, id, list1, a, more)
+  (** w with a fact of the act a in the list list1 of the block id. *)
+  w.Tick -= 1   (* The last act is read first. *)
+  f = factOf(w, id)
+  f[list1] = list.Append(dict.Merge(dict.Merge({Do: "fact", F: list1, B: id}, more), {A: a, S: w.Tick}), f[list1])
+  w.Facts[id] = f
+  w
+end
+
+defn lettersBefore(w, old, acts)
+  (** w with the letters of old, each text those from its start on, and the blocks joined. *)
+  hides = {}   (* by origin, what the acts took away, or typed and undid: [{K, N, H}] *)
+  for a in acts
+    for e in a.Does
+      for s in if e.Do != "text" [] else if a.On e.Show else e.Hide end
+        s = spanBefore(s)
+        hides[s.O] = list.Append({K: s.K, N: s.N, H: a.A}, dict.GetOr(s.O, [], hides))
+      end
+      for s in if e.Do == "text" and not a.On e.Show else [] end
+        s = spanBefore(s)
+        hides[s.O] = list.Append({K: s.K, N: s.N, H: 0 - a.A}, dict.GetOr(s.O, [], hides))
+      end
+    end
+  end
+  page = dict.Dict([{Key: b.Id, Value: b} for b in allIn(old.Blocks, [])])
+  for b in dict.Keys(old.Text)
+    runs = if b in page page[b].Runs else if b in old.Held old.Held[b].Runs else [] end
+    at = 0
+    s = b
+    last = {O: b, K: 0}
+    items = []
+    for x in old.Text[b]
+      if x.K < 0
+        if x.O != b
+          (* the start of a block joined to b *)
+          w.Text[s] = items
+          items = []
+          s = x.O
+          a = list.FindFirst(a -> list.Any([e.Do == (if a.On "unjoin" else "join" end) and e.Id == s for e in a.Does]), acts)
+          cut = list.FindFirst(a -> not a.On and list.Any([e.Do in ["cut", "restore"] and (dict.Get("Id", e) == s or s in dict.GetOr("Ids", [], e)) for e in a.Does]), acts)
+          if value.IsMissing(cut)
+            w = factPut(w, s, "Shuts", if value.IsSome(a) a.A else if s in old.Gone and old.Gone[s].By == 2 theirsBefore else mineBefore end, {At: last, Next: missing, Into: b})
+            w = tiedTo(w, s, b)
+          end
+          last = {O: s, K: 0}
+        end
+        x.N -= 1
+        x.K = 0
+      end
+      if x.N > 0
+        o = originBefore(x.O)
+        shown = x.D == 0
+        r = if shown slicedRuns(runs, at, at + x.N) else if value.IsSome(x.R) x.R else [] end
+        at += if shown x.N else 0 end
+        one = {O: o, K: x.K + 1, N: x.N, H: if x.D == 2 or x.D == 3 [theirsBefore] else [] end, R: r}
+        for part in cutBefore(one, dict.GetOr(o, [], hides))
+          if value.IsEmpty(part.H) and not shown
+            part.H = [mineBefore]
+          end
+          items = joinedItems(items, [part])
+        end
+        w = spotted(w, o, s)
+        last = {O: o, K: x.K + x.N}
+      end
+    end
+    w.Text[s] = items
+  end
+  w
+end
+
+defn cutBefore(x, hides)
+  (** The item x cut where the parts of hides begin and end, each with the acts that hide it. *)
+  ends = [x.K, x.K + x.N]
+  for h in hides
+    ends = list.Concat(ends, [k for k in [h.K, h.K + h.N] if k > x.K and k < x.K + x.N])
+  end
+  ends = list.Unique(list.Sort(ends))
+  out = []
+  for i in 1..(value.Len(ends) - 1)
+    k = ends[i]
+    part = partOf(x, k - x.K, ends[i + 1] - k)
+    part.H = list.Concat([h.H for h in hides if h.K <= k and k < h.K + h.N], x.H)
+    out = list.Append(part, out)
+  end
+  out
+end
+
+defn actBefore(w, old, a, e)
+  (** w with what e, of the Does of the group a, says of the act. *)
+  k = e.Do
+  id = dict.Get("Id", e)
+  add = (w, es) -> withInks(dict.Put("Acts", dict.Put(a.A, {By: 1, Es: list.Concat(w.Acts[a.A].Es, es)}, w.Acts), w), a.A, es)
+  if k == "text"
+    (* the letters typed, and those taken away *)
+    typed1 = if a.On e.Hide else e.Show end
+    taken = if a.On e.Show else e.Hide end
+    es = [{Do: "type", O: originBefore(s.O), K: s.K + 1, Runs: runsBefore(w, spanBefore(s)), At: {O: originBefore(s.O), K: s.K}} for s in typed1]
+    return add(w, if value.IsEmpty(taken) es else list.Append({Do: "take", Spans: [spanBefore(s) for s in taken]}, es) end)
+  else if k == "mark"
+    es = []
+    for p in e.Parts
+      for kind in e.Kinds
+        was = list.FindFirst(m -> m.Kind == kind, dict.GetOr("Was", [], p))
+        to = list.FindFirst(m -> m.Kind == kind, dict.GetOr("To", [], p))
+        s = spanBefore(p)
+        es = list.Append(dict.Merge(s, {Do: "mark", Kind: kind, Was: if a.On to else was end, To: if a.On was else to end}), es)
+      end
+    end
+    return add(w, es)
+  else if k == "set"
+    for f in e.Fields
+      if f.Attr
+        one = (v) -> if value.IsMissing(v) {} else dict.Put(f.F, v, {}) end
+        w = add(w, [{Do: "attrs", B: id, Was: one(if a.On f.Now else f.Was end), To: one(if a.On f.Was else f.Now end)}])
+      else
+        w = factPut(w, id, "Kinds", a.A, {Kind: if a.On f.Was else f.Now end})
+        w.Kind[id] = if a.On f.Now else w.Kind[id] end
+        w = add(w, [{Do: "fact", F: "Kinds", B: id}])
+      end
+    end
+    return w
+  else if k == "slot"
+    here = if a.On w.Base[id] else {L: e.To.L, S: e.To.S} end
+    w = factPut(w, id, "Places", a.A, {L: here.L, Slot: here.S, Move: true, Rises: true})
+    if a.On
+      w.Base[id] = {L: e.To.L, S: e.To.S}
+    end
+    return add(w, [{Do: "fact", F: "Places", B: id, L: here.L}])
+  else if k == "restore" and a.On or k == "remove" and not a.On
+    for x in e.Ids
+      w = factPut(w, x, "Marks", a.A, {})
+      w = add(w, [{Do: "fact", F: "Marks", B: x}])
+    end
+    for m in dict.GetOr("Moved", [], e)
+      w = actBefore(w, old, a, m)
+    end
+    return w
+  else if k == "unjoin" and a.On or k == "join" and not a.On and not (id in dict.Keys(old.From))
+    if not a.On
+      w = factPut(w, id, "Shuts", a.A, {At: {O: originBefore(e.After.O), K: e.After.K + 1}, Next: missing, Into: dict.GetOr("B", old.Slot[id].L, e.After)})
+      w = tiedTo(w, id, dict.GetOr("B", id, e.After))
+    end
+    return add(w, [{Do: "fact", F: "Shuts", B: id, At: {O: id, K: 0}}])
+  else if k in ["uninsert", "restore", "insert", "join", "cut"]
+    (* blocks that the act put in, or cut from another *)
+    for x in if k in ["uninsert", "restore"] e.Ids else if k == "insert" [b.Id for b in allIn(e.Blocks, [])] else [id] end
+      f = factOf(w, x)
+      f.Born = a.A
+      f.S = w.Tick
+      from = dict.Get(x, old.From)
+      if value.IsSome(from) and "After" in e
+        s = startOf(w, {O: originBefore(e.After.O), K: e.After.K + 1})
+        s = if value.IsMissing(s) or value.Equal(s, x) from else s end
+        f.From = from
+        next = dict.Get(s, w.Next)
+        if value.IsSome(next)
+          w.Prev[next] = x
+          w.Next[x] = next
+        end
+        w.Next[s] = x
+        w.Prev[x] = s
+        w = tiedTo(w, x, from)
+      end
+      w.Facts[x] = f
+      w = add(w, [{Do: "new", B: x, Kind: w.Kind[x], Attrs: w.Attrs[x], Runs: []}])
+    end
+    return w
+  end
+  w
+end
+
+defn runsBefore(w, s)
+  (** The runs of the letters of the span s, wherever they are. *)
+  out = []
+  for t in dict.GetOr(s.O, [s.O], w.Spots)
+    for x in dict.GetOr(t, [], w.Text)
+      from = list.Max(x.K, s.K)
+      to = list.Min(x.K + x.N, s.K + s.N)
+      if x.O == s.O and from < to
+        out = list.Append({K: from, R: slicedRuns(x.R, from - x.K, to - x.K)}, out)
+      end
+    end
+  end
+  mergedRuns(list.FlatMap(x -> x.R, list.SortBy(x -> x.K, out)))
+end
+
+defn withInks(w, a, es)
+  (** w with the attrs and the marks that the effects es of the act a made noted, a being older than all done from now
+      on. *)
+  for e in es
+    w = if e.Do in ["mark", "attrs"] inked(w, a, e, a) else w end
+  end
+  w
+end

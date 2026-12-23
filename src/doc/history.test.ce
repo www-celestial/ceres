@@ -554,11 +554,15 @@ defn textIn(s)
   []
 end
 
-defn replayedWell(c, base, doc, over, r)
+typedUnseen(s) = list.FlatMap(e -> if e.Do == "type" signs({Runs: e.Runs}) else [] end, dict.GetOr("Es", [], dict.GetOr("Did", {}, s)))   (* The letters that the step s says typed where no page showed them. *)
+
+defn replayedWell(c, base, doc, over, r, mineOut = missing, theirsOut = {})
   (** What is off once the client c (its Base, its Doc, its Local steps) is on the server's document base, over the
       steps that came, r its replay; "" when right. A letter goes only when a person who saw it took it away: one that
       another put in and that went with a block, whoever removed that, is among the steps said dropped; one of the first
-      document never goes so. And what is said dropped isn't there. *)
+      document never goes so. And what is said dropped isn't there. mineOut, theirsOut: the letters that c, and the others,
+      deleted on the page they saw then, a page of before for the one who did something since; mineOut missing: not known. *)
+  out = if value.IsMissing(mineOut) {} else mineOut end
   was = lettersOf(c.Base)
   mine = lettersOf(c.Doc)
   now = lettersOf(base)
@@ -569,12 +573,12 @@ defn replayedWell(c, base, doc, over, r)
     return "a letter twice"
   end
   for ch in dict.Keys(now)
-    if not (ch in got) and (if ch in was ch in mine else not (ch in said) end)
+    if not (ch in got) and not (ch in out) and (if ch in was ch in mine else not (ch in said) end)
       return "a letter of the server lost in a replay: $ch"
     end
   end
   for ch in dict.Keys(mine)
-    if not (ch in was) and not (ch in now) and not (ch in got) and not (ch in said)
+    if not (ch in was) and not (ch in now) and not (ch in got) and not (ch in said) and not (ch in theirsOut)
       return "a letter typed was lost and not said dropped: $ch"
     end
   end
@@ -584,8 +588,11 @@ defn replayedWell(c, base, doc, over, r)
     end
   end
   put = list.FlatMap(textIn, over)
+  (* what was typed in a line somebody had removed shows once a step puts the line back *)
+  unseen = list.FlatMap(typedUnseen, list.Concat(over, c.Local))
+  back = if value.IsEmpty(unseen) [] else dict.Keys(lettersPut(r.Steps)) end
   for ch in dict.Keys(got)
-    if not (ch in mine) and not (ch in put) and not (ch in now and not (ch in was))
+    if not (ch in mine) and not (ch in put) and not (ch in now and (not (ch in was) or value.IsSome(mineOut) and not (ch in out))) and not (ch in unseen and ch in back)
       return "a letter taken away came back: $ch"
     end
   end
@@ -697,17 +704,44 @@ defn orderKept(from, to, settled, again = {}, home = {Both: {}, Of: {}})
   ""
 end
 
+defn isJustAfter(was, now, blocks)
+  (** Is now the paragraph just after the block was, that shows no text any more (a divider, an image)? The text typed in
+      a line that another turned to one goes there. *)
+  b = findIn(was, blocks)
+  if value.IsMissing(b) or b.Kind in textKinds
+    return false
+  end
+  at = placeOf(now, blocks)
+  of = placeOf(was, blocks)
+  value.Equal(at.Parent, of.Parent) and at.Index == of.Index + 1 and findIn(now, blocks).Kind == "paragraph"
+end
+
+isCutOrJoin(s) = s.Step == "split" or s.Step == "join" or list.Any([e.Do == "cut" or dict.Get("F", e) == "Shuts" for e in dict.GetOr("Es", [], dict.GetOr("Did", {}, s))])   (* Does the step s cut or join a line, on the page or, that being done already, by its Did? *)
+
+defn isDividerIn(blocks, id)
+  b = findIn(id, blocks)
+  value.IsSome(b) and b.Kind == "divider"
+end
 defn blockKept(c, over, r)
   (** What is off when a letter of the client c is in another block after the replay r, with no cut and no join by
       anyone; "" when none is. *)
-  if list.Any([s.Step == "split" or s.Step == "join" for s in list.Concat(over, list.Concat(c.Local, r.Steps))])
+  if list.Any([isCutOrJoin(s) for s in list.Concat(over, list.Concat(c.Local, r.Steps))])
     return ""
   end
   a = lettersOf(c.Doc)
   b = lettersOf(r.Doc)
   again = lettersPut(over)
+  (* a join undone by another takes its letters back to their line, and what was typed amid them with them *)
+  goes = {}
+  for ch in dict.Keys(again)
+    if ch in a and ch in b and a[ch].Block != b[ch].Block
+      goes["$(a[ch].Block) $(b[ch].Block)"] = true
+    end
+  end
+  (* nor is a move back from the paragraph after a divider to the block, a line again, a change of block *)
+  isBack = (x, y) -> x == "$(y)~" and isDividerIn(c.Doc.Blocks, y) and not isDividerIn(r.Doc.Blocks, y)
   for ch in dict.Keys(a)
-    if ch in b and a[ch].Block != b[ch].Block and not (ch in again)
+    if ch in b and a[ch].Block != b[ch].Block and not (ch in again) and not isBack(a[ch].Block, b[ch].Block) and not ("$(a[ch].Block) $(b[ch].Block)" in goes) and not isJustAfter(a[ch].Block, b[ch].Block, r.Doc.Blocks)
       return "block changed: $ch"
     end
   end
@@ -717,9 +751,7 @@ end
 defn knowing(c, confirmed, base, over)
   (** The client c with what its undos have to answer for once the steps over of others made the document confirmed the
       document base: Known, the letters there now or once that it didn't put in and that no other took away, each with the
-      blocks it was in when c saw it last, from the nearest; Theirs, those others put in, its own put back by them too;
-      Fell, the blocks others removed, or, emptied, turned to a divider or an image: while one is, what c had taken out of
-      it has no place to come back to; Into, for the blocks joined, the one that took each. *)
+      blocks it was in when c saw it last, from the nearest; Theirs, those others put in, its own put back by them too. *)
   now = allLetters(base)
   for ch in dict.Keys(lettersOf(confirmed))
     if not (ch in now)
@@ -732,17 +764,6 @@ defn knowing(c, confirmed, base, over)
     end
   end
   c.Theirs = dict.Merge(c.Theirs, lettersPut(over))
-  for step in over
-    if step.Step == "remove"
-      for id in step.Gone
-        c.Fell[id] = true
-      end
-    else if step.Step == "join"
-      c.Into[step.Block] = step.Into
-    else if step.Step == "set" and value.IsSome(step.Kind) and not isText(Block("", step.Kind))
-      c.Fell[step.Id] = true
-    end
-  end
   c
 end
 
@@ -750,6 +771,8 @@ defn received(c, server, upTo)
   (** The client c once it got the server's batches up to upTo: its own, which come first, confirmed, then its steps
       still waiting replayed over the others'. {C, Why}. *)
   local = c.Local
+  outs = c.Outs
+  theirsOut = {}
   base = c.Base
   over = []
   for k in (c.At + 1)..upTo
@@ -757,22 +780,27 @@ defn received(c, server, upTo)
     base = applyAll(base, b.Steps)
     if b.By == c.Name
       local = list.Skip(value.Len(b.Steps), local)
+      outs = list.Skip(value.Len(b.Steps), outs)
     else
       over = list.Concat(over, b.Steps)
+      theirsOut = dict.Put(b.By, b.Out, theirsOut)
     end
   end
+  theirsOut = list.Reduce((all, by) -> dict.Merge(all, theirsOut[by]), {}, dict.Keys(theirsOut))
   confirmed = applyAll(c.Base, list.Take(value.Len(c.Local) - value.Len(local), c.Local))
   out = knowing(c, confirmed, base, over)
+  for ch in dict.Keys(theirsOut)
+    out.Known = if ch in lettersOf(base) out.Known else dict.Drop(ch, out.Known) end
+  end
   out.At = upTo
+  out.Outs = outs
   if value.IsEmpty(over)
     out.Base = base
     out.Local = local
     return {C: out, Why: ""}
   end
-  r = Rebase(base, local, over)
-  why = replayedWell({Base: confirmed, Doc: c.Doc, Local: local}, base, r.Doc, over, r)
-  why = if why == "" and not value.Equal(r.Over.Woven.Blocks, c.Doc.Blocks) "the steps of the others weren't read where they were made" else why end
-  why = if why == "" and (r.Over.Woven.Anew or r.Over.Result.Anew) "a replay had to begin again from the bare document" else why end
+  r = Rebase(base, local, over, shown = c.Doc)
+  why = replayedWell({Base: confirmed, Doc: c.Doc, Local: local}, base, r.Doc, over, r, mineOut = c.Out, theirsOut = theirsOut)
   why = if why == "" and hiddenUnder(r.Doc) and not hiddenUnder(c.Doc) and not hiddenUnder(base) "blocks put under a divider, where nothing shows" else why end
   home = homes(confirmed, list.Concat(local, over), joinedByBoth(local, over))
   why = if why == "" orderKept(c.Doc, r.Doc, lettersOf(base), again = lettersPut(over), home = home) else why end
@@ -780,6 +808,7 @@ defn received(c, server, upTo)
   why = if why == "" blockKept({Doc: c.Doc, Local: local}, over, r) else why end
   out.Base = base
   out.Local = r.Steps
+  out.Outs = [if i <= value.Len(outs) outs[i] else out.Out end for i in 1..value.Len(r.Steps)]
   if c.Name == "a"
     (* as an app of web.Editor does: it tells the history nothing but what changed *)
     got = Received(c.Doc, confirmed, local, over)
@@ -792,6 +821,7 @@ defn received(c, server, upTo)
     out.Doc = r.Doc
     out.History = Replayed(c.History, r)
   end
+  out = telling(out, r.Dropped)
   {C: out, Why: why}
 end
 
@@ -805,7 +835,7 @@ defn sent(c, server, count)
   if value.IsText(e)
     return dict.Put("Why", "the server couldn't apply a step: $e", server)
   end
-  {Doc: e, Batches: list.Append({By: c.Name, Steps: steps}, server.Batches), Why: server.Why}
+  {Doc: e, Batches: list.Append({By: c.Name, Steps: steps, Out: c.Outs[value.Len(steps)]}, server.Batches), Why: server.Why}
 end
 
 defn turned(c, u)
@@ -814,41 +844,56 @@ defn turned(c, u)
   out.Doc = u.Doc
   out.History = u.History
   out.Local = list.Concat(c.Local, list.FlatMap(alone, u.Steps))
-  out
+  was = lettersOf(c.Doc)
+  now = lettersOf(u.Doc)
+  for ch in list.Concat([ch for ch in dict.Keys(now) if not (ch in was)], list.FlatMap(textIn, u.Dropped))
+    out.Out = dict.Drop(ch, out.Out)
+  end
+  for ch in dict.Keys(was)
+    if not (ch in now) and not (ch in c.Put)
+      out.Out[ch] = true
+    end
+  end
+  out.Outs = list.Concat(c.Outs, [out.Out for _ in list.FlatMap(alone, u.Steps)])
+  telling(out, u.Dropped)
 end
 
-defn undoWell(c, d)
-  (** What the client c's undo took away that it shouldn't, d the document after: a letter another put in, but with a
-      block c put in; "" when right. *)
-  got = lettersOf(d)
+defn undoWell(c, u)
+  (** What the client c's undo took away that it shouldn't, u what it gave: a letter another put in, but with a
+      block c put in, or said in Dropped (it goes again with what somebody removed); "" when right. *)
+  got = lettersOf(u.Doc)
+  told = list.FlatMap(textIn, u.Dropped)
   was = lettersOf(c.Doc)
   for ch in dict.Keys(was)
-    if not (ch in got) and not (ch in c.Put) and not list.Any([b in c.Blocks for b in chain(was[ch].Block, c.Doc)])
+    if not (ch in got) and not (ch in c.Put) and not (ch in told) and not list.Any([b in c.Blocks for b in chain(was[ch].Block, c.Doc)])
       return "an undo lost a letter of another: $ch"
     end
   end
   ""
 end
 
-defn isFallen(c, id, there)
-  (** Did others take the block id away from the client c (knowing), it or the one they joined it to? there has the blocks
-      that can hold something. *)
-  for _ in 1..100
-    return true if id in c.Fell and not (id in there)
-    return false if not (id in c.Into) or id in there
-    id = c.Into[id]
+defn telling(c, dropped)
+  (** The client c with the letters of the steps dropped among those it was told are not on its page (Told), those that are
+      on it now no longer so. *)
+  for ch in list.FlatMap(textIn, dropped)
+    c.Told[ch] = true
   end
-  false
+  if not value.IsEmpty(dict.Keys(c.Told))
+    for ch in dict.Keys(lettersOf(c.Doc))
+      c.Told = dict.Drop(ch, c.Told)
+    end
+  end
+  c
 end
 
 defn allBack(c)
-  (** What is off in the document of the client c once all its groups are undone; "" when it has all the letters c took
-      away that no other did, those another put in what c removed among them, and none of c's own. *)
+  (** What is off in the document of the client c once all its groups are undone; "" when all the letters c took away that
+      no other did, those another put in what c removed among them, are in it or were told in a Dropped, and it has none of
+      c's own. *)
   got = lettersOf(c.Doc)
-  there = dict.Dict([{Key: x.B.Id, Value: true} for x in flat(c.Doc.Blocks, missing) if not (x.B.Kind in ["divider", "image"])])
   for ch in dict.Keys(c.Known)
-    if not (ch in got) and not isFallen(c, c.Known[ch][1], there)
-      return "all undone, a letter not given back: $ch"
+    if not (ch in got) and not (ch in c.Told)
+      return "all undone, a letter neither given back nor told: $ch"
     end
   end
   for ch in dict.Keys(c.Put)
@@ -896,41 +941,15 @@ defn burst(e, s, k, tag)
   [Split(a.Id, f, "$tag$k"), Replace("$tag$k", 0, 0, typed), Join("$tag$k"), Replace(a.Id, 0, list.Min(n + 2, f + 1), [])]
 end
 
-defn unsound(w)
-  (** What the woven document w (a history's) says otherwise than its Blocks: the blocks under a block, the letters of
-      one; or a letter that it has twice; or that it had to begin again from the bare document, all it knew forgotten
-      (startedAnew); "" when nothing. *)
-  if value.IsMissing(w)
+defn unsound(z)
+  (** What a history knows (z) that it had to begin again from the bare document, or that isn't so of its page; "" when nothing. *)
+  if value.IsMissing(z)
     return ""
   end
-  if w.Anew
-    return "woven anew"
+  if z.S.Anew > 0
+    return "steps and facts gave two pages, $(z.S.Anew) times"
   end
-  spans = dict.Dict()
-  for id in dict.Keys(w.Text)
-    for seg in w.Text[id]
-      spans[seg.O] = list.Append([seg.K, seg.K + seg.N], dict.GetOr(seg.O, [], spans))
-    end
-  end
-  for o in dict.Keys(spans)
-    end1 = -2
-    for r in list.SortBy(x -> x[1], spans[o])
-      return "woven twice: the letter $(r[1]) of $o" if r[1] < end1
-      end1 = r[2]
-    end
-  end
-  blocks = allIn(w.Blocks, [])
-  if 0 in w.Kids and not value.Equal(standingIds(w, 0), [b.Id for b in w.Blocks])
-    return "woven at the top: $(standingIds(w, 0))"
-  end
-  for b in blocks
-    if b.Id in w.Kids and not value.Equal(standingIds(w, b.Id), [k.Id for k in b.Kids])
-      return "woven under $(b.Id): $(standingIds(w, b.Id)), not $([k.Id for k in b.Kids])"
-    else if b.Id in w.Text and shownIn(w.Text[b.Id]) != Length(b)
-      return "woven letters of $(b.Id): $(shownIn(w.Text[b.Id])), not $(Length(b))"
-    end
-  end
-  ""
+  if value.Equal(pageOf(z.S).Blocks, z.S.Blocks) or isOdd(z.S.Blocks) and isSameLifted(pageOf(z.S).Blocks, z.S.Blocks) "" else "the facts don't give the page: $(treeOf(pageOf(z.S).Blocks)) | $(treeOf(z.S.Blocks))" end
 end
 
 defn richStart()
@@ -987,14 +1006,14 @@ defn acted(c, s, k, dense, rich)
       return {C: c, Why: ""}
     end
     after = turned(c, u)
-    why = if p.N == 1 undoWell(c, u.Doc) else "" end
-    if p.N == 1 and why == "" and not value.IsEmpty(u.Steps) and math.Mod(p.S, 2) == 0
+    why = if p.N == 1 undoWell(c, u) else "" end
+    if p.N == 1 and why == "" and not value.Equal(u.Doc.Blocks, c.Doc.Blocks) and math.Mod(p.S, 2) == 0
       again = Redo(u.History, u.Doc)
       if value.IsSome(again)
         after = turned(after, again)
       end
       if not value.Equal(after.Doc.Blocks, c.Doc.Blocks)
-        why = "undone and done again, not as it was"
+        why = "undone and done again, not as it was: $(treeOf(u.Doc.Blocks)) => $(treeOf(after.Doc.Blocks)), was $(treeOf(c.Doc.Blocks)) by $(u.Steps)"
       end
     end
     return {C: after, Why: why}
@@ -1018,11 +1037,15 @@ defn acted(c, s, k, dense, rich)
       out.History = Record(out.History, [one], out.Doc, k, kind = if math.Mod(k, 3) == 0 "type" else "other" end)
       out.Doc = got.Value
       out.Local = list.Append(step, out.Local)
+      now = lettersOf(out.Doc)
+      for ch in dict.Keys(seen)
+        if not (ch in now)
+          out.Out[ch] = true
+        end
+      end
+      out.Outs = list.Append(out.Out, out.Outs)
       for ch in textIn(step)
         out.Put[ch] = true
-      end
-      if step.Step == "join"
-        out.Into[step.Block] = step.Into
       end
       if step.Step == "insert"
         for id in idsIn(step.Blocks)
@@ -1072,7 +1095,7 @@ defn played(count, draws, told, dense, rich)
       they took and leave nothing of its own (allBack), then done again to give the document back. Each turn is printed when told. *)
   base = if rich richStart() else start() end
   server = {Doc: base, Batches: [], Why: ""}
-  clients = [{Name: name, Base: base, Doc: base, Local: [], At: 0, History: History(), Put: dict.Dict(), Blocks: dict.Dict(), Known: allLetters(base), Theirs: dict.Dict(), Fell: dict.Dict(), Into: dict.Dict()} for name in list.Take(count, ["a", "b", "c"])]
+  clients = [{Name: name, Base: base, Doc: base, Local: [], At: 0, History: History(), Put: dict.Dict(), Blocks: dict.Dict(), Known: allLetters(base), Theirs: dict.Dict(), Told: dict.Dict(), Out: dict.Dict(), Outs: []} for name in list.Take(count, ["a", "b", "c"])]
   why = ""
   for draw in draws
     who = pick(draw.S, count)
@@ -1093,7 +1116,7 @@ defn played(count, draws, told, dense, rich)
     end
     clients[who.N] = got.C
     why = if why != "" why else if got.Why != "" got.Why else server.Why end
-    why = if why != "" why else unsound(got.C.History.Woven) end
+    why = if why != "" why else unsound(caughtUp(got.C.History).Woven) end
   end
   for _ in 1..2
     for j in 1..count
@@ -1123,15 +1146,17 @@ defn allUndone(c)
   were = []   (* The document before each undo that did something. *)
   u = Undo(h, now.Doc)
   while value.IsSome(u)
-    why = undoWell(now, u.Doc)
+    why = undoWell(now, u)
+    there = lettersOf(u.Doc)
+    why = if why == "" and list.Any([ch in there for ch in list.FlatMap(textIn, u.Dropped)]) "an undo told as gone a letter that is there" else why end
     if why != ""
       return why
     end
-    if not value.IsEmpty(u.Steps)
+    if not value.Equal(u.Doc.Blocks, now.Doc.Blocks)
       were = list.Append(now.Doc, were)
     end
     now = turned(now, u)
-    why = unsound(now.History.Woven)
+    why = unsound(caughtUp(now.History).Woven)
     if why != ""
       return why
     end
@@ -1148,21 +1173,59 @@ defn allUndone(c)
       now = turned(now, r)
     end
     if not value.Equal(now.Doc.Blocks, was.Blocks)
-      return "client $(c.Name), all undone and done again, not as it was: $(treeOf(from.Blocks)) => $(treeOf(now.Doc.Blocks)), was $(treeOf(was.Blocks)) by $(if value.IsSome(r) r.Steps else [] end)"
+      return "client $(c.Name), all undone and done again, not as it was: $(treeOf(from.Blocks)) => $(treeOf(now.Doc.Blocks)), was $(treeOf(was.Blocks)) by $(if value.IsSome(r) r.Steps else [] end), off by $(between(now.Doc.Blocks, was.Blocks))"
     end
   end
   ""
 end
 
-defn isTogether()
-  (* 200 cases from the state 11, and 200 with bursts *)
-  isAllTogether(11, 200, false, false) and isAllTogether(11, 200, true, false)
-end
+(* 200 cases from the state 11, 50 a test: each begins where the one before it ends *)
 
-defn isTogetherRich()
-  (* 200 cases with empty lines, dividers, a table, mentions and links, and 100 with bursts too *)
-  isAllTogether(12, 200, false, true) and isAllTogether(12, 100, true, true)
-end
+isTogether1() = isAllTogether(11, 50, false, false)
+
+isTogether2() = isAllTogether(827089812, 50, false, false)
+
+isTogether3() = isAllTogether(1479641156, 50, false, false)
+
+isTogether4() = isAllTogether(1742783636, 50, false, false)
+
+(* 200 with bursts, 25 a test *)
+
+isTogetherInBursts1() = isAllTogether(11, 25, true, false)
+
+isTogetherInBursts2() = isAllTogether(1766108484, 25, true, false)
+
+isTogetherInBursts3() = isAllTogether(827089812, 25, true, false)
+
+isTogetherInBursts4() = isAllTogether(1722008784, 25, true, false)
+
+isTogetherInBursts5() = isAllTogether(1479641156, 25, true, false)
+
+isTogetherInBursts6() = isAllTogether(557790251, 25, true, false)
+
+isTogetherInBursts7() = isAllTogether(1742783636, 25, true, false)
+
+isTogetherInBursts8() = isAllTogether(899697426, 25, true, false)
+
+(* 200 with empty lines, dividers, a table, mentions and links *)
+
+isTogetherRich1() = isAllTogether(12, 50, false, true)
+
+isTogetherRich2() = isAllTogether(1246807450, 50, false, true)
+
+isTogetherRich3() = isAllTogether(776038161, 50, false, true)
+
+isTogetherRich4() = isAllTogether(1667358441, 50, false, true)
+
+(* and 100 of these with bursts *)
+
+isTogetherRichInBursts1() = isAllTogether(12, 25, true, true)
+
+isTogetherRichInBursts2() = isAllTogether(707100018, 25, true, true)
+
+isTogetherRichInBursts3() = isAllTogether(1246807450, 25, true, true)
+
+isTogetherRichInBursts4() = isAllTogether(477654656, 25, true, true)
 
 defn isAllTogether(s, count, dense, rich)
   (** Are count cases drawn from the state s, one after the other, right? *)
@@ -1284,11 +1347,11 @@ end
 
 defn isUndoAfterReplay()
   (* my typing replayed over theirs, then undone: theirs stays, all of mine goes; done again, back as it was; the
-     group dropped with its block is no longer there to undo *)
+     group whose text went with its block is passed over *)
   a = over([Replace("p", 0, 0, [Run("12")]), Remove(["h"])], [Replace("p", 2, 2, [Run("3")]), Replace("h", 0, 0, [Run("4")])])
   u = Undo(a.History, a.Doc)
   r = Redo(u.History, u.Doc)
-  TextOf(a.Doc.Blocks[1]) == "12ab3cd" and a.History.Undo.Groups == 1 and TextOf(u.Doc.Blocks[1]) == "12abcd" and value.Equal(r.Doc.Blocks, a.Doc.Blocks)
+  TextOf(a.Doc.Blocks[1]) == "12ab3cd" and TextOf(u.Doc.Blocks[1]) == "12abcd" and value.Equal(r.Doc.Blocks, a.Doc.Blocks)
 end
 
 defn isJoinedTypedReplaced()
@@ -1315,13 +1378,13 @@ end
 
 defn isUndoneOnceOnly()
   (* h1 removed while another joined three blocks to it, typed XY there, replaced it all and undid that: the undo of the
-     removal gives ABC back, without a second XY, which is in l3 *)
+     removal gives the line back as the other has it, XY once *)
   base = New([put("h1", "ABC"), put("l1", "def"), put("l3", "ghi"), put("t1", "jkl")])
   b = does(base, [Join("l3"), Join("l1"), Join("t1"), Replace("h1", 9, 9, [Run("XY")]), Replace("h1", 3, 12, [Run("Z")]), Replace("h1", 3, 4, [Run("defghiXYj")])])
   a = does(base, [Remove(["h1"])])
   r = Rebase(b.Doc, a.Steps, b.Steps)
   u = Undo(Replayed(a.History, r), r.Doc)
-  treeOf(u.Doc.Blocks) == "h1:ABC l1:def l3:ghiXY t1:jkl"
+  treeOf(u.Doc.Blocks) == treeOf(b.Doc.Blocks)
 end
 
 defn isCutInRemovedText()
@@ -1343,7 +1406,7 @@ defn isJoinUndoneLeavesTheirs()
     h = Replayed(mine.History, r)
     u = Undo(h, r.Doc)
     x = findIn("x", u.Doc.Blocks)
-    if value.IsMissing(x) or TextOf(x) != "pq" or unsound(u.History.Woven) != ""
+    if value.IsMissing(x) or TextOf(x) != "pq" or unsound(caughtUp(u.History).Woven) != ""
       io.Print("undone: $(treeOf(u.Doc.Blocks))")
       return false
     end
@@ -1351,11 +1414,26 @@ defn isJoinUndoneLeavesTheirs()
   true
 end
 
-defn isSeedsMet()
-  (* sessions drawn that went wrong once: a block that came anew where the mark of its old join still was (a crash), a
-     join and a move that make a circle, text at a cut whose block another removed *)
-  list.All([together(seed, dense = true).Why == "" for seed in [1880787215, 276580160, 217709047, 1571150443, 495551414, 2090568914]])
-end
+(* Sessions drawn that went wrong once, each found by the long runs: letters twice, in another order, lost and not told, a
+   block that came anew, a join and a move that make a circle, a cut of what is gone. *)
+
+isSeedsRight(seeds, dense, rich) = value.IsEmpty([seed for seed in seeds if together(seed, dense = dense, rich = rich).Why != ""])
+
+isSeedsMetInBursts1() = isSeedsRight([217709047, 125230714, 78787659, 495551414, 777619766, 939127183, 1880787215, 276580160, 1571150443, 2090568914, 1826540924, 2090930488], true, false)
+
+isSeedsMetInBursts2() = isSeedsRight([1989844547, 1422380106, 15940847, 1759729365, 1651134097, 2112196913, 688840691, 480585370, 11224305, 1226070857, 550907285, 897625380], true, false)
+
+isSeedsMetInBursts3() = isSeedsRight([882792511, 1453546552], true, false)
+
+isSeedsMetRichInBursts1() = isSeedsRight([2133631626, 1967260304, 1595611773, 1164951824, 1770853516, 1107045601, 1165126463, 83627464, 772305295, 987470542, 1193398553, 1625463639], true, true)
+
+isSeedsMetRichInBursts2() = isSeedsRight([470534905, 585530597, 7577318, 1769566437, 267817101, 1028181862, 1130835, 116379305, 1234774518, 1262514283, 1675582350, 2041524305], true, true)
+
+isSeedsMetRichInBursts3() = isSeedsRight([475639233, 718648685, 480585370, 11224305, 1226070857, 550907285, 897625380, 882792511, 1453546552], true, true)
+
+isSeedsMetRich1() = isSeedsRight([921818540, 1286715136, 1951657531, 208684316, 1105089206, 1416084020, 847761010, 1153323166, 1236554072, 1480191781, 466008325, 480585370, 11224305, 1226070857, 550907285, 897625380, 882792511, 1453546552], false, true)
+
+isSeedsMetPlain1() = isSeedsRight([911605391, 1221117116, 1151209610, 1298641026, 1497969764, 1700896922, 2090734296, 341260402, 521596605, 170981183, 480585370, 11224305, 1226070857, 550907285, 897625380, 882792511, 1453546552], false, false)
 
 defn isDocumentSet()
   (* an app that only sets the document it rebuilt with Rebase, or read again, and tells the history what Since finds:
@@ -1371,18 +1449,19 @@ defn isDocumentSet()
   list.All([TextOf(findIn("p", x.Doc.Blocks)) == "12bonjour" for x in [u, v, untold]])
 end
 
-defn isPartOfUndoConfirmed()
-  (* c2 removed with e, that they had moved out: its undo is two steps, the server takes the first only; the history is
-     right after the replay over what came next: done again, both go *)
+defn isUndoConfirmedAlone()
+  (* c2 removed with e, that they had moved out: its undo is one step, that the server takes with nothing else; the history
+     is right after the replay over what came next: done again, both go *)
   a = over([Move("e", parent = missing, after = missing)], [Remove(["c2"])])
   u = Undo(a.History, a.Doc)
   given = Apply(a.Doc, u.Steps[1]).Value
   t = Apply(given, Replace("p", 0, 0, [Run("1")])).Value
-  r = Rebase(t, list.Skip(1, u.Steps), [list.Last(t.Log).Step])
+  r = Rebase(t, [], [list.Last(t.Log).Step], shown = u.Doc)
   h = Replayed(u.History, r)
   again = Redo(h, r.Doc)
-  value.Len(u.Steps) == 2 and value.IsSome(findIn("e", r.Doc.Blocks)) and value.IsSome(findIn("c2", r.Doc.Blocks)) and
-    value.IsMissing(findIn("e", again.Doc.Blocks)) and value.IsMissing(findIn("c2", again.Doc.Blocks)) and TextOf(findIn("p", again.Doc.Blocks)) == "1abcd"
+  value.Len(u.Steps) == 1 and value.IsSome(findIn("e", r.Doc.Blocks)) and value.IsSome(findIn("c2", r.Doc.Blocks)) and
+    value.IsMissing(findIn("c2", again.Doc.Blocks)) and TextOf(findIn("p", again.Doc.Blocks)) == "1abcd" and
+    value.IsSome(findIn("e", a.Doc.Blocks)) == value.IsSome(findIn("e", again.Doc.Blocks))
 end
 
 defn undoneAfter(mine, theirs)
@@ -1422,12 +1501,13 @@ defn isJoinUndoneTakesPieces()
 end
 
 defn isTextDroppedTold()
-  (* n joined with t's text and a letter put before n's own while they remove n: it is kept with t's text, as when all is
-     replaced by one letter; when they remove t too it has no place left, and Rebase says so *)
+  (* n joined with t's text and a letter put before n's own while they remove n: t stays as it was cut from n's text, the
+     letter goes with n and Rebase says so, as when all is replaced by one letter, or when they remove t too *)
   a = over([Remove(["n"])], [Join("t"), Replace("n", 0, 0, [Run("Z")])])
   b = over([Remove(["n"])], [Join("t"), Replace("n", 0, 6, [Run("Z")])])
   c = over([Remove(["n", "t"])], [Join("t"), Replace("n", 0, 0, [Run("Z")])])
-  TextOf(findIn("t", a.Doc.Blocks)) == "Zuvw" and TextOf(findIn("t", b.Doc.Blocks)) == "Z" and value.IsEmpty(a.Dropped) and value.IsEmpty(b.Dropped) and
+  told = (x) -> value.Equal(list.FlatMap(textIn, x.Dropped), ["Z"])
+  TextOf(findIn("t", a.Doc.Blocks)) == "uvw" and TextOf(findIn("t", b.Doc.Blocks)) == "" and told(a) and told(b) and
     not text.Contains("Z", treeOf(c.Doc.Blocks)) and "Z" in list.FlatMap(textIn, c.Dropped)
 end
 
@@ -1446,8 +1526,8 @@ defn received1(base, mine, theirs)
 end
 
 defn isJoinedToRemovedThenCut()
-  (* e removed while another joined g to it, then cut g's text again: both halves of g stay, in their order; so do two
-     blocks joined, and a piece whose start is e's own goes without the g's text it holds *)
+  (* e removed while another joined g to it, then cut g's text again: both halves of g stay, in their order; two blocks
+     joined stay one line, and a piece whose start is e's own goes without the g's text it holds *)
   defn all(first, theirs)
     base = New([line("a", "titre"), line("e", first), line("g", "bonjour madame"), line("k", "oui"), line("z", "fin")])
     got = received1(base, [Remove(["e"])], theirs)
@@ -1457,7 +1537,7 @@ defn isJoinedToRemovedThenCut()
     value.Equal(all("un", [Join("g"), Split("e", 9, "o")]), ["a:titre g:bonjour o: madame k:oui z:fin", 0]) and
     value.Equal(all("un", [Join("g"), Split("e", 9, "o"), Split("o", 3, "o2")]), ["a:titre g:bonjour o: ma o2:dame k:oui z:fin", 0]) and
     value.Equal(all("un", [Join("g"), Split("e", 1, "o")]), ["a:titre g:bonjour madame k:oui z:fin", 0]) and
-    value.Equal(all("un", [Join("g"), Join("k"), Split("e", 18, "o")]), ["a:titre g:bonjour madame k:ou o:i z:fin", 0])
+    value.Equal(all("un", [Join("g"), Join("k"), Split("e", 18, "o")]), ["a:titre g:bonjour madameou o:i z:fin", 0])
 end
 
 defn isMovedUnderRemovedStays()
@@ -1475,7 +1555,7 @@ defn isRemovalUndoneWhole()
     got = received1(base, mine, theirs)
     u = Undo(got.History, got.Doc)
     r = Redo(u.History, u.Doc)
-    if got.Same and value.Equal(r.Doc.Blocks, got.Doc.Blocks) and unsound(r.History.Woven) == "" treeOf(u.Doc.Blocks) else "not as it was: $(treeOf(r.Doc.Blocks))" end
+    if got.Same and value.Equal(r.Doc.Blocks, got.Doc.Blocks) and unsound(caughtUp(r.History).Woven) == "" treeOf(u.Doc.Blocks) else "not as it was: $(treeOf(r.Doc.Blocks))" end
   end
   undone([Remove(["b"])], [Split("b", 7, "o"), Replace("o", 0, 0, [Run("chere")])]) == "a:un b:bonjour o:chere madame z:fin" and
     undone([Remove(["b"])], [Split("b", 0, "o")]) == "a:un b: o:bonjour madame z:fin" and
@@ -1490,8 +1570,8 @@ defn isTheirTextInRemovedTold()
 end
 
 defn isTextInDividerKept()
-  (* a line turned a divider by one, typed in by the other meanwhile: the text stays seen or is said, and all have one
-     document; undone after, nothing stops *)
+  (* a line turned a divider by one, typed in by the other meanwhile: the text goes to a paragraph after it, and all have
+     one document; undone after, nothing stops *)
   base = New([line("b", ""), line("z", "fin")])
   rule = [Replace("b", 0, 0, [Run("---")]), Replace("b", 0, 3, []), Split("b", 0, "n", kind = "paragraph"), Set("b", kind = "divider", attrs = {})]
   a = received1(base, rule, [Replace("b", 0, 0, [Run("Bonjour")])])
@@ -1501,9 +1581,9 @@ defn isTextInDividerKept()
   kindOf = (x, id) -> findIn(id, x.Doc.Blocks).Kind
   later = (x) -> Apply(x.Doc, Replace("z", 0, 0, [Run("la ")])).Value   (* The other's letters elsewhere, after. *)
   after = [Undo(Others(x.History, Since(x.Doc, later(x))), later(x)) for x in [a, b, c]]
-  a.Same and b.Same and c.Same and d.Same and treeOf(a.Doc.Blocks) == "b:Bonjour n: z:fin" and value.IsEmpty(a.Dropped) and
-    kindOf(b, "b") == "divider" and value.IsEmpty(findIn("b", b.Doc.Blocks).Runs) and value.Len(b.Dropped) == 1 and
-    kindOf(c, "b") == "paragraph" and treeOf(c.Doc.Blocks) == "b:Bonjour z:fin" and text.Contains(" deux", treeOf(d.Doc.Blocks)) and
+  a.Same and b.Same and c.Same and d.Same and treeOf(a.Doc.Blocks) == "b: b~:Bonjour n: z:fin" and value.IsEmpty(a.Dropped) and
+    kindOf(b, "b") == "divider" and treeOf(b.Doc.Blocks) == "b: b~:Bonjour n: z:fin" and value.IsEmpty(b.Dropped) and
+    kindOf(c, "b") == "image" and treeOf(c.Doc.Blocks) == "b: b~:Bonjour z:fin" and text.Contains(" deux", treeOf(d.Doc.Blocks)) and
     list.All([value.IsSome(u) for u in after]) and result.IsErr(Apply(New([line("b", "un")]), Set("b", kind = "divider")))
 end
 
@@ -1638,14 +1718,14 @@ defn undoneOnce(base, mine, theirs)
   a = does(base, mine)
   got = Received(a.Doc, a.Doc, [], does(a.Doc, theirs).Steps)
   h = Others(a.History, Since(a.Doc, got.Doc))
-  if unsound(h.Woven) == "" undoneWhole(h, got.Doc) else "unsound: $(unsound(h.Woven))" end
+  if unsound(caughtUp(h).Woven) == "" undoneWhole(h, got.Doc) else "unsound: $(unsound(caughtUp(h).Woven))" end
 end
 
 defn isRemovedGivenBackEmpty()
-  (* q removed; then another, who had joined it to p, undoes that: q comes back empty, and the undo of the removal gives
-     it its text *)
+  (* q removed; then another, who had joined it to p, cuts it out again: a new q is there, empty, and the undo of the
+     removal gives the text back in a line of its own, the id q being taken *)
   base = New([line("p", "ab"), line("q", "cd"), line("z", "fin")])
-  undoneOnce(base, [Remove(["q"])], [Split("p", 2, "q")]) == "p:ab q:cd z:fin"
+  undoneOnce(base, [Remove(["q"])], [Split("p", 2, "q")]) == "p:ab q: q~1:cd z:fin"
 end
 
 defn isJoinedCutElsewhere()
@@ -1690,7 +1770,94 @@ defn isJoinedCutJoinedAgain()
   end
   got = Received(d, a.Doc, steps, [Split("l", 3, "n", kind = "divider")])
   h = Others(h, Since(d, got.Doc))
-  treeOf(got.Doc.Blocks) == "l:abc n: t:XYde z:fin" and undoneWhole(h, got.Doc) == "l:abc n: t:de z:fin"
+  treeOf(got.Doc.Blocks) == "l:abcXYde n: z:fin" and undoneWhole(h, got.Doc) == "l:abc n: t:de z:fin"
+end
+
+defn metInTurn(base, mine, batches)
+  (** What a person whose steps mine wait has once batches of another's steps came one after the other: {Doc, History,
+      Dropped}, Dropped all that the replays told. *)
+  a = does(base, mine)
+  d = a.Doc
+  h = a.History
+  mine = a.Steps
+  dropped = []
+  for steps in batches
+    got = Received(d, base, mine, does(base, steps).Steps)
+    h = Others(h, Since(d, got.Doc))
+    d = got.Doc
+    base = got.Base
+    mine = got.Pending
+    dropped = list.Concat(dropped, got.Dropped)
+  end
+  {Doc: d, History: h, Dropped: dropped}
+end
+
+defn isTakenByBothPutBackByOne()
+  (* another removes a block, or a word, and undoes it, while the person removes the same: it is the person's to give back;
+     the person's undo doesn't give back what the other still has removed, nor lose it untold *)
+  base = New([line("p", "un"), Block("t", "bullet", [Run("ab")], kids = [Block("u", "bullet", [Run("cdef")])]), line("z", "fin")])
+  back = received1(base, [Remove(["t"])], does(base, [Remove(["t"]), "undo"]).Steps)
+  cut = received1(base, [Split("u", 2, "v"), Remove(["t"])], does(base, [Remove(["t"]), "undo"]).Steps)
+  word = received1(base, [Replace("t", 0, 1, [])], does(base, [Replace("t", 0, 2, []), "undo"]).Steps)
+  both = received1(base, [Remove(["t"])], [Remove(["t"])])
+  u = Undo(both.History, both.Doc)
+  treeOf(back.Doc.Blocks) == "p:un z:fin" and undoneWhole(back.History, back.Doc) == "p:un t:ab{u:cdef} z:fin" and
+    treeOf(cut.Doc.Blocks) == "p:un z:fin" and undoneWhole(cut.History, cut.Doc) == "p:un t:ab{u:cdef} z:fin" and
+    treeOf(word.Doc.Blocks) == "p:un t:b{u:cdef} z:fin" and undoneWhole(word.History, word.Doc) == "p:un t:ab{u:cdef} z:fin" and
+    treeOf(u.Doc.Blocks) == "p:un z:fin" and lettersToldIn(u.Dropped) == "abcdef"
+end
+
+defn isJoinedAndCutWhileRemoved()
+  (* q, typed in, then removed, while another joins it to p and undoes that: it is removed by the person alone *)
+  base = New([line("p", "ab"), line("q", "cd"), line("z", "fin")])
+  got = received1(base, [Replace("q", 0, 0, [Run("X")]), Remove(["q"])], does(base, [Join("q"), "undo"]).Steps)
+  one = Undo(got.History, got.Doc)
+  treeOf(got.Doc.Blocks) == "p:ab z:fin" and treeOf(one.Doc.Blocks) == "p:ab q:Xcd z:fin" and undoneWhole(got.History, got.Doc) == "p:ab q:cd z:fin"
+end
+
+defn isLineUnderImageKept()
+  (* a line put under an image that the other's client turns to a divider: the line comes after the divider *)
+  base = New([line("e", ""), line("z", "fin")])
+  got = received1(base, [Set("e", kind = "divider", attrs = {})], [Set("e", kind = "image", attrs = {}), Insert([line("n", "un")], parent = "e")])
+  got.Same and treeOf(got.Doc.Blocks) == "e: n:un z:fin" and findIn("e", got.Doc.Blocks).Kind == "divider"
+end
+
+defn lettersToldIn(dropped)
+  (** The text of the steps dropped, as one. *)
+  text.Join("", list.FlatMap(textIn, dropped))
+end
+
+defn isTypedInRemovedThenJoined()
+  (* t removed; another had typed in it, then joins it to l, cuts it out and joins it again: the undo gives back all of t,
+     with what was typed in it, which shows as soon as the other joins it *)
+  base = New([line("l", "abc"), line("t", "de"), line("z", "fin")])
+  got = metInTurn(base, [Remove(["t"])], [[Replace("t", 0, 0, [Run("XY")])], [Join("t"), Split("l", 3, "t"), Join("t")]])
+  end1 = undoneWhole(got.History, got.Doc)
+  lettersToldIn(got.Dropped) == "XY" and treeOf(got.Doc.Blocks) == "l:abcXY z:fin" and end1 == "l:abcXYde z:fin"
+end
+
+defn isTakenFromTurnedLine()
+  (* the text taken out of a line that another then turned to a divider comes back in a paragraph after it, the divider as it
+     is; done again, that paragraph goes *)
+  base = New([line("a", "un"), line("e", "deux"), line("z", "fin")])
+  a = does(base, [Replace("e", 0, 2, []), Replace("e", 0, 2, [])])
+  d = does(a.Doc, [Set("e", kind = "divider", attrs = {})])
+  h = Others(a.History, d.Steps)
+  one = Undo(h, d.Doc)
+  two = Undo(one.History, one.Doc)
+  re = Redo(two.History, two.Doc)
+  re = Redo(re.History, re.Doc)
+  treeOf(one.Doc.Blocks) == "a:un e: e~:ux z:fin" and treeOf(two.Doc.Blocks) == "a:un e: e~:deux z:fin" and
+    findIn("e", two.Doc.Blocks).Kind == "divider" and treeOf(re.Doc.Blocks) == "a:un e: z:fin" and value.IsEmpty(two.Dropped)
+end
+
+defn isTakenFromRemovedBlock()
+  (* the text taken out of a line that another then removed has no place on the page: the undo says it *)
+  base = New([line("a", "un"), line("e", "deux"), line("z", "fin")])
+  a = does(base, [Replace("e", 0, 2, [])])
+  d = does(a.Doc, [Remove(["e"])])
+  u = Undo(Others(a.History, d.Steps), d.Doc)
+  treeOf(u.Doc.Blocks) == "a:un z:fin" and lettersToldIn(u.Dropped) == "de"
 end
 
 defn isTypedInRemovedDivider()
@@ -1748,13 +1915,13 @@ defn acts(d, mine, k)
   if mine
     return list.Concat(out, ["undo", "redo"])
   end
-  if has("p") and value.Len(d.Blocks) > 1 list.Append(Remove(["p"]), out) else out end
+  list.Append("undo", if has("p") and value.Len(d.Blocks) > 1 list.Append(Remove(["p"]), out) else out end)
 end
 
 defn sessions(d, mine, count, first, k)
   (** All a person can do on d in one to count steps, their first the first-th of acts (all when 0): {Doc, Base, Local,
       History, Put, Blocks} after each, as the clients of played are. *)
-  start = {Name: "a", Base: d, Doc: d, Local: [], At: 0, History: History(), Put: dict.Dict(), Blocks: dict.Dict(), Known: allLetters(d), Theirs: dict.Dict(), Fell: dict.Dict(), Into: dict.Dict()}
+  start = {Name: "a", Base: d, Doc: d, Local: [], At: 0, History: History(), Put: dict.Dict(), Blocks: dict.Dict(), Known: allLetters(d), Theirs: dict.Dict(), Told: dict.Dict(), Out: dict.Dict(), Outs: []}
   all = []
   last = [start]
   for depth in 1..count
@@ -1809,21 +1976,23 @@ defn metWell(c, o)
     why = "the steps don't make the document"
   end
   h = Replayed(c.History, r)
-  why = if why == "" unsound(h.Woven) else why end
+  why = if why == "" unsound(caughtUp(h).Woven) else why end
   now = knowing(c, c.Base, base, o.Local)
   now.Doc = r.Doc
   now.History = h
+  now = telling(now, r.Dropped)
   if why == "" allUndone(now) else why end
 end
 
-defn isEachMet(first, mineMost, theirsMost)
+defn eachMet(first, part, parts, mineMost = 3, theirsMost = 2)
   (** Is every session of one to mineMost steps that starts with the first-th act right over every one of one to
-      theirsMost steps of another? *)
+      theirsMost steps of another? The part-th of parts of them, which together have them all. *)
   d = tiny()
   others = sessions(d, false, theirsMost, 0, 40)
   count = 0
   bad = 0
-  for c in sessions(d, true, mineMost, first, 20)
+  all = sessions(d, true, mineMost, first, 20)
+  for c in [all[i] for i in 1..value.Len(all) if math.Mod(i, parts) == part - 1]
     for o in others
       count += 1
       why = metWell(c, o)
@@ -1857,25 +2026,367 @@ defn told(s)
   s.Step
 end
 
-(* All of them, by the first act, so that each test stays under half a minute (one to three acts of one, one or two of the
-   other: about 122000 meetings). *)
+(* All of them (one to three acts of one, one or two of the other: about 130000 meetings), by the first act and in parts,
+   so that each test stays well under half a minute. *)
 
-isEachMetFrom1() = isEachMet(1, 3, 2)
+isEachMetFrom1Part1() = eachMet(1, 1, 16)
+isEachMetFrom1Part2() = eachMet(1, 2, 16)
+isEachMetFrom1Part3() = eachMet(1, 3, 16)
+isEachMetFrom1Part4() = eachMet(1, 4, 16)
+isEachMetFrom1Part5() = eachMet(1, 5, 16)
+isEachMetFrom1Part6() = eachMet(1, 6, 16)
+isEachMetFrom1Part7() = eachMet(1, 7, 16)
+isEachMetFrom1Part8() = eachMet(1, 8, 16)
+isEachMetFrom1Part9() = eachMet(1, 9, 16)
+isEachMetFrom1Part10() = eachMet(1, 10, 16)
+isEachMetFrom1Part11() = eachMet(1, 11, 16)
+isEachMetFrom1Part12() = eachMet(1, 12, 16)
+isEachMetFrom1Part13() = eachMet(1, 13, 16)
+isEachMetFrom1Part14() = eachMet(1, 14, 16)
+isEachMetFrom1Part15() = eachMet(1, 15, 16)
+isEachMetFrom1Part16() = eachMet(1, 16, 16)
 
-isEachMetFrom2() = isEachMet(2, 3, 2)
+isEachMetFrom2Part1() = eachMet(2, 1, 14)
+isEachMetFrom2Part2() = eachMet(2, 2, 14)
+isEachMetFrom2Part3() = eachMet(2, 3, 14)
+isEachMetFrom2Part4() = eachMet(2, 4, 14)
+isEachMetFrom2Part5() = eachMet(2, 5, 14)
+isEachMetFrom2Part6() = eachMet(2, 6, 14)
+isEachMetFrom2Part7() = eachMet(2, 7, 14)
+isEachMetFrom2Part8() = eachMet(2, 8, 14)
+isEachMetFrom2Part9() = eachMet(2, 9, 14)
+isEachMetFrom2Part10() = eachMet(2, 10, 14)
+isEachMetFrom2Part11() = eachMet(2, 11, 14)
+isEachMetFrom2Part12() = eachMet(2, 12, 14)
+isEachMetFrom2Part13() = eachMet(2, 13, 14)
+isEachMetFrom2Part14() = eachMet(2, 14, 14)
 
-isEachMetFrom3() = isEachMet(3, 3, 2)
+isEachMetFrom3Part1() = eachMet(3, 1, 14)
+isEachMetFrom3Part2() = eachMet(3, 2, 14)
+isEachMetFrom3Part3() = eachMet(3, 3, 14)
+isEachMetFrom3Part4() = eachMet(3, 4, 14)
+isEachMetFrom3Part5() = eachMet(3, 5, 14)
+isEachMetFrom3Part6() = eachMet(3, 6, 14)
+isEachMetFrom3Part7() = eachMet(3, 7, 14)
+isEachMetFrom3Part8() = eachMet(3, 8, 14)
+isEachMetFrom3Part9() = eachMet(3, 9, 14)
+isEachMetFrom3Part10() = eachMet(3, 10, 14)
+isEachMetFrom3Part11() = eachMet(3, 11, 14)
+isEachMetFrom3Part12() = eachMet(3, 12, 14)
+isEachMetFrom3Part13() = eachMet(3, 13, 14)
+isEachMetFrom3Part14() = eachMet(3, 14, 14)
 
-isEachMetFrom4() = isEachMet(4, 3, 2)
+isEachMetFrom4Part1() = eachMet(4, 1, 14)
+isEachMetFrom4Part2() = eachMet(4, 2, 14)
+isEachMetFrom4Part3() = eachMet(4, 3, 14)
+isEachMetFrom4Part4() = eachMet(4, 4, 14)
+isEachMetFrom4Part5() = eachMet(4, 5, 14)
+isEachMetFrom4Part6() = eachMet(4, 6, 14)
+isEachMetFrom4Part7() = eachMet(4, 7, 14)
+isEachMetFrom4Part8() = eachMet(4, 8, 14)
+isEachMetFrom4Part9() = eachMet(4, 9, 14)
+isEachMetFrom4Part10() = eachMet(4, 10, 14)
+isEachMetFrom4Part11() = eachMet(4, 11, 14)
+isEachMetFrom4Part12() = eachMet(4, 12, 14)
+isEachMetFrom4Part13() = eachMet(4, 13, 14)
+isEachMetFrom4Part14() = eachMet(4, 14, 14)
 
-isEachMetFrom5() = isEachMet(5, 3, 2)
+isEachMetFrom5Part1() = eachMet(5, 1, 14)
+isEachMetFrom5Part2() = eachMet(5, 2, 14)
+isEachMetFrom5Part3() = eachMet(5, 3, 14)
+isEachMetFrom5Part4() = eachMet(5, 4, 14)
+isEachMetFrom5Part5() = eachMet(5, 5, 14)
+isEachMetFrom5Part6() = eachMet(5, 6, 14)
+isEachMetFrom5Part7() = eachMet(5, 7, 14)
+isEachMetFrom5Part8() = eachMet(5, 8, 14)
+isEachMetFrom5Part9() = eachMet(5, 9, 14)
+isEachMetFrom5Part10() = eachMet(5, 10, 14)
+isEachMetFrom5Part11() = eachMet(5, 11, 14)
+isEachMetFrom5Part12() = eachMet(5, 12, 14)
+isEachMetFrom5Part13() = eachMet(5, 13, 14)
+isEachMetFrom5Part14() = eachMet(5, 14, 14)
 
-isEachMetFrom6() = isEachMet(6, 3, 2)
+isEachMetFrom6Part1() = eachMet(6, 1, 8)
+isEachMetFrom6Part2() = eachMet(6, 2, 8)
+isEachMetFrom6Part3() = eachMet(6, 3, 8)
+isEachMetFrom6Part4() = eachMet(6, 4, 8)
+isEachMetFrom6Part5() = eachMet(6, 5, 8)
+isEachMetFrom6Part6() = eachMet(6, 6, 8)
+isEachMetFrom6Part7() = eachMet(6, 7, 8)
+isEachMetFrom6Part8() = eachMet(6, 8, 8)
 
-isEachMetFrom7() = isEachMet(7, 3, 2)
+isEachMetFrom7Part1() = eachMet(7, 1, 7)
+isEachMetFrom7Part2() = eachMet(7, 2, 7)
+isEachMetFrom7Part3() = eachMet(7, 3, 7)
+isEachMetFrom7Part4() = eachMet(7, 4, 7)
+isEachMetFrom7Part5() = eachMet(7, 5, 7)
+isEachMetFrom7Part6() = eachMet(7, 6, 7)
+isEachMetFrom7Part7() = eachMet(7, 7, 7)
 
-isEachMetFrom8() = isEachMet(8, 3, 2)
+isEachMetFrom8Part1() = eachMet(8, 1, 10)
+isEachMetFrom8Part2() = eachMet(8, 2, 10)
+isEachMetFrom8Part3() = eachMet(8, 3, 10)
+isEachMetFrom8Part4() = eachMet(8, 4, 10)
+isEachMetFrom8Part5() = eachMet(8, 5, 10)
+isEachMetFrom8Part6() = eachMet(8, 6, 10)
+isEachMetFrom8Part7() = eachMet(8, 7, 10)
+isEachMetFrom8Part8() = eachMet(8, 8, 10)
+isEachMetFrom8Part9() = eachMet(8, 9, 10)
+isEachMetFrom8Part10() = eachMet(8, 10, 10)
 
-isEachMetFrom9() = isEachMet(9, 3, 2)
+isEachMetFrom9Part1() = eachMet(9, 1, 8)
+isEachMetFrom9Part2() = eachMet(9, 2, 8)
+isEachMetFrom9Part3() = eachMet(9, 3, 8)
+isEachMetFrom9Part4() = eachMet(9, 4, 8)
+isEachMetFrom9Part5() = eachMet(9, 5, 8)
+isEachMetFrom9Part6() = eachMet(9, 6, 8)
+isEachMetFrom9Part7() = eachMet(9, 7, 8)
+isEachMetFrom9Part8() = eachMet(9, 8, 8)
 
-isEachMetFrom10() = isEachMet(10, 3, 2)
+isEachMetFrom10Part1() = eachMet(10, 1, 14)
+isEachMetFrom10Part2() = eachMet(10, 2, 14)
+isEachMetFrom10Part3() = eachMet(10, 3, 14)
+isEachMetFrom10Part4() = eachMet(10, 4, 14)
+isEachMetFrom10Part5() = eachMet(10, 5, 14)
+isEachMetFrom10Part6() = eachMet(10, 6, 14)
+isEachMetFrom10Part7() = eachMet(10, 7, 14)
+isEachMetFrom10Part8() = eachMet(10, 8, 14)
+isEachMetFrom10Part9() = eachMet(10, 9, 14)
+isEachMetFrom10Part10() = eachMet(10, 10, 14)
+isEachMetFrom10Part11() = eachMet(10, 11, 14)
+isEachMetFrom10Part12() = eachMet(10, 12, 14)
+isEachMetFrom10Part13() = eachMet(10, 13, 14)
+isEachMetFrom10Part14() = eachMet(10, 14, 14)
+
+defn reopened(old)
+  (* a history of three acts kept, the document opened again bare (its Log gone), a letter typed, then a colleague's letter
+     arrives before it: all of it is still undone, one act after the other *)
+  d = New([Block("p", "paragraph", [Run("abcd")]), Block("q", "paragraph", [Run("ef")])])
+  h = History()
+  for s in [Replace("p", 4, 4, [Run("X")]), Split("p", 2, "r"), Replace("q", 0, 1, [])]
+    now = Apply(d, s).Value
+    h = Record(h, [s], d, now.Version * 10, kind = "other")
+    d = now
+  end
+  base = dict.Merge(New(d.Blocks), {Version: d.Version})
+  s = Replace("q", 1, 1, [Run("Y")])
+  mine = Apply(base, s).Value
+  h = Record(h, [s], base, 100, kind = "other")
+  theirs = Apply(base, Replace("p", 0, 0, [Run("Z")])).Value
+  r = if old Rebase(theirs, [list.Last(mine.Log).Step], [list.Last(theirs.Log).Step]) else Rebase(theirs, [list.Last(mine.Log).Step], [list.Last(theirs.Log).Step], shown = mine) end
+  h = Replayed(h, r)
+  d = r.Doc
+  out = [treeOf(d.Blocks)]
+  u = Undo(h, d)
+  while value.IsSome(u) and not value.IsEmpty(u.Steps)
+    out = list.Append(treeOf(u.Doc.Blocks), out)
+    u = Undo(u.History, u.Doc)
+  end
+  value.Equal(out, ["p:Zab r:cdX q:fY", "p:Zab r:cdX q:f", "p:Zab r:cdX q:ef", "p:ZabcdX q:ef", "p:Zabcd q:ef"])
+end
+
+isReopenedThenReplayed() = reopened(false)
+isReopenedThenReplayedBare() = reopened(true)
+
+defn isReopenedThenReceived()
+  (* the same through Received, the document built again from its blocks, its versions from 0 *)
+  d = New([Block("p", "paragraph", [Run("abcd")]), Block("q", "paragraph", [Run("ef")])])
+  h = History()
+  for s in [Replace("p", 4, 4, [Run("X")]), Split("p", 2, "r"), Replace("q", 0, 1, [])]
+    now = Apply(d, s).Value
+    h = Record(h, [s], d, now.Version * 10, kind = "other")
+    d = now
+  end
+  base = New(d.Blocks)
+  s = Replace("q", 1, 1, [Run("Y")])
+  mine = Apply(base, s).Value
+  h = Record(h, [s], base, 100, kind = "other")
+  got = Received(mine, base, [list.Last(mine.Log).Step], [Replace("p", 0, 0, [Run("Z")])])
+  h = Others(h, Since(mine, got.Doc))
+  d = got.Doc
+  out = [treeOf(d.Blocks)]
+  u = Undo(h, d)
+  while value.IsSome(u) and not value.IsEmpty(u.Steps)
+    out = list.Append(treeOf(u.Doc.Blocks), out)
+    u = Undo(u.History, u.Doc)
+  end
+  value.Equal(out, ["p:Zab r:cdX q:fY", "p:Zab r:cdX q:f", "p:Zab r:cdX q:ef", "p:ZabcdX q:ef", "p:Zabcd q:ef"])
+end
+
+defn isPutOutThenRedone()
+  (* bold, and a level, put by one; taken out by another since: undone, then done again, both stay out *)
+  bold = Mark("bold")
+  d = New([Block("p", "heading", [Run("abcd")], attrs = {Level: 1})])
+  c = Apply(d, AddMark("p", 1, 3, bold)).Value
+  h = Record(History(), [AddMark("p", 1, 3, bold)], d, 0, kind = "other")
+  e = Apply(c, Set("p", attrs = {Level: 1, Note: "n"})).Value
+  h = Record(h, [Set("p", attrs = {Level: 1, Note: "n"})], c, 10, kind = "other")
+  o = Apply(Apply(e, RemoveMark("p", 0, 2, "bold")).Value, Set("p", attrs = {Level: 1})).Value
+  h = Others(h, [o.Log[3].Step, o.Log[4].Step])
+  u = Undo(h, o)
+  plain = value.Equal(u.Doc.Blocks[1].Runs, [Run("abcd")]) and value.Equal(u.Doc.Blocks[1].Attrs, {Level: 1})
+  r = Redo(u.History, u.Doc)
+  plain and value.Equal(r.Doc.Blocks, o.Blocks)
+end
+
+(* ---- Lines cut from a line that others remove (found by the model at more steps than the sessions above have) *)
+
+defn meetOf(first, second)
+  (** Two persons on b1 "a", b2 "b": the steps first of one, met by those second of the other, who began at the same page;
+      then what the one does next, seeing both: {Doc, Same}, the document of the one, and whether it is the other's. *)
+  base = New([line("b1", "a"), line("b2", "b")])
+  {Mine: does(base, first), Theirs: does(base, second), Base: base}
+end
+
+defn nextSeen(m, next)
+  (** The one of meetOf gets the other's steps, then does next: its document as treeOf. *)
+  r = Rebase(m.Theirs.Doc, m.Mine.Steps, m.Theirs.Steps, shown = m.Mine.Doc)
+  h = Replayed(m.Mine.History, r)
+  d = r.Doc
+  for s in next
+    h = Record(h, [s], d, 900, kind = "other")
+    d = Apply(d, s).Value
+  end
+  (* the facts give the page that the steps give: nothing was read again from the steps *)
+  h = caughtUp(h)
+  why = unsound(h.Woven)
+  u = Undo(h, d)
+  if why == "" and h.Woven.S.Anew == 0 and value.IsSome(u) and value.Equal(Redo(u.History, u.Doc).Doc.Blocks, d.Blocks) treeOf(d.Blocks) else "off: $why" end
+end
+
+defn isPieceKeptAsLineBeforeGoes()
+  (* I cut b2 at its start and join its empty first half to b1, while another removes b2: the half after the cut, that I see
+     as an empty line, stays there when I remove b1, or turn it to a divider: I knew what the other had removed *)
+  mine = [Split("b2", 0, "x"), Join("b2")]
+  gone = nextSeen(meetOf(mine, [Remove(["b2"])]), [Remove(["b1"])])
+  ruled = nextSeen(meetOf(mine, [Remove(["b2"])]), [Replace("b1", 0, 1, []), Set("b1", kind = "divider")])
+  gone == "x:" and ruled == "b1: x:"
+end
+
+defn isPieceAfterGoneCutKept()
+  (* the same with a line cut twice, the first of the two pieces removed: it doesn't stand between *)
+  nextSeen(meetOf([Split("b1", 0, "x"), Remove(["x"])], [Split("b1", 0, "y")]), [Remove(["b1"])]) == "y: b2:b"
+end
+
+defn isCutAfterRuleRemoved()
+  (* the text of a line that another turned to a divider is a line after it: with the divider removed, it is cut as any *)
+  s = nextSeen(meetOf([Replace("b1", 0, 0, [Run("x")])], [Replace("b1", 0, 1, []), Set("b1", kind = "divider")]), [Remove(["b1"]), Split("b1~", 0, "z")])
+  s == "b1~: z:x b2:b"
+end
+
+defn isPutAfterRuleAndItsText()
+  (* nothing goes between a divider and the line that has its text *)
+  s = nextSeen(meetOf([Replace("b1", 0, 0, [Run("x")])], [Replace("b1", 0, 1, []), Set("b1", kind = "divider")]), [Insert([line("n", "neuf")], after = "b1")])
+  s == "b1: b1~:x n:neuf b2:b"
+end
+
+defn isMarkedLineReplayed()
+  (* a mark put on a line that is there for its text alone, told again after another's steps: once a crash *)
+  together(170981183).Why == ""
+end
+
+(* ---- What a history leaves for later, and what it forgets *)
+
+defn isLateReadOnce()
+  (* letters typed are read when something needs them: an undo after others, a replay, each once *)
+  base = New([line("a", "un"), line("b", "deux")])
+  h = History()
+  d = base
+  for i in 1..5
+    s = Replace("a", 1 + i, 1 + i, [Run("x")])
+    h = Record(h, [s], d, i * 10, kind = "other")
+    d = Apply(d, s).Value
+  end
+  waits = value.Len(h.Late)
+  theirs = Apply(d, Replace("b", 0, 0, [Run("T")])).Value
+  h = Others(h, Since(d, theirs))
+  d = theirs
+  n = value.Len(dict.Keys(h.Woven.S.Acts))
+  waits == 4 and value.IsEmpty(h.Late) and n == 6 and unsound(h.Woven) == "" and undoneWhole(h, d) == "a:un b:Tdeux"
+end
+
+defn forgetful(each)
+  (** A session of a person among others, its history made to forget after every each steps: undone whole, then done again,
+      it is as one that forgets nothing. *)
+  base = New([line("a", "un"), line("b", "deux"), line("c", "trois"), line("d", "quatre")])
+  mine = [Replace("a", 2, 2, [Run("AB")]), Split("a", 1, "x"), Replace("x", 0, 1, []), Join("x"), Remove(["c"]), Move("d", after = "a"), Set("b", kind = "heading"),
+    Replace("b", 0, 2, [Run("Z")]), AddMark("a", 0, 2, Mark("bold")), Insert([line("n", "neuf")], after = "d"), Replace("n", 4, 4, [Run("!")])]
+  others = [Replace("b", 4, 4, [Run("tt")]), Split("d", 2, "o"), Replace("o", 0, 0, [Run("q")]), Replace("a", 0, 0, [Run("w")])]
+  whole = keptThrough(base, mine, others, 0)
+  lean = keptThrough(base, mine, others, each)
+  whole.Undone == lean.Undone and whole.Redone == lean.Redone and whole.Doc == lean.Doc and lean.Why == ""
+end
+
+defn keptThrough(base, mine, others, each)
+  (** The steps mine of a person, one of others after every second: {Doc, Undone, Redone, Why}, as treeOf; the history forgets
+      after every each steps (0: never). *)
+  h = History()
+  d = base
+  k = 0
+  why = ""
+  for s in mine
+    k += 1
+    h = Record(h, [s], d, k * 10, kind = "other")
+    d = Apply(d, s).Value
+    if math.Mod(k, 2) == 0 and k / 2 <= value.Len(others)
+      e = Apply(d, others[k / 2]).Value
+      h = Others(h, Since(d, e))
+      d = e
+    end
+    if each > 0 and math.Mod(k, each) == 0
+      h = caughtUp(h)
+      h.Woven = forgotten(h.Woven, list.FlatMap(g -> g.Acts, h.Undo.Items))
+      why = if why == "" unsound(h.Woven) else why end
+    end
+  end
+  doc = treeOf(d.Blocks)
+  u = Undo(h, d)
+  last = missing
+  while value.IsSome(u)
+    last = u
+    u = Undo(last.History, last.Doc)
+  end
+  undone = treeOf(last.Doc.Blocks)
+  r = Redo(last.History, last.Doc)
+  while value.IsSome(r)
+    last = r
+    r = Redo(last.History, last.Doc)
+  end
+  {Doc: doc, Undone: undone, Redone: treeOf(last.Doc.Blocks), Why: why}
+end
+
+isForgetfulAtEach() = forgetful(1)
+isForgetfulAtFive() = forgetful(5)
+
+defn isForgottenBounded()
+  (* a long session of one line: what is kept is that of the last groups and of the steps that may wait (mostWaiting), and
+     twice that at most between two times it forgets; the groups are undone as ever *)
+  h = History(limit = 20)
+  d = New([line("a", "un"), line("b", "deux")])
+  for i in 1..1600
+    s = Replace("a", 1 + i, 1 + i, [Run("x")])
+    h = Record(h, [s], d, i * 10, kind = "other")
+    d = Apply(d, s).Value
+  end
+  h = caughtUp(h)
+  n = value.Len(dict.Keys(h.Woven.S.Acts))
+  n < 1200 and undoneWhole(h, d) == "a:un$(text.Repeat(1580, "x")) b:deux"
+end
+
+defn isManyWaitingAllTold()
+  (* more letters unsent than a history lets wait: all of them are still to send, and make the document; the 200
+     groups of the history are undone after it as ever *)
+  base = New([line("a", "un"), line("b", "deux")])
+  d = base
+  mine = []
+  h = History()
+  for i in 1..700
+    s = Replace("a", 1 + i, 1 + i, [Run("x")])
+    h = Record(h, [s], d, i * 10, kind = "other")
+    d = Apply(d, s).Value
+    mine = list.Append(list.Last(d.Log).Step, mine)
+  end
+  r = Received(d, base, mine, [Replace("a", 0, 0, [Run("T")])])
+  h = Others(h, Since(d, r.Doc))
+  undoneWhole(h, r.Doc) == "a:Tun$(text.Repeat(500, "x")) b:deux" and value.Len(r.Pending) == 700 and value.Equal(applyAll(r.Base, r.Pending).Blocks, r.Doc.Blocks) and TextOf(r.Doc.Blocks[1]) == "Tun$(text.Repeat(700, "x"))"
+end

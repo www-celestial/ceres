@@ -143,6 +143,14 @@ end
 defn spliced(b, from, to, mid)
   (** The runs of b with mid in place of its runs from from to to, in their normal form. *)
   n = Length(b)
+  if value.Len(b.Runs) == 1 and value.Len(mid) <= 1 and not isAtom(b.Runs[1]) and value.Len(b.Runs[1].Marks) <= 1
+    r = b.Runs[1]
+    if value.IsEmpty(mid) or not isAtom(mid[1]) and value.Equal(mid[1].Marks, r.Marks)
+      (* a line of one run, as most are, stays one *)
+      all = text.Str(if from == 0 "" else text.Slice(1, from, r.Text) end, if value.IsEmpty(mid) "" else mid[1].Text end, if to == n "" else text.Slice(to + 1, n, r.Text) end)
+      return if all == "" [] else [{Text: all, Marks: r.Marks}] end
+    end
+  end
   mergedRuns(list.Concat(list.Concat(slicedRuns(b.Runs, 0, from), mid), slicedRuns(b.Runs, to, n)))
 end
 
@@ -244,8 +252,8 @@ defn applied(blocks, step)
 end
 
 defn metIn(want, blocks, isUnder, out)
-  (** Where the blocks whose id want holds are in blocks: out, {Blocks, Before}, with each and, for each, the one before it
-      that want doesn't hold, none when it is under one that it does (isUnder). *)
+  (** Where the blocks whose id want holds are in blocks: out, {Blocks, Before}, with each and, for each, the one before
+      it that want doesn't hold, none when it is under one that it does (isUnder). *)
   stays = missing
   for b in blocks
     if b.Id in want
@@ -265,6 +273,7 @@ end
 
 defn insertApplied(blocks, step)
   (** blocks with the blocks of the step Insert put in, or Err. *)
+  step = shownAfter(blocks, step)
   if value.IsSome(step.Parent) and value.IsMissing(findIn(step.Parent, blocks))
     return no("no block $(step.Parent)")
   end
@@ -288,8 +297,29 @@ defn insertApplied(blocks, step)
   result.Ok({Blocks: withKids(step.Parent, kids, blocks), Step: step})
 end
 
+defn shownAfter(blocks, step)
+  (** The step Insert or Move, but just after the divider it would put something under, nothing showing there; and, put
+      just after a divider, after the paragraph that has its text (its id and "~") when that comes next: nothing goes
+      between. *)
+  id = dict.Get("Id", step)
+  if value.IsSome(step.Parent) and value.IsMissing(step.After) and id != step.Parent
+    b = findIn(step.Parent, blocks)
+    if value.IsSome(b) and holdsNothing(b.Kind)
+      step.After = b.Id
+      step.Parent = placeOf(b.Id, blocks).Parent
+    end
+  end
+  b = if value.IsSome(step.After) findIn(step.After, blocks) else missing end
+  over = "$(step.After)~"
+  if value.IsSome(b) and holdsNothing(b.Kind) and id != over and value.IsSome(findIn(over, blocks)) and value.Equal(afterOf(placeOf(over, blocks), blocks), step.After)
+    step.After = over
+  end
+  step
+end
+
 defn moveApplied(blocks, step)
   (** blocks with the block of the step Move moved, or Err. *)
+  step = shownAfter(blocks, step)
   b = findIn(step.Id, blocks)
   if value.IsMissing(b)
     return no("no block $(step.Id)")
@@ -300,6 +330,9 @@ defn moveApplied(blocks, step)
     end
     if value.IsSome(findIn(step.Parent, [b]))
       return no("block $(step.Id) can't go under itself")
+    end
+    if "$(step.Id)~" == step.Parent or "$(step.Id)~" in upFrom(step.Parent, blocks)
+      return no("block $(step.Id) can't go under the paragraph that has its own text")
     end
   end
   if step.After == step.Id
@@ -356,7 +389,8 @@ defn splitApplied(blocks, step)
   if value.IsEmpty(goes) or value.Equal([k.Id for k in list.Skip(value.Len(stays), b.Kids)], logged.Kids)
     logged = dict.Drop("Order", logged)
   else
-    logged.Order = [k.Id for k in b.Kids]   (* some that stay came after some that go: a Join alone wouldn't put them back so *)
+    (* some that stay came after some that go: a Join alone wouldn't put them back so *)
+    logged.Order = [k.Id for k in b.Kids]
   end
   (* where the new block goes: just after the cut one, or the place given when it is still there *)
   place = dict.Get("Place", step)
@@ -482,7 +516,8 @@ defn inverseOf(s)
   missing
 end
 
-afterOf(p, blocks) = if p.Index == 1 missing else kidsOf(p.Parent, blocks)[p.Index - 1].Id end   (* The id of the block before the place p, or missing. *)
+(* The id of the block before the place p, or missing. *)
+afterOf(p, blocks) = if p.Index == 1 missing else kidsOf(p.Parent, blocks)[p.Index - 1].Id end
 
 defn upFrom(id, blocks)
   (** The block id and the blocks it is under, up to the top: their ids, id first ([] for the top). *)
@@ -590,9 +625,9 @@ end
 isStep(s) = value.IsMissing(wrongIn(s))   (* Has s the shape of a step? *)
 
 defn wrongIn(s)
-  (** What is wrong in the shape of the step s, a text, or missing: every field that applying it reads is there and of its
-      kind, so that a step from elsewhere can't stop the page, whatever it holds. Whether its blocks and its offsets are
-      in the document is for applied. *)
+  (** What is wrong in the shape of the step s, a text, or missing: every field that applying it reads is there and of
+      its kind, so that a step from elsewhere can't stop the page, whatever it holds. Whether its blocks and its offsets
+      are in the document is for applied. *)
   if not value.IsDict(s) or not value.IsText(dict.Get("Step", s))
     return "not a step"
   end
