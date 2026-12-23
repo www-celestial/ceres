@@ -172,10 +172,11 @@ end
 (* ---- The acts of a person done again after those of others *)
 
 defn newIn(new, es)
-  (** new, the letters and the blocks that a person hasn't seen (New), with those that es put in. *)
+  (** new, the letters and the blocks that a person hasn't seen (New), with those that es put in; not a letter that
+      stands for one that was there (For): its place is that one's. *)
   for e in es
     if e.Do == "type"
-      new[e.O] = list.Min(e.K, dict.GetOr(e.O, e.K, new))
+      new = if "For" in e new else dict.Put(e.O, list.Min(e.K, dict.GetOr(e.O, e.K, new)), new) end
     else if e.Do == "cut" or e.Do == "new"
       new[e.B] = 0
     else if e.Do == "slot"
@@ -534,63 +535,37 @@ defn spansIn(es)
 end
 
 defn standing(w, spans, shown, isTold)
-  (** The letters of spans, each as the last of those that stand for it (For, of the acts that are on), once, without
-      those of which one is among shown (spanSet), or was taken away by more than the act that typed the next. *)
-  next = {}
-  prev = {}
-  for a in dict.Keys(w.Anews)
-    for e in dict.GetOr(a, {Es: []}, w.Acts).Es
-      for f in if "For" in e e.For else [] end
-        next[f.O] = list.Append({K: f.K, N: f.N, O: e.O, To: e.K + f.I - 1, A: a}, dict.GetOr(f.O, [], next))
-        prev[e.O] = list.Append({K: e.K + f.I - 1, N: f.N, O: f.O, To: f.K, A: a}, dict.GetOr(e.O, [], prev))
-      end
-    end
-  end
-  met = (x, links) -> list.FindFirst(l -> l.K <= x.K and x.K < l.K + l.N, dict.GetOr(x.O, [], links))
-  on = {}
-  for o in dict.Keys(next)
-    on[o] = [l for l in next[o] if not (l.A in w.Off)]
-  end
+  (** The letters of spans, those that are one (kinIn) once, as the one that would show: without those of which one is
+      among shown (spanSet), or that somebody took away (or whose items aren't as isTold says). *)
+  kin = kinIn(w)
   out = []
   done = {}
   for s in spans
-    if not (s.O in next) and not (s.O in prev)
+    if not (s.O in kin.Next) and not (s.O in kin.Prev)
       out = list.Append(s, out)
     else
       for k in s.K..(s.K + s.N - 1)
-        x = {O: s.O, K: k}
-        l = met(x, prev)
-        while value.IsSome(l)
-          x = {O: l.O, K: l.To + x.K - l.K}
-          l = met(x, prev)
+        all = kinOf(kin, {O: s.O, K: k})
+        name = "$(all[1].O) $(all[1].K)"
+        if not (name in done)
+          done[name] = true
+          typed1 = [m.A for m in all]
+          items = [{M: m, X: itemWith(w, m)} for m in all]
+          items = [one for one in items if value.IsSome(one.X)]
+          isThere = list.Any([value.IsEmpty(spansLess([oneLetter(one.M)], shown)) for one in items])
+          if not isThere and not value.IsEmpty(items)
+            x = items[1].X
+            x.H = [h for h in x.H if not (h in typed1)]
+            last = list.FindFirst(one -> list.All([not (math.Abs(h) in typed1) or h > 0 and h in w.Off for h in one.X.H]), list.Reverse(items))
+            if value.IsSome(last) and (if value.IsMissing(isTold) isShown(w, x) else isTold(x) end)
+              out = list.Append(oneLetter(last.M), out)
+            end
+          end
         end
-        isOut = "$(x.O) $(x.K)" in done
-        done["$(x.O) $(x.K)"] = true
-        while not isOut
-          l = met(x, on)
-          one = [{O: x.O, K: x.K, N: 1}]
-          isOut = value.IsEmpty(spansLess(one, shown)) or isTaken(w, x, if value.IsMissing(l) 0 else l.A end, isTold)
-          break if value.IsMissing(l) or isOut
-          x = {O: l.O, K: l.To + x.K - l.K}
-        end
-        out = if isOut out else list.Append({O: x.O, K: x.K, N: 1}, out) end
       end
     end
   end
   out
-end
-
-defn isTaken(w, a, but, isTold)
-  (** Did an act other than but take the letter a away in w (or is its item not as isTold says)? *)
-  for t in dict.GetOr(a.O, [a.O], w.Spots)
-    for x in dict.GetOr(t, [], w.Text)
-      if x.O == a.O and x.K <= a.K and a.K < x.K + x.N
-        x.H = [h for h in x.H if h != but]
-        return not (if value.IsMissing(isTold) isShown(w, x) else isTold(x) end)
-      end
-    end
-  end
-  false
 end
 
 defn unseen(w, spans, shown, isTold = missing)

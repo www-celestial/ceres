@@ -15,19 +15,21 @@ defn actDone(w, a, effects, by = 1)
   (** w once the act a did effects. *)
   w.Tick += 1024 - math.Mod(w.Tick, 1024)
   done = []
+  isStanding = false
   for e in effects
     w.Tick += 1
     k = e.Do
     if k == "type"
-      w = typed(w, a, e)
+      w = typed(w, a, if value.IsEmpty(w.Anews) or "For" in e e else dict.Put("At", standAt(w, e.At), e) end)
       if "For" in e
         w.Anews[a] = true
+        isStanding = true
       end
       (* Where it came to be, after what was there unseen. *)
       e = if value.IsEmpty(w.New) e else dict.Put("At", before1(w, {O: e.O, K: e.K}), e) end
     else if k == "take"
       for s in e.Spans
-        w = hidden(w, a, s)
+        w = kinHidden(hidden(w, a, s), a, s, false)
       end
     else if k == "cut"
       w = tiedTo(cutAt(w, a, e), e.B, e.From)
@@ -56,6 +58,7 @@ defn actDone(w, a, effects, by = 1)
     done = list.Append(e, done)
   end
   w.Acts[a] = {By: by, Es: list.Concat(dict.GetOr(a, {Es: []}, w.Acts).Es, done)}
+  w = if isStanding stood(w, a) else w end
   untouched(w, effects)
 end
 
@@ -174,6 +177,112 @@ defn cutAt(w, a, e)
   w
 end
 
+(* Letters that stand for one another: to make a page what a step says, an act may type again a letter that was there
+   (For, in its effect type). That letter, those that stand for it, and those that stand for these are one letter for
+   the person who reads: of them the last typed by an act that is on shows, else the first. Each hides all those before
+   it, by its act (stood); one taken away takes them all away, and so does the act that typed the first when it is
+   undone. *)
+
+defn kinIn(w)
+  (** Which letters stand for which in w: {Next, Prev}, by origin the runs {K, N, O, To, A} of letters from K on, for
+      which those of O from To on stand (Next), typed by the act A, or for which they do (Prev). *)
+  next = {}
+  prev = {}
+  for a in dict.Keys(w.Anews)
+    for e in dict.GetOr(a, {Es: []}, w.Acts).Es
+      for f in if "For" in e e.For else [] end
+        next[f.O] = list.Append({K: f.K, N: f.N, O: e.O, To: e.K + f.I - 1, A: a}, dict.GetOr(f.O, [], next))
+        prev[e.O] = list.Append({K: e.K + f.I - 1, N: f.N, O: f.O, To: f.K, A: a}, dict.GetOr(e.O, [], prev))
+      end
+    end
+  end
+  {Next: next, Prev: prev}
+end
+
+defn kinOf(kin, a)
+  (** The letter a and all that are one with it (kinIn), the first of them first: [{O, K, A}], A the act that typed it
+      to stand for another, 0 for the first. *)
+  met = (x, links) -> [{O: l.O, K: l.To + x.K - l.K, A: l.A} for l in dict.GetOr(x.O, [], links) if l.K <= x.K and x.K < l.K + l.N]
+  first = {O: a.O, K: a.K, A: 0}
+  up = met(first, kin.Prev)
+  while not value.IsEmpty(up)
+    first = dict.Put("A", 0, up[1])
+    up = met(first, kin.Prev)
+  end
+  out = []
+  todo = [first]
+  while not value.IsEmpty(todo)
+    out = list.Concat(out, todo)
+    todo = list.FlatMap(x -> met(x, kin.Next), todo)
+  end
+  out
+end
+
+defn itemWith(w, a)
+  (** The item that has the letter a, missing when it is forgotten. *)
+  for s in dict.GetOr(a.O, [a.O], w.Spots)
+    for x in dict.GetOr(s, [], w.Text)
+      return x if x.O == a.O and x.K <= a.K and a.K < x.K + x.N
+    end
+  end
+  missing
+end
+
+defn standAt(w, a)
+  (** The letter a, or the one that shows for it now (kinIn): what is typed after a goes after that one. *)
+  all = kinOf(kinIn(w), {O: a.O, K: a.K})
+  return a if value.Len(all) == 1 or a.K == 0
+  one = list.FindFirst(m -> (x -> value.IsSome(x) and isShown(w, x))(itemWith(w, m)), all)
+  if value.IsMissing(one) a else {O: one.O, K: one.K} end
+end
+
+oneLetter(a) = {O: a.O, K: a.K, N: 1}   (* The letter a as a span. *)
+
+defn kinHidden(w, a, span, isFirst, isOut = false)
+  (** w with those that are one with the letters of span hidden by a as they are, or no more when isOut; isFirst: for
+      the letters that stand for no other alone. *)
+  return w if value.IsEmpty(w.Anews)
+  kin = kinIn(w)
+  return w if not (span.O in kin.Next or span.O in kin.Prev)
+  for k in span.K..(span.K + span.N - 1)
+    all = kinOf(kin, {O: span.O, K: k})
+    isAt = all[1].O == span.O and all[1].K == k
+    for m in if isFirst and not isAt [] else all end
+      x = itemWith(w, m)
+      if value.IsSome(x) and (a in x.H) == isOut
+        w = if isOut unhidden(w, a, oneLetter(m)) else hidden(w, a, oneLetter(m)) end
+      end
+    end
+  end
+  w
+end
+
+defn stood(w, a)
+  (** w once the act a typed letters that stand for others: they are hidden by what took the others away, and these by
+      a. *)
+  kin = kinIn(w)
+  es = w.Acts[a].Es
+  for e in es
+    for f in if "For" in e e.For else [] end
+      for i in 0..(f.N - 1)
+        me = {O: e.O, K: e.K + f.I - 1 + i}
+        all = kinOf(kin, me)
+        typed1 = [m.A for m in all]
+        first = itemWith(w, all[1])
+        had = if value.IsMissing(first) [] else [h for h in first.H if not (h in typed1)] end
+        w = changed(w, oneLetter(me), x -> dict.Put("H", list.Unique(list.Concat(had, [h for h in x.H if h == 0 - a])), x))
+        for m in all
+          x = itemWith(w, m)
+          if not (m.O == me.O and m.K == me.K) and value.IsSome(x) and not (a in x.H)
+            w = hidden(w, a, oneLetter(m))
+          end
+        end
+      end
+    end
+  end
+  untouched(w, es)
+end
+
 (* w with the letters of span hidden by the act a. *)
 hidden(w, a, span) = changed(w, span, x -> dict.Put("H", list.Append(a, x.H), x))
 (* w with those that a hid hidden by it no more. *)
@@ -270,9 +379,11 @@ defn turnedOff(w, a)
   w.Off[a] = true
   for e in dict.GetOr(a, {Es: []}, w.Acts).Es
     if e.Do == "type"
-      w = hidden(w, 0 - a, {O: e.O, K: e.K, N: runsLength(e.Runs)})
+      s = {O: e.O, K: e.K, N: runsLength(e.Runs)}
+      w = kinHidden(hidden(w, 0 - a, s), 0 - a, s, true)
     else if e.Do == "new" and not value.IsEmpty(e.Runs)
-      w = hidden(w, 0 - a, {O: e.B, K: 1, N: runsLength(e.Runs)})
+      s = {O: e.B, K: 1, N: runsLength(e.Runs)}
+      w = kinHidden(hidden(w, 0 - a, s), 0 - a, s, true)
     else if e.Do == "mark" or e.Do == "attrs"
       w = remade(w, e)
     end
@@ -286,9 +397,11 @@ defn turnedOn(w, a)
   w.Off = dict.Drop(a, w.Off)
   for e in dict.GetOr(a, {Es: []}, w.Acts).Es
     if e.Do == "type"
-      w = unhidden(w, 0 - a, {O: e.O, K: e.K, N: runsLength(e.Runs)})
+      s = {O: e.O, K: e.K, N: runsLength(e.Runs)}
+      w = kinHidden(unhidden(w, 0 - a, s), 0 - a, s, true, isOut = true)
     else if e.Do == "new" and not value.IsEmpty(e.Runs)
-      w = unhidden(w, 0 - a, {O: e.B, K: 1, N: runsLength(e.Runs)})
+      s = {O: e.B, K: 1, N: runsLength(e.Runs)}
+      w = kinHidden(unhidden(w, 0 - a, s), 0 - a, s, true, isOut = true)
     else if e.Do == "mark" or e.Do == "attrs"
       w = remade(w, e)
     end

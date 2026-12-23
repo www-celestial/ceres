@@ -2430,7 +2430,7 @@ turns(names) = list.FlatMap(who -> [{Who: who, Do: what} for what in ["get", "se
 
 defn scripted(base, events)
   (** What is off, "" when right, once two clients a and b and a server did events, {Who, Do}: a step, "undo", "redo",
-      "undo all", "get", "send" or "check". A check asks, when all have all, that the pages are one, and that each letter there ever
+      "undo all", "get", "send" or "check". No page has a letter twice; a check asks, when all have all, that the pages are one, and that each letter there ever
       was is on it, or was told to that client in a Dropped, or taken away by a group that is on, or put in by one undone. *)
   start1 = (name) -> {Name: name, Base: base, Doc: base, Local: [], At: 0, History: History(), Put: {}, Blocks: {}, Known: allLetters(base), Theirs: {}, Told: {}, Out: {}, Outs: []}
   clients = {a: start1("a"), b: start1("b")}
@@ -2479,13 +2479,16 @@ defn scripted(base, events)
         groups[e.Who] = {On: list.Append({Took: lessLetters(was, now), Put: lessLetters(now, was)}, groups[e.Who].On), Off: []}
       end
     end
+    for d in [c.Doc, server.Doc]
+      return "a letter twice for $(e.Who): $(treeOf(d.Blocks))" if value.Len(list.FlatMap(x -> signs(x.B), flat(d.Blocks, missing))) != value.Len(dict.Keys(lettersOf(d)))
+    end
     ever = dict.Merge(lettersOf(c.Doc), ever)
     clients[e.Who] = c
   end
   ""
 end
 
-underNext = (p) -> [Remove(["x"]), Move("x", parent = "b1", after = "b3"), Replace("x", 1, 1, [Run(p)]), Replace("b1", 0, 0, [Run(p)]), Split("x", 1, "y$p"), Remove(["b1"]), Remove(["b3"]), Join("x"), "undo", "redo"]   (* What the person p does next. *)
+underNext = (p) -> [Remove(["x"]), Move("x", parent = "b1", after = "b3"), Replace("x", 1, 1, [Run(p)]), Replace("b1", 0, 0, [Run(p)]), Split("x", 1, "y$p"), Remove(["b1"]), Remove(["b3"]), Join("x"), "undo", "redo", Replace("x", 2, 2, [Run(p)])]   (* What the person p does next. *)
 
 defn isUnderMet(first, second, third)
   (** Is no text lost, and not told, in the sessions of a page b1 "a", b2 "b" with b3 "c" under it, where a cuts b1 at its
@@ -2516,8 +2519,35 @@ defn isToldUnder()
   scripted(base, list.FlatMap(some -> list.Concat(some, meet), acts)) == ""
 end
 
-isUnderMetMoved() = list.All([isUnderMet(1, 2, k) for k in 1..10])   (* Where nine were not told. All of isUnderMet, 1 or 2, 1 to 10, 1 to 10, is 4000 sessions, three minutes: right too. *)
+isUnderMetMoved() = list.All([isUnderMet(1, 2, k) for k in 1..11])   (* Where nine were not told. All of isUnderMet, 1 or 2, 1 to 11, 1 to 11, is 5324 sessions, four minutes: right too. *)
 isUnderMetUndone() = list.All([isUnderMet(1, k, 9) and isUnderMet(2, k, 9) for k in 3..7])
+isUnderMetTwice() = list.All([isUnderMet(2, 2, k) for k in 1..11])   (* Both move the line: its letter that each page types anew shows once. *)
+isUnderMetTypedAfter() = list.All([isUnderMet(2, 11, k) for k in [1, 3, 5, 9, 11]])   (* What is typed after that letter isn't lost. *)
+
+defn isShownOnce()
+  (* the least of them where a letter was there twice: both move the line. Whoever undoes, then does it again, it is there once *)
+  base = New([line("b1", "a"), Block("b2", "paragraph", [Run("b")], {}, [line("b3", "c")])])
+  meet = list.Append({Who: "a", Do: "check"}, turns(["a", "b", "a", "b"]))
+  move = Move("x", parent = "b1", after = "b3")
+  first = list.Concat([{Who: "a", Do: Split("b1", 0, "x")}, {Who: "b", Do: Join("b2")}], list.Concat(meet, list.Concat([{Who: "a", Do: move}, {Who: "b", Do: move}], meet)))
+  all = [[["a", "undo"], ["a", "redo"]], [["b", "undo"], ["b", "redo"]], [["a", "undo"], ["b", "undo"], ["b", "redo"], ["a", "redo"]], [["b", "undo"], ["a", "undo"], ["b", "redo"], ["a", "redo"]]]
+  value.IsEmpty([ways for ways in all if scripted(base, list.Concat(first, list.FlatMap(way -> list.Prepend({Who: way[1], Do: way[2]}, meet), ways))) != ""])
+end
+
+defn isStandInOneWithItsLetter()
+  (* 20 and 30 type each a letter that stands for the first of p: the last that is on shows, else the first; one taken away, all are *)
+  w = factsOf([line("p", "b")])
+  stand = (a) -> [{Do: "type", At: {O: "p", K: 1}, O: a, K: 1, Runs: [Run("b")], For: [{I: 1, O: "p", K: 1, N: 1}]}]
+  shown = (w) -> [x.O for x in w.Text["p"] if isShown(w, x)]
+  both = actDone(actDone(w, 20, stand(20)), 30, stand(30))
+  taken = actDone(both, 40, [{Do: "take", Spans: [{O: 20, K: 1, N: 1}]}])
+  late = actDone(actDone(w, 40, [{Do: "take", Spans: [{O: "p", K: 1, N: 1}]}]), 50, stand(50))
+  list.All([
+    value.Equal(shown(both), [30]), value.Equal(shown(turnedOff(both, 30)), [20]), value.Equal(shown(turnedOff(both, 20)), [30]),
+    value.Equal(shown(turnedOff(turnedOff(both, 20), 30)), ["p"]), value.Equal(shown(turnedOn(turnedOff(both, 30), 30)), [30]),
+    value.IsEmpty(shown(taken)), value.IsEmpty(shown(turnedOff(taken, 30))), value.IsEmpty(shown(turnedOff(turnedOff(taken, 20), 30))), value.Equal(shown(turnedOff(taken, 40)), [30]),
+    value.IsEmpty(shown(late)), value.Equal(shown(turnedOff(late, 40)), [50])])
+end
 
 defn isActNumberedAlone()
   (* the number of an act of another is taken, and the next free of those done is that of one of mine that waits *)
