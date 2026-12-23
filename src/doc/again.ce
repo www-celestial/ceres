@@ -450,10 +450,11 @@ overOfMerge(over) = dict.Put("Ours", isOurs, dict.Drop("Come", over))
 (* Do the facts a and b know the same acts? *)
 isSameActs(a, b) = a.V == b.V and value.Len(a.Acts) == value.Len(b.Acts) and list.All([k in b.Acts for k in dict.Keys(a.Acts)])
 
-defn freshAct(w, a)
-  (** The number a for an act of w, or, when w has that one (a document opened again may count its versions from 0), one
-      after all. *)
-  if a in w.Acts (math.Floor(list.Max(dict.Keys(w.Acts)) / 4096) + 1) * 4096 else a end
+defn freshAct(w, a, waiting = [])
+  (** The number a for an act of w, or, when w or one of the acts waiting has that one (a document opened again may
+      count its versions from 0), one after all of these. *)
+  return a if not (a in w.Acts) and not list.Any([e.A == a for e in waiting])
+  (math.Floor(list.Max(list.Concat(dict.Keys(w.Acts), [e.A for e in waiting])) / 4096) + 1) * 4096
 end
 
 defn learned(z, over, version)
@@ -500,7 +501,7 @@ defn merged(z, waiting, theirs, version, bias)
   come = []
   new = {}
   for i in 1..value.Len(theirs)
-    a = freshAct(c, version * 4096 + i)
+    a = freshAct(c, version * 4096 + i, waiting = z.P)
     got = stepDone(c, theirs[i], a, dict.GetOr("By", 2, theirs[i]))
     if value.IsSome(got)
       c = got.W
