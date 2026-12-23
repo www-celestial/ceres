@@ -941,12 +941,12 @@ defn burst(e, s, k, tag)
   [Split(a.Id, f, "$tag$k"), Replace("$tag$k", 0, 0, typed), Join("$tag$k"), Replace(a.Id, 0, list.Min(n + 2, f + 1), [])]
 end
 
-defn unsound(z)
-  (** What a history knows (z) that it had to begin again from the bare document, or that isn't so of its page; "" when nothing. *)
+defn unsound(z, isAnew = false)
+  (** What a history knows (z) that it had to complete from the steps (but not when isAnew), or that isn't so of its page; "" when nothing. *)
   if value.IsMissing(z)
     return ""
   end
-  if z.S.Anew > 0
+  if z.S.Anew > 0 and not isAnew
     return "steps and facts gave two pages, $(z.S.Anew) times"
   end
   if value.Equal(pageOf(z.S).Blocks, z.S.Blocks) or isOdd(z.S.Blocks) and isSameLifted(pageOf(z.S).Blocks, z.S.Blocks) "" else "the facts don't give the page: $(treeOf(pageOf(z.S).Blocks)) | $(treeOf(z.S.Blocks))" end
@@ -1023,38 +1023,40 @@ defn acted(c, s, k, dense, rich)
     one = drawn(c.Doc, p.S, k, c.Name)
     steps = if value.IsMissing(one.Step) [] else [one.Step] end
   end
+  {C: list.Reduce((out, one) -> stepOn(out, one, k, if math.Mod(k, 3) == 0 "type" else "other" end), c, steps), Why: ""}
+end
+
+defn stepOn(c, one, k, kind)
+  (** The client c once it did the step one, at k, or as it is when that can't be. *)
+  got = Apply(c.Doc, one)
+  return c if result.IsErr(got)
   out = c
-  for one in steps
-    got = Apply(out.Doc, one)
-    if result.IsOk(got)
-      seen = allLetters(out.Doc)
-      for ch in dict.Keys(seen)
-        if ch in out.Known
-          out.Known[ch] = seen[ch]
-        end
-      end
-      step = list.Last(got.Value.Log).Step
-      out.History = Record(out.History, [one], out.Doc, k, kind = if math.Mod(k, 3) == 0 "type" else "other" end)
-      out.Doc = got.Value
-      out.Local = list.Append(step, out.Local)
-      now = lettersOf(out.Doc)
-      for ch in dict.Keys(seen)
-        if not (ch in now)
-          out.Out[ch] = true
-        end
-      end
-      out.Outs = list.Append(out.Out, out.Outs)
-      for ch in textIn(step)
-        out.Put[ch] = true
-      end
-      if step.Step == "insert"
-        for id in idsIn(step.Blocks)
-          out.Blocks[id] = true
-        end
-      end
+  seen = allLetters(out.Doc)
+  for ch in dict.Keys(seen)
+    if ch in out.Known
+      out.Known[ch] = seen[ch]
     end
   end
-  {C: out, Why: ""}
+  step = list.Last(got.Value.Log).Step
+  out.History = Record(out.History, [one], out.Doc, k, kind = kind)
+  out.Doc = got.Value
+  out.Local = list.Append(step, out.Local)
+  now = lettersOf(out.Doc)
+  for ch in dict.Keys(seen)
+    if not (ch in now)
+      out.Out[ch] = true
+    end
+  end
+  out.Outs = list.Append(out.Out, out.Outs)
+  for ch in textIn(step)
+    out.Put[ch] = true
+  end
+  if step.Step == "insert"
+    for id in idsIn(step.Blocks)
+      out.Blocks[id] = true
+    end
+  end
+  out
 end
 
 defn together(seed, dense = false, rich = false)
@@ -1139,8 +1141,8 @@ defn played(count, draws, told, dense, rich)
   why
 end
 
-defn allUndone(c)
-  (** What is off when all the groups of the client c are undone, then done again; "" when right. *)
+defn allUndone(c, isAnew = false)
+  (** What is off when all the groups of the client c are undone, then done again; "" when right. isAnew as unsound has it. *)
   h = c.History
   now = c
   were = []   (* The document before each undo that did something. *)
@@ -1156,7 +1158,7 @@ defn allUndone(c)
       were = list.Append(now.Doc, were)
     end
     now = turned(now, u)
-    why = unsound(caughtUp(now.History).Woven)
+    why = unsound(caughtUp(now.History).Woven, isAnew = isAnew)
     if why != ""
       return why
     end
@@ -2419,3 +2421,100 @@ defn isMoveUnderOwnTextRefused()
   refused = (id, under) -> result.IsErr(Apply(d, Move(id, parent = under)))
   refused("a", "a~") and refused("a", "k") and not refused("b", "a~")
 end
+
+(* ---- A line with one under it, joined to a line whose text went elsewhere: the facts alone don't say the page there *)
+
+lessLetters(a, b) = [ch for ch in dict.Keys(a) if not (ch in b)]   (* The letters of a that aren't in b. *)
+
+turns(names) = list.FlatMap(who -> [{Who: who, Do: what} for what in ["get", "send", "get"]], names)   (* The clients names, one after the other, get what the server has and send it what they did. *)
+
+defn scripted(base, events)
+  (** What is off, "" when right, once two clients a and b and a server did events, {Who, Do}: a step, "undo", "redo",
+      "undo all", "get", "send" or "check". A check asks, when all have all, that the pages are one, and that each letter there ever
+      was is on it, or was told to that client in a Dropped, or taken away by a group that is on, or put in by one undone. *)
+  start1 = (name) -> {Name: name, Base: base, Doc: base, Local: [], At: 0, History: History(), Put: {}, Blocks: {}, Known: allLetters(base), Theirs: {}, Told: {}, Out: {}, Outs: []}
+  clients = {a: start1("a"), b: start1("b")}
+  groups = {a: {On: [], Off: []}, b: {On: [], Off: []}}   (* Those of each, {Took, Put}, the letters. *)
+  server = {Doc: base, Batches: [], Why: ""}
+  ever = lettersOf(base)
+  k = 0
+  for e in events
+    k += 1
+    c = clients[e.Who]
+    was = lettersOf(c.Doc)
+    n = c.History.Undo.Groups
+    if value.Equal(e.Do, "get")
+      c = received(c, server, value.Len(server.Batches)).C
+    else if value.Equal(e.Do, "send")
+      server = sent(c, server, value.Len(c.Local))
+      return server.Why if server.Why != ""
+    else if value.Equal(e.Do, "check")
+      for who in ["a", "b"]
+        return "$who isn't on the server's document" if not value.Equal(clients[who].Doc.Blocks, server.Doc.Blocks)
+        there = lettersOf(server.Doc)
+        for ch in dict.Keys(ever)
+          if not (ch in there) and not (ch in clients[who].Told) and not list.Any([list.Any([ch in g.Took for g in groups[x].On]) or list.Any([ch in g.Put for g in groups[x].Off]) for x in ["a", "b"]])
+            return "a letter gone and not told to $who: $ch"
+          end
+        end
+      end
+    else if value.IsText(e.Do)
+      for _ in 1..(if e.Do == "undo all" 100 else 1 end)
+        u = if e.Do == "redo" Redo(c.History, c.Doc) else Undo(c.History, c.Doc) end
+        break if value.IsMissing(u)
+        c = turned(c, u)
+      end
+      g = groups[e.Who]
+      while value.Len(g.On) > c.History.Undo.Groups
+        g = {On: list.DropLast(1, g.On), Off: list.Append(list.Last(g.On), g.Off)}
+      end
+      while value.Len(g.On) < c.History.Undo.Groups
+        g = {On: list.Append(list.Last(g.Off), g.On), Off: list.DropLast(1, g.Off)}
+      end
+      groups[e.Who] = g
+    else
+      c = stepOn(c, e.Do, k, "other")
+      if c.History.Undo.Groups > n
+        now = lettersOf(c.Doc)
+        groups[e.Who] = {On: list.Append({Took: lessLetters(was, now), Put: lessLetters(now, was)}, groups[e.Who].On), Off: []}
+      end
+    end
+    ever = dict.Merge(lettersOf(c.Doc), ever)
+    clients[e.Who] = c
+  end
+  ""
+end
+
+underNext = (p) -> [Remove(["x"]), Move("x", parent = "b1", after = "b3"), Replace("x", 1, 1, [Run(p)]), Replace("b1", 0, 0, [Run(p)]), Split("x", 1, "y$p"), Remove(["b1"]), Remove(["b3"]), Join("x"), "undo", "redo"]   (* What the person p does next. *)
+
+defn isUnderMet(first, second, third)
+  (** Is no text lost, and not told, in the sessions of a page b1 "a", b2 "b" with b3 "c" under it, where a cuts b1 at its
+      start and b, not seeing it, joins b2 to b1; once both know, a takes the new line away or moves it under b1 (first, 1 or 2) while
+      b does the second-th of underNext; then a does the third-th, while b does each; then a undoes all it did, then b? *)
+  base = New([line("b1", "a"), Block("b2", "paragraph", [Run("b")], {}, [line("b3", "c")])])
+  wrong = 0
+  for order in [["a", "b"], ["b", "a"]]
+    meet = list.Append({Who: "a", Do: "check"}, turns(list.Concat(order, order)))
+    for u in underNext("D")
+      events = list.FlatMap(two -> list.Concat([{Who: "a", Do: two[1]}, {Who: "b", Do: two[2]}], meet), [[Split("b1", 0, "x"), Join("b2")], [underNext("A")[first], underNext("B")[second]], [underNext("C")[third], u]])
+      events = list.Concat(events, list.Concat(list.Concat([{Who: "a", Do: "undo all"}], meet), list.Concat([{Who: "b", Do: "undo all"}], meet)))
+      why = scripted(base, events)
+      if why != ""
+        wrong += 1
+        io.Print("$why\n  $([[e.Who, if value.IsText(e.Do) e.Do else told(e.Do) end] for e in events if value.IsDict(e.Do) or e.Do in ["undo", "redo"]])")
+      end
+    end
+  end
+  wrong == 0
+end
+
+defn isToldUnder()
+  (* the least of them where a letter went and only one of the two was told: b, that the page of the Move had typed anew *)
+  base = New([line("b1", "a"), Block("b2", "paragraph", [Run("b")], {}, [line("b3", "c")])])
+  meet = list.Append({Who: "a", Do: "check"}, turns(["a", "b", "a", "b"]))
+  acts = [[{Who: "a", Do: Split("b1", 0, "x")}, {Who: "b", Do: Join("b2")}], [{Who: "a", Do: Remove(["x"])}, {Who: "b", Do: Move("x", parent = "b1", after = "b3")}], [{Who: "b", Do: Remove(["b1"])}], [{Who: "a", Do: "undo"}, {Who: "a", Do: "undo"}]]
+  scripted(base, list.FlatMap(some -> list.Concat(some, meet), acts)) == ""
+end
+
+isUnderMetMoved() = list.All([isUnderMet(1, 2, k) for k in 1..10])   (* Where nine were not told. All of isUnderMet, 1 or 2, 1 to 10, 1 to 10, is 4000 sessions, three minutes: right too. *)
+isUnderMetUndone() = list.All([isUnderMet(1, k, 9) and isUnderMet(2, k, 9) for k in 3..7])

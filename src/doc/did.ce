@@ -112,6 +112,10 @@ defn didSaid(p, q, a, es)
       return missing if value.IsMissing(one.At)
       if k == "type"
         mine[e.O] = value.Len(out) + 1
+        if "For" in e
+          fors = [{I: f.I, Spans: spansSaid(p, [f])} for f in e.For]
+          one = if list.Any([value.IsMissing(f.Spans) for f in fors]) dict.Drop("For", one) else dict.Put("For", fors, one) end
+        end
       end
     else if k == "take"
       one.Spans = spansSaid(p, e.Spans)
@@ -200,6 +204,25 @@ defn spansMeant(p, xs)
   out
 end
 
+defn standInsMeant(p, fors, n)
+  (** What For says on the wire, [{I, Spans}], of n letters typed: [{I, O, K, N}]; missing when it isn't right. *)
+  return missing if not value.IsArray(fors)
+  out = []
+  at = 1
+  for f in fors
+    return missing if not value.IsDict(f) or not value.IsInt(dict.Get("I", f)) or f.I < at
+    spans = spansMeant(p, dict.Get("Spans", f))
+    return missing if value.IsMissing(spans)
+    at = f.I
+    for s in spans
+      out = list.Append({I: at, O: s.O, K: s.K, N: s.N}, out)
+      at += s.N
+    end
+    return missing if at > n + 1
+  end
+  out
+end
+
 defn didOf(p, did, by, act)
   (** What Did says, read on the page p, for the act act of by: {Off} or {On}, acts of by, or {Es}; missing when its
       shape isn't right, or when it names what isn't known or what another did. *)
@@ -258,7 +281,11 @@ defn effectMeant(p, e, a, made, by)
     return missing if value.IsMissing(at)
   end
   if k == "type"
-    return if areRuns(dict.Get("Runs", e)) and runsLength(e.Runs) > 0 typeSeen(w, a, at, e.Runs, by) else missing end
+    return missing if not areRuns(dict.Get("Runs", e)) or runsLength(e.Runs) == 0
+    one = typeSeen(w, a, at, e.Runs, by)
+    return one if not ("For" in e)
+    fors = standInsMeant(p, e.For, runsLength(e.Runs))
+    return if value.IsMissing(fors) missing else dict.Put("For", fors, one) end
   else if k == "take"
     spans = spansMeant(p, dict.Get("Spans", e))
     return if value.IsMissing(spans) missing else {Do: "take", Spans: spans} end

@@ -530,11 +530,73 @@ defn spansIn(es)
   out
 end
 
+defn standing(w, spans, shown, isTold)
+  (** The letters of spans, each as the last of those that stand for it (For, of the acts that are on), once, without
+      those of which one is among shown (spanSet), or was taken away by more than the act that typed the next. *)
+  next = {}
+  prev = {}
+  for a in dict.Keys(w.Anews)
+    for e in dict.GetOr(a, {Es: []}, w.Acts).Es
+      for f in if "For" in e e.For else [] end
+        next[f.O] = list.Append({K: f.K, N: f.N, O: e.O, To: e.K + f.I - 1, A: a}, dict.GetOr(f.O, [], next))
+        prev[e.O] = list.Append({K: e.K + f.I - 1, N: f.N, O: f.O, To: f.K, A: a}, dict.GetOr(e.O, [], prev))
+      end
+    end
+  end
+  met = (x, links) -> list.FindFirst(l -> l.K <= x.K and x.K < l.K + l.N, dict.GetOr(x.O, [], links))
+  on = {}
+  for o in dict.Keys(next)
+    on[o] = [l for l in next[o] if not (l.A in w.Off)]
+  end
+  out = []
+  done = {}
+  for s in spans
+    if not (s.O in next) and not (s.O in prev)
+      out = list.Append(s, out)
+    else
+      for k in s.K..(s.K + s.N - 1)
+        x = {O: s.O, K: k}
+        l = met(x, prev)
+        while value.IsSome(l)
+          x = {O: l.O, K: l.To + x.K - l.K}
+          l = met(x, prev)
+        end
+        isOut = "$(x.O) $(x.K)" in done
+        done["$(x.O) $(x.K)"] = true
+        while not isOut
+          l = met(x, on)
+          one = [{O: x.O, K: x.K, N: 1}]
+          isOut = value.IsEmpty(spansLess(one, shown)) or isTaken(w, x, if value.IsMissing(l) 0 else l.A end, isTold)
+          break if value.IsMissing(l) or isOut
+          x = {O: l.O, K: l.To + x.K - l.K}
+        end
+        out = if isOut out else list.Append({O: x.O, K: x.K, N: 1}, out) end
+      end
+    end
+  end
+  out
+end
+
+defn isTaken(w, a, but, isTold)
+  (** Did an act other than but take the letter a away in w (or is its item not as isTold says)? *)
+  for t in dict.GetOr(a.O, [a.O], w.Spots)
+    for x in dict.GetOr(t, [], w.Text)
+      if x.O == a.O and x.K <= a.K and a.K < x.K + x.N
+        x.H = [h for h in x.H if h != but]
+        return not (if value.IsMissing(isTold) isShown(w, x) else isTold(x) end)
+      end
+    end
+  end
+  false
+end
+
 defn unseen(w, spans, shown, isTold = missing)
   (** The letters of spans that aren't among shown (spanSet) and that nobody took away in w (or whose items are as
-      isTold says), by the text they are in: [{S, Runs}]. *)
+      isTold says), by the text they are in: [{S, Runs}]. One typed anew to make a page is looked for with the one it
+      stands for. *)
   out = []
-  for s in spansLess(spans, shown)
+  spans = spansLess(spans, shown)
+  for s in if value.IsEmpty(w.Anews) or value.IsEmpty(spans) spans else standing(w, spans, shown, isTold) end
     for t in dict.GetOr(s.O, [s.O], w.Spots)
       for x in dict.GetOr(t, [], w.Text)
         a = list.Max(x.K, s.K)
@@ -575,6 +637,9 @@ defn lostIn(was, now, mine, come, lost)
     end
   end
   rest = spansLess(goneBetween(was, now), spanSet(said))
+  if not value.IsEmpty(w.Anews) and not value.IsEmpty(said)
+    shown = spanSet(list.Concat(lettersOn(now), said))   (* One told is told, whichever stands for it. *)
+  end
   back = list.FlatMap(e -> if "Off" in e list.FlatMap(a -> takenBy(w, a), e.Off) else if "On" in e list.FlatMap(a -> spansIn(dict.GetOr(a, {Es: []}, w.Acts).Es), e.On) else [] end, come)
   list.Concat(out, [Replace(baseOf(u.S), 0, 0, u.Runs) for u in unseen(w, list.Concat(rest, spansLess(back, spanSet(list.Concat(rest, said)))), shown)])
 end

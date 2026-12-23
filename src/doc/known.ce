@@ -145,6 +145,15 @@ defn stepDone(w, s, a, by, want = missing)
       if not value.Equal(r.Blocks, want)
         q = dict.Merge(factsOf(want), {V: q.V, Anew: q.Anew, Cleared: true})
         r = pageOf(q)
+      else if list.Any([e.Do == "type" for e in got.Es])
+        es = standIns(p, if "Did" in s dict.Drop("Did", s) else s end, r, es, value.Len(es) - value.Len(got.Es))
+        if a in q.Acts and list.Any(["For" in e for e in es])
+          had = q.Acts[a].Es
+          k = value.Len(had) - value.Len(got.Es)
+          q.Acts[a].Es = list.Concat(list.Take(k, had), [if "For" in es[i] dict.Put("For", es[i].For, had[i - value.Len(es) + value.Len(had)]) else had[i - value.Len(es) + value.Len(had)] end for i in (value.Len(es) - value.Len(got.Es) + 1)..value.Len(es)])
+          q.Anews[a] = true
+          r.W = q
+        end
       end
     end
   end
@@ -160,6 +169,69 @@ defn stepDone(w, s, a, by, want = missing)
   out = {W: q, Es: es, Gone: gone}
   if value.IsSome(known) and not ("Es" in known) dict.Merge(out, known) else out end
 end
+
+(* The kind of the mark that names a letter while a step is done (standIns): no mark of a document has it. *)
+standSign = "\u0001"
+
+defn standIns(p, s, r, es, n)
+  (** The effects es, those after the n-th typed to make the page what the step s says, with For on each that types a
+      letter that was there: which one it stands for. That is what s does with it when done on the page p, each letter
+      named by a mark. r: the page once all is done. *)
+  names = {}
+  for x in keysOn(p)
+    k = x.K
+    if k in p.Parts
+      names[nameOf(p.W, k)] = [{Text: "x", Marks: [{Kind: standSign, Attrs: t}]} for t in eachLetter(spansOf(p, k, 0, 1000000000))]
+    end
+  end
+  got = applied(namedRuns(p.W.Blocks, names), s)
+  return es if result.IsErr(got)
+  there = {}
+  for t in eachLetter(lettersOn(r))
+    there["$(t.O) $(t.K)"] = true
+  end
+  typed1 = {}   (* The letters typed, by name: the effect and the place in it. *)
+  for i in (n + 1)..value.Len(es)
+    if es[i].Do == "type"
+      for k in 1..runsLength(es[i].Runs)
+        typed1["$(es[i].O) $(es[i].K + k - 1)"] = {E: i, I: k}
+      end
+    end
+  end
+  now = {}
+  for x in keysOn(r)
+    now[nameOf(r.W, x.K)] = x.K
+  end
+  for b in allIn(got.Value.Blocks, [])
+    if b.Id in now
+      was = [if value.IsEmpty(x.Marks) or x.Marks[1].Kind != standSign missing else x.Marks[1].Attrs end for x in letters(b.Runs)]
+      is1 = eachLetter(spansOf(r, now[b.Id], 0, 1000000000))
+      if value.Len(was) == value.Len(is1)
+        for i in 1..value.Len(was)
+          one = was[i]
+          at = dict.Get("$(is1[i].O) $(is1[i].K)", typed1)
+          if value.IsSome(one) and value.IsSome(at) and not ("$(one.O) $(one.K)" in there)
+            e = es[at.E]
+            fors = dict.GetOr("For", [], e)
+            m = value.Len(fors)
+            if m > 0 and fors[m].O == one.O and fors[m].K + fors[m].N == one.K and fors[m].I + fors[m].N == at.I
+              fors[m].N += 1
+            else
+              fors = list.Append({I: at.I, O: one.O, K: one.K, N: 1}, fors)
+            end
+            es[at.E] = dict.Put("For", fors, e)
+          end
+        end
+      end
+    end
+  end
+  es
+end
+
+(* The letters of spans, one by one. *)
+eachLetter(spans) = list.FlatMap(t -> [{O: t.O, K: t.K + i} for i in 0..(t.N - 1)], spans)
+(* The blocks, with the runs names for those it has. *)
+namedRuns(blocks, names) = [dict.Merge(b, {Runs: dict.GetOr(b.Id, b.Runs, names), Kids: if value.IsEmpty(b.Kids) [] else namedRuns(b.Kids, names) end}) for b in blocks]
 
 defn eachRead(r, steps, a, by)
   (** The steps read one after the other by the act a, from the page r: {W, R, Es}, R what is read of the page after
