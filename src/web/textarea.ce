@@ -720,7 +720,18 @@ end
 
 firstRun(xs) = if value.IsArray(xs) and not value.IsEmpty(xs) and value.IsDict(xs[1]) xs[1] else missing end   (* The first of the runs xs, when it says more than its text. *)
 
-asking(id, ui) = if id in ui.Boxes and not off(ui.Boxes[id].Node) focus(id, ui, ring = ui.Ring) else ui end   (* The focus given to the text area id, as its page asked. *)
+defn asking(id, ui)
+  (** The focus given to the text area or the editor id, as its page asked; Plus.Left the field that had it, whose
+      element the browser still types in until the next frame (textFrom). *)
+  if not (id in ui.Boxes) or off(ui.Boxes[id].Node)
+    return ui
+  end
+  u = focus(id, ui, ring = ui.Ring)
+  if ui.Focus != id
+    u.Plus.Left = {From: ui.Focus, To: id}
+  end
+  u
+end
 
 defn semTextArea(b, x, y, ui, inner)
   (** A text area's node: a textarea (a <textarea> in a browser), its text its value, Sel its selection, Font the size
@@ -984,6 +995,12 @@ defn textFrom(m, ui)
     return touch(id, ui)
   end
   before = if value.Len(m) >= 6 and value.IsText(m[6]) m[6] else missing end
+  left = dict.Get("Left", ui.Plus)
+  if value.IsSome(before) and value.IsSome(left) and left.From == id and left.To == ui.Focus and ui.Focus in ui.Boxes and typedIn(before, s) != ""
+    (* the page itself moved the focus (Enter in a title): what the browser typed here before it knew goes where the
+       focus is. Only then: after a click, an element may be ending a composition, which is its own *)
+    return typed(typedIn(before, s), touch(id, ui))
+  end
   if value.IsSome(before) and before != textOfArea(n)
     return replaced(id, typedIn(before, s), "type", ui)
   end

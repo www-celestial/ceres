@@ -38,7 +38,8 @@
 - A live part made again (a column folded, a window resized) keeps the caret, the selection, the history and the focus
   of its `web.Editor`, `web.TextArea` and `web.Input` that are still on the same signals.
 - A letter that a browser still types in an editor just after the page moved the focus to another field, before its
-  next frame, goes to that field, no longer to the text left.
+  next frame, goes to that field, no longer to the text left; so does one typed in a text area whose key gave the
+  focus away (Enter in a title).
 - A page scrolled to a fraction of a pixel, as a browser's may be, no longer stops at a change of route.
 - An update whose parts set signals for a long time no longer slows down as it goes; one that never ends still stops
   after 100,000 runs, with a message that names the part that keeps running (`tests/guard.test.ce`).
