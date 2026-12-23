@@ -127,15 +127,16 @@ defn didSaid(p, q, a, es)
       return missing if value.IsMissing(one.At)
     else if k == "fact" and e.F == "Places"
       one = dict.Drop("Slot", one)
-    else if k == "fact" and "Knew" in e
-      return missing if list.Any([x in p.W.Acts and not (x in p.W.Of) for x in e.Knew])
-      one.Knew = [p.W.Of[x] for x in e.Knew if x in p.W.Of]
     else if k == "fact" and e.F in ["Shuts", "Turns"]
       one.At = letterSaid(p, e.At)
       if value.IsMissing(one.At) and e.At.K == 0
         one.At = {B: e.At.O, I: 0}
       end
       return missing if value.IsMissing(one.At)
+    end
+    if k == "fact" and "Knew" in e
+      return missing if list.Any([x in p.W.Acts and not (x in p.W.Of) for x in e.Knew])
+      one.Knew = [p.W.Of[x] for x in e.Knew if x in p.W.Of]
     end
     out = list.Append(one, out)
   end
@@ -296,10 +297,12 @@ defn effectMeant(p, e, a, made, by)
     return if value.IsMissing(s) missing else {Do: "slot", L: e.L, S: slotName(a, b), At: s, Left: e.Left, Piece: e.Piece, B: b} end
   else if k == "fact"
     f = dict.Get("F", e)
-    if f == "Keeps" and "Knew" in e
+    knew = {}
+    if (f == "Keeps" or f == "Shuts") and "Knew" in e
       return missing if not value.IsArray(e.Knew) or value.Len(e.Knew) > 4096 or list.Any([not value.IsInt(v) for v in e.Knew])
-      return fact(f, b, more = {Knew: [x for x in dict.Keys(w.Of) if w.Of[x] in e.Knew]})
+      knew = {Knew: [x for x in dict.Keys(w.Of) if w.Of[x] in e.Knew]}
     end
+    return fact(f, b, more = knew) if f == "Keeps"
     return fact(f, b) if f in stampLists
     if f == "Places"
       return if isL(dict.Get("L", e)) and value.IsBool(dict.Get("Move", e)) and value.IsBool(dict.Get("Rises", e)) fact(f, b, more = {L: e.L, Slot: slotName(a, b), Move: e.Move, Rises: e.Rises}) else missing end
@@ -309,7 +312,7 @@ defn effectMeant(p, e, a, made, by)
       return if value.IsInt(dict.Get("Rank", e)) fact(f, b, more = {At: at, Rank: e.Rank}) else missing end
     else if f == "Shuts"
       next = dict.Get("Next", e)
-      return if hasKey(dict.Get("Into", e)) and (value.IsMissing(next) or hasKey(next)) fact(f, b, more = {At: at, Next: next, Into: e.Into}) else missing end
+      return if hasKey(dict.Get("Into", e)) and (value.IsMissing(next) or hasKey(next)) fact(f, b, more = dict.Merge({At: at, Next: next, Into: e.Into}, knew)) else missing end
     end
   end
   missing

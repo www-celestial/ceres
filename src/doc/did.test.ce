@@ -32,6 +32,8 @@ defn isDidNotInverted()
   list.All([not ("Did" in inverseOf(loggedLast(d, dict.Put("Did", {Off: [1]}, s)))) for s in oneOfEach])
 end
 
+joinSaid(knew) = {Do: "fact", F: "Shuts", B: "b", At: {B: "a", I: 7}, Into: "a", Knew: knew}   (* What Did says of the join of b to a, the joins it knew being knew. *)
+
 wrongDids = [
   missing, 3, "Off", [], {}, {Off: missing}, {Off: 3}, {Off: {}}, {Off: ["1"]}, {Off: [1.5]}, {Off: [0 - 1]}, {Off: [999]}, {On: [1]}, {On: [missing]}, {Off: [1], On: [1]},
   {Es: missing}, {Es: 3}, {Es: {}}, {Es: [missing]}, {Es: [3]}, {Es: [{}]}, {Es: [{Do: 3}]}, {Es: [{Do: "nothing"}]},
@@ -46,16 +48,18 @@ wrongDids = [
   {Es: [{Do: "slot", B: "a", L: 7, At: 0, Left: false, Piece: false}]}, {Es: [{Do: "slot", B: "a", L: 0, At: {B: "a", V: 77}, Left: false, Piece: false}]}, {Es: [{Do: "slot", B: "a", L: 0, At: 0, Left: 3, Piece: false}]},
   {Es: [{Do: "fact", F: "Nothing", B: "a"}]}, {Es: [{Do: "fact", F: "Marks", B: "zz"}]}, {Es: [{Do: "fact", F: "Marks", B: 3}]}, {Es: [{Do: "fact", F: "Born", B: "a"}]},
   {Es: [{Do: "fact", F: "Keeps", B: "a", Knew: 3}]}, {Es: [{Do: "fact", F: "Keeps", B: "a", Knew: ["1"]}]},
+  {Es: [joinSaid(3)]}, {Es: [joinSaid({})]}, {Es: [joinSaid(missing)]}, {Es: [joinSaid(["1"])]}, {Es: [joinSaid([1.5])]}, {Es: [joinSaid([missing])]}, {Es: [joinSaid([[1]])]}, {Es: [joinSaid([0 - 1])]}, {Es: [joinSaid([0, 999])]}, {Es: [joinSaid([1, 1, 1])]},
   {Es: [{Do: "fact", F: "Kinds", B: "a", Kind: 3}]}, {Es: [{Do: "fact", F: "Places", B: "a", L: "zz", Move: true, Rises: true}]}, {Es: [{Do: "fact", F: "Places", B: "a", L: 0, Move: 3, Rises: true}]},
   {Es: [{Do: "fact", F: "Shuts", B: "b", At: {B: "a", I: 1}, Next: 3, Into: "a"}]}, {Es: [{Do: "fact", F: "Shuts", B: "b", At: {B: "a", I: 1}, Into: "zz"}]}, {Es: [{Do: "fact", F: "Turns", B: "b", At: {B: "a", I: 1}, Rank: "x"}]}]
 
-defn metWithDid(s, did)
-  (** I type "MOI" in a and "!" in c while another does the step s, its Did did: "" when all is right, else what is off. *)
+defn metWithDid(s, did, first = [])
+  (** I type "MOI" in a and "!" in c while another does the step s, its Did did: "" when all is right, else what is off.
+      The steps first are done by me before. *)
   base = pageOfDid()
   h = History()
   mine = []
   now = base
-  for one in [Replace("a", 2, 2, [Run("MOI")]), Replace("c", 6, 6, [Run("!")])]
+  for one in list.Concat(first, [Replace("a", 2, 2, [Run("MOI")]), Replace("c", 6, 6, [Run("!")])])
     h = Record(h, [one], now, value.Len(mine) * 10, kind = "other")
     now = result.Unwrap(Apply(now, one))
     mine = list.Append(list.Last(now.Log).Step, mine)
@@ -80,6 +84,30 @@ end
 defn isWrongDidHarmless()
   offs = [did for did in wrongDids if metWithDid(Replace("b", 1, 1, [Run("--")]), did) != "" or metWithDid(Remove(["b"]), did) != ""]
   value.IsEmpty(offs)
+end
+
+defn joinedTwice(knew)
+  (** 2 joins b to a and 3, who hasn't seen it, joins b to a too, its Did saying that it knew the joins knew; then I undo
+      what I typed in a. The words of the page and what I am told. *)
+  base = pageOfDid()
+  h = Record(History(), [Replace("a", 0, 0, [Run("m")])], base, 0, kind = "other")
+  d = result.Unwrap(Apply(base, Replace("a", 0, 0, [Run("m")])))
+  two = result.Unwrap(Apply(d, Join("b")))
+  h = Others(h, [dict.Put("By", 2, list.Last(two.Log).Step)])
+  three = result.Unwrap(Apply(two, {Step: "steps", Steps: [], Did: {Es: [dict.Put("At", {B: "a", I: 8}, joinSaid(knew))]}}))
+  h = Others(h, [dict.Put("By", 3, list.Last(three.Log).Step)])
+  u = Undo(h, three)
+  text.Join("|", [TextOf(b) for b in u.Doc.Blocks])
+end
+
+defn isWrongKnewHarmless()
+  (* whatever a join says it knew, of joins that aren't there, that it can't have seen, of acts that are no joins, or of
+     itself, the page is that of the steps and what others typed is there; with a join of mine of the same line too *)
+  knews = [[], [0], [1], [2], [3], [4], [1, 2, 3, 4], [999], [2, 2, 2], [0 - 2], 2, "2", {A: 2}, [missing], [2.5], [i for i in 1..5000]]
+  mine = [[], [Join("b")], [Join("b"), Split("a", 7, "z")], [Remove(["b"])], [Move("b", after = "c")]]
+  offs = [k for k in knews if joinedTwice(k) != "un deuxtrois|quatre"]
+  met = [k for k in knews if list.Any([metWithDid(Join("b"), {Es: [joinSaid(k)]}, first = m) != "" for m in mine])]
+  value.IsEmpty(offs) and value.IsEmpty(met)
 end
 
 defn isHugeDidRefused()
