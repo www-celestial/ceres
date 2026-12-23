@@ -22,6 +22,10 @@ defn partOn(w, near, spans = missing)
       blocks that each of these gives now. Blocks are those of w still. spans: the Spans, when they are known. *)
   w = allRead(w)
   near = if w.Whole missing else near end
+  if "Page" in w and value.IsSome(near)
+    kept = pageKept(w, near, spans)
+    return kept if value.IsSome(kept)
+  end
   ids = if value.IsMissing(near) dict.Keys(w.Kind) else [k for k in dict.Keys(near) if k in w.Kind] end
   ids = list.SortBy(k -> factOf(w, k).S, ids)
   overs = [k for k in ids if hasOver(w, k)]
@@ -73,7 +77,22 @@ defn partOn(w, near, spans = missing)
   p.Sub = sub
   p.Ids = dict.Dict([{Key: id, Value: true} for id in idsIn(sub)])
   p.Got = got.Units
+  if value.IsSome(near) and value.IsEmpty(w.Same)
+    p.W.Page = {Near: near, Where: p.Where, Info: p.Info, Kids: p.Kids, Sub: p.Sub, Got: p.Got, Parts: p.Parts, Hid: p.Hid, Into: p.Into, Up: p.Up, Ranks: p.Ranks, At: p.At, Ids: p.Ids}
+  end
   p
+end
+
+defn pageKept(w, near, spans)
+  (** What partOn read last of these very facts (Page, which an act lets go), when that has the blocks near, and not
+      many more; else missing. *)
+  p = w.Page
+  n = value.Len(near)
+  return missing if value.Len(p.Near) > 2 * n + 4
+  for k in dict.Keys(near)
+    return missing if not (k in p.Near) and k in w.Kind
+  end
+  dict.Merge(p, {W: w, Blocks: w.Blocks, Units: w.Units, Spans: if value.IsMissing(spans) or value.Len(p.Near) != n rowsNear(w, p.Near) else spans end})
 end
 
 (* The blocks that the slot r of the page itself gives when nothing is said of it: a block of the first document. *)
@@ -367,7 +386,7 @@ defn kidsOrder(p, h)
   for b in mine
     s = joinsOf(w, b)
     f = factOf(w, b)
-    u = if not value.IsEmpty(s) baseOf(s[1].Into) else if isOver(b) baseOf(b) else if value.IsMissing(f.From) h else f.From end
+    u = if not value.IsEmpty(s) (t -> if value.Equal(t, h) or t in mine t else baseOf(t) end)(s[1].Into) else if isOver(b) baseOf(b) else if value.IsMissing(f.From) h else f.From end
     one = {Key: if value.IsEmpty(s) [1, f.S] else [0, s[1].S] end, K: b}
     if value.Equal(u, h) or u in mine and not value.Equal(u, b)
       up[u] = list.Append(one, dict.GetOr(u, [], up))

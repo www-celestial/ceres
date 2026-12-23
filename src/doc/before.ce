@@ -6,6 +6,7 @@
    that nobody undoes; so is what the person did in a group no longer kept. *)
 use std/dict
 use std/list
+use std/math
 use std/value
 
 theirsBefore = 1   (* The act of all that others had done. *)
@@ -15,8 +16,26 @@ mineBefore = 2   (* The act of what the person had done in groups no longer kept
 isBefore1(h) = value.IsDict(dict.Get("Woven", h)) and "Held" in h.Woven
 
 defn opened(h)
-  (** The history h, turned to facts when it was saved by the version before. *)
+  (** The history h, turned to facts when it was saved by the version before. When its groups don't give the document as
+      it was, the oldest are let go, one after the other, then half of those left at a time: better fewer to undo than
+      something wrong. *)
   return h if not isBefore1(h)
+  n = value.Len(h.Undo.Items)
+  k = n
+  while true
+    out = openedLast(h, k)
+    return out if value.IsSome(out)
+    break if k == 0
+    k = if n - k < 8 or k < 8 k - 1 else math.Div(k, 2) end
+  end
+  w = dict.Put("V", h.Version, factsOf(h.Woven.Blocks))
+  none = {Items: [], Groups: 0}
+  dict.Merge(h, {Undo: none, Redo: none, Woven: {C: w, S: w, P: []}})
+end
+
+defn openedLast(h, k)
+  (** opened, with the last k groups to undo; missing when the facts don't give the document. *)
+  h.Undo = {Items: list.Skip(value.Len(h.Undo.Items) - k, h.Undo.Items), Groups: k}
   old = h.Woven
   w = factsOf(old.Blocks)
   w.Whole = false
@@ -75,16 +94,23 @@ defn opened(h)
       w = factPut(w, id, "Marks", if old.Gone[id].By == 1 mineBefore else theirsBefore end, {})
     end
   end
-  w = withPage(w, pageOf(w))
+  p = pageOf(w)
+  if not value.Equal(p.Blocks, old.Blocks)
+    (* a block that is on the page and wasn't there: it was removed, whoever did it, and no group kept says so *)
+    there = idsIn(old.Blocks)
+    for id in idsIn(p.Blocks)
+      k = keyFor(w, id)
+      if not (id in there) and not isOver(k)
+        w = factPut(w, k, "Marks", theirsBefore, {})
+      end
+    end
+    p = pageOf(w)
+  end
+  w = withPage(w, p)
   h.Undo.Items = [{Acts: [2 + i], Kind: h.Undo.Items[i].Kind, At: h.Undo.Items[i].At} for i in 1..value.Len(h.Undo.Items)]
   n = value.Len(acts)
   h.Redo.Items = [{Acts: [2 + n - i + 1], Kind: h.Redo.Items[i].Kind, At: h.Redo.Items[i].At} for i in 1..value.Len(h.Redo.Items)]
-  if not value.Equal(w.Blocks, old.Blocks)
-    (* not as it was: better nothing to undo than something wrong *)
-    w = dict.Put("V", h.Version, factsOf(old.Blocks))
-    h.Undo = {Items: [], Groups: 0}
-    h.Redo = {Items: [], Groups: 0}
-  end
+  return missing if not value.Equal(w.Blocks, old.Blocks)
   h.Woven = {C: w, S: w, P: []}
   h
 end
@@ -243,7 +269,8 @@ defn actBefore(w, old, a, e)
       f.Born = a.A
       f.S = w.Tick
       from = dict.Get(x, old.From)
-      if value.IsSome(from) and "After" in e
+      (* A block is cut from another once. *)
+      if value.IsSome(from) and "After" in e and not (x in w.Prev) and not (x in w.Next)
         s = startOf(w, {O: originBefore(e.After.O), K: e.After.K + 1})
         s = if value.IsMissing(s) or value.Equal(s, x) from else s end
         f.From = from
@@ -257,7 +284,7 @@ defn actBefore(w, old, a, e)
         w = tiedTo(w, x, from)
       end
       w.Facts[x] = f
-      w = add(w, [{Do: "new", B: x, Kind: w.Kind[x], Attrs: w.Attrs[x], Runs: []}])
+      w = add(w, [{Do: "new", B: x, Kind: w.Kind[x], Attrs: dict.GetOr(x, {}, w.Attrs), Runs: []}])
     end
     return w
   end

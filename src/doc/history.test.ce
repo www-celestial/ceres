@@ -1429,7 +1429,7 @@ isSeedsMetRichInBursts1() = isSeedsRight([2133631626, 1967260304, 1595611773, 11
 
 isSeedsMetRichInBursts2() = isSeedsRight([470534905, 585530597, 7577318, 1769566437, 267817101, 1028181862, 1130835, 116379305, 1234774518, 1262514283, 1675582350, 2041524305], true, true)
 
-isSeedsMetRichInBursts3() = isSeedsRight([475639233, 718648685, 480585370, 11224305, 1226070857, 550907285, 897625380, 882792511, 1453546552], true, true)
+isSeedsMetRichInBursts3() = isSeedsRight([475639233, 718648685, 1132872537, 480585370, 11224305, 1226070857, 550907285, 897625380, 882792511, 1453546552], true, true)
 
 isSeedsMetRich1() = isSeedsRight([921818540, 1286715136, 1951657531, 208684316, 1105089206, 1416084020, 847761010, 1153323166, 1236554072, 1480191781, 466008325, 480585370, 11224305, 1226070857, 550907285, 897625380, 882792511, 1453546552], false, true)
 
@@ -2389,4 +2389,33 @@ defn isManyWaitingAllTold()
   r = Received(d, base, mine, [Replace("a", 0, 0, [Run("T")])])
   h = Others(h, Since(d, r.Doc))
   undoneWhole(h, r.Doc) == "a:Tun$(text.Repeat(500, "x")) b:deux" and value.Len(r.Pending) == 700 and value.Equal(applyAll(r.Base, r.Pending).Blocks, r.Doc.Blocks) and TextOf(r.Doc.Blocks[1]) == "Tun$(text.Repeat(700, "x"))"
+end
+
+defn isUnderJoinedToRuleText()
+  (* a line with one under it, joined to the paragraph that has the text of a divider: what was under it is under that *)
+  base = New([line("b1", "a"), Block("b2", "paragraph", [Run("b")], {}, [line("b3", "c")])])
+  m = {Mine: does(base, [Replace("b1", 0, 0, [Run("x")])]), Theirs: does(base, [Replace("b1", 0, 1, []), Set("b1", kind = "divider")])}
+  nextSeen(m, [Join("b2")]) == "b1: b1~:xb{b3:c}"
+end
+
+defn isPageOfStepsKept()
+  (* two cases where the facts alone would leave b3 under b2, or b2 in a circle: the page is what the steps say, for all *)
+  base = New([line("b1", "a"), Block("b2", "paragraph", [Run("b")], {}, [line("b3", "c")])])
+  m = {Mine: does(base, [Split("b1", 0, "x")]), Theirs: does(base, [Join("b2")])}
+  defn after(s)
+    r = Rebase(m.Theirs.Doc, m.Mine.Steps, m.Theirs.Steps, shown = m.Mine.Doc)
+    h = Record(Replayed(m.Mine.History, r), [s], r.Doc, 900, kind = "other")
+    d = Apply(r.Doc, s).Value
+    u = Undo(h, d)
+    [treeOf(d.Blocks), treeOf(u.Doc.Blocks), value.Equal(applyAll(d, u.Steps).Blocks, u.Doc.Blocks), treeOf(Redo(u.History, u.Doc).Doc.Blocks)]
+  end
+  value.Equal(after(Remove(["x"])), ["b1:{b3:c}", "b1:{b3:c} x:ab", true, "b1:{b3:c}"]) and
+    value.Equal(after(Move("x", parent = "b1", after = "b3")), ["b1:{b3:c x:ab}", "b1:{b3:c} x:ab", true, "b1:{b3:c x:ab}"])
+end
+
+defn isMoveUnderOwnTextRefused()
+  (* a divider can't go under the paragraph that has its own text, nor under what is there; any other block can *)
+  d = New([Block("a", "divider"), Block("a~", "paragraph", [Run("texte")], {}, [line("k", "dessous")]), line("b", "autre")])
+  refused = (id, under) -> result.IsErr(Apply(d, Move(id, parent = under)))
+  refused("a", "a~") and refused("a", "k") and not refused("b", "a~")
 end

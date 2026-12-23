@@ -488,7 +488,8 @@
   `Dropped`, which `doc.Undo` and `doc.Redo` give too. Text in a line that somebody turned to a divider or an image is
   not lost: it is a paragraph just after it (its id is the line's and `~`), and goes back in the line when that is
   undone. A history forgets what none of its groups can give back, so it grows with the document and its groups, not
-  with the length of the session; one saved by the version before is read as it is.
+  with the length of the session; one saved by the version before is turned to facts when it is first used, and when
+  these don't give the document as it is, its oldest groups are let go.
   `doc.Rebase(d, local, over, bias, shown)` replays steps not yet confirmed on `d`, the document once those confirmed
   first were applied, and gives `{Doc, Steps, Dropped, Over}`; `shown`, the document the person sees, says what the
   undos among them undo. Each letter and each block has an identity of its own (after Yjs's YATA, Automerge's Peritext

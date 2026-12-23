@@ -122,8 +122,9 @@ isOver(k) = value.IsText(k) and text.StartsWith(overSign, k)
 isPost(k) = value.IsText(k) and text.StartsWith(postSign, k)
 (* The block of the overflow paragraph or of the post k; k itself for a block. *)
 baseOf(k) = if isOver(k) or isPost(k) text.Slice(2, value.Len(k), k) else k end
-(* Can the block k have an overflow paragraph on the page? *)
-hasOver(w, k) = k in w.Facts or overOf(k) in w.Facts or overOf(k) in w.Rows
+(* Can the block k have an overflow paragraph on the page? One that holds text has its own there, unless something was
+   done to that paragraph. *)
+hasOver(w, k) = overOf(k) in w.Facts or overOf(k) in w.Rows or k in w.Facts and not holdsRuns(w, k)
 
 defn kindIn(w, k)
   (** The kind of the block k. *)
@@ -441,7 +442,8 @@ defn kidHost(v, c)
   else if i.How != "stands"
     w = v.W
     got = i.H
-    ups = [{T: baseOf(s.Into), R: 2, S: s.S} for s in joinsOf(w, c)]
+    (* joined to an overflow paragraph, its blocks are under that, while it stands *)
+    ups = list.FlatMap(s -> [{T: t, R: 2, S: s.S} for t in if isOver(s.Into) [s.Into, baseOf(s.Into)] else [s.Into] end], joinsOf(w, c))
     f = factOf(w, c)
     ups = if isBorn(w, c) or value.IsMissing(f.From) ups else list.Append({T: f.From, R: 1, S: f.S}, ups) end
     for u in ups

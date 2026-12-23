@@ -214,6 +214,33 @@ defn lineTold(w, e, new, bias)
   {W: v, Step: got.Value.Step, Es: v.Acts[e.A].Es, Gone: [], Run: {Id: e.Step.Block, O: t.O, K: t.K + runsLength(t.Runs), At: at + runsLength(t.Runs), Late: false}}
 end
 
+defn isAllKnown(w, e)
+  (** Are the blocks, the slots and the letters that the act e names all in the facts w? Not always when these were made
+      anew from the document (Cleared, stepDone): then the act can't be done again, and is told as lost. *)
+  w = allRead(w)
+  born = {}
+  isBlock = (k) -> value.IsMissing(k) or value.Equal(k, 0) or baseOf(k) in w.Kind or baseOf(k) in born
+  isLetter = (a) -> a.O in born or (s -> value.IsSome(s) and isBlock(s))(startOf(w, a))
+  for x in dict.GetOr("Es", [], e)
+    k = x.Do
+    if k == "new" or k == "cut"
+      return false if k == "cut" and not (isLetter(x.At) and isBlock(x.From))
+      born[x.B] = true
+    else if k == "type"
+      return false if not isLetter(x.At)
+      born[x.O] = true
+    else if k == "slot"
+      return false if not isBlock(x.L) or not isBlock(x.B) or not (x.At in born) and not list.Any([value.Equal(r.S, x.At) for r in rowsOf(w, x.L)])
+      born[x.S] = true
+    else if k == "take" or k == "mark"
+      return false if not list.All([isLetter({O: t.O, K: t.K}) for t in if k == "take" x.Spans else [x] end])
+    else
+      return false if not (isBlock(x.B) and isBlock(dict.Get("L", x)) and isBlock(dict.Get("Into", x)) and (not ("At" in x) or isLetter(x.At)))
+    end
+  end
+  list.All([a in w.Acts for a in list.Concat(dict.GetOr("Off", [], e), dict.GetOr("On", [], e))])
+end
+
 defn runTold(w, e, run)
   (** lineTold for an act that types just after the letters run, its person's own, told just before: nobody else can
       have put anything there. The page is left as it was (Late), for lineShown at the end of the run. Missing when it
@@ -243,13 +270,16 @@ defn replayedOn(c, acts, new, bias, tick = 0)
   w = c
   run = missing   (* The letters just told, that the next act may go on from. *)
   for e in if value.IsEmpty(lost) acts else [e for e in acts if not (e.A in lost)] end
-    line = if value.IsSome(run) runTold(w, e, run) else missing end
-    if value.IsMissing(line)
+    isHere = not ("Cleared" in w) or isAllKnown(w, e)
+    line = if value.IsSome(run) and isHere runTold(w, e, run) else missing end
+    if value.IsMissing(line) and isHere
       w = if value.IsSome(run) and run.Late lineShown(w, run.Id) else w end
       line = lineTold(w, e, new, bias)
     end
     run = missing
-    if value.IsSome(line)
+    if not isHere
+      lost[e.A] = true
+    else if value.IsSome(line)
       w = atNext(line.W, e.A, line.Gone)
       run = line.Run
       steps = list.Append(line.Step, steps)
@@ -269,9 +299,10 @@ defn replayedOn(c, acts, new, bias, tick = 0)
         v.Tick = last
       end
       v = dict.Drop("First", dict.Put("New", {}, v))
-      near = regionOf(v, touchedAct(v, e))
+      (* As steps are read, for what is read to serve again. *)
+      near = regionOf(v, list.Concat(touchedAct(v, e), keysNear(w, flatSteps(e.Step))))
       p = pageHere(w, near)
-      q = pageOn(v, near)
+      q = pageOn(v, if value.IsMissing(p.Near) near else dict.Merge(p.Near, near) end)
       v = withPage(v, q)
       q.W = v
       told = actTold(p, q, e, 1)
@@ -295,6 +326,10 @@ defn ownDone(z, s, version, want = missing)
   e = {A: a, Step: s, Es: got.Es, Gone: got.Gone}
   for way in ["Off", "On"]
     e = if way in got dict.Put(way, got[way], e) else e end
+  end
+  if "Cleared" in got.W and not ("Cleared" in z.S) and not ("Most" in z)
+    (* the facts were made anew from the document: nothing done before is known, nor what waits *)
+    return {Z: {C: got.W, S: got.W, P: []}, A: a}
   end
   z.S = got.W
   {Z: waitedFor(z, e), A: a}
@@ -330,6 +365,7 @@ defn confirmed(z, n)
       z = dict.Drop("Mid", z)
     end
   end
+  z.C = if "Cleared" in z.S dict.Put("Cleared", true, z.C) else z.C end
   z.C = redoneAll(z.C, list.Take(n - done, list.Skip(done, z.P)))
   z.P = list.Skip(n, z.P)
   z
@@ -474,6 +510,7 @@ defn merged(z, waiting, theirs, version, bias)
       new = newIn(new, got.Es)
     end
   end
+  c = if "Cleared" in z.S dict.Put("Cleared", true, c) else c end
   mine = replayedOn(c, z.P, new, bias, tick = tick)
   keys = list.FlatMap(e -> touchedAct(mine.S, e), list.Concat(z.P, come))
   both = readBoth(z.S, mine.S, list.Unique(keys), isOfText(mine.S, list.Concat(z.P, come)))

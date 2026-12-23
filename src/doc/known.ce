@@ -20,9 +20,11 @@ defn pageHere(w, near)
   p
 end
 
-defn regionNear(w, steps)
-  (** The blocks that the steps name, those just before and after them on the page itself, and all that these have to do
-      with (regionOf). *)
+(* The blocks of keysNear and all that these have to do with. *)
+regionNear(w, steps) = regionOf(w, keysNear(w, steps))
+
+defn keysNear(w, steps)
+  (** The blocks that the steps name, and those just before and after them on the page itself. *)
   ids = {}
   for s in steps
     for id in list.Concat([dict.Get(f, s) for f in ["Block", "Id", "Parent", "After", "Into"]], dict.GetOr("Ids", [], s))
@@ -39,7 +41,7 @@ defn regionNear(w, steps)
       keys = if i < n list.Append(keyFor(w, w.Blocks[i + 1].Id), keys) else keys end
     end
   end
-  regionOf(w, keys)
+  keys
 end
 
 defn touchedAct(w, e)
@@ -72,6 +74,9 @@ defn withPage(w, p)
   if not value.IsEmpty(w.Same)
     w.Names = p.W.Names
     w.Keys = p.W.Keys
+  end
+  if "Page" in p.W
+    w.Page = p.W.Page
   end
   w
 end
@@ -130,14 +135,15 @@ defn stepDone(w, s, a, by, want = missing)
       q.Whole = true
     else
       (* the steps say what the document is *)
-      got = eachRead(r, between(r.Blocks, want), a, by)
+      more = between(r.Blocks, want)
+      got = eachRead(if value.IsEmpty(more) r else pageHere(q, regionNear(q, more)) end, more, a, by)
       r = splicedIn(got.R)
       q = withPage(got.W, r)
       r.W = q
       es = list.Concat(es, got.Es)
       q.Anew += 1
       if not value.Equal(r.Blocks, want)
-        q = dict.Merge(factsOf(want), {V: q.V, Anew: q.Anew})
+        q = dict.Merge(factsOf(want), {V: q.V, Anew: q.Anew, Cleared: true})
         r = pageOf(q)
       end
     end
@@ -240,22 +246,29 @@ defn redoneAll(w, es)
       but where ids were used again: names depend on what was there at each step. *)
   late = []
   for e in es
-    if w.Shut
-      w = if "Block" in e.Step and value.IsText(e.Step.Block) lineRead(w, e.Step.Block) else w end
-      isLine = isOfText(w, [e]) and ("Off" in e or "On" in e or not ("Did" in e.Step) and "Block" in e.Step and dict.GetOr(e.Step.Block, "", w.Kind) in textKinds)
-      w = if isLine w else allRead(w) end
-    end
-    if not value.IsEmpty(w.Same)
-      w = reread(w, late)
+    if "Cleared" in w and not isAllKnown(w, e)
+      (* What it was done on is not known any more: what its step does. *)
+      got = stepDone(reread(w, late), e.Step, e.A, 1)
+      w = if value.IsSome(got) got.W else w end
       late = []
+    else
+      if w.Shut
+        w = if "Block" in e.Step and value.IsText(e.Step.Block) lineRead(w, e.Step.Block) else w end
+        isLine = isOfText(w, [e]) and ("Off" in e or "On" in e or not ("Did" in e.Step) and "Block" in e.Step and dict.GetOr(e.Step.Block, "", w.Kind) in textKinds)
+        w = if isLine w else allRead(w) end
+      end
+      if not value.IsEmpty(w.Same)
+        w = reread(w, late)
+        late = []
+      end
+      w = if "Off" in e or "On" in e toggled(w, e) else actDone(w, e.A, e.Es) end
+      late = list.Append(e, late)
+      if not value.IsEmpty(w.Same)
+        w = reread(w, late)
+        late = []
+      end
+      w = atNext(w, e.A, e.Gone)
     end
-    w = if "Off" in e or "On" in e toggled(w, e) else actDone(w, e.A, e.Es) end
-    late = list.Append(e, late)
-    if not value.IsEmpty(w.Same)
-      w = reread(w, late)
-      late = []
-    end
-    w = atNext(w, e.A, e.Gone)
   end
   reread(w, late)
 end
