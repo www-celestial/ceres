@@ -1,0 +1,230 @@
+(** What opens over a page of the app: a menu with a tone, a width and a foot; a web.Popover, its keys and its focus; and the
+    words of web.Toast without a web.Shell, with a button. *)
+use examples/notes/look
+use src/headless
+use src/web
+use std/bug
+use std/dict
+use std/list
+use std/text
+use std/value
+
+shown(body, width = 700, height = 500) = headless.Open(web.App([web.Route("/", body)], theme = look.Light), width = width, height = height)   (* A page of its own, at rest. *)
+
+has(words, p) = text.Contains(words, headless.Tree(p))   (* Does a screen reader find words in the page? *)
+
+defn lineOf(start, p)
+  (** The line of the tree that starts with start, or an empty text. *)
+  got = list.FindFirst(l -> text.StartsWith(start, text.Trim(l)), text.Split("\n", headless.Tree(p)))
+  if value.IsMissing(got) "" else got end
+end
+
+defn nodeOf(role, n)
+  (** The first node of a role in the tree of nodes n, or missing. *)
+  if n.Role == role
+    return n
+  end
+  for c in n.Kids
+    got = nodeOf(role, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+focused(start, p) = text.Contains(" focused", lineOf(start, p))   (* Has the node whose line starts so the focus? *)
+
+defn drawnOf(part, p)
+  (** The lines of the drawing that hold part. *)
+  [l for l in text.Split("\n", headless.Draw(p)) if text.Contains(part, l)]
+end
+
+(* ---- Menus *)
+
+defn actions(more = {})
+  (** A menu of a page, as an app draws it: groups, one that throws away in red, who made it at its foot. *)
+  items = [web.MenuItem("Copy the link", () -> missing, icon = "link"), web.Divider(), web.MenuItem("Move to the trash", () -> missing, icon = "trash", tone = "Danger")]
+  p -> web.Stack([web.Menu("More", items, width = dict.Get("Width", more), foot = dict.Get("Foot", more))], pad = 20)
+end
+
+defn isToneDrawn()
+  (** An item's tone colors its label and its icon, lit or not; the others keep the ink. *)
+  p = headless.ClickOn("More", shown(actions()))
+  red = text.Split(" ", text.Split("#", drawnOf("\"Move to the trash\"", p)[1])[2])[1]
+  ink = text.Split(" ", text.Split("#", drawnOf("\"Copy the link\"", p)[1])[2])[1]
+  lit = headless.Press("down", p)
+  bug.Assert(red != ink, headless.Draw(p))
+  value.Len(drawnOf(red, p)) >= 2 and value.Len(drawnOf(red, lit)) >= 2 and focused("menuitem \"Move to the trash\"", lit)
+end
+
+defn isMenuAsWide()
+  (** width is the menu's; an item too long is cut there, its name whole for a screen reader. *)
+  long = "A very long action whose words never fit in the menu"
+  p = headless.ClickOn("More", shown(p -> web.Stack([web.Menu("More", [web.MenuItem(long, () -> missing)], width = 200)], pad = 20)))
+  bug.Assert(text.Contains(" 200x", lineOf("menu \"More\"", p)), lineOf("menu \"More\"", p))
+  has("menuitem \"$long\"", p) and value.IsEmpty(drawnOf("\"$long\"", p)) and value.Len(drawnOf("…\"", p)) == 1
+end
+
+defn isMenuFootSaid()
+  (** The foot is drawn under the items, follows its signal, describes the menu to a screen reader, and no key stops on it. *)
+  foot = web.Signal("Made by Ana")
+  p = headless.ClickOn("More", shown(actions(more = {Width: 260, Foot: () -> web.Get(foot)})))
+  bug.Assert(value.Len(drawnOf("\"Made by Ana\"", p)) == 1 and nodeOf("menu", web.Semantics(p)).Desc == "Made by Ana", headless.Tree(p))
+  round = headless.Press("down", headless.Press("down", p))
+  web.Set(foot, "Made by Ana Roux on Monday the 21st of December, and changed by many others since")
+  q = headless.Settle(round)
+  focused("menuitem \"Copy the link\"", round) and value.Len(drawnOf("Made by Ana Roux", q)) == 1 and value.IsEmpty(drawnOf("\"Made by Ana\"", q)) and not has("menuitem \"Made", q)
+end
+
+defn isContextMenuFooted()
+  (** A context menu takes the same width and foot. *)
+  p = shown(p -> web.Stack([web.ContextMenu(web.Button("Row", () -> missing), [web.MenuItem("Copy", () -> missing)], width = 220, foot = "Three pages")], pad = 20))
+  p = headless.Press("f10", headless.Press("tab", p), shift = true)
+  text.Contains(" 220x", lineOf("menu ", p)) and value.Len(drawnOf("\"Three pages\"", p)) == 1
+end
+
+(* ---- Popovers *)
+
+defn people(done, more = {})
+  (** A page with a button before and one after its popover, which holds two buttons. *)
+  p -> web.Stack([web.Button("Before", () -> missing), web.Popover("On this page", web.Stack([web.Text("Ana and Bo"), web.Button("Ana", () -> web.Set(done, "ana")), web.Button("Bo", () -> web.Set(done, "bo"))]),
+    open = dict.Get("Open", more)), web.Button("After", () -> web.Set(done, "after"))], pad = 20)
+end
+
+defn isPopoverByKeys()
+  (** Enter opens it, the focus on its first widget; Tab and Shift+Tab go round its widgets; Escape closes it and gives the focus back
+      to its button, whose Expanded says it. *)
+  done = web.Signal("")
+  oks = []
+  for key in ["enter", "space"]
+    p = headless.Press("tab", headless.Press("tab", shown(people(done))))
+    bug.Assert(focused("button \"On this page\"", p) and not has("Ana and Bo", p), headless.Tree(p))
+    p = headless.Press(key, p)
+    bug.Assert(has("dialog \"On this page\"", p) and focused("button \"Ana\"", p), "$key:\n$(headless.Tree(p))")
+    p = headless.Press("tab", p)
+    bug.Assert(focused("button \"Bo\"", p), headless.Tree(p))
+    bug.Assert(focused("button \"Ana\"", headless.Press("tab", p)), "round")
+    bug.Assert(focused("button \"Bo\"", headless.Press("tab", headless.Press("tab", p), shift = true)), "round, back")
+    p = headless.Press("enter", p)
+    bug.Assert(web.Get(done) == "bo" and has("Ana and Bo", p), "a button of it runs, and it stays")
+    p = headless.Press("escape", p)
+    oks = list.Append(not has("Ana and Bo", p) and focused("button \"On this page\"", p), oks)
+  end
+  list.All(oks)
+end
+
+defn isPopoverByMouse()
+  (** A press opens it under its button; one inside it keeps it; its button again closes it; one outside closes it, and goes no
+      further. *)
+  done = web.Signal("")
+  p = headless.ClickOn("On this page", shown(people(done)))
+  q = headless.ClickOn("Ana", p)
+  bug.Assert(web.Get(done) == "ana" and has("Ana and Bo", q), headless.Tree(q))
+  bug.Assert(not has("Ana and Bo", headless.Settle(headless.ClickOn("On this page", q))), "its button closes it")
+  p = headless.ClickOn("On this page", shown(people(done)))
+  after = headless.Settle(headless.Click(600, 450, p))
+  not has("Ana and Bo", after)
+end
+
+defn isPopoverOfSignal()
+  (** open, a signal, opens and closes it, from anywhere. *)
+  open = web.Signal(false)
+  done = web.Signal("")
+  p = shown(people(done, more = {Open: open}))
+  web.Set(open, true)
+  p = headless.Settle(p)
+  bug.Assert(has("Ana and Bo", p), headless.Tree(p))
+  web.Set(open, false)
+  p = headless.Settle(p)
+  not has("Ana and Bo", p)
+end
+
+defn isPopoverWithoutStop()
+  (** One with nothing to stop on takes the focus itself, so that Escape reaches it and a screen reader reads it. *)
+  p = shown(p -> web.Stack([web.Popover("About", web.Text("Some words"), width = 220)], pad = 20))
+  p = headless.Press("enter", headless.Press("tab", p))
+  bug.Assert(focused("dialog \"About\"", p) and text.Contains(" 220x", lineOf("dialog \"About\"", p)), headless.Tree(p))
+  p = headless.Press("escape", p)
+  not has("Some words", p) and focused("button \"About\"", p)
+end
+
+defn isPopoverMenuInside()
+  (** A menu opened from a popover is over it: Escape closes the menu alone, then the popover; a press in the menu keeps both. *)
+  p = shown(p -> web.Stack([web.Popover("Filters", web.Menu("Kind", [web.MenuItem("Text", () -> missing), web.MenuItem("Date", () -> missing)]))], pad = 20))
+  p = headless.Press("enter", headless.Press("enter", headless.Press("tab", p)))
+  bug.Assert(focused("menuitem \"Text\"", p), headless.Tree(p))
+  p = headless.Press("escape", p)
+  bug.Assert(not has("menuitem", p) and focused("button \"Kind\"", p), headless.Tree(p))
+  p = headless.Press("escape", p)
+  not has("dialog", p) and focused("button \"Filters\"", p)
+end
+
+defn isPopoverInWindow()
+  (** At a phone's width, or near the right edge, the card stays in the window. *)
+  p = shown(p -> web.Stack([web.Row([web.Grow(web.Text("")), web.Popover("People", web.Text("Ana"), width = 600)])], pad = 10), width = 390)
+  l = lineOf("dialog \"People\"", headless.ClickOn("People", p))
+  x = text.Number(text.Split(",", text.Split(" at ", l)[2])[1])
+  w = text.Number(text.Split("x", text.Split(" ", text.Split(" at ", l)[2])[2])[1])
+  x >= 0 and x + w <= 390
+end
+
+(* ---- Toasts *)
+
+defn toasting(done, act = true)
+  (** A page that throws away and says it, with « Undo ». *)
+  p -> web.Fill(web.Toasts(web.Stack([web.Button("Throw", () -> web.Toast(p, "Page moved to the trash", action = if act web.Button("Undo", () -> web.Set(done, "undone")) else missing end)),
+    web.Button("Other", () -> web.Toast(p, "Link copied"))], pad = 20)))
+end
+
+defn isToastUndone()
+  (** The words at the foot, in the middle, with their button; pressed, it runs and the words go. *)
+  done = web.Signal("")
+  p = headless.Settle(headless.ClickOn("Throw", shown(toasting(done))))
+  bug.Assert(has("Page moved to the trash", p) and has("button \"Undo\"", p), headless.Tree(p))
+  line = drawnOf("\"Page moved to the trash\"", p)[1]
+  y = text.Number(text.Split(" ", text.Split(",", line)[2])[1])
+  p = headless.Settle(headless.ClickOn("Undo", p))
+  y > 400 and web.Get(done) == "undone" and not has("Page moved to the trash", p)
+end
+
+defn isToastTimed()
+  (** With a button it stays ten seconds, and as long as the focus is on it. *)
+  done = web.Signal("")
+  p = headless.Settle(headless.ClickOn("Throw", shown(toasting(done))))
+  bug.Assert(has("button \"Undo\"", headless.Settle(headless.Pass(9, p))), "nine")
+  bug.Assert(not has("button \"Undo\"", headless.Settle(headless.Pass(11, p))), "eleven")
+  p = headless.Settle(headless.ClickOn("Throw", shown(toasting(done))))
+  p = headless.Press("tab", headless.Press("tab", p))
+  bug.Assert(focused("button \"Undo\"", p), headless.Tree(p))
+  held = headless.Settle(headless.Pass(20, p))
+  bug.Assert(has("button \"Undo\"", held), "held by the focus")
+  q = headless.Settle(headless.Press("enter", held))
+  web.Get(done) == "undone" and not has("button \"Undo\"", q)
+end
+
+defn isToastReplaced()
+  (** One at a time: the next takes the place of the one before, its button with it, and the time of the first takes nothing away from it. *)
+  done = web.Signal("")
+  p = headless.Settle(headless.ClickOn("Throw", shown(toasting(done))))
+  p = headless.Settle(headless.ClickOn("Other", headless.Settle(headless.Pass(2, p))))
+  bug.Assert(has("Link copied", p) and not has("Undo", p), headless.Tree(p))
+  p = headless.Settle(headless.ClickOn("Throw", p))
+  has("button \"Undo\"", headless.Settle(headless.Pass(9, p)))
+end
+
+defn isToastHeard()
+  (** A screen reader hears the words and the button's label. *)
+  done = web.Signal("")
+  p = headless.Settle(headless.ClickOn("Throw", shown(toasting(done))))
+  list.Any([text.Contains("Page moved to the trash, Undo", "$s") for s in headless.Said(p)])
+end
+
+defn isToastInShell()
+  (** In a web.Shell alone it is the shell's as before; with a web.Toasts around, once. *)
+  body = p -> web.Shell(p, web.Button("Say", () -> web.Toast(p, "Saved")))
+  for around in [false, true]
+    p = shown(p -> if around web.Fill(web.Toasts(body(p))) else body(p) end)
+    p = headless.Settle(headless.ClickOn("Say", p))
+    bug.Assert(value.Len(drawnOf("\"Saved\"", p)) == 1, "$around:\n$(headless.Draw(p))")
+  end
+  true
+end

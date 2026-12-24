@@ -1,0 +1,126 @@
+(* web.Toasts: the short words of web.Toast over a page that has no web.Shell, or with a button that takes back what was
+   just done. Behaviour: Material Design's snackbar and Radix UI's Toast (MIT, github.com/radix-ui/primitives): one at a
+   time, the next in the place of the one before; one with a button stays longer, and as long as the focus or the mouse
+   is on its button (WCAG 2.2.1, "Timing Adjustable"). *)
+use std/dict
+use std/list
+use std/math
+use std/value
+
+toastHold = 10   (* The seconds a toast with a button stays, WCAG having no number: Material's longest for a snackbar. *)
+
+defn Toasts(item)
+  (** item, a page, with the words of web.Toast over it, at the bottom, in the middle, 24 pixels from its foot: the page
+      of an app that isn't a web.Shell, as web.Fill(web.Toasts(page)), or one whose toasts have a button
+      (web.Toast's action), which a web.Shell in it then leaves to it. The words are drawn on the theme's dark ground,
+      the button in its mark, bold; a screen reader hears the words then the button's label, which Tab reaches as the
+      last widget of the page.
+
+        Toasts(Text("Page")).Is --> "toasts" *)
+  {Kind: "area", Is: "toasts", Kids: [kid(item), {Kind: "area", Is: "toast", Kids: [], Pack: "plus", Kit: plus, Fns: toastFns}], Pack: "plus", Kit: plus, Fns: toastsFns}
+end
+
+toastsFns() = {Lay: layToasts}   (* The functions of the page with its toasts. *)
+toastFns() = {Lay: layToast, Sem: semToast}   (* Those of the toast itself. *)
+
+defn layToasts(id, maxW, ui)
+  (** The page, given the height it is given, and the toast over its foot. *)
+  b = ui.Boxes[id]
+  u = ui
+  if value.IsSome(u.Router)
+    put(id, u.Router.Toasts)
+  end
+  u = layout(b.Kids[1], maxW, false, u, h = b.Gh)
+  u = place(b.Kids[1], 0, 0, u)
+  w = u.Boxes[b.Kids[1]].W
+  h = if value.IsSome(b.Gh) b.Gh else u.Boxes[b.Kids[1]].H end
+  k = b.Kids[2]
+  u = layout(k, list.Max(0, w - 32), true, u)
+  u = place(k, math.Div(w - u.Boxes[k].W, 2), list.Max(0, h - u.Boxes[k].H - 24), u)
+  boxed(id, w, h, kidGroups(u.Boxes[id], u), {Text: ""}, u)
+end
+
+defn layToast(id, maxW, ui)
+  (** The words of the moment: 42 high on the dark ground, a check, the words and the button; no size while there are
+      none. The button is mounted with its words, its time asked of the page's timers. *)
+  u = ui
+  got = if value.IsSome(u.Router) watched(id, () -> Get(u.Router.Toast), u) else {Value: missing, Ui: u} end
+  u = got.Ui
+  one = got.Value
+  t = u.Theme
+  dark = darkOf(t)
+  made = if value.IsSome(one) [one.Seq, dark.Mark] else [] end
+  if not value.Equal(made, dict.Get("Made", u.Boxes[id]))
+    was = dict.Get("Made", u.Boxes[id])
+    for c in u.Boxes[id].Kids
+      u = unmount(c, u)
+    end
+    u.Boxes[id].Kids = []
+    act = if value.IsSome(one) dict.Get("Action", one) else missing end
+    if value.IsSome(act)
+      face = Row([Text(act.Label, size = 14, font = "strong", color = dark.Mark, lines = 1)], height = 28, pad = [0, 6], radius = 3, align = "center")
+      m = mount(Button(act.Label, () -> toastDone(u.Router, one.Seq, act), face = face, keepFocus = true), id, u)
+      u = m.Ui
+      u.Boxes[id].Kids = [m.Id]
+    end
+    u.Boxes[id].Made = made
+    if value.IsSome(one) and (value.IsMissing(was) or value.IsEmpty(was) or was[1] != one.Seq)
+      s = shown(one.Text)
+      u = later("said$id", 0, defn (x)
+        _ = Announce(x, if value.IsSome(act) "$s, $(act.Label)" else s end)
+        x
+      end, u)
+      if value.IsSome(act)
+        u = later("toast$id", toastHold, x -> toastOver(id, one.Seq, x), u)
+      end
+    end
+  end
+  if value.IsMissing(one)
+    return boxed(id, 0, 0, [], {Text: ""}, u)
+  end
+  size = grownBy(14, t)
+  h = list.Max(42, lineOf(size, u) + 16)
+  ks = u.Boxes[id].Kids
+  bw = 6
+  if not value.IsEmpty(ks)
+    u = layout(ks[1], 240, true, u)
+    bw = u.Boxes[ks[1]].W
+  end
+  s = shown(one.Text)
+  tw = list.Min(math.Ceil(widthOf(s, size, "body", u)), list.Max(40, maxW - 64 - bw))
+  w = 14 + 16 + 12 + tw + 12 + bw + 8
+  if not value.IsEmpty(ks)
+    u = place(ks[1], w - 8 - bw, math.Div(h - u.Boxes[ks[1]].H, 2), u)
+  end
+  r = shape("RMenu", t, 4)
+  out = list.Concat(lifted("Menu", w, h, r, t, [{Kind: "rect", X: 1, Y: 3, W: w, H: h, Color: 0x000000, Radius: r, Alpha: liftShade(60, t)}]), [rect(0, 0, w, h, dark.Back, r),
+    iconItem(14, math.Div(h - 16, 2), "check", 16, dark.Ink), words(42, math.Div(h - lineOf(size, u), 2), cutText(s, tw, size, "body", u), size, dark.Ink)])
+  boxed(id, w, h, list.Concat(out, kidGroups(u.Boxes[id], u)), {Text: s}, u)
+end
+
+defn semToast(b, x, y, ui, inner)
+  (** The words as a text, then the button; the words are said as they come (web.Announce). *)
+  if b.Cache.Text == "" [] else list.Prepend(dict.Put("Id", "$(b.Id)w", node("text", b.Cache.Text, b, x, y, ui)), inner) end
+end
+
+defn toastDone(r, seq, act)
+  (** The button of the toast seq pressed: the toast goes, then its action runs. *)
+  if value.IsSome(nowOf(r.Toast)) and nowOf(r.Toast).Seq == seq
+    Set(r.Toast, missing)
+  end
+  act.On()
+end
+
+defn toastOver(id, seq, ui)
+  (** The time of the toast seq is over: it goes, unless its button has the focus or the mouse, which it waits for. *)
+  one = nowOf(ui.Router.Toast)
+  if not (id in ui.Boxes) or value.IsMissing(one) or one.Seq != seq
+    return ui
+  end
+  ks = ui.Boxes[id].Kids
+  if not value.IsEmpty(ks) and (ui.Focus == ks[1] or ui.Hover == ks[1])
+    return later("toast$id", 1, x -> toastOver(id, seq, x), ui)
+  end
+  Set(ui.Router.Toast, missing)
+  ui
+end

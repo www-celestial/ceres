@@ -1,0 +1,130 @@
+(* web.Popover: a button that opens widgets of the app under it, over the page: who is on a page, the filters of a table.
+   It is the disclosure button of a dialog that isn't modal (W3C, w3.org/WAI/ARIA/apg/patterns/dialog-modal, whose keys
+   it takes; Radix UI's Popover, MIT, github.com/radix-ui/primitives): the page under it isn't dimmed, a press outside
+   closes it, Escape too, the focus back on the button. A list of actions is a web.Menu, a question a web.Dialog. *)
+use std/dict
+use std/list
+use std/text
+use std/value
+
+defn Popover(label, body, icon = missing, style = missing, bare = false, face = missing, width = 300, pad = 12, open = missing)
+  (** A button that opens body, a widget or a function that gives one, on a card under it, over the page. label, icon,
+      style, bare and face are the button's, as web.Menu's; label names the card too for a screen reader, a dialog.
+      The card is width pixels wide, at most the window's, with pad pixels around body, and as tall as body: one taller
+      than the window is a web.Scroll's to hold, given a height.
+
+      A press on the button, Enter or Space opens it, the focus in body's first widget that takes it, else on the card;
+      Tab and Shift+Tab go round its widgets. Escape closes it and gives the focus back to the button; so does the
+      button pressed again; a press outside closes it, and goes no further. open, a signal of true or false, is
+      whether it shows (one of its own by default): Set(open, false) closes it from a button of body.
+
+        Popover("On this page", Text("Ana")).Is --> "popover"
+        Popover("Filters", Text("..."), width = 320).Width --> 320 *)
+  out = {Kind: "control", Is: "popover", Label: label, Body: body, Icon: icon, Style: style, Key: missing, Width: width, Pad: pad,
+    Open: if value.IsMissing(open) Signal(false) else open end, Pack: "plus", Kit: plus, Fns: popoverFns}
+  if value.IsSome(face)
+    out.Face = kid(face)
+  end
+  if bare and value.IsSome(icon)
+    out.Bare = true
+  end
+  out
+end
+
+popoverFns() = {Lay: layPopover, Sem: semPopover, Down: popoverDown, Key: popoverKey, Hover: popoverHover, Act: (id, ui, part = missing) -> popoverTurned(id, ui), Open: openPopover}   (* The functions of a popover's button. *)
+
+popcardFns() = {Lay: layPopcard, Sem: (b, x, y, ui, inner) -> [dict.Put("Kids", inner, ownPopcard(b, x, y, ui))], Own: ownPopcard, Holds: true, Modal: popoverModal,
+  Place: (l, ui) -> anchorBelow(l.Root, l.Anchor, 4, ui)}   (* Those of its card, a layer over the page. *)
+
+defn layPopover(id, maxW, ui)
+  (** The button, drawn as a menu's, its card wanted while its signal is true. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> Get(n.Open) == true, layMenuButton(id, maxW, ui))
+  u = got.Ui
+  u.Plus.Want[id] = got.Value
+  u.Boxes[id].Cache.Open = got.Value
+  u
+end
+
+defn semPopover(b, x, y, ui, inner)
+  (** A button that has a dialog, Expanded while it is open. *)
+  one = node("button", b.Cache.Text, b, x, y, ui)
+  one.Expanded = b.Cache.Open
+  one.Popup = "dialog"
+  [one]
+end
+
+defn openPopover(a, ui)
+  (** The card of the popover a opened, the focus on its first widget, else on the card. *)
+  n = ui.Boxes[a].Node
+  body = if value.IsFunction(n.Body) Stack([n.Body], gap = 0) else n.Body end
+  u = layer("d$a", "popover", a, {Kind: "layer", Is: "popcard", Label: n.Label, Open: n.Open, Width: n.Width, Pad: n.Pad, Kids: [kid(body)], Pack: "plus",
+    Kit: plus, Fns: popcardFns}, false, ui)
+  l = layerOf("d$a", u)
+  all = focusables(l.Root, u)
+  focus(if value.IsEmpty(all) l.Root else all[1] end, touch(a, u), ring = u.Ring)
+end
+
+defn layPopcard(id, maxW, ui)
+  (** The card: raised, framed as a menu, body in its room. *)
+  b = ui.Boxes[id]
+  n = b.Node
+  t = ui.Theme
+  c = b.Kids[1]
+  w = list.Min(maxW - 8, n.Width)
+  u = layout(c, list.Max(0, w - 2 * n.Pad), false, ui)
+  u = place(c, n.Pad, n.Pad, u)
+  h = u.Boxes[c].H + 2 * n.Pad
+  r = shape("RMenu", t, dict.GetOr("Radius", 4, t))
+  out = list.Concat(lifted("Menu", w, h, r, t, [{Kind: "rect", X: 1, Y: 3, W: w, H: h, Color: 0x000000, Radius: r, Alpha: liftShade(60, t)}]), [rect(0, 0, w, h, role("Raised", t), r)])
+  out = list.Append(frame(0, 0, w, h, liftEdge(t), r), list.Concat(out, kidGroups(u.Boxes[id], u)))
+  boxed(id, w, h, out, {Text: shown(n.Label)}, u, over = 1)
+end
+
+ownPopcard(b, x, y, ui) = node("dialog", b.Cache.Text, b, x, y, ui)   (* The node of the card itself: a dialog named by the button's label. *)
+
+defn popoverTurned(id, ui)
+  (** The popover of the button id opened, or closed when it is open. *)
+  open = ui.Boxes[id].Node.Open
+  Set(open, nowOf(open) != true)
+  touch(id, ui)
+end
+
+popoverDown(h, e, ui) = popoverTurned(h.Id, focus(h.Id, ui))   (* A press on the button. *)
+popoverKey(e, ui) = if e.Key == "enter" or e.Key == "space" popoverTurned(ui.Focus, ui) else ui end   (* Enter and Space on it. *)
+popoverHover(h, ui) = {Id: h.Id, Part: missing, Cursor: "pointer"}   (* The mouse over it. *)
+
+defn popoverModal(l, e, ui)
+  (** The events while the card is on top: a press outside it (and outside what its widgets opened) closes it and goes
+      no further; Escape closes it; Tab goes round its widgets, the other keys to the one in focus. *)
+  n = ui.Boxes[l.Root].Node
+  if e.Kind == "mouse"
+    if e.Action != "down" or list.Any([x.Root in ui.Boxes and isOver(x.Root, e, ui) for x in ui.Plus.Layers])
+      return missing
+    end
+    Set(n.Open, false)
+    return ui
+  end
+  if e.Kind != "key"
+    return missing
+  end
+  if e.Key == "escape"
+    f = fieldPlus1(e, ui)
+    if value.IsSome(f)
+      return f
+    end
+    Set(n.Open, false)
+    return ui
+  end
+  u = ui
+  if not inLayer(u.Focus, l.Root, u)
+    u = focus(l.Root, u, ring = true)
+  end
+  page = u.Root
+  u.Root = l.Root
+  u = keyOn(e, u)
+  u.Root = page
+  u
+end
+
+fieldPlus1(e, ui) = if ui.Focus != 0 and ui.Focus in ui.Boxes and ui.Boxes[ui.Focus].Node.Kind == "input" fieldPlus(e, ui) else missing end   (* Escape for a field that has its own use of it first, a search box's list. *)

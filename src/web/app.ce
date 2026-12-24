@@ -503,16 +503,30 @@ defn CopyLink(p, done = "Link copied")
   Toast(p, done)
 end
 
-defn Toast(p, words)
+defn Toast(p, words, action = missing)
   (** A short word of what just happened ("Invoice 1027 saved"), at the bottom of the page for four seconds, as a
-      web.Shell shows it, read aloud by a screen reader (a status).
+      web.Shell or a web.Toasts shows it, read aloud by a screen reader (a status). action, a web.Button, takes it back
+      ("Undo") or goes there ("Open"): drawn after the words by the web.Toasts of the page, which it needs, for ten
+      seconds, and as long as the focus or the mouse is on it; pressed, the toast goes and its onClick runs.
 
-        Toast({Path: "/"}, "Saved") --> missing *)
+        Toast({Path: "/"}, "Saved") --> missing
+        Toast({Path: "/"}, "Page moved to the trash", action = Button("Undo", () -> missing)) --> missing *)
   r = dict.Get("Router", p)
   if value.IsMissing(r)
     return missing
   end
   seq = fresh()
+  if value.IsSome(action)
+    if peek(r.Toasts) == 0
+      bug.Panic("web.Toast(p, words, action = ...) needs a web.Toasts around the page, which draws its button: web.Fill(web.Toasts(page)).")
+    end
+    (* its time is the page's, held by its button (toasts.ce) *)
+    Set(r.Toast, {Text: words, Seq: seq, Action: action})
+    if value.IsSome(r.Wake)
+      fiber.Send("toast", r.Wake)
+    end
+    return missing
+  end
   Set(r.Toast, {Text: words, Seq: seq})
   fiber.Spawn(defn ()
     _ = fiber.Receive(fiber.Channel(), timeout = 4)
@@ -638,7 +652,7 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   dial = if value.IsSome(screen) {Base: "$(text.Replace("http", "ws", origin))$(app.Live)", Headers: headers, Wake: wake, Telemetry: telemetry} else missing end
   router = {Looks: looks, Nav: nav, Guard: cell(missing), Held: Signal(missing), Hist: cell({Shown: path, Back: [], Forward: [], Going: false}),
     Views: cell(dict.Dict()), Scrolls: cell(dict.Dict()), Look: Signal({Theme: choice, Density: density, SingleKeys: mine.Keys != false, Contrast: if value.IsSome(mine.Contrast) mine.Contrast else "system" end,
-      Motion: ui.Motion, Text: if value.IsSome(mine.Text) mine.Text else "system" end}), Phone: Signal(width < phoneWidth), Width: cell(width), Widths: cell(dict.Dict()), Store: store, Toast: Signal(missing), Said: cell([]), Wake: wake, Clip: clip,
+      Motion: ui.Motion, Text: if value.IsSome(mine.Text) mine.Text else "system" end}), Phone: Signal(width < phoneWidth), Width: cell(width), Widths: cell(dict.Dict()), Store: store, Toast: Signal(missing), Toasts: cell(0), Said: cell([]), Wake: wake, Clip: clip,
     Dial: dial, Parts: parts, Leaving: leaving}
   ui.LookSeen = version(router.Look)
   if value.IsDict(prefs) or value.IsSome(mine.Contrast) or value.IsSome(mine.Text)
