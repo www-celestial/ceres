@@ -862,6 +862,28 @@ defn isPartsUndoneAfterReading()
   value.Equal(one, ["aef", "fin"]) and value.Equal(onServer(s), ["abc", "def", "Yfin"])
 end
 
+defn isJoinedThenOpened()
+  (* Ana joins q to p, confirmed; Bob opens the page and types BOB in p; Ana, not having seen it, deletes the line: both
+     are told of BOB *)
+  a = sharedLines([["p", "abc"], ["q", "def"], ["z", "fin"]])
+  p = press(["home", "backspace"], startOf("def", page(a.D, onSteps = waiting(a))))
+  web.Set(a.Base, list.Reduce((d, x) -> doc.Apply(d, x).Value, web.Get(a.Base), web.Get(a.Pending)))
+  web.Set(a.Pending, [])
+  now = web.Get(a.Base)
+  b = shared(now.Blocks)
+  web.Set(b.D, doc.New(now.Blocks, version = now.Version))
+  web.Set(b.Base, web.Get(b.D))
+  q = headless.Type("BOB", press(["home", "right"], startOf("abcdef", page(b.D, onSteps = waiting(b)))))
+  sent = web.Get(b.Pending)
+  web.Set(b.Base, list.Reduce((d, x) -> doc.Apply(d, x).Value, web.Get(b.Base), sent))
+  web.Set(b.Pending, [])
+  p = press(["escape", "backspace"], p)
+  arrive(a, sent)
+  arrive(b, web.Get(a.Pending))
+  told = (s) -> text.Join("", [doc.TextOf(doc.Block("x", "paragraph", dict.GetOr("Runs", [], x))) for x in web.Get(s.Dropped)])
+  value.Equal(texts(b.D), ["fin"]) and value.Equal(texts(a.D), ["fin"]) and value.Equal([told(a), told(b)], ["BOB", "BOB"])
+end
+
 defn isForgedStepHarmless()
   (* a step from elsewhere with what only the editor's own steps hold (Over), at any depth: typing goes on *)
   d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("un")])]))

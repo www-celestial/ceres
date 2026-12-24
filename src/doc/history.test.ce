@@ -2464,14 +2464,16 @@ lessLetters(a, b) = [ch for ch in dict.Keys(a) if not (ch in b)]   (* The letter
 turns(names) = list.FlatMap(who -> [{Who: who, Do: what} for what in ["get", "send", "get"]], names)   (* The clients names, one after the other, get what the server has and send it what they did. *)
 
 defn scripted(base, events, seen = false)
-  (** What is off, "" when right, once two clients a and b and a server did events, {Who, Do}: a step, "undo", "redo",
-      "undo all", "get", "send" or "check". No page has a letter twice; a check asks, when all have all, that the pages are one, and that each letter there ever
+  (** What is off, "" when right, once the clients a and b, c too when it is in events, and a server did events, {Who, Do}: a
+      step, "undo", "redo", "undo all", "get", "send", "reload" (nothing waits: the page read again from the server, its
+      history the same), "reopen" (a new history too) or "check". No page has a letter twice; a check asks, when all have all, that the pages are one, and that each letter there ever
       was is on it, or was told to that client in a Dropped, or taken away by a group that is on, or put in by one undone.
       Told isn't enough while no group that is on removes a line: then nothing may go. seen: the page there is at the end
       instead of "", when nobody was told anything. *)
   start1 = (name) -> {Name: name, Base: base, Doc: base, Local: [], At: 0, History: History(), Put: {}, Blocks: {}, Known: allLetters(base), Theirs: {}, Told: {}, Out: {}, Outs: []}
-  clients = {a: start1("a"), b: start1("b")}
-  groups = {a: {On: [], Off: []}, b: {On: [], Off: []}}   (* Those of each, {Took, Put, Removes}, the letters, and whether it removes a line. *)
+  names = list.Unique(list.Concat(["a", "b"], [e.Who for e in events]))
+  clients = dict.Dict([{Key: name, Value: start1(name)} for name in names])
+  groups = dict.MapValues(c -> {On: [], Off: []}, clients)   (* Those of each, {Took, Put, Removes}, the letters, and whether it removes a line. *)
   server = {Doc: base, Batches: [], Why: ""}
   ever = lettersOf(base)
   k = 0
@@ -2485,15 +2487,20 @@ defn scripted(base, events, seen = false)
     else if value.Equal(e.Do, "send")
       server = sent(c, server, value.Len(c.Local))
       return server.Why if server.Why != ""
+    else if e.Do in ["reload", "reopen"]
+      return "$(e.Who) can't read the page again now" if not value.IsEmpty(c.Local) or c.At != value.Len(server.Batches)
+      c.Doc = New(server.Doc.Blocks, version = server.Doc.Version)
+      c.Base = c.Doc
+      c.History = if e.Do == "reopen" History() else c.History end
     else if value.Equal(e.Do, "check")
-      for who in ["a", "b"]
+      for who in names
         return "$who isn't on the server's document" if not value.Equal(clients[who].Doc.Blocks, server.Doc.Blocks)
         there = lettersOf(server.Doc)
         for ch in dict.Keys(ever)
-          if not (ch in there) and not (ch in clients[who].Told) and not list.Any([list.Any([ch in g.Took for g in groups[x].On]) or list.Any([ch in g.Put for g in groups[x].Off]) for x in ["a", "b"]])
+          if not (ch in there) and not (ch in clients[who].Told) and not list.Any([list.Any([ch in g.Took for g in groups[x].On]) or list.Any([ch in g.Put for g in groups[x].Off]) for x in names])
             return "a letter gone and not told to $who: $ch"
           end
-          if not (ch in there) and not list.Any([list.Any([ch in g.Took or g.Removes for g in groups[x].On]) or list.Any([ch in g.Put for g in groups[x].Off]) for x in ["a", "b"]])
+          if not (ch in there) and not list.Any([list.Any([ch in g.Took or g.Removes for g in groups[x].On]) or list.Any([ch in g.Put for g in groups[x].Off]) for x in names])
             return "a letter gone, told, though no line is removed: $ch"
           end
         end
@@ -2525,7 +2532,7 @@ defn scripted(base, events, seen = false)
     ever = dict.Merge(lettersOf(c.Doc), ever)
     clients[e.Who] = c
   end
-  if seen and value.IsEmpty(clients.a.Told) and value.IsEmpty(clients.b.Told) treeOf(server.Doc.Blocks) else "" end
+  if seen and list.All([value.IsEmpty(clients[x].Told) for x in names]) treeOf(server.Doc.Blocks) else "" end
 end
 
 underNext = (p) -> [Remove(["x"]), Move("x", parent = "b1", after = "b3"), Replace("x", 1, 1, [Run(p)]), Replace("b1", 0, 0, [Run(p)]), Split("x", 1, "y$p"), Remove(["b1"]), Remove(["b3"]), Join("x"), "undo", "redo", Replace("x", 2, 2, [Run(p)])]   (* What the person p does next. *)
@@ -2679,6 +2686,33 @@ defn isTheirStepOfTwoNamed()
   known = list.Last(one.Doc.Log).Step.Over.Known
   r = Received(one.Doc, one.Base, one.Pending, list.Skip(2, theirs.Steps))
   known.C.V == 2 and treeOf(r.Doc.Blocks) == "p:abcW q:def" and value.IsEmpty(r.Dropped) and value.IsEmpty(r.Missed) and isSameAs(applyAll(r.Base, r.Pending), r.Doc)
+end
+
+(* ---- A step that says more than another's page can know *)
+
+defn isOwnLettersTold()
+  (* b, or a, opened the page since the line that c or a takes away was cut and joined: what the step says of that line isn't
+     known there, and it takes, as it reads there, the letters that b typed meanwhile and that nobody saw. b is told (c, whose letters they aren't, isn't) *)
+  base = New([line("b1", "a"), Block("b2", "paragraph", [Run("bcd")], {}, [line("b3", "e")])])
+  met = (all) -> [{Who: x[1], Do: x[2]} for x in all]
+  type1 = (at) -> Replace("x", at, at, [Run("B")])
+  cut = [["a", Split("b1", 0, "x")], ["b", Join("b2")], ["b", "send"]]
+  first = met(list.Concat(cut, [["b", "get"], ["b", "reload"], ["a", "get"], ["a", "send"], ["c", "get"], ["b", "get"], ["c", Remove(["x"])], ["b", type1(1)],
+    ["b", "send"], ["c", "get"], ["c", "send"], ["a", "get"], ["b", "get"], ["a", "check"]]))
+  second = met(list.Concat(cut, [["a", "get"], ["a", "send"], ["b", "get"], ["b", type1(3)], ["a", Remove(["x"])], ["b", "send"], ["c", "get"], ["c", "reload"],
+    ["a", "get"], ["a", "send"], ["c", "get"], ["b", "get"], ["a", "check"]]))
+  third = met(list.Concat(cut, [["a", "get"], ["a", "send"], ["a", "get"], ["b", "get"], ["a", "reload"], ["a", Remove(["x"])], ["b", type1(4)], ["b", "send"],
+    ["a", "get"], ["a", "send"], ["b", "get"], ["a", "check"]]))
+  value.Equal([scripted(base, x) for x in [first, second, third]], ["", "a letter gone and not told to c: B", ""])
+end
+
+defn isOnlyGoneOwnTold()
+  (* a's step that b's page can't know takes b's letters away and puts them back elsewhere, or doesn't touch them: b isn't told *)
+  base = New([line("p", "abc"), line("q", "def")])
+  b = does(base, [Replace("p", 3, 3, [Run("BOB")])])
+  forged = (steps) -> {Step: "steps", Steps: steps, Did: {Off: [77]}}
+  told = (steps) -> list.FlatMap(textIn, Received(b.Doc, b.Doc, [], [forged(steps)]).Dropped)
+  value.Equal(told([Replace("p", 3, 6, []), Replace("q", 0, 0, [Run("BOB")])]), []) and value.Equal(told([Replace("p", 0, 3, [])]), []) and value.Equal(told([Replace("p", 2, 5, [])]), ["B", "O"])
 end
 
 (* ---- A page read again *)

@@ -3,6 +3,7 @@ use std/dict
 use std/list
 use std/math
 use std/result
+use std/text
 use std/value
 
 defn posAfter(p, w, a)
@@ -511,7 +512,7 @@ defn merged(z, waiting, theirs, version, bias)
     got = stepDone(c, theirs[i], a, dict.GetOr("By", 2, theirs[i]))
     if value.IsSome(got)
       c = got.W
-      e = {A: a, Step: theirs[i], Es: got.Es}
+      e = {A: a, Step: theirs[i], Es: got.Es, Unread: "Unread" in got}
       for way in ["Off", "On"]
         e = if way in got dict.Put(way, got[way], e) else e end
       end
@@ -608,7 +609,8 @@ end
 
 defn lostIn(was, now, mine, come, lost)
   (** The steps whose text isn't on the page now, and that nobody took away: those of the acts mine, then those of come,
-      with Theirs true; lost, those of mine not done; then what was on the page was, as steps that would put it back. *)
+      with Theirs true; lost, those of mine not done; then what was on the page was, as steps that would put it back; and
+      the person's own letters that a step whose Did wasn't used took away (ownTaken). *)
   w = now.W
   shown = spanSet(lettersOn(now))
   out = []
@@ -625,13 +627,36 @@ defn lostIn(was, now, mine, come, lost)
       end
     end
   end
-  rest = spansLess(goneBetween(was, now), spanSet(said))
+  gone = goneBetween(was, now)
+  own = ownTaken(w, gone, shown, come)
+  rest = spansLess(gone, spanSet(said))
   if not value.IsEmpty(w.Anews) and not value.IsEmpty(said)
     shown = spanSet(list.Concat(lettersOn(now), said))   (* One told is told, whichever stands for it. *)
   end
   back = list.FlatMap(e -> if "Off" in e list.FlatMap(a -> takenBy(w, a), e.Off) else if "On" in e list.FlatMap(a -> spansIn(dict.GetOr(a, {Es: []}, w.Acts).Es), e.On) else [] end, come)
-  list.Concat(out, [Replace(baseOf(u.S), 0, 0, u.Runs) for u in unseen(w, list.Concat(rest, spansLess(back, spanSet(list.Concat(rest, said)))), shown)])
+  list.Concat(out, [Replace(baseOf(u.S), 0, 0, u.Runs) for u in list.Concat(unseen(w, list.Concat(rest, spansLess(back, spanSet(list.Concat(rest, said)))), shown), own)])
 end
+
+defn ownTaken(w, gone, shown, come)
+  (** Those of the letters gone, that aren't on the page any more (shown, as spanSet gives them), that their person typed and
+      that a step of come whose Did wasn't used took away, by the text they are in: nobody knows whether who took them
+      had seen them. Not one that this step puts in again elsewhere. *)
+  return [] if value.IsEmpty(gone)
+  out = []
+  mine = missing
+  for e in come
+    if e.Unread
+      mine = if value.IsMissing(mine) spanSet(list.FlatMap(a -> if w.Acts[a].By == 1 typedBy(w, a) else [] end, dict.Keys(w.Acts))) else mine end
+      took = spansBoth(spansBoth(gone, mine), spanSet(takenBy(w, e.A)))
+      put = text.Join("\n", [TextOf({Runs: x.Runs}) for x in e.Es if x.Do == "type" or x.Do == "new"])
+      out = list.Concat(out, [u for u in unseen(w, took, shown, isTold = x -> true) if not text.Contains(TextOf(u), put)])
+    end
+  end
+  out
+end
+
+(* The letters of spans that are in set (spanSet). *)
+spansBoth(spans, set) = spansLess(spans, spanSet(spansLess(spans, set)))
 
 defn toldOf(s, away)
   (** The steps that tell what is lost of the step s, away the texts of it that are (unseen), none when s wasn't done. What is
