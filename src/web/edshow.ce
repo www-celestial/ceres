@@ -1,0 +1,77 @@
+(* What a web.Editor tells of where the person is (its onSelection), and a place it shows without moving the caret (its
+   show): what an app needs to follow the others in one document. *)
+use std/dict
+use std/list
+use std/value
+
+shownFor = 2   (* The seconds that the block of a place shown stays tinted. *)
+
+defn selectionTold(id, n, focused, st, ui)
+  (** The page once the app of the editor id is due to hear, by its onSelection, a selection it hasn't heard: after the
+      frame, the last one only: {St, Ui}. *)
+  if not value.IsFunction(n.OnSelection)
+    return {St: st, Ui: ui}
+  end
+  sel = if focused and value.IsSome(st.Head) {Anchor: st.Anchor, Head: st.Head} else missing end
+  last = dict.Get("Heard", st)
+  if value.IsMissing(last) and value.IsMissing(sel) or value.IsSome(last) and value.Equal(last, [sel])
+    return {St: st, Ui: ui}
+  end
+  {St: dict.Put("Heard", [sel], st), Ui: later("told$id", 0, x -> toldNow(id, sel, x), ui)}
+end
+
+defn toldNow(id, sel, ui)
+  (** onSelection of the editor id run with sel. *)
+  if id in ui.Boxes
+    _ = ui.Boxes[id].Node.OnSelection(sel)
+  end
+  ui
+end
+
+defn shownPlace(id, place, d, st, places, spots, ui)
+  (** What the place to show of the editor id draws, under the letters: its block tinted for shownFor seconds from when
+      it changed; and, when it just did, its line brought in sight after the frame: {Under, St, Ui}. A block hidden in a
+      toggle shut is shown as the text before it; one that isn't in the document shows nothing. *)
+  if value.IsMissing(place) and value.IsMissing(dict.Get("Shown", st))
+    return {Under: [], St: st, Ui: ui}
+  end
+  u = ui
+  out = st
+  now = clock(u)
+  if value.IsMissing(dict.Get("Shown", st)) or not value.Equal(st.Shown.For, [place])
+    p = if value.IsDict(place) placeToShow(place, d, places, spots) else missing end
+    out.Shown = {For: [place], Block: if value.IsSome(p) p.Block else missing end, At: now}
+    if value.IsSome(p)
+      u = later("show$id", 0, x -> if id in x.Boxes placeSeen(id, p, x) else x end, u)
+      u = later("showed$id", shownFor + 0.01, x -> if id in x.Boxes touch(id, x) else x end, u)
+    end
+  end
+  p = if value.IsSome(out.Shown.Block) and now - out.Shown.At < shownFor list.FindFirst(q -> q.Id == out.Shown.Block, places) else missing end
+  under = if value.IsMissing(p) [] else [{Kind: "rect", X: p.X - 4, Y: p.Y, W: p.W + 8, H: p.H, Color: role("Soft", u.Theme), Radius: 3}] end
+  {Under: under, St: out, Ui: u}
+end
+
+defn placeToShow(place, d, places, spots)
+  (** The place {Block, Offset} as it can be shown: its own block, or, hidden, the end of the text shown before it; missing
+      when the document hasn't it. *)
+  block = dict.Get("Block", place)
+  if value.IsSome(list.FindFirst(q -> q.Id == block, places))
+    return {Block: block, Offset: dict.GetOr("Offset", 0, place)}
+  end
+  t = treeOf(d)
+  i = dict.Get(block, t.Index)
+  before = if value.IsSome(i) [s for s in spots if dict.GetOr(s.Id, i, t.Index) < i] else [] end
+  if value.IsEmpty(before) missing else {Block: list.Last(before).Id, Offset: value.Len(list.Last(before).Text)} end
+end
+
+defn placeSeen(id, p, ui)
+  (** The page with the place p of the editor id in sight: the line of its letter, or its whole block without text. *)
+  spots = edSpots(id, ui)
+  i = spotIndex(spots, p.Block)
+  if i > 0
+    cb = edCaretAt(spots[i], list.Max(0, list.Min(p.Offset, value.Len(spots[i].Text))), ui)
+    return inSight(id, cb.Y, cb.H, ui)
+  end
+  b = list.FindFirst(q -> q.Id == p.Block, ui.Boxes[id].Cache.Places)
+  if value.IsSome(b) inSight(id, b.Y, b.H, ui) else ui end
+end

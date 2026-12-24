@@ -17,7 +17,8 @@ gutter = 48   (* The room at the left of the blocks, where a block's handles sho
 blinkHalf = 0.53   (* The caret blinks 530 ms on and 530 off, as the systems' carets do. *)
 
 defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
-  readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, focus = missing, onMissed = missing)
+  readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, focus = missing, onMissed = missing,
+  onSelection = missing, show = missing)
   (** An editor of the document in the signal d (doc.New's), named label for a screen reader; client prefixes the ids
       of the blocks it makes ("client-1", "client-2"...), so that two people editing one document never make the same.
       Its blocks are drawn as a page's: paragraphs, headings 1 to 3, lists bulleted, numbered and to check, toggles,
@@ -60,9 +61,14 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       whole, then the arrows (Up and Down in its level, Left and Right to the level before or after: the top, a
       column, the blocks under a block), Space or Enter to drop, Escape to put it back, each place said; Ctrl+Shift+Up
       and Down say it too.
-      peers, a signal of [{Name, Color, Selection, Id}] (Id, optional, tells two of one name apart), are the others
+      peers, a signal of [{Name, Color, Selection, Id, Flag}] (Id, optional, tells two of one name apart), are the others
       who edit: each one's caret a bar of 1.5 in its colour, its name in a flag for 2 seconds after it moves and
-      while the mouse is over it, its selection tinted.
+      while the mouse is over it, or as long as Flag (optional) is true, its selection tinted. onSelection(sel) runs
+      once the caret or the selection moved, by the person or by the steps of others: {Anchor, Head}, each {Block, Offset},
+      Head at the caret, to give the others as a peer's Selection; missing once the focus went. show, a signal of
+      {Block, Offset}, a place to see, as where a peer is or a link to a block: at each change its line comes in sight, its
+      block tinted for 2 seconds, and the focus and the caret stay where they are; a place there as the editor first
+      shows is shown too. To show the same place again, put something new in the value: {Block, Offset, At: now}.
       With others, through a server that puts all steps in one order: keep d, Base (the document the server
       confirmed) and Pending (what onSteps gave, not confirmed yet). When steps of others come, doc.Received gives the
       three to keep (Doc to set in d, Base, and Pending, to send anew) and Dropped, the steps whose text went with a
@@ -96,7 +102,7 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
         doc.TextOf(Get(d).Blocks[1]) --> "1, un!"
         got.Pending[1].From --> 5 *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
-    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, Pack: "plus",
+    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Pack: "plus",
     Kit: plus, Fns: editorFns}
 end
 
@@ -281,7 +287,7 @@ defn layEditor(id, maxW, ui)
       children, again when their block changes; the selection behind its letters, the caret. Cache keeps the spots of
       the texts and the places of the blocks, for the caret, the keys and the mouse. *)
   n = ui.Boxes[id].Node
-  got = watched(id, () -> {Doc: valueOf(n.Doc), Peers: valueOf(n.Peers), Ask: valueOf(n.Focus)}, ui)
+  got = watched(id, () -> {Doc: valueOf(n.Doc), Peers: valueOf(n.Peers), Ask: valueOf(n.Focus), Show: valueOf(n.Show)}, ui)
   u = got.Ui
   t = u.Theme
   d0 = if value.IsMissing(got.Value.Doc) doc.New() else got.Value.Doc end
@@ -361,6 +367,10 @@ defn layEditor(id, maxW, ui)
   end
   over = list.Concat(over, liftItems(id, u))
   (* the others who edit: their selections under the letters, their carets and names over them *)
+  sh = shownPlace(id, got.Value.Show, d, st, c.Places, spots, u)
+  u = sh.Ui
+  under = list.Concat(sh.Under, under)
+  st = sh.St
   pe = peerItems(id, got.Value.Peers, st, spots, u)
   st = pe.St
   u = pe.Ui
@@ -389,7 +399,8 @@ defn layEditor(id, maxW, ui)
   got1 = edLayers(id, n, st, spots, focused, u)
   st = got1.St
   u = got1.Ui
-  u = withEd(id, st, u)
+  tl = selectionTold(id, n, focused, st, u)
+  u = withEd(id, tl.St, tl.Ui)
   h = list.Max(lineOf(paraSize, u), math.Round(math.Ceil(c.Y - 0.001)))   (* whole pixels, as every box: its lines may be 27.2 high *)
   items = list.Concat(list.Concat(under, c.Items), list.Concat(kidGroups(u.Boxes[id], u), over))
   (* the items over its widgets (an app's blocks) come after their groups: the box says how many (boxed's over) *)

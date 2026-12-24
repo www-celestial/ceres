@@ -1,0 +1,123 @@
+(* What an app does with others in one document: web.Editor's onSelection (where the person is, to tell the others), show
+   (a place brought in sight, as a colleague's) and a peer's Flag (his name kept in view). In the notes look. *)
+use examples/notes/look
+use src/doc
+use src/web
+use src/headless
+use std/bug
+use std/list
+use std/text
+use std/value
+
+drawn(p) = text.Split("\n", headless.Draw(p))   (* The lines of the draw list of the page p. *)
+has(part, p) = list.Any([text.Contains(part, l) for l in drawn(p)])   (* Does the page p draw part? *)
+
+long() = web.Signal(doc.New([doc.Block("b$i", if i == 50 "divider" else "paragraph" end, if i == 50 [] else [doc.Run("ligne $i")] end) for i in 1..60]))   (* A document of 60 blocks, a line at its 50th. *)
+
+defn page(d, onSelection = missing, show = missing, peers = missing, scroll = false)
+  (** A button, the editor of d, 700 pixels high of page, in motion; in a web.Scroll of the given height when scroll. *)
+  ed = web.Editor(d, "Page", "me", width = 600, onSelection = onSelection, show = show, peers = peers)
+  body = if scroll web.Scroll(ed, height = 300) else ed end
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Button("Avant", () -> missing), body]))], theme = look.Light), width = 1000, height = 700, motion = true)
+end
+
+defn isSelectionTold()
+  (** The app hears where the caret goes, the two ends of a selection, a place moved by another's step, and missing once the focus
+      goes; nothing before the focus, and nothing twice. *)
+  d = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("Bonjour")]), doc.Block("b", "paragraph", [doc.Run("monde")])]))
+  heard = web.Signal([])
+  p = headless.Settle(page(d, onSelection = s -> web.Set(heard, list.Append(s, web.Get(heard)))))
+  before = web.Get(heard)
+  p = headless.Settle(headless.Press("tab", headless.Press("tab", p)))
+  p = headless.Settle(headless.Press("right", p))
+  p = headless.Settle(headless.Press("down", p, shift = true))
+  p = headless.Settle(headless.Pass(3, p))   (* the caret blinks: nothing new *)
+  web.Set(d, doc.Apply(web.Get(d), doc.Replace("a", 0, 0, [doc.Run("Oh ")])).Value)
+  p = headless.Settle(p)
+  _ = headless.Settle(headless.Press("tab", p, shift = true))
+  at(b, o) = {Block: b, Offset: o}
+  got = web.Get(heard)
+  value.Equal(before, []) and value.Equal(got, [{Anchor: at("a", 0), Head: at("a", 0)}, {Anchor: at("a", 1), Head: at("a", 1)}, {Anchor: at("a", 1), Head: at("b", 1)},
+    {Anchor: at("a", 4), Head: at("b", 1)}, missing])
+end
+
+defn isPlaceShown()
+  (** A place shown comes in sight, its block tinted for two seconds; the focus and the caret stay. *)
+  show = web.Signal(missing)
+  p = headless.Settle(page(long(), show = show))
+  p = headless.Settle(headless.Press("tab", headless.Press("tab", p)))
+  was = [p.Focus, p.ScrollY]
+  web.Set(show, {Block: "b40", Offset: 3})
+  p = headless.Settle(p)
+  away = p.ScrollY
+  tinted = tintOf(p)
+  later = tintOf(headless.Settle(headless.Pass(2.1, p)))
+  p = headless.Settle(headless.Type("X", p))
+  bug.Assert(away > 0 and was[2] == 0 and p.Focus == was[1], "$was $away")
+  bug.Assert(tinted == 1 and later == 0, "$tinted $later")
+  p.ScrollY < 40   (* typed where the caret was: the page follows it back, a line of room over it *)
+end
+
+tintOf(p) = value.Len([l for l in drawn(p) if text.StartsWith("rect", text.Trim(l)) and text.Contains("608x", l)])   (* The fills as wide as a block shown, 4 pixels over at each side. *)
+
+defn isPlaceShownAgain()
+  (** The same place again, with something new in the value (a time), is shown again; a block of no text too; one that is not there
+      moves nothing; a place there from the start is shown at once. *)
+  show = web.Signal({Block: "b50", Offset: 0})
+  p = headless.Settle(page(long(), show = show))
+  first = p.ScrollY
+  p = headless.Settle(headless.Wheel(300, 300, 100, p))
+  top = p.ScrollY
+  web.Set(show, {Block: "b50", Offset: 0, At: 1})
+  p = headless.Settle(p)
+  again = p.ScrollY
+  web.Set(show, {Block: "nowhere", Offset: 0})
+  p = headless.Settle(p)
+  bug.Assert(first > 0 and top == 0 and again > 0 and p.ScrollY == again, "$first $top $again $(p.ScrollY)")
+  true
+end
+
+defn isPlaceShownInAScroll()
+  (** In a web.Scroll, it is the scroll that moves. *)
+  show = web.Signal(missing)
+  p = headless.Settle(page(long(), show = show, scroll = true))
+  before = yOf("ligne 20", web.Semantics(p))
+  web.Set(show, {Block: "b20", Offset: 0})
+  p = headless.Settle(p)
+  y = yOf("ligne 20", web.Semantics(p))
+  bug.Assert(before > 400 and y > 0 and y < 350 and p.ScrollY == 0, "$before $y")
+  true
+end
+
+defn yOf(name, n)
+  (** Where the first node of this name or text is, from the top; missing without one. *)
+  if n.Name == name or value.IsText(n.Value) and n.Value == name
+    return n.Y
+  end
+  for c in n.Kids
+    y = yOf(name, c)
+    return y if value.IsSome(y)
+  end
+  missing
+end
+
+defn isPlaceOffsetPastTheEnd()
+  (** A place past the end of its text, as a step on the way leaves it, is the end; one hidden in a toggle shut, the toggle. *)
+  d = web.Signal(doc.New([doc.Block("t", "toggle", [doc.Run("Plus")], {Open: false}, kids = [doc.Block("k", "paragraph", [doc.Run("dedans")])])]))
+  show = web.Signal({Block: "t", Offset: 99})
+  p = headless.Settle(page(d, show = show))
+  one = tintOf(p)
+  web.Set(show, {Block: "k", Offset: 1})
+  one == 1 and tintOf(headless.Settle(p)) == 1
+end
+
+defn isPeersNameKept()
+  (** A peer's name goes two seconds after he moved; with Flag it stays. *)
+  peer(flag) = [{Name: "Nina", Color: 0x7a4fd0, Selection: {Block: "b1", Offset: 1}, Flag: flag}]
+  ps = web.Signal(peer(false))
+  p = headless.Settle(headless.Pass(3, page(long(), peers = ps)))
+  gone = has("\"Nina\"", p)
+  web.Set(ps, peer(true))
+  p = headless.Settle(headless.Pass(3, headless.Settle(p)))
+  not gone and has("\"Nina\"", p)
+end
