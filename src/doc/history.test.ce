@@ -2781,6 +2781,89 @@ defn isJoinedLetterOnceReadAgain()
   scripted(base, [{Who: x[1], Do: x[2]} for x in list.Concat(all, list.Concat(round1, list.Append(["a", "check"], round1)))]) == ""
 end
 
+defn afterAnothersUndo(last, way = "received")
+  (** The page of a, as treeOf, once a does last. b joined b2 to b1 (first at the server) while a cut b1; a's page was read again,
+      its history kept, and a moved the new line; then b's undo of the join came, by Received and Others, or by Rebase and
+      Replayed. *)
+  start = New([line("b1", "ka"), Block("b2", "paragraph", [Run("bcd")], {}, [line("b3", "e")])])
+  b = does(start, [Join("b2")])
+  a = does(start, [Split("b1", 1, "x")])
+  got = Received(a.Doc, start, a.Steps, b.Steps)
+  h = Others(a.History, Since(a.Doc, got.Doc))
+  server = applyAll(got.Base, got.Pending)
+  u = Undo(b.History, b.Doc)
+  theirs = Received(u.Doc, b.Doc, u.Steps, got.Pending).Pending
+  d = New(server.Blocks, version = server.Version)
+  s = Move("x", parent = "b1", after = "b3")
+  h = Record(h, [s], d, 100, kind = "other")
+  d = Apply(d, s).Value
+  mine = [list.Last(d.Log).Step]
+  if way == "received"
+    got = Received(d, server, mine, theirs)
+    h = Others(h, Since(d, got.Doc))
+    d = got.Doc
+  else
+    r = Rebase(applyAll(server, theirs), mine, theirs, shown = d)
+    h = Replayed(h, r)
+    d = r.Doc
+  end
+  h = Record(h, [last], d, 200, kind = "other")
+  d = Apply(d, last).Value
+  was = treeOf(d.Blocks)
+  back = Undo(h, d)
+  again = Redo(back.History, back.Doc)
+  if treeOf(again.Doc.Blocks) == was was else "done again: $(treeOf(again.Doc.Blocks))" end
+end
+
+defn isActAfterReadAgainAndAnothersUndo()
+  (* what the history learned isn't the page shown: the next act reads what differs *)
+  lasts = [Split("b2", 1, "y"), Remove(["b2"]), Move("b2"), Replace("b2", 1, 1, [Run("T")]), Join("b2")]
+  value.Equal([[afterAnothersUndo(s), afterAnothersUndo(s, way = "replayed")] for s in lasts], [[t, t] for t in ["b1:k{x:a} b2:b{b3:e} y:cd", "b1:k{x:a}", "b2:bcd{b3:e} b1:k{x:a}", "b1:k{x:a} b2:bTcd{b3:e}",
+    "b1:kbcd{x:a b3:e}"]])
+end
+
+defn toldOwn(before, mine, theirs, isUndo = false)
+  (** Ana did before, confirmed. Bob opens the page and does mine, first at the server; Ana, unaware, does theirs or, isUndo,
+      undoes her last act: the texts of the lines, then what Bob is told of. *)
+  start = New([line("p", "abc"), line("q", "def"), line("z", "fin")])
+  a = does(start, before)
+  bob = applyAll(New(a.Doc.Blocks, version = a.Doc.Version), mine)
+  sent = [e.Step for e in bob.Log]
+  now = if isUndo Undo(a.History, a.Doc) else (d -> {Doc: d, Steps: list.Skip(value.Len(a.Doc.Log), [e.Step for e in d.Log])})(applyAll(a.Doc, theirs)) end
+  r = Received(now.Doc, a.Doc, now.Steps, sent)
+  got = Received(bob, bob, [], r.Pending)
+  told = [if "Blocks" in s text.Join("", [TextOf(b) for b in s.Blocks]) else TextOf({Runs: dict.GetOr("Runs", [], s)}) end for s in got.Dropped]
+  if value.Equal(r.Doc.Blocks, got.Doc.Blocks) [text.Join(" ", [TextOf(b) for b in got.Doc.Blocks]), text.Join(" ", told)] else "two pages" end
+end
+
+defn isToldOfWhatGoesAlone()
+  (* Bob opened the page after Ana's act, so what her next says of itself isn't known to him: told of his letters that go, never of those
+     that are there *)
+  cut = [Split("p", 1, "n")]
+  join = [Join("q")]
+  type1 = (b, at, x) -> Replace(b, at, at, [Run(x)])
+  both = (xs) -> [{Step: "steps", Steps: xs}]
+  e = [type1("p", 1, "e")]
+  got = [toldOwn(cut, [type1("n", 2, "X"), type1("n", 0, "Y")], [], isUndo = true), toldOwn(cut, [type1("n", 1, "X")], [], isUndo = true),
+    toldOwn(join, [type1("p", 4, "X"), type1("p", 6, "Y")], [], isUndo = true), toldOwn(join, [type1("p", 3, "XY")], [], isUndo = true),
+    toldOwn(cut, [type1("n", 1, "X"), type1("n", 0, "Y")], [Join("n")]), toldOwn(join, e, [Remove(["p"])]),
+    toldOwn(join, e, both([Remove(["p"]), type1("z", 0, "hello")])), toldOwn(join, e, [Replace("p", 0, 6, [Run("hello")])]),
+    toldOwn(join, e, both([Remove(["p"]), Insert([line("w", "hello")])])), toldOwn([], e, both([Remove(["p"]), Insert([line("w", "hello")])]))]
+  value.Equal(got, [["aYbcX def fin", ""], ["abXc def fin", ""], ["abc dXeYf fin", ""], ["abcXY def fin", ""], ["aYbXc def fin", ""], ["fin", "e"], ["hellofin", "e"],
+    ["helloe fin", ""], ["hello fin", "e"], ["hello def fin", "e"]])
+end
+
+defn isLineOfOneLetterTold()
+  (* the line that goes is Bob's letter alone, and Ana types a word that has it: he is told *)
+  start = New([line("p", ""), line("q", ""), line("z", "fin")])
+  a = does(start, [Join("q")])
+  bob = applyAll(New(a.Doc.Blocks, version = a.Doc.Version), [Replace("p", 0, 0, [Run("e")])])
+  now = applyAll(a.Doc, [{Step: "steps", Steps: [Remove(["p"]), Replace("z", 0, 0, [Run("hello")])]}])
+  r = Received(now, a.Doc, [list.Last(now.Log).Step], [e.Step for e in bob.Log])
+  got = Received(bob, bob, [], r.Pending)
+  value.Equal([TextOf({Runs: dict.GetOr("Runs", [], s)}) for s in got.Dropped], ["e"])
+end
+
 defn isSecondTextOwnReadAgain()
   (* one act types Z in q, then XY in p; another's O comes after XY, and the page read again has it before: the undo takes
      back XY as it takes Z, and leaves O *)

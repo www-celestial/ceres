@@ -6,8 +6,9 @@
    A history is {Undo, Redo, Limit, Last, Woven, Version, Late, Typed, Age}: two branches, each {Items, Groups}, the
    last Groups groups, {Acts, Kind, At}, Acts those of the group; what the last group of typing ended with; what is
    known of the document at Version (known.ce), but for the last letters typed, Late, as Apply logged them, which are
-   read together when something needs them (caughtUp), Typed the text then of the lines they are in; and Age, the steps
-   since what no group can give back was last forgotten (forget.ce). *)
+   read together when something needs them (caughtUp), Typed the text then of the lines they are in; Unsure, whether
+   what is known may not be the page of Version, a merge having been done anew on it (learned), which the next act looks
+   at; and Age, the steps since what no group can give back was last forgotten (forget.ce). *)
 use std/dict
 use std/list
 use std/math
@@ -27,7 +28,7 @@ defn History(limit = 200)
       ends, and one begins with History().
 
         History().Limit --> 200 *)
-  {Undo: noBranch, Redo: noBranch, Limit: limit, Last: {}, Woven: missing, Version: 0, Late: [], Typed: {}, Age: 0}
+  {Undo: noBranch, Redo: noBranch, Limit: limit, Last: {}, Woven: missing, Version: 0, Late: [], Typed: {}, Unsure: false, Age: 0}
 end
 
 defn Record(h, steps, before, at, kind = "type")
@@ -87,7 +88,7 @@ defn typedLate(h, steps, before)
   (** The step of steps as Apply logs it and the text of its line then, {Step, Runs}, when it is one that changes the
       text of a line like most and h, left at the document before, can leave it for later; else missing. *)
   z = dict.Get("Woven", h)
-  return missing if value.Len(steps) != 1 or value.IsMissing(z) or h.Version != before.Version or h.Undo.Groups + h.Redo.Groups == 0
+  return missing if value.Len(steps) != 1 or value.IsMissing(z) or h.Unsure or h.Version != before.Version or h.Undo.Groups + h.Redo.Groups == 0
   s = steps[1]
   return missing if not isStep(s) or s.Step != "replace" or "Did" in s or z.S.Whole or (before.Version + 1) * 4096 in z.S.Acts
   b = findIn(s.Block, before.Blocks)
@@ -150,14 +151,14 @@ end
 
 defn knownIn(h, d, sure)
   (** What the history h knows, at the document d. When d isn't the document h was left at (something was done that h
-      wasn't told; asked of the version, of the blocks too when sure), what d's Log says of it, else what differs is
+      wasn't told; asked of the version, of the blocks too when sure or when h is Unsure), what d's Log says of it, else what differs is
       another's. *)
   if value.IsMissing(h.Woven) or h.Undo.Groups + h.Redo.Groups == 0
     z = knownAt(d)
     return if value.IsSome(z) and value.Equal(z.S.Blocks, d.Blocks) z else knownOf(d.Blocks, d.Version) end
   end
   z = h.Woven
-  if h.Version != d.Version or sure and not value.Equal(z.S.Blocks, d.Blocks)
+  if h.Version != d.Version or (sure or h.Unsure) and not value.Equal(z.S.Blocks, d.Blocks)
     news = [e for e in d.Log if e.Version > h.Version and "Over" in e.Step and isOurs(e.Step.Over)]
     if value.Len(news) == 1
       got = learned(z, news[1].Step.Over, h.Version + 1)
@@ -190,6 +191,7 @@ defn rested(h, z, version, count)
   end
   h.Woven = z
   h.Version = version
+  h.Unsure = false
   h
 end
 
@@ -302,9 +304,11 @@ defn Others(h, steps)
     z = h.Woven
     version = h.Version
     known = true
+    unsure = h.Unsure
     for s in steps
       version += 1
       if isStep(s) and "Over" in s and isOurs(s.Over)
+        unsure = not isLearnedWhole(z, s.Over)
         got = learned(z, s.Over, version)
         known = value.IsSome(got)
         z = if known got else z end
@@ -316,6 +320,7 @@ defn Others(h, steps)
     end
     (* -1: not the document it was: Undo looks at what differs. *)
     out = rested(out, z, if known version else -1 end, value.Len(steps))
+    out.Unsure = unsure
   end
   if value.IsSome(dict.Get("Step", h.Last))
     out.Last = dict.Put("Step", lastOver(h.Last.Step, steps), h.Last)
@@ -406,7 +411,9 @@ defn Replayed(h, r)
   if value.IsSome(h.Woven) and h.Undo.Groups + h.Redo.Groups > 0
     h = caughtUp(h)
     z = learned(h.Woven, r.Over, h.Version + 1)
+    unsure = not isLearnedWhole(h.Woven, r.Over)
     h = rested(h, if value.IsSome(z) z else h.Woven end, if value.IsSome(z) r.Doc.Version else -1 end, 1)
+    h.Unsure = unsure
   end
   h
 end

@@ -464,11 +464,14 @@ defn freshAct(w, a, waiting = [])
   (math.Floor(list.Max(list.Concat(dict.Keys(w.Acts), [e.A for e in waiting])) / 4096) + 1) * 4096
 end
 
+(* Is what learned gives what over knows, the facts of the page shown? *)
+isLearnedWhole(z, over) = not ("Was" in over) or isSameActs(over.Was, z.S)
+
 defn learned(z, over, version)
   (** What a history that knew z knows once the steps that over tells came, in the version version: what over knows,
       when it began from the same acts; else, the document having been opened again with a Log that doesn't go back as
       far, the same merge done on z. Missing when z hasn't as many acts waiting. *)
-  return over.Known if not ("Was" in over) or isSameActs(over.Was, z.S)
+  return over.Known if isLearnedWhole(z, over)
   if value.Len(z.P) >= over.Waiting merged(z, over.Waiting, over.Theirs, version, over.Bias).Z else missing end
 end
 
@@ -640,7 +643,8 @@ end
 defn ownTaken(w, gone, shown, come)
   (** Those of the letters gone, that aren't on the page any more (shown, as spanSet gives them), that their person typed and
       that a step of come whose Did wasn't used took away, by the text they are in: nobody knows whether who took them
-      had seen them. Not one that this step puts in again elsewhere. *)
+      had seen them. Not one that this step puts in again elsewhere: there the whole text that it took from a line is
+      typed again, with nothing else than the texts of other lines that it took. *)
   return [] if value.IsEmpty(gone)
   out = []
   mine = missing
@@ -648,8 +652,15 @@ defn ownTaken(w, gone, shown, come)
     if e.Unread
       mine = if value.IsMissing(mine) spanSet(list.FlatMap(a -> if w.Acts[a].By == 1 typedBy(w, a) else [] end, dict.Keys(w.Acts))) else mine end
       took = spansBoth(spansBoth(gone, mine), spanSet(takenBy(w, e.A)))
-      put = text.Join("\n", [TextOf({Runs: x.Runs}) for x in e.Es if x.Do == "type" or x.Do == "new"])
-      out = list.Concat(out, [u for u in unseen(w, took, shown, isTold = x -> true) if not text.Contains(TextOf(u), put)])
+      if not value.IsEmpty(took)
+        whole = [{S: u.S, Text: TextOf(u)} for u in unseen(w, spansBoth(gone, spanSet(takenBy(w, e.A))), shown, isTold = x -> true)]
+        put = [t for t in [TextOf({Runs: x.Runs}) for x in e.Es if x.Do == "type" or x.Do == "new"] if t != "" and list.Reduce((rest, l) -> text.Replace(l.Text, "", rest), t, whole) == ""]
+        there = {}
+        for l in whole
+          there[l.S] = dict.GetOr(l.S, false, there) or list.Any([text.Contains(l.Text, t) for t in put])
+        end
+        out = list.Concat(out, [u for u in unseen(w, took, shown, isTold = x -> true) if not dict.GetOr(u.S, false, there)])
+      end
     end
   end
   out
