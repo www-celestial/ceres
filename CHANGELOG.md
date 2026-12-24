@@ -489,7 +489,8 @@
   `Dropped`, which `doc.Undo` and `doc.Redo` give too. Text in a line that somebody turned to a divider or an image is
   not lost: it is a paragraph just after it (its id is the line's and `~`), and goes back in the line when that is
   undone. A history forgets what none of its groups can give back, so it grows with the document and its groups, not
-  with the length of the session.
+  with the length of the session. An app may keep a history in memory beside the blocks and the version of its document,
+  and use it with the document read again at that version; it isn't made to be written as JSON. (`src/doc/saved.test.ce`.)
   `doc.Rebase(d, local, over, bias, shown)` replays steps not yet confirmed on `d`, the document once those confirmed
   first were applied, and gives `{Doc, Steps, Dropped, Over}`; `shown`, the document the person sees, says what the
   undos among them undo. Each letter and each block has an identity of its own (after Yjs's YATA, Automerge's Peritext
@@ -500,7 +501,8 @@
   from 2 on for the person who made it (2 when it isn't said): the server puts it there from who sent the step, never
   the client. A `Did` that can't be, or a `By` of less than 2, is an error of `doc.Apply`, and the step is in `Missed`. `Dropped` has the steps whose text is gone though nobody
   who saw it took it away, for an app to show it, to keep or let go: one's own when a colleague removed its line, and,
-  with `Theirs` true, a colleague's in a line one removed. Of a step with `Did` it has the lost letters alone. Text put
+  with `Theirs` true, a colleague's in a line one removed. Of a step with `Did`, or of several steps in one, it has the
+  lost letters alone. A step of several, `{Step: "steps"}`, is one step and one version, waiting or not. Text put
   in at one place, two Sets of one field and two Moves of a block are decided by `bias`. With one server that puts all
   steps in one order, every client ends on its document.
 - `doc.Received(shown, base, pending, over)` is all that a client of `web.Editor` calls when steps of others come: it
