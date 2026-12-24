@@ -712,7 +712,7 @@ defn edEdited(m, id, ui)
   end
   now = value.Text(m[3])
   was = if value.Len(m) >= 6 and value.IsText(m[6]) m[6] else doc.TextOf(b) end
-  ch = changeOf(was, now)
+  ch = changeOf(was, now, if value.Len(m) >= 5 and m[4] == m[5] m[5] else missing end)
   s = selOf(st, edSpots(id, ui))
   span = was == doc.TextOf(b) and s.Lo.Block == s.Hi.Block
   if value.IsSome(dict.Get("Link", st)) or value.IsSome(dict.Get("Bar", st))
@@ -741,17 +741,22 @@ defn edEdited(m, id, ui)
   ruled(id, edApply(id, [doc.Replace(b.Id, ch.From, ch.To, runs)], "type", u, sel = [caret, caret]))
 end
 
-defn changeOf(was, now)
+defn changeOf(was, now, caret = missing)
   (** What turned the text was into now: {From, To, Text}, the letters From to To of was replaced by Text, between
-      what both start with and what both end with. *)
+      what both start with and what both end with. A letter put beside the same one could be either: caret, where the
+      browser's is in now, says which, as what comes after it didn't change. *)
   a = text.Chars(was)
   b = text.Chars(now)
   most = list.Min(value.Len(a), value.Len(b))
+  after = if value.IsMissing(caret) 0 else list.Min(value.Len(b) - caret, most) end
+  q = 0
+  while q < after and a[value.Len(a) - q] == b[value.Len(b) - q]
+    q += 1
+  end
   p = 0
-  while p < most and a[p + 1] == b[p + 1]
+  while p < most - q and a[p + 1] == b[p + 1]
     p += 1
   end
-  q = 0
   while q < most - p and a[value.Len(a) - q] == b[value.Len(b) - q]
     q += 1
   end

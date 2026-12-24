@@ -41,6 +41,8 @@
   next frame, goes to that field, no longer to the text left; so does one typed in a text area. The end of an
   IME's composition stays in the field where it was written: `web/plus.js` now says which one it is, and a page still on
   the older file works as it did.
+- A letter typed in an editor just before the same letter leaves the caret after it, not one further: a word typed before
+  itself no longer comes out mixed.
 - A page scrolled to a fraction of a pixel, as a browser's may be, no longer stops at a change of route.
 - An update whose parts set signals for a long time no longer slows down as it goes; one that never ends still stops
   after 100,000 runs, with a message that names the part that keeps running (`tests/guard.test.ce`).
