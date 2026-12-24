@@ -496,8 +496,9 @@
   and Fugue; our own code), so a change is made to the very letters it was made to, wherever they went. A step that
   does more than it can say, as an undo does, has a field `Did` that says it to the others; a server hands it on as it
   came, and a client that doesn't know it applies the step alone and has the same page. Such a step may change nothing
-  on the page (`{Step: "steps", Steps: []}`): it is to send all the same. A step of `over` may have `By`, a number for
-  the person who made it (1 is oneself, 2 when it isn't said). `Dropped` has the steps whose text is gone though nobody
+  on the page (`{Step: "steps", Steps: []}`): it is to send all the same. A step of `over` may have `By`, a whole number
+  from 2 on for the person who made it (2 when it isn't said): the server puts it there from who sent the step, never
+  the client. A `Did` that can't be, or a `By` of less than 2, is an error of `doc.Apply`, and the step is in `Missed`. `Dropped` has the steps whose text is gone though nobody
   who saw it took it away, for an app to show it, to keep or let go: one's own when a colleague removed its line, and,
   with `Theirs` true, a colleague's in a line one removed. Of a step with `Did` it has the lost letters alone. Text put
   in at one place, two Sets of one field and two Moves of a block are decided by `bias`. With one server that puts all

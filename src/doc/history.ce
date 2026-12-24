@@ -118,6 +118,31 @@ defn caughtUp(h)
   rested(h, z, h.Version, 0)
 end
 
+defn swapped(w, s)
+  (** The steps that do what the step s of another does on the page of w: when it only puts two texts side by side, one
+      its person's and one not, in the other order, the other's goes to the other side, and one's own stays one's own.
+      (A document read again tells less than a history: who put in what first isn't known there.) *)
+  n = if s.Step == "replace" s.To - s.From else 0 end
+  return [s] if n < 2 or runsLength(s.Runs) != n
+  b = findIn(s.Block, w.Blocks)
+  return [s] if value.IsMissing(b)
+  w = allRead(w)
+  spans = spansOf(pageHere(w, regionNear(w, [s])), keyFor(w, s.Block), s.From, s.To)
+  mine = [t.O in w.Acts and w.Acts[t.O].By == 1 for t in spans]
+  at = s.From
+  for i in 1..(value.Len(spans) - 1)
+    at += spans[i].N
+    if mine[i] != mine[i + 1]
+      first = slicedRuns(b.Runs, s.From, at)
+      last = slicedRuns(b.Runs, at, s.To)
+      if value.Equal(mergedRuns(list.Concat(last, first)), mergedRuns(s.Runs))
+        return if mine[i] [Replace(s.Block, at, s.To, []), Replace(s.Block, s.From, s.From, last)] else [Replace(s.Block, s.From, at, []), Replace(s.Block, s.From + s.To - at, s.From + s.To - at, first)] end
+      end
+    end
+  end
+  [s]
+end
+
 defn knownIn(h, d, sure)
   (** What the history h knows, at the document d. When d isn't the document h was left at (something was done that h
       wasn't told; asked of the version, of the blocks too when sure), what d's Log says of it, else what differs is
@@ -134,7 +159,7 @@ defn knownIn(h, d, sure)
       z = if value.IsSome(got) followed(got, [e for e in d.Log if e.Version > news[1].Version]) else z end
     end
     k = 0
-    for s in between(z.S.Blocks, d.Blocks)
+    for s in list.FlatMap(x -> swapped(z.S, x), between(z.S.Blocks, d.Blocks))
       k += 1
       got = othersDone(z, s, d.Version, 2048 + k)
       z = if value.IsSome(got) got else z end
@@ -393,6 +418,9 @@ defn Received(shown, base, pending, over)
       Missed are the steps of over that don't apply to base, passed over: base isn't what the server had (steps were lost
       on the way), and the client reads the document again.
       Its own steps confirmed, a client applies them to base and takes them off pending, nothing else.
+      The By of the steps of over, a number for each person, from 2 on, is what the server put there from who sent them,
+      never what their client wrote: whoever may say it is another may undo what that one did. A step By 1 is missed.
+      base is opened at the server's version (New), or an undo names steps by another number than the others count.
 
         got = Received(New([Block("a", "paragraph", [Run("x")])]), New([Block("a", "paragraph")]), [Replace("a", 0, 0, [Run("x")])], [Replace("a", 0, 0, [Run("y")])])
         TextOf(got.Doc.Blocks[1]) --> "yx" *)
