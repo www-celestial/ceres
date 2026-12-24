@@ -8,7 +8,8 @@
   a line that a colleague turned to a divider or an image is a paragraph after it, no longer dropped, and the divider
   holds; a block put or moved just under a divider goes after it, one put just after a divider goes after the paragraph
   that has its text; a block can't be moved under the paragraph that has its own text; an attr or a mark that two
-  people set has the last one still on; `doc.Undo` and `doc.Redo` give one step at most, and `Dropped`; `doc.Rebase` and
+  people set has the last one still on; text typed in a line that a colleague moves stays in it, whichever of the two
+  comes first at the server; `doc.Undo` and `doc.Redo` give one step at most, and `Dropped`; `doc.Rebase` and
   `doc.Received` may give a step that changes nothing on the page, to send with the others.
 
 ### Fixed

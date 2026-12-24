@@ -2428,13 +2428,15 @@ lessLetters(a, b) = [ch for ch in dict.Keys(a) if not (ch in b)]   (* The letter
 
 turns(names) = list.FlatMap(who -> [{Who: who, Do: what} for what in ["get", "send", "get"]], names)   (* The clients names, one after the other, get what the server has and send it what they did. *)
 
-defn scripted(base, events)
+defn scripted(base, events, seen = false)
   (** What is off, "" when right, once two clients a and b and a server did events, {Who, Do}: a step, "undo", "redo",
       "undo all", "get", "send" or "check". No page has a letter twice; a check asks, when all have all, that the pages are one, and that each letter there ever
-      was is on it, or was told to that client in a Dropped, or taken away by a group that is on, or put in by one undone. *)
+      was is on it, or was told to that client in a Dropped, or taken away by a group that is on, or put in by one undone.
+      Told isn't enough while no group that is on removes a line: then nothing may go. seen: the page there is at the end
+      instead of "", when nobody was told anything. *)
   start1 = (name) -> {Name: name, Base: base, Doc: base, Local: [], At: 0, History: History(), Put: {}, Blocks: {}, Known: allLetters(base), Theirs: {}, Told: {}, Out: {}, Outs: []}
   clients = {a: start1("a"), b: start1("b")}
-  groups = {a: {On: [], Off: []}, b: {On: [], Off: []}}   (* Those of each, {Took, Put}, the letters. *)
+  groups = {a: {On: [], Off: []}, b: {On: [], Off: []}}   (* Those of each, {Took, Put, Removes}, the letters, and whether it removes a line. *)
   server = {Doc: base, Batches: [], Why: ""}
   ever = lettersOf(base)
   k = 0
@@ -2456,6 +2458,9 @@ defn scripted(base, events)
           if not (ch in there) and not (ch in clients[who].Told) and not list.Any([list.Any([ch in g.Took for g in groups[x].On]) or list.Any([ch in g.Put for g in groups[x].Off]) for x in ["a", "b"]])
             return "a letter gone and not told to $who: $ch"
           end
+          if not (ch in there) and not list.Any([list.Any([ch in g.Took or g.Removes for g in groups[x].On]) or list.Any([ch in g.Put for g in groups[x].Off]) for x in ["a", "b"]])
+            return "a letter gone, told, though no line is removed: $ch"
+          end
         end
       end
     else if value.IsText(e.Do)
@@ -2476,7 +2481,7 @@ defn scripted(base, events)
       c = stepOn(c, e.Do, k, "other")
       if c.History.Undo.Groups > n
         now = lettersOf(c.Doc)
-        groups[e.Who] = {On: list.Append({Took: lessLetters(was, now), Put: lessLetters(now, was)}, groups[e.Who].On), Off: []}
+        groups[e.Who] = {On: list.Append({Took: lessLetters(was, now), Put: lessLetters(now, was), Removes: e.Do.Step == "remove"}, groups[e.Who].On), Off: []}
       end
     end
     for d in [c.Doc, server.Doc]
@@ -2485,7 +2490,7 @@ defn scripted(base, events)
     ever = dict.Merge(lettersOf(c.Doc), ever)
     clients[e.Who] = c
   end
-  ""
+  if seen and value.IsEmpty(clients.a.Told) and value.IsEmpty(clients.b.Told) treeOf(server.Doc.Blocks) else "" end
 end
 
 underNext = (p) -> [Remove(["x"]), Move("x", parent = "b1", after = "b3"), Replace("x", 1, 1, [Run(p)]), Replace("b1", 0, 0, [Run(p)]), Split("x", 1, "y$p"), Remove(["b1"]), Remove(["b3"]), Join("x"), "undo", "redo", Replace("x", 2, 2, [Run(p)])]   (* What the person p does next. *)
@@ -2532,6 +2537,35 @@ defn isShownOnce()
   first = list.Concat([{Who: "a", Do: Split("b1", 0, "x")}, {Who: "b", Do: Join("b2")}], list.Concat(meet, list.Concat([{Who: "a", Do: move}, {Who: "b", Do: move}], meet)))
   all = [[["a", "undo"], ["a", "redo"]], [["b", "undo"], ["b", "redo"]], [["a", "undo"], ["b", "undo"], ["b", "redo"], ["a", "redo"]], [["b", "undo"], ["a", "undo"], ["b", "redo"], ["a", "redo"]]]
   value.IsEmpty([ways for ways in all if scripted(base, list.Concat(first, list.FlatMap(way -> list.Prepend({Who: way[1], Do: way[2]}, meet), ways))) != ""])
+end
+
+defn typedAsMoved(order, theirs, after = [])
+  (** The page once a moves the line x "abcd", part of it joined to it, while b does theirs, then both after, {Who, Do}; the steps
+      of order[1] come first at the server. "" when somebody was told of a letter gone. *)
+  base = New([line("b1", "a"), Block("b2", "paragraph", [Run("bcd")], {}, [line("b3", "e")])])
+  meet = turns(list.Concat(order, order))
+  first = [{Who: "a", Do: Split("b1", 0, "x")}, {Who: "b", Do: Join("b2")}]
+  then1 = list.Prepend({Who: "a", Do: Move("x", parent = "b1", after = "b3")}, [{Who: "b", Do: s} for s in theirs])
+  scripted(base, list.Append({Who: "a", Do: "check"}, list.FlatMap(some -> list.Concat(some, meet), [first, then1, after])), seen = true)
+end
+
+defn isTypedStaysWhenMoved()
+  (* what b types in the line that a moves, neither seeing the other, stays where it was typed, whichever comes first at the server *)
+  t = (at, s) -> Replace("x", at, at, [Run(s)])
+  cases = [{Do: [t(4, "B")], Page: "abcdB"}, {Do: [t(2, "B")], Page: "abBcd"}, {Do: [t(3, "B"), t(5, "D")], Page: "abcBdD"}, {Do: [t(4, "B"), t(4, "D")], Page: "abcdDB"}]
+  list.All([list.All([typedAsMoved(order, c.Do) == "b1:{b3:e x:$(c.Page)}" for c in cases]) and typedAsMoved(order, [t(4, "B")], after = [{Who: "b", Do: "undo"}]) == "b1:{b3:e x:abcd}" for order in [["a", "b"], ["b", "a"]]])
+end
+
+defn isTypedStaysWhenMoveUndone()
+  (* typed first at the server: it is where it was typed once the move is undone too, and done again *)
+  undo = {Who: "a", Do: "undo"}
+  b = [Replace("x", 4, 4, [Run("B")])]
+  typedAsMoved(["b", "a"], b, after = [undo]) == "b1:{b3:e} x:abcdB" and typedAsMoved(["b", "a"], b, after = [undo, {Who: "a", Do: "redo"}]) == "b1:{b3:e x:abcdB}"
+end
+
+defn isTypedInLineCutStays()
+  (* what b types in a line it cuts from the one that a moves stays in that line, which is there *)
+  typedAsMoved(["b", "a"], [Split("x", 2, "y"), Replace("y", 2, 2, [Run("B")])]) == "b1:{b3:e x:abcd} y:B"
 end
 
 defn isStandInOneWithItsLetter()

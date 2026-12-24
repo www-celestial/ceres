@@ -99,7 +99,7 @@ defn didSaid(p, q, a, es)
   (** The effects es of the act a, done on the page p, as Did says them; missing when something in them has no name. q:
       the facts once they are done, which say after what each letter and each slot came to stand. *)
   out = []
-  mine = {}
+  mine = []
   for e in es
     k = e.Do
     one = dict.Drop("O", dict.Drop("K", e))
@@ -107,11 +107,12 @@ defn didSaid(p, q, a, es)
       at = if k == "type" before1(q, {O: e.O, K: e.K}) else lastBefore1(q, e.B) end
       one.At = letterSaid(p, at)
       if value.IsMissing(one.At)
-        one.At = if value.IsNumber(at.O) and at.O in mine {Me: mine[at.O], I: at.K} else missing end
+        own = list.FindFirst(t -> t.O == at.O and t.K <= at.K and at.K < t.K + t.N, mine)
+        one.At = if value.IsSome(own) {Me: own.Me, I: at.K - own.K + 1} else missing end
       end
       return missing if value.IsMissing(one.At)
       if k == "type"
-        mine[e.O] = value.Len(out) + 1
+        mine = list.Append({O: e.O, K: e.K, N: runsLength(e.Runs), Me: value.Len(out) + 1}, mine)
         if "For" in e
           fors = [{I: f.I, Spans: spansSaid(p, [f])} for f in e.For]
           return missing if list.Any([value.IsMissing(f.Spans) for f in fors])
@@ -251,6 +252,7 @@ defn didOf(p, did, by, act)
     return missing if value.IsMissing(one)
     if one.Do == "type"
       made[value.Len(es) + 1] = one
+      p.W.Last[one.O] = one.K + runsLength(one.Runs) - 1   (* What it types next goes on from there. *)
     else if one.Do in ["cut", "new"]
       made[one.B] = true
     end
@@ -273,7 +275,7 @@ defn effectMeant(p, e, a, made, by)
   if k in ["type", "cut"] or k == "fact" and dict.Get("F", e) in ["Shuts", "Turns"]
     x = dict.Get("At", e)
     if value.IsDict(x) and "Me" in x
-      at = if value.IsInt(x.Me) and x.Me in made and value.IsInt(dict.Get("I", x)) (t -> if x.I >= t.K and x.I < t.K + runsLength(t.Runs) {O: t.O, K: x.I} else missing end)(made[x.Me]) else missing end
+      at = if value.IsInt(x.Me) and x.Me in made and value.IsInt(dict.Get("I", x)) (t -> if x.I >= 1 and x.I <= runsLength(t.Runs) {O: t.O, K: t.K + x.I - 1} else missing end)(made[x.Me]) else missing end
     else if value.IsDict(x) and value.IsText(dict.Get("B", x)) and x.B in made and dict.Get("I", x) == 0
       at = {O: x.B, K: 0}
     else

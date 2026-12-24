@@ -16,11 +16,12 @@ defn actDone(w, a, effects, by = 1)
   w.Tick += 1024 - math.Mod(w.Tick, 1024)
   done = []
   isStanding = false
+  beside = if value.IsEmpty(w.New) [] else newBeside(w, effects) end
   for e in effects
     w.Tick += 1
     k = e.Do
     if k == "type"
-      w = typed(w, a, if value.IsEmpty(w.Anews) or "For" in e e else dict.Put("At", standAt(w, e.At), e) end)
+      w = typed(w, a, if value.IsEmpty(w.Anews) or "For" in e e else dict.Put("At", standAt(w, kinIn(w), e.At), e) end)
       if "For" in e
         w.Anews[a] = true
         isStanding = true
@@ -58,6 +59,11 @@ defn actDone(w, a, effects, by = 1)
     done = list.Append(e, done)
   end
   w.Acts[a] = {By: by, Es: list.Concat(dict.GetOr(a, {Es: []}, w.Acts).Es, done)}
+  for x in beside
+    e = dict.Put("For", [{I: 1, O: x.O, K: x.K, N: x.N}], typeSeen(w, a, x.At, x.R, by))
+    w = typed(w, a, e)
+    w.Acts[a].Es = list.Append(e, w.Acts[a].Es)
+  end
   w = if isStanding stood(w, a) else w end
   untouched(w, effects)
 end
@@ -181,7 +187,8 @@ end
    (For, in its effect type). That letter, those that stand for it, and those that stand for these are one letter for
    the person who reads: of them the last typed by an act that is on shows, else the first. Each hides all those before
    it, by its act (stood); one taken away takes them all away, and so does the act that typed the first when it is
-   undone. *)
+   undone. The letters that another typed just after one of them, unseen, go with it: the same act types them anew too
+   (newBeside). *)
 
 defn kinIn(w)
   (** Which letters stand for which in w: {Next, Prev}, by origin the runs {K, N, O, To, A} of letters from K on, for
@@ -228,12 +235,40 @@ defn itemWith(w, a)
   missing
 end
 
-defn standAt(w, a)
-  (** The letter a, or the one that shows for it now (kinIn): what is typed after a goes after that one. *)
-  all = kinOf(kinIn(w), {O: a.O, K: a.K})
+defn standAt(w, kin, a)
+  (** The letter a, or the one that shows for it now (kin, of kinIn): what is typed after a goes after that one. *)
+  all = kinOf(kin, {O: a.O, K: a.K})
   return a if value.Len(all) == 1 or a.K == 0
   one = list.FindFirst(m -> (x -> value.IsSome(x) and isShown(w, x))(itemWith(w, m)), all)
   if value.IsMissing(one) a else {O: one.O, K: one.K} end
+end
+
+defn newBeside(w, effects)
+  (** What the person whose effects these are hadn't seen (New) just after the letters that they type anew (For): items,
+      At the letter typed that each goes after. They go with that letter, typed anew too, but those in a line that is
+      there: it shows them. *)
+  return [] if not list.Any(["For" in e for e in effects])
+  out = []
+  kin = kinIn(w)
+  isIn = {}   (* By text, whether it is in no line that is there and has something unseen: where to look. *)
+  for e in effects
+    for f in if e.Do == "type" and "For" in e e.For else [] end
+      for i in 0..(f.N - 1)
+        at = standAt(w, kin, {O: f.O, K: f.K + i})
+        s = startOf(w, at)
+        if value.IsSome(s) and not (s in isIn)
+          isIn[s] = list.Any([x.O in w.New and x.K + x.N > w.New[x.O] for x in dict.GetOr(s, [], w.Text)]) and isDead(w, s)
+        end
+        place = if value.IsSome(s) and isIn[s] itemAt(w, s, at) else missing end
+        (* a letter with one that is seen and shows after it in its own item has nothing beside it *)
+        isLast = value.IsSome(place) and (place.Cut == 0 or (x -> isNewTo(w, {O: x.O, K: at.K + 1}) or not isShown(w, x))(w.Text[s][place.I]))
+        for x in if isLast list.Reverse(list.TakeWhile(x -> isNewTo(w, x) or not isShown(w, x), openedAt(w.Text[s], place).After)) else [] end
+          out = if isNewTo(w, x) list.Append(dict.Put("At", {O: e.O, K: e.K + f.I - 1 + i}, x), out) else out end
+        end
+      end
+    end
+  end
+  out
 end
 
 oneLetter(a) = {O: a.O, K: a.K, N: 1}   (* The letter a as a span. *)

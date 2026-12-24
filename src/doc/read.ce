@@ -224,13 +224,30 @@ defn readStep(p, a, s, way, by)
   []
 end
 
+typedApart = 0.0009765625   (* What is between the numbers of two texts that one act types. *)
+
 defn typeSeen(w, a, at, runs, by)
   (** The effect of runs typed by by after the letter at, by the act a: letters that one person types one after the
       other are of one origin. *)
   goesOn = value.IsNumber(at.O) and at.K > 0 and dict.GetOr(math.Floor(at.O), {By: 0}, w.Acts).By == by and dict.GetOr(at.O, 0, w.Last) == at.K
   o = if goesOn at.O else a end
-  while not goesOn and o in w.Last
-    o += 0.0009765625   (* An act that types twice. *)
+  if not goesOn and o in w.Last
+    (* an act that types more than once: the numbers after its own are taken in order, the first free one is looked for
+       by halves *)
+    n = 1
+    while a + n * typedApart in w.Last
+      n *= 2
+    end
+    low = math.Floor(n / 2)
+    while n - low > 1
+      m = math.Floor((low + n) / 2)
+      if a + m * typedApart in w.Last
+        low = m
+      else
+        n = m
+      end
+    end
+    o = a + n * typedApart
   end
   {Do: "type", At: {O: at.O, K: at.K}, O: o, K: if goesOn at.K + 1 else 1 end, Runs: runs}
 end
