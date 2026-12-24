@@ -45,10 +45,10 @@
   while its menu is open.
 - `web.Dialog(…, radius)` rounds a dialog's corners, instead of the look's (`tests/know-menus.test.ce`).
 - As a dialog, a menu or a popover closes while the widget that had the focus is gone, the focus goes to the nearest one around
-  it, no longer to none; for a button of a row of a `web.Tree`, to that row, in the tree of its group where it is now
+  it, no longer to none, and never behind a modal layer still open; for a button of a row of a `web.Tree`, to that row, in the tree of its group where it is now
   (`tests/know-back.test.ce`).
 - In a browser, what a tree hides or fades of its rows is so on the screen as in the draw list: the actions of a `web.TreeHead` while
-  they don't show, a row's tail under its actions, the actions beside the one whose menu is open, the mark of a row lifted
+  they don't show (a finger shows them, as those of the rows), a row's tail under its actions, the actions beside the one whose menu is open, the mark of a row lifted
   (`tests/encode.test.ce`).
 - `web.Editor(…, focus = signal)`: each change of the signal gives the editor the focus, its caret at the start of its
   first text, so that Enter in a page's title goes to its text (`tests/know-fields.test.ce`).

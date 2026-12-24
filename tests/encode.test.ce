@@ -151,6 +151,35 @@ defn isEncodedPaintsATree()
   true
 end
 
+defn isHeadShownToAFinger()
+  (** On a tablet's width, a finger that touches the page, or the heading itself, shows the actions of a web.TreeHead, in the draw list and in the bytes; a mouse
+      moved hides them again. *)
+  finger = (action, x, y, u) -> web.Handle({Kind: "mouse", Action: action, X: x, Y: y, Button: 1, Amount: 0, Touch: true}, u)
+  bad = []
+  for motion in [false, true]
+    for y in [26, 300]
+      tree = web.Tree([web.Item("A", actions = [web.IconButton("plus", "Add to A", () -> missing)])], label = "Pages")
+      ui = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.TreeHead("Team", actions = [web.IconButton("ellipsis", "More", () -> missing)]), tree], width = 260))], theme = look.Light), width = 900, height = 400, motion = motion)
+      seen = []
+      for step in [u -> u, u -> finger("up", 100, y, finger("down", 100, y, u)), u -> headless.Move(600, 350, u)]
+        ui = headless.Settle(step(ui))
+        got = web.Encoded(ui)
+        texts = value.Len([l for l in painted(got.Bytes) if text.StartsWith("text", l)])
+        head = value.Len([l for l in text.Lines(headless.Draw(got.Ui)) if text.Contains("\"ellipsis\"", l)])
+        seen = list.Append([head, texts], seen)
+        ui = web.Painted(got.Ui)
+      end
+      (* two texts more with the finger: the icon of the row and that of the heading *)
+      n = seen[1][2]
+      if not value.Equal(seen, [[0, n], [1, n + 2], [0, n]])
+        bad = list.Append([motion, y, seen], bad)
+      end
+    end
+  end
+  bug.Assert(value.IsEmpty(bad), "icons of the heading in the draw list, texts in the bytes: $bad")
+  true
+end
+
 defn isEncodedPaintsAChatsTools()
   (** A chat with tools (web.Chat's tools): the strip over a row, the row lit, its ring in focus, the strip moved. *)
   talk = web.Signal([{Id: k, Text: "Message $k"} for k in 1..30])

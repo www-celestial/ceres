@@ -118,3 +118,65 @@ defn isNearestTakesIt()
   bug.Assert(value.Equal([at(true), at(false)], [["Go"], ["Next"]]), "$(at(true)) $(at(false))")
   true
 end
+
+defn isFocusKeptInTheModal()
+  (** A palette still open under the question that one of its hits asked: the yes takes the hit away, and the focus stays in the palette, never on what is
+      behind it: on the hit beside, else on its field, else on the palette itself. The palette closed too, it is back on what opened it. *)
+  at = defn (others, shuts)
+    open = web.Signal(false)
+    asked = web.Signal(false)
+    there = web.Signal(true)
+    hit = () -> if web.Get(there) web.Button("Hit", () -> web.Set(asked, true)) else web.Text("Gone") end
+    palette = web.Dialog(open, "Palette", web.Stack(list.Append(web.Stack([hit]), others)), bare = true)
+    ask = web.Dialog(asked, "Sure?", web.Text("It goes."), actions = [web.Button("Yes", defn ()
+      web.Set(there, false)
+      web.Set(asked, false)
+      if shuts
+        web.Set(open, false)
+      end
+    end)])
+    p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Button("Page", () -> web.Set(open, true)), palette, ask]))], theme = look.Light), width = 900, height = 500)
+    for name in ["Page", "Hit", "Yes"]
+      p = headless.Settle(headless.ClickOn(name, p))
+    end
+    focus(p)
+  end
+  field = web.Input(web.Signal(""), label = "Name")
+  got = [at([field], false), at([field, web.Button("Other", () -> missing)], false), at([], false), at([field], true)]
+  bug.Assert(value.Equal(got, [["Name"], ["Other"], ["Palette"], ["Page"]]), "$got")
+  true
+end
+
+defn isRowInTheModalKept()
+  (** The same from a row of a tree in a modal layer, gone to a tree of its group in the page behind: the keys stay in the tree of the layer. *)
+  rows = web.Signal({In: ["A", "B"], Behind: ["D"]})
+  open = web.Signal(false)
+  asked = web.Signal("")
+  item = name -> web.Item(name, actions = [web.Button("Ask $name", () -> web.Set(asked, name))])
+  tree = part -> web.Tree(() -> [item(r) for r in web.Get(rows)[part]], label = part, group = "pages", move = (k, parent, i, to) -> missing)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Button("Page", () -> web.Set(open, true)), tree("Behind"), web.Dialog(open, "Palette", tree("In")), sure(asked, name -> web.Set(rows, {In: ["B"], Behind: ["D", "A"]}))]))], theme = look.Light), width = 900, height = 500)
+  p = headless.Settle(headless.ClickOn("Page", p))
+  r = row("A", p)
+  p = headless.Settle(headless.Move(r.X + 40, r.Y + 14, p))
+  p = headless.Settle(headless.ClickOn("Yes", headless.Settle(headless.ClickOn("Ask A", p))))
+  bug.Assert(value.Equal(focus(p), ["In"]), "$(focus(p))")
+  true
+end
+
+defn isRowsOwnButtonFollowed()
+  (** The question asked by a button of the row itself, without a menu: the yes takes the row to the other tree, or away: the keys are on it there, or on the row now at
+      its place; « Cancel » gives them back to the button. *)
+  at = defn (now, answer)
+    rows = web.Signal({Mine: ["A", "B"], Team: ["D"]})
+    asked = web.Signal("")
+    item = name -> web.Item(name, actions = [web.Button("Ask $name", () -> web.Set(asked, name))])
+    tree = part -> web.Tree(() -> [item(r) for r in web.Get(rows)[part]], label = part, group = "pages", move = (k, parent, i, to) -> missing)
+    p = headless.Open(web.App([web.Route("/", _ -> web.Stack([tree("Mine"), tree("Team"), sure(asked, name -> web.Set(rows, now))], width = 240))], theme = look.Light), width = 900, height = 500)
+    r = row("A", p)
+    p = headless.Settle(headless.ClickOn("Ask A", headless.Settle(headless.Move(r.X + 40, r.Y + 14, p))))
+    focus(headless.Settle(headless.ClickOn(answer, p)))
+  end
+  got = [at({Mine: ["B"], Team: ["D", "A"]}, "Yes"), at({Mine: ["B"], Team: ["D"]}, "Yes"), at({Mine: ["B"], Team: ["D"]}, "Cancel")]
+  bug.Assert(value.Equal(got, [["Team"], ["Mine"], ["Ask A"]]), "$got")
+  true
+end

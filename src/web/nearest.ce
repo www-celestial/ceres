@@ -44,8 +44,12 @@ treeKeyed(b) = if value.IsSome(dict.Get("At", b)) b.At else b.Cache.Keyed end   
 
 defn focusNearest(way, ui)
   (** The page with the focus on the nearest thing of way that can have it; a field never takes it so, which would call a phone's
-      keyboard. *)
+      keyboard. Never behind a modal layer still open: when nothing else in it can have the focus, its first field, or the layer itself. *)
+  m = modalOpen(ui)
   for step in way
+    if value.IsSome(m) and step.Id in ui.Boxes and behind(step.Id, m, ui)
+      break
+    end
     if "Row" in step
       got = rowAgain(step, ui)
       if value.IsSome(got)
@@ -68,14 +72,33 @@ defn focusNearest(way, ui)
       end
     end
   end
-  ui
+  if value.IsMissing(m)
+    return ui
+  end
+  all = focusables(m.Root, ui)
+  focus(if value.IsEmpty(all) m.Root else all[1] end, ui, ring = ui.Ring)
+end
+
+defn modalOpen(ui)
+  (** The modal layer on top, or missing. *)
+  m = if value.IsSome(ui.Plus) topModal(ui) else missing end
+  if value.IsSome(m) and m.Root in ui.Boxes m else missing end
+end
+
+defn behind(id, m, ui)
+  (** Is the box id behind the modal layer m: neither in it nor in a layer over it? *)
+  root = rootOf(id, ui)
+  over = list.Skip(indexWhere(l -> l.Root == m.Root, ui.Plus.Layers) - 1, ui.Plus.Layers)
+  not list.Any([l.Root == root for l in over])
 end
 
 defn rowAgain(step, ui)
   (** The row of a step at a tree as it is now: {Tree, Row}, in its tree or in another of the group, the row it is under when that one is shut;
-      gone, the row now at its place; missing when there is no such row. *)
+      gone, the row now at its place; missing when there is no such row. Under a modal layer, the trees of that layer alone. *)
+  m = modalOpen(ui)
+  top = if value.IsSome(m) m.Root else ui.Root end
   own = if step.Id in ui.Boxes and value.IsDict(ui.Boxes[step.Id].Cache) [step.Id] else [] end
-  others = if value.IsSome(step.Group) [k for k in treesIn(ui.Root, step.Group, ui) if k != step.Id and value.IsDict(ui.Boxes[k].Cache)] else [] end
+  others = if value.IsSome(step.Group) [k for k in treesIn(top, step.Group, ui) if k != step.Id and value.IsDict(ui.Boxes[k].Cache)] else [] end
   if value.IsSome(step.Row)
     for k in list.Concat(own, others)
       got = treeFind(step.Row, treeItems(k, ui))
