@@ -1,0 +1,71 @@
+(* A history kept while its document goes elsewhere and comes back: what History says an app may keep. *)
+use std/json
+use std/list
+use std/result
+use std/value
+
+start() = New([Block("p", "paragraph", [Run("abc")]), Block("q", "paragraph", [Run("def", [Mark("bold")])]), Block("z", "bullet", [Run("fin")], {}, [Block("k", "paragraph", [Run("sous")])])])
+
+defn worked()
+  (** A person's work on start, a step of each kind and one of several, another's letters come amid it, the last two groups undone:
+      {Doc, History}. *)
+  d = start()
+  h = History()
+  k = 0
+  steps = [Replace("p", 1, 1, [Run("X")]), {Step: "steps", Steps: [Replace("q", 1, 1, [Run("V")]), Replace("p", 0, 0, [Run("W")])]}, Split("p", 2, "n"), Replace("n", 0, 1, []), Move("z", after = "p"), Join("n"),
+    Set("p", kind = "heading", attrs = {Level: 2}), AddMark("q", 0, 2, Mark("italic")), Insert([Block("m", "paragraph", [Run("neuf")])], after = "q"), Remove(["z"]), Replace("m", 0, 2, []), Replace("q", 3, 3, [Run("fini")])]
+  for s in steps
+    k += 1
+    h = Record(h, [s], d, k * 10, kind = "other")
+    d = result.Unwrap(Apply(d, s))
+    if k == 4
+      got = Received(d, d, [], [Replace("q", 0, 0, [Run("O")])])
+      h = Others(h, Since(d, got.Doc))
+      d = got.Doc
+    end
+  end
+  for _ in 1..2
+    u = Undo(h, d)
+    d = u.Doc
+    h = u.History
+  end
+  {Doc: d, History: h}
+end
+
+defn turnedBy(turn, h, d)
+  (** The pages that turn, Undo or Redo, gives one after the other from d, with the history then: {Pages, History, Doc}. *)
+  pages = []
+  u = turn(h, d)
+  while value.IsSome(u)
+    h = u.History
+    d = u.Doc
+    pages = list.Append(d.Blocks, pages)
+    u = turn(h, d)
+  end
+  {Pages: pages, History: h, Doc: d}
+end
+
+(* The document d as an app reads it again: its blocks through JSON, at the same version, its Log empty. *)
+readAgainOf(d) = New(json.Parse(json.Text(d.Blocks)).Value, version = d.Version)
+
+defn isHistoryKeptWhole()
+  (* the history kept as it is, the document read again at its version: all that was undone is done again, then all is undone and
+     done again, page by page as if nothing had been read again *)
+  w = worked()
+  again = readAgainOf(w.Doc)
+  redone = turnedBy(Redo, w.History, w.Doc)
+  redone2 = turnedBy(Redo, w.History, again)
+  undone = turnedBy(Undo, redone.History, redone.Doc)
+  undone2 = turnedBy(Undo, redone2.History, readAgainOf(redone2.Doc))
+  back = turnedBy(Redo, undone2.History, readAgainOf(undone2.Doc))
+  value.Len(redone.Pages) == 2 and value.Equal(redone2.Pages, redone.Pages) and value.Len(undone.Pages) == 12 and value.Equal(undone2.Pages, undone.Pages) and value.Equal(back.Doc.Blocks, redone.Doc.Blocks)
+end
+
+defn isHistoryKeptThenOthers()
+  (* the same, and another's letters come after: one's undos leave them *)
+  w = worked()
+  again = readAgainOf(w.Doc)
+  got = Received(again, again, [], [Replace("q", 0, 0, [Run("YY")])])
+  undone = turnedBy(Undo, Others(w.History, Since(again, got.Doc)), got.Doc)
+  value.Len(undone.Pages) == 10 and value.Equal([TextOf(b) for b in undone.Doc.Blocks], ["abc", "YYOdef", "fin"])
+end
