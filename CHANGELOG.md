@@ -512,6 +512,11 @@
   compares the two and does the same. `doc.Since(was, now)` gives the steps from one document to another, for another
   view that keeps its place. `doc.Replayed(h, r)` gives the history right after the replay `r`, for an app that keeps
   a history itself.
+- An inner fault of `doc` stops no page and no server: `doc.Apply`, `Record`, `Undo`, `Redo`, `Others`, `Rebase`,
+  `Replayed` and `Since` give an `Err` that says so (`doc.IsFault(x)`), and what they were given is as it was.
+  `doc.Received` gives back what the client kept, all the steps that came in `Missed`, and the text in `Fault`. `web.Editor`
+  keeps the document and what was typed, begins a new history, and tells the app by `onMissed(why)`, for it to read the page
+  again. (`src/doc/fault.test.ce`, `tests/know-editor.test.ce`.)
 - `doc.Apply` gives `Err` for a step that is malformed (a field missing or of another type, a block without an id,
   marks that would write other letters) or that would hide text (a block that has some turned to a kind without text,
   or cut into one), so a server can apply what it receives; removing or putting back thousands of blocks costs one

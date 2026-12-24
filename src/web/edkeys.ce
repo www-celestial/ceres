@@ -26,13 +26,16 @@ defn edApply(id, steps, kind, ui, sel = missing)
   for s in steps
     got = doc.Apply(d, s)
     if result.IsErr(got)
+      if doc.IsFault(got)
+        saidMissed(n, got.Error)
+      end
       return ui
     end
     d = got.Value
     done = list.Append(d.Log[value.Len(d.Log)].Step, done)
   end
   st = edOf(id, ui)
-  st.History = doc.Record(st.History, steps, d0, clock(ui), kind)
+  st.History = historyOr(doc.Record(st.History, steps, d0, clock(ui), kind), st, n)
   if value.IsSome(sel)
     st.Anchor = sel[1]
     st.Head = sel[2]
@@ -446,6 +449,9 @@ defn undone(id, way, ui)
   got = if way == "Undo" doc.Undo(st.History, docOf(n)) else doc.Redo(st.History, docOf(n)) end
   if value.IsMissing(got)
     return ui
+  else if doc.IsFault(got)
+    st.History = historyOr(got, st, n)
+    return withEd(id, st, ui)
   end
   st.History = got.History
   for s in got.Steps

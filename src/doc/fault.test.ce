@@ -1,0 +1,58 @@
+(* An inner fault of the engine, made here by a history or a document broken by hand: it stops nobody's program, it is
+   said, and what the caller had is as it was. *)
+use std/dict
+use std/list
+use std/result
+use std/text
+use std/value
+
+start() = New([Block("p", "paragraph", [Run("abc")]), Block("q", "paragraph", [Run("def")])])
+
+defn typed3()
+  (** Three letters typed in start one after the other, and the last undone: {Doc, History}. *)
+  h = History()
+  d = start()
+  for i in 1..3
+    s = Replace("p", i, i, [Run("X")])
+    h = Record(h, [s], d, i * 10, kind = "other")
+    d = result.Unwrap(Apply(d, s))
+  end
+  u = Undo(h, d)
+  {Doc: u.Doc, History: u.History}
+end
+
+broken(h) = dict.Merge(h, {Woven: 7, Late: []})   (* The history h, what it knows of the document lost. *)
+brokenDoc() = {Blocks: [{Id: "p", Kind: "paragraph"}], Version: 0, Log: []}   (* A document whose block has no runs. *)
+
+defn isFaultOfAHistorySaid()
+  w = typed3()
+  h = broken(w.History)
+  next = Replace("q", 0, 0, [Run("Y")])
+  got = [Undo(h, w.Doc), Redo(h, w.Doc), Record(h, [next], w.Doc, 100), Others(h, [next]), Replayed(h, Rebase(w.Doc, [], []))]
+  list.All([IsFault(x) and text.StartsWith("an inner fault of doc", x.Error) for x in got])
+end
+
+defn isFaultOfADocumentSaid()
+  d = brokenDoc()
+  s = Replace("p", 0, 0, [Run("Y")])
+  list.All([IsFault(x) for x in [Apply(d, s), Rebase(d, [s], [s]), Since(d, dict.Put("Version", 5, start()))]])
+end
+
+defn isFaultLeavesReceivedAsItWas()
+  (* what a client keeps is as it was, and all that came is missed: it reads the page again, as when steps were lost *)
+  base = start()
+  s = Replace("p", 0, 0, [Run("mine")])
+  shown = result.Unwrap(Apply(base, s))
+  shown.Log[1].Step.Over = {Known: 7, Ours: isOurs}
+  pending = [Replace("p", 0, 0, [Run("mine")])]
+  over = [Replace("q", 0, 0, [Run("Y")])]
+  r = Received(shown, base, pending, over)
+  value.Equal(r.Doc.Blocks, shown.Blocks) and r.Doc.Version == shown.Version and value.Equal(r.Base, base) and value.Equal(r.Pending, pending) and value.Equal(r.Missed, over) and value.IsEmpty(r.Dropped) and text.StartsWith("an inner fault of doc", r.Fault)
+end
+
+defn isRefusalNoFault()
+  (* a step that doesn't apply, nothing to undo, and all that is right are no faults *)
+  d = start()
+  r = Received(d, d, [], [Replace("zz", 0, 0, []), Replace("p", 0, 0, [Run("Y")])])
+  not IsFault(Apply(d, Replace("zz", 0, 0, []))) and not IsFault(Undo(History(), d)) and not IsFault(typed3().History) and value.IsMissing(r.Fault) and value.Len(r.Missed) == 1
+end

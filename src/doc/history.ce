@@ -37,6 +37,11 @@ defn Record(h, steps, before, at, kind = "type")
       less than 0.5 s passed since it; else they start a group. The redo list empties.
 
         Record(History(), [Replace("b1", 0, 0, [Run("a")])], New([Block("b1", "paragraph")]), 0).Undo.Groups --> 1 *)
+  guarded(() -> recorded(h, steps, before, at, kind))
+end
+
+defn recorded(h, steps, before, at, kind)
+  (** What Record gives. *)
   if value.IsEmpty(steps)
     return h
   end
@@ -54,7 +59,7 @@ defn Record(h, steps, before, at, kind = "type")
   acts = []
   d = before
   for s in steps
-    got = if isStep(s) Apply(d, s) else result.Err("") end
+    got = if isStep(s) stepApplied(d, s) else result.Err("") end
     break if result.IsErr(got)
     d = got.Value
     one = ownDone(z, list.Last(d.Log).Step, d.Version, want = d.Blocks)
@@ -221,14 +226,14 @@ defn Undo(h, d)
       nothing is left to undo (its blocks went) is passed over for the one before; with none, Steps is empty.
 
         Undo(History(), New()) --> missing *)
-  moved(h, d, "Undo", "Redo")
+  guarded(() -> moved(h, d, "Undo", "Redo"))
 end
 
 defn Redo(h, d)
   (** The last group undone, done again on the document d: {Doc, History, Steps}, or missing when there is none.
 
         Redo(History(), New()) --> missing *)
-  moved(h, d, "Redo", "Undo")
+  guarded(() -> moved(h, d, "Redo", "Undo"))
 end
 
 defn moved(h, d, from, to)
@@ -295,6 +300,11 @@ defn Others(h, steps)
       did. A group of typing then joins the next typing only where it truly follows on.
 
         Others(History(), []).Undo.Groups --> 0 *)
+  guarded(() -> othersKnown(h, steps))
+end
+
+defn othersKnown(h, steps)
+  (** What Others gives. *)
   if value.IsEmpty(steps)
     return h
   end
@@ -361,6 +371,11 @@ defn Rebase(d, local, over, bias = 1, shown = missing)
       two marks of a kind or two Moves of a block, local's stays with bias 1.
 
         Rebase(New([Block("b1", "paragraph", [Run("xyBonjour")])]), [Replace("b1", 5, 5, [Run("!")])], [dict.Put("Old", [], Replace("b1", 0, 0, [Run("xy")]))]).Steps[1].From --> 7 *)
+  guarded(() -> rebased(d, local, over, bias, shown))
+end
+
+defn rebased(d, local, over, bias, shown)
+  (** What Rebase gives. *)
   mine = wellMade(local)
   theirs = wellMade(over)
   base = before(d.Blocks, theirs)
@@ -408,6 +423,11 @@ defn Replayed(h, r)
       An app of web.Editor needs neither: doc.Received, or the document set, is enough.
 
         Replayed(History(), Rebase(New(), [], [])).Undo.Groups --> 0 *)
+  guarded(() -> replayKnown(h, r))
+end
+
+defn replayKnown(h, r)
+  (** What Replayed gives. *)
   if value.IsSome(h.Woven) and h.Undo.Groups + h.Redo.Groups > 0
     h = caughtUp(h)
     z = learned(h.Woven, r.Over, h.Version + 1)
@@ -421,7 +441,7 @@ end
 defn Received(shown, base, pending, over)
   (** What a client has once the steps over of others came from the server that orders all steps. It keeps base, the
       document the server confirmed, pending, its person's steps not confirmed yet, made on base, and shown, base with
-      pending applied, what its web.Editor draws: {Doc, Base, Pending, Dropped, Missed}, the first three to keep in their place.
+      pending applied, what its web.Editor draws: {Doc, Base, Pending, Dropped, Missed, Fault}, the first three to keep in their place.
       Doc is shown with what the others did, as one step of its Log: an editor keeps its caret and its undo right by it.
       Base is base with over; Pending the steps to send now, made on Base. Dropped are the steps whose text is gone and
       that nobody took away: those of pending, their block removed by the others or turned to one without text, and,
@@ -429,6 +449,8 @@ defn Received(shown, base, pending, over)
       Blocks), to keep or let go; an undo of the removal gives back the others' too.
       Missed are the steps of over that don't apply to base, passed over: base isn't what the server had (steps were lost
       on the way), and the client reads the document again.
+      After an inner fault (IsFault), Fault is its text, missing else: shown, base and pending are given back as they were
+      and Missed is all of over, so that the document is read again as when steps were lost.
       Its own steps confirmed, a client applies them to base and takes them off pending, nothing else.
       The By of the steps of over, a number for each person, from 2 on, is what the server put there from who sent them,
       never what their client wrote: whoever may say it is another may undo what that one did. A step By 1 is missed.
@@ -436,11 +458,17 @@ defn Received(shown, base, pending, over)
 
         got = Received(New([Block("a", "paragraph", [Run("x")])]), New([Block("a", "paragraph")]), [Replace("a", 0, 0, [Run("x")])], [Replace("a", 0, 0, [Run("y")])])
         TextOf(got.Doc.Blocks[1]) --> "yx" *)
+  got = guarded(() -> receivedWell(shown, base, pending, over))
+  if IsFault(got) {Doc: shown, Base: base, Pending: pending, Dropped: [], Missed: over, Fault: got.Error} else got end
+end
+
+defn receivedWell(shown, base, pending, over)
+  (** What Received gives when nothing fails in it. *)
   next = base
   logs = []
   missed = []
   for s in over
-    got = Apply(next, s)
+    got = stepApplied(next, s)
     if result.IsOk(got)
       next = got.Value
       logs = list.Append(list.Last(next.Log).Step, logs)
@@ -448,14 +476,14 @@ defn Received(shown, base, pending, over)
       missed = list.Append(s, missed)
     end
   end
-  r = Rebase(next, pending, logs, shown = shown)
+  r = rebased(next, pending, logs, 1, shown)
   now = shown
   s = composed(between(shown.Blocks, r.Doc.Blocks))
   if s.Step != "steps" or not value.IsEmpty(s.Steps) or not value.IsEmpty(logs)
     got = applied(now.Blocks, s)
     now = if result.IsOk(got) loggedOn(withoutOver(now), [dict.Put("Over", overOfMerge(r.Over), got.Value.Step)], got.Value.Blocks) else {Blocks: r.Doc.Blocks, Version: shown.Version + 1, Log: []} end
   end
-  {Doc: now, Base: next, Pending: r.Steps, Dropped: r.Dropped, Missed: missed}
+  {Doc: now, Base: next, Pending: r.Steps, Dropped: r.Dropped, Missed: missed, Fault: missing}
 end
 
 defn Since(was, now)
@@ -463,6 +491,11 @@ defn Since(was, now)
       steps that make the one the other (now was read again, or rebuilt). For a view of was that keeps its place in now.
 
         Since(New([Block("a", "paragraph")]), New([Block("a", "paragraph", [Run("x")])]))[1].Step --> "replace" *)
+  guarded(() -> stepsSince(was, now))
+end
+
+defn stepsSince(was, now)
+  (** What Since gives. *)
   if goesOn(was, now)
     return [e.Step for e in now.Log if e.Version > was.Version]
   end

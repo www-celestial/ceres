@@ -11,6 +11,7 @@
    in), their order (two letters in one block in the order each person saw them) and their block (one that a person
    put them in, or one cut from or joined to it). And a person's groups undone one by one among others' steps take away
    only that person's work; done again, they come back as they were. *)
+use std/bug
 use std/dict
 use std/io
 use std/list
@@ -769,6 +770,15 @@ defn knowing(c, confirmed, base, over)
   c
 end
 
+defn sound(x)
+  (** x, what a function of the package gave: an inner fault, that the package gives as a value, is red in every test. *)
+  why = if IsFault(x) x.Error else if value.IsDict(x) dict.Get("Fault", x) else missing end
+  if value.IsSome(why)
+    bug.Panic(why)
+  end
+  x
+end
+
 defn received(c, server, upTo)
   (** The client c once it got the server's batches up to upTo: its own, which come first, confirmed, then its steps
       still waiting replayed over the others'. {C, Why}. *)
@@ -801,7 +811,7 @@ defn received(c, server, upTo)
     out.Local = local
     return {C: out, Why: ""}
   end
-  r = Rebase(base, local, over, shown = c.Doc)
+  r = sound(Rebase(base, local, over, shown = c.Doc))
   why = replayedWell({Base: confirmed, Doc: c.Doc, Local: local}, base, r.Doc, over, r, mineOut = c.Out, theirsOut = theirsOut)
   why = if why == "" and hiddenUnder(r.Doc) and not hiddenUnder(c.Doc) and not hiddenUnder(base) "blocks put under a divider, where nothing shows" else why end
   home = homes(confirmed, list.Concat(local, over), joinedByBoth(local, over))
@@ -813,15 +823,15 @@ defn received(c, server, upTo)
   out.Outs = [if i <= value.Len(outs) outs[i] else out.Out end for i in 1..value.Len(r.Steps)]
   if c.Name == "a"
     (* as an app of web.Editor does: it tells the history nothing but what changed *)
-    got = Received(c.Doc, confirmed, local, over)
+    got = sound(Received(c.Doc, confirmed, local, over))
     if why == "" and not (value.Equal(got.Doc.Blocks, r.Doc.Blocks) and value.Equal(got.Base.Blocks, base.Blocks) and value.Equal(got.Pending, r.Steps) and value.Equal(got.Dropped, r.Dropped))
       why = "Received isn't Rebase"
     end
     out.Doc = got.Doc
-    out.History = Others(c.History, Since(c.Doc, got.Doc))
+    out.History = sound(Others(c.History, sound(Since(c.Doc, got.Doc))))
   else
     out.Doc = r.Doc
-    out.History = Replayed(c.History, r)
+    out.History = sound(Replayed(c.History, r))
   end
   out = telling(out, r.Dropped)
   {C: out, Why: why}
@@ -843,6 +853,7 @@ end
 defn turned(c, u)
   (** The client c after an undo or a redo u of its own. *)
   out = c
+  u = sound(u)
   out.Doc = u.Doc
   out.History = u.History
   out.Local = list.Concat(c.Local, u.Steps)
@@ -1046,7 +1057,7 @@ end
 
 defn stepOn(c, one, k, kind)
   (** The client c once it did the step one, at k, or as it is when that can't be. *)
-  got = Apply(c.Doc, one)
+  got = sound(Apply(c.Doc, one))
   return c if result.IsErr(got)
   out = c
   seen = allLetters(out.Doc)
@@ -1056,7 +1067,7 @@ defn stepOn(c, one, k, kind)
     end
   end
   step = list.Last(got.Value.Log).Step
-  out.History = Record(out.History, [one], out.Doc, k, kind = kind)
+  out.History = sound(Record(out.History, [one], out.Doc, k, kind = kind))
   out.Doc = got.Value
   out.Local = list.Append(step, out.Local)
   now = lettersOf(out.Doc)
@@ -1297,12 +1308,12 @@ defn does(doc, steps)
   for k in 1..value.Len(steps)
     s = steps[k]
     if value.IsText(s)
-      u = if s == "undo" Undo(h, d) else Redo(h, d) end
+      u = sound(if s == "undo" Undo(h, d) else Redo(h, d) end)
       h = u.History
       d = u.Doc
       out = list.Concat(out, u.Steps)
     else
-      h = Record(h, [s], d, k * 10, kind = "other")
+      h = sound(Record(h, [s], d, k * 10, kind = "other"))
       d = Apply(d, s).Value
       out = list.Append(list.Last(d.Log).Step, out)
     end
@@ -1557,7 +1568,7 @@ defn received1(base, mine, theirs)
       shown is the server's document once it has the steps still to send. *)
   a = does(base, mine)
   b = does(base, theirs)
-  r = Received(a.Doc, base, a.Steps, b.Steps)
+  r = sound(Received(a.Doc, base, a.Steps, b.Steps))
   server = applyAll(r.Base, r.Pending)
   {Got: r, Doc: r.Doc, Dropped: r.Dropped, History: Others(a.History, Since(a.Doc, r.Doc)), Server: server, Same: value.IsDict(server) and value.Equal(server.Blocks, r.Doc.Blocks)}
 end

@@ -5,6 +5,7 @@
    document's signal and kept in its history. *)
 use src/doc
 use std/dict
+use std/fiber
 use std/list
 use std/math
 use std/result
@@ -16,7 +17,7 @@ gutter = 48   (* The room at the left of the blocks, where a block's handles sho
 blinkHalf = 0.53   (* The caret blinks 530 ms on and 530 off, as the systems' carets do. *)
 
 defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
-  readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing)
+  readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, onMissed = missing)
   (** An editor of the document in the signal d (doc.New's), named label for a screen reader; client prefixes the ids
       of the blocks it makes ("client-1", "client-2"...), so that two people editing one document never make the same.
       Its blocks are drawn as a page's: paragraphs, headings 1 to 3, lists bulleted, numbered and to check, toggles,
@@ -72,6 +73,9 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       takes back the person's own changes only. Base is the document to store; d is this editor's. A screen reader has a text box of many lines: headings at their level,
       lists and their items, to-dos as check boxes, toggles as buttons, the block of the caret the text box it types
       in.
+      onMissed(why) runs when an inner fault of doc was met (doc.IsFault), why its text: the document and what was typed
+      stay on screen and go to onSteps as ever, what was done before can't be undone any more, and the app reads the page again
+      from its server, as when doc.Received gives a Missed that isn't empty.
       readOnly: the text can be selected and copied, links followed, toggles opened for the reader alone; nothing
       changes.
 
@@ -85,7 +89,7 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
         doc.TextOf(Get(d).Blocks[1]) --> "1, un!"
         got.Pending[1].From --> 5 *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
-    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Pack: "plus",
+    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, OnMissed: onMissed, Pack: "plus",
     Kit: plus, Fns: editorFns}
 end
 
@@ -110,7 +114,7 @@ defn edOf(id, ui)
   n = ui.Boxes[id].Node
   at = setAt(n)
   return e if value.IsSome(at) and value.Equal(at, dict.Get("SeenAt", e))
-  dict.Put("SeenAt", at, edCaughtUp(e, docOf(n)))
+  dict.Put("SeenAt", at, edCaughtUp(e, docOf(n), n))
 end
 
 setAt(n) = if isSignal(n.Doc) {Id: n.Doc.Id, Version: version(n.Doc)} else missing end   (* Which setting of its signal the document of the editor n is: the same, the same document, with nothing to compare. *)
@@ -272,7 +276,7 @@ defn layEditor(id, maxW, ui)
   u = got.Ui
   t = u.Theme
   d0 = if value.IsMissing(got.Value.Doc) doc.New() else got.Value.Doc end
-  st = edCaughtUp(edOf(id, u), d0)
+  st = edCaughtUp(edOf(id, u), d0, n)
   d = shownDoc(readerDoc(d0, st, n), st)
   phone = dict.GetOr("Phone", false, t)
   left = if phone 0 else gutter end
@@ -382,7 +386,25 @@ defn layEditor(id, maxW, ui)
   u
 end
 
-defn edCaughtUp(st, d)
+defn saidMissed(n, why)
+  (** The app of the editor n told by its onMissed, at the next update, that an inner fault was met. *)
+  if value.IsFunction(dict.Get("OnMissed", n))
+    fiber.Send(defn (ui)
+      n.OnMissed(why)
+      ui
+    end, hostAsks)
+  end
+end
+
+defn historyOr(got, st, n)
+  (** The history got that doc gave the editor n, which keeps st; after an inner fault a new one, the app told: the one
+      there was would fail again. *)
+  return got if not doc.IsFault(got)
+  saidMissed(n, got.Error)
+  doc.History(st.History.Limit)
+end
+
+defn edCaughtUp(st, d, n)
   (** What an editor keeps once the document is d without it (another's steps, applied by the app, or a document the app
       made again): its selection, the range of its link's popover and the text an IME composes mapped over what
       changed (doc.Since; the popover closes when its block went, a composition split or gone is let go until the
@@ -393,6 +415,16 @@ defn edCaughtUp(st, d)
     return out
   end
   steps = doc.Since(st.Seen, d)
+  if doc.IsFault(steps)
+    out.History = historyOr(steps, st, n)
+    out.Head = posIn(st.Head, d)
+    out.Anchor = posIn(st.Anchor, d)
+    out.StoredAt = missing
+    out.Link = missing
+    out.Comp = missing
+    out.Seen = d
+    return out
+  end
   now = (pos) -> posIn(list.Reduce((p, s) -> if value.IsMissing(p) p else doc.MapPos(p, s) end, pos, steps), d)
   out.Head = now(st.Head)
   out.Anchor = now(st.Anchor)
@@ -410,7 +442,7 @@ defn edCaughtUp(st, d)
     to = now({Block: c.Block, Offset: c.To})
     out.Comp = if value.IsSome(from) and value.IsSome(to) and from.Block == to.Block {Block: from.Block, From: from.Offset, To: to.Offset, Text: c.Text} else missing end
   end
-  out.History = doc.Others(st.History, steps)
+  out.History = historyOr(doc.Others(st.History, steps), st, n)
   out.Seen = d
   out
 end

@@ -39,11 +39,11 @@ defn indexOf(part, lines)
 end
 
 defn page(d, render = missing, placeholder = missing, width = 708, onSteps = missing, readOnly = false, clip = missing, onFiles = missing, suggest = missing,
-  peers = missing, motion = false, blockLink = missing)
+  peers = missing, motion = false, blockLink = missing, onMissed = missing)
   (** An editor of the signal d in a page of 1000 by 700, the clipboard clip; moving (motion), or under less motion as
       a headless page is. *)
   ed = web.Editor(d, "Page", "me", render = render, placeholder = placeholder, width = width, onSteps = onSteps, readOnly = readOnly, onFiles = onFiles,
-    suggest = suggest, peers = peers, blockLink = blockLink)
+    suggest = suggest, peers = peers, blockLink = blockLink, onMissed = onMissed)
   headless.Open(web.App([web.Route("/", _ -> web.Stack([ed]))], theme = look.Light), width = 1000, height = 700, clip = clip, motion = motion)
 end
 
@@ -860,6 +860,40 @@ defn isPartsUndoneAfterReading()
   p = press(["z", "z"], p, ctrl = true)
   arrive(s, [doc.Replace("z", 0, 0, [run("Y")])])
   value.Equal(one, ["aef", "fin"]) and value.Equal(onServer(s), ["abc", "def", "Yfin"])
+end
+
+defn historyBroken(p)
+  (** The page p, what the history of its editor knows broken by hand: the next act that asks it is an inner fault. *)
+  for id in dict.Keys(p.Plus.Editors)
+    p.Plus.Editors[id].History = dict.Merge(p.Plus.Editors[id].History, {Woven: 7, Late: []})
+  end
+  p
+end
+
+defn faultAt(act)
+  (** What an app has once act, page -> page, met an inner fault, a letter typed before and one after: {Texts, Sent, Said}, the
+      steps it was given and what onMissed told it. *)
+  s = shared([doc.Block("p", "paragraph", [run("abc")]), doc.Block("q", "paragraph", [run("def")])])
+  said = web.Signal([])
+  p = headless.Type("X", press(["end"], startOf("abc", page(s.D, onSteps = waiting(s), onMissed = why -> web.Set(said, list.Append(why, web.Get(said)))))))
+  p = web.Update(act(s, historyBroken(p)))
+  p = web.Update(headless.Type("Z", p))
+  after = texts(s.D)
+  p = press(["z"], p, ctrl = true)
+  {Texts: after, Undone: texts(s.D), Sent: value.Equal(list.Reduce((d, x) -> doc.Apply(d, x).Value, web.Get(s.Base), web.Get(s.Pending)).Blocks, web.Get(s.D).Blocks), Said: web.Get(said)}
+end
+
+defn isFaultStopsNoPage()
+  (* a line cut, Ctrl+Z, and another's letter, each met by an inner fault: what was typed is there and sent, the app is told once, the
+     keys go on, and what is typed after can be undone *)
+  cut = faultAt((s, p) -> press(["enter"], p))
+  undone = faultAt((s, p) -> press(["z"], p, ctrl = true))
+  other = faultAt(defn (s, p)
+    arrive(s, [doc.Replace("q", 0, 0, [run("Y")])])
+    web.Update(p)
+  end)
+  isRight = (got, now, back) -> value.Equal(got.Texts, now) and value.Equal(got.Undone, back) and got.Sent and value.Len(got.Said) == 1 and text.StartsWith("an inner fault of doc", got.Said[1])
+  isRight(cut, ["abcX", "Z", "def"], ["abcX", "", "def"]) and isRight(undone, ["abcXZ", "def"], ["abcX", "def"]) and isRight(other, ["abcXZ", "Ydef"], ["abcX", "Ydef"])
 end
 
 defn isJoinedThenOpened()

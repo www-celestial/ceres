@@ -1,0 +1,27 @@
+(* The inner faults of this package, a panic where the code meets what it didn't foresee: one place where they stop. The
+   functions that take what others send, or that a key reaches (Apply, Record, Undo, Redo, Others, Rebase, Replayed,
+   Received, Since), do their work through guarded: a fault there stops no page and no server. Nothing is changed by
+   half: documents and histories are values, and who called still has those it gave. *)
+use std/fiber
+use std/result
+use std/text
+use std/value
+
+faultSays = "an inner fault of doc"   (* What the text of each such Err begins with. *)
+
+defn guarded(f)
+  (** f(), or when it panics an Err that says so, IsFault. A fiber of its own is the way to have a panic as a value: its
+      message is written out as any panic's is, and it costs less than a microsecond. *)
+  got = fiber.Wait(fiber.Spawn(f))
+  return got.Value if result.IsOk(got)
+  e = got.Error
+  result.Err("$faultSays: $(e.Message) ($(e.File):$(e.Line))")
+end
+
+defn IsFault(x)
+  (** Is x, what a function of this package gave, an Err for a fault of the package itself, and not for a step that can't
+      apply? What was given to that function is as it was: an app keeps it, says it, and reads the document again.
+
+        IsFault(Apply(New(), Remove(["zz"]))) --> false *)
+  result.IsErr(x) and value.IsText(x.Error) and text.StartsWith(faultSays, x.Error)
+end
