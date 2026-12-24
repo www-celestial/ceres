@@ -142,7 +142,11 @@ defn foundOf(st)
       Total), Asked the text they answer. While the reply waits, the hits shown before it was asked (Last), so that
       the list doesn't jump at each key, as DocSearch keeps them. *)
   if st.Asked == ""
-    got = if value.IsMissing(st.Start) missing else hitsOf(valueOf(st.Start), "") end
+    r = dict.Get("Got", st)   (* what start gave when the field was laid out last (laySearch) *)
+    if value.IsSome(r) and result.IsErr(r)
+      return errorFound(r.Error, "")
+    end
+    got = if value.IsMissing(r) missing else hitsOf(if result.IsOk(r) r.Value else r end, "") end
     return if value.IsMissing(got) or value.IsEmpty(got.Rows) {Kind: "idle", Rows: [], Total: 0, Error: "", Asked: ""} else got end
   end
   r = st.Reply
@@ -152,11 +156,12 @@ defn foundOf(st)
     return if value.IsSome(last) last else {Kind: "wait", Rows: [], Total: 0, Error: "", Asked: st.Asked} end
   end
   if result.IsErr(r)
-    e = r.Error
-    return {Kind: "error", Rows: [], Total: 0, Error: if value.IsDict(e) value.Text(dict.GetOr("Message", "", e)) else value.Text(e) end, Asked: st.Asked}
+    return errorFound(r.Error, st.Asked)
   end
   hitsOf(if result.IsOk(r) r.Value else r end, st.Asked)
 end
+
+errorFound(e, asked) = {Kind: "error", Rows: [], Total: 0, Error: if value.IsDict(e) value.Text(dict.GetOr("Message", "", e)) else value.Text(e) end, Asked: asked}   (* What foundOf gives of an error e. *)
 
 defn hitsOf(r, asked)
   (** The hits of a list or a page {Rows, Total} r, as foundOf gives them, that answer the text asked. *)
@@ -220,8 +225,18 @@ defn laySearch(id, maxW, ui)
   if q == "" and value.IsSome(l) and l.Root in u.Boxes
     u = touch(l.Root, u)   (* emptied, its list shows the hits of the empty field *)
   end
-  got = watched(id, () -> {Text: Get(n.Value), Found: foundOf(st)}, u)
+  (* what the field and its list show, each signal followed; a start that raises an error is one in the list, in a guarded page *)
+  got = wordsRead(id, [["start", () -> if value.IsMissing(st.Start) missing else valueOf(st.Start) end, result.Err({Message: noWords(u)})],
+    ["text", () -> Get(n.Value), ""], ["reply", () -> if isSignal(st.Reply) Get(st.Reply) else st.Reply end, st.Reply]], u)
   u = got.Ui
+  if not value.Equal(dict.Get("Got", st), got.Value[1])
+    st.Got = got.Value[1]
+    u.Plus.Search[id] = st
+    if value.IsSome(l) and l.Root in u.Boxes
+      u = touch(l.Root, u)
+    end
+  end
+  found = foundOf(dict.Put("Reply", got.Value[3], st))
   fb = u.Boxes[f]
   w = fb.W
   h = fb.H
@@ -239,7 +254,7 @@ defn laySearch(id, maxW, ui)
   else
     u.Plus.Want[id] = wants(st)
   end
-  boxed(id, w, h, kidGroups(u.Boxes[id], u), {Found: got.Value.Found, Says: saysOf(got.Value.Found, u)}, u)
+  boxed(id, w, h, kidGroups(u.Boxes[id], u), {Found: found, Says: saysOf(found, u)}, u)
 end
 
 defn asked(id, ui)

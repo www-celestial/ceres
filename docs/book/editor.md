@@ -61,4 +61,5 @@ web.Set(show, {Block: "b50", Offset: 0, At: 1})
 headless.Settle(page).ScrollY > 500 --> true
 ```
 
-A block hidden in a toggle that is shut is shown as the toggle; one that is no longer in the document shows nothing.
+A block hidden in a toggle that is shut is shown as the toggle; one that is not in the document yet is
+waited for (a link to a block of a page still being loaded), until the person moves his caret or scrolls.

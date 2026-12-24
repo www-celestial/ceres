@@ -1,0 +1,289 @@
+(* What a page keeps of a move, a toast or a place shown once things change under it: the tree under the pointer, side by side and in
+   scrolls; a drag that ends without a drop; a toast whose view goes; an editor that goes with the caret in it; a place shown before
+   its block came; a page in two trees; the hits of an empty field that fail. In the notes look. *)
+use examples/notes/look
+use src/doc
+use src/headless
+use src/web
+use std/bug
+use std/fiber
+use std/list
+use std/result
+use std/text
+use std/value
+
+drawn(p) = text.Split("\n", headless.Draw(p))   (* The lines of the draw list of the page p. *)
+has(part, p) = list.Any([text.Contains(part, l) for l in drawn(p)])   (* Does the page p draw part? *)
+said(part, p) = text.Contains(part, headless.Tree(p))   (* Does a screen reader find part? *)
+mouse(action, x, y, p) = web.Handle({Kind: "mouse", Action: action, X: x, Y: y, Button: 1, Amount: 0}, p)   (* An event of the mouse. *)
+open(body, guard = false, width = 1000, height = 500) = headless.Open(web.App([web.Route("/", body), web.Route("/two", _ -> web.Text("Two"))], theme = look.Light), width = width, height = height, guard = guard)
+
+defn node(name, n)
+  (** The first row called name in the semantics tree n, or missing. *)
+  if n.Name == name and n.Role == "treeitem"
+    return n
+  end
+  for c in n.Kids
+    got = node(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+row(name, p) = node(name, web.Semantics(p))   (* The row called name. *)
+taking(moves) = (k, parent, i, tree) -> web.Set(moves, list.Append([k, parent, i, tree], web.Get(moves)))   (* A move that keeps what it is told. *)
+
+defn lifted(name, x, y, p)
+  (** The page with the row name dragged to x, y of the window, the button held. *)
+  a = row(name, p)
+  mouse("move", x, y, mouse("move", a.X + 50, a.Y + 24, mouse("down", a.X + 40, a.Y + 14, p)))
+end
+
+(* ---- The tree under the pointer *)
+
+defn isTreeBeside()
+  (** Two trees side by side: a row goes among those of the tree the pointer is on, however low it is. *)
+  moves = web.Signal([])
+  tree(name, keys) = web.Stack([web.Tree([web.Item(k) for k in keys], label = name, move = taking(moves), group = "g")], width = 200, gap = 0)
+  p = open(_ -> web.Row([tree("Left", ["A", "B", "C"]), tree("Right", ["D", "E"])], gap = 40, align = "start"))
+  c = row("C", p)
+  _ = mouse("up", c.X + 50, c.Y + 26, lifted("A", c.X + 50, c.Y + 26, p))
+  under = mouse("up", c.X + 50, c.Y + 90, lifted("A", c.X + 50, c.Y + 90, p))   (* the room under it is its own *)
+  e = row("E", p)
+  _ = mouse("up", e.X + 50, e.Y + 26, lifted("A", e.X + 50, e.Y + 26, p))
+  _ = mouse("up", 900, c.Y, lifted("A", 900, c.Y, p))   (* over no tree: nowhere *)
+  bug.Assert(value.Equal(web.Get(moves), [["A", missing, 4, "Left"], ["A", missing, 4, "Left"], ["A", missing, 3, "Right"]]), "$(web.Get(moves))")
+  true
+end
+
+defn isTreeInScrolls()
+  (** Two trees in scrolls, the second scrolled so that its top is over the first: the pointer is on what it sees. *)
+  moves = web.Signal([])
+  off = web.Signal(0)
+  tree(name) = web.Tree([web.Item("$name$i") for i in 1..30], label = name, move = taking(moves), group = "g")
+  p = open(_ -> web.Stack([web.Scroll(tree("a"), height = 200), web.Scroll(tree("b"), height = 200)], width = 240, gap = 0))
+  b = row("b2", p)
+  p = headless.Settle(headless.Wheel(b.X + 40, b.Y, 0 - 300, p))
+  bug.Assert(row("b2", p).Y < row("a5", p).Y, "scrolled")
+  a = row("a5", p)
+  _ = mouse("up", a.X + 50, a.Y + 26, lifted("a2", a.X + 50, a.Y + 26, p))
+  bug.Assert(value.Equal(web.Get(moves), [["a2", missing, 6, "a"]]), "$(web.Get(moves))")
+  (* and into the second, at the row seen there *)
+  k = list.FindFirst(i -> row("b$i", p).Y >= a.Y + 170, 1..30)
+  t = row("b$k", p)
+  _ = mouse("up", t.X + 50, t.Y + 2, lifted("a2", t.X + 50, t.Y + 2, p))
+  value.Equal(web.Get(moves)[2], ["a2", missing, k, "b"])
+end
+
+defn isDrawnWhereDropped()
+  (** The wheel during a drag moves the rows under the pointer: what is drawn follows at once, and the drop is what was drawn. *)
+  moves = web.Signal([])
+  hint = (k, parent, i, tree) -> {Words: if value.IsSome(parent) "Under $parent" else "At $i" end}
+  p = open(_ -> web.Stack([web.Scroll(web.Tree([web.Item("a$i") for i in 1..40], label = "a", move = taking(moves), group = "g", hint = hint), height = 300)], width = 240, gap = 0))
+  a = row("a6", p)
+  p = lifted("a2", a.X + 50, a.Y + 14, p)
+  bug.Assert(has("\"Under a6\"", p), headless.Draw(p))
+  p = headless.Settle(headless.Wheel(a.X + 50, a.Y + 14, 0 - 58, p))
+  bug.Assert(not has("\"Under a6\"", p), headless.Draw(p))
+  _ = mouse("up", a.X + 50, a.Y + 14, p)
+  to = web.Get(moves)[1]
+  has(if value.IsSome(to[2]) "\"Under $(to[2])\"" else "\"At $(to[3])\"" end, p)
+end
+
+(* ---- A drag that ends without a drop *)
+
+defn clean(p)
+  (** Nothing of a move is drawn: no words, no frame of a target. *)
+  not has("\"Into", p) and not list.Any([text.StartsWith("frame", text.Trim(l)) and text.Contains("#2f6be0", l) for l in drawn(p)])
+end
+
+defn two(moves, rows, hint = (k, parent, i, tree) -> {Words: "Into $tree"}, move = missing)
+  (** Team (Clients, Fixed) and Private, the rows of the signal rows, while it holds some. *)
+  m = if value.IsSome(move) move else taking(moves) end
+  team = web.Tree([web.Item("Clients"), web.Item("Fixed")], label = "Team", move = m, group = "g", hint = hint)
+  none = web.Memo(() -> value.IsEmpty(web.Get(rows)))   (* the tree stays while it has rows *)
+  mine = () -> if web.Get(none) web.Text("None") else web.Tree(() -> [web.Item(r) for r in web.Get(rows)], label = "Private", move = m, group = "g", hint = hint) end
+  _ -> web.Stack([team, web.TreeHead("Private"), mine], width = 260, pad = 8, gap = 0)
+end
+
+defn isSourceGone()
+  (** The tree of the row goes during its drag, its row alone goes, or the whole view: nothing of the move stays, nothing is moved. *)
+  oks = []
+  for how in ["tree", "row", "view", "escape"]
+    moves = web.Signal([])
+    rows = web.Signal(["Notes", "Paie"])
+    p = open(two(moves, rows))
+    c = row("Clients", p)
+    p = lifted("Notes", c.X + 50, c.Y + 14, p)
+    bug.Assert(has("\"Into Team\"", p) and not clean(p), headless.Draw(p))
+    if how == "view"
+      p = web.Handle({Kind: "nav", Path: "/two"}, p)
+    else if how == "escape"
+      p = headless.Press("escape", p)
+    else
+      web.Set(rows, if how == "tree" [] else ["Paie"] end)
+      p = headless.Settle(p)
+    end
+    bug.Assert(clean(p), "$how, held: $(headless.Draw(p))")
+    p = headless.Settle(mouse("up", c.X + 50, c.Y + 14, mouse("move", c.X + 52, c.Y + 14, p)))
+    oks = list.Append(clean(p) and value.IsEmpty(web.Get(moves)), oks)
+  end
+  list.All(oks)
+end
+
+defn isTargetGone()
+  (** The tree a row would go to goes: the row stays lifted, and goes back. *)
+  moves = web.Signal([])
+  rows = web.Signal(["Notes"])
+  p = open(two(moves, rows))
+  n = row("Notes", p)
+  p = lifted("Clients", n.X + 50, n.Y + 14, p)
+  bug.Assert(has("\"Into Private\"", p), headless.Draw(p))
+  web.Set(rows, [])
+  p = headless.Settle(p)
+  p = headless.Settle(mouse("up", 900, 400, mouse("move", 900, 400, p)))
+  clean(p) and value.IsEmpty(web.Get(moves))
+end
+
+defn isRowInserted()
+  (** A row put over the one dragged by somebody else: the drop is still where it is drawn. *)
+  moves = web.Signal([])
+  rows = web.Signal(["Notes", "Paie"])
+  p = open(two(moves, rows))
+  a = row("Notes", p)
+  p = lifted("Paie", a.X + 50, a.Y + 2, p)
+  web.Set(rows, ["New", "Notes", "Paie"])
+  p = headless.Settle(p)
+  _ = mouse("up", a.X + 50, a.Y + 2, p)
+  value.Equal(web.Get(moves), [["Paie", missing, 1, "Private"]])
+end
+
+defn isAppFailing()
+  (** In a guarded page, a hint or a move that raises an error leaves nothing of the drag. *)
+  bad = (k, parent, i, tree) -> bug.Panic("no")
+  oks = []
+  for how in ["hint", "move"]
+    moves = web.Signal([])
+    p = open(two(moves, web.Signal(["Notes"]), hint = if how == "hint" (k, parent, i, tree) -> if parent == "Fixed" bug.Panic("no") else {Words: "Into $tree"} end else (k, parent, i, tree) -> {Words: "Into $tree"} end, move = if how == "move" bad else missing end), guard = true)
+    c = row("Clients", p)
+    p = lifted("Notes", c.X + 50, c.Y + 14, p)
+    bug.Assert(has("\"Into Team\"", p), "$how $(headless.Draw(p))")
+    p = if how == "hint" mouse("move", c.X + 50, c.Y + 43, p) else p end
+    p = headless.Settle(mouse("up", c.X + 50, c.Y + 43, p))
+    oks = list.Append(clean(p), oks)
+  end
+  list.All(oks)
+end
+
+defn isUnderItselfElsewhere()
+  (** A page shown in two trees doesn't go under itself in the other one, nor under a page under it there. *)
+  moves = web.Signal([])
+  p = open(_ -> web.Stack([web.Tree([web.Item("Doc")], label = "Favourites", move = taking(moves), group = "g"), web.TreeHead("All"),
+    web.Tree([web.Item("Other"), web.Item("Doc", kids = [web.Item("Kid")])], label = "All", move = taking(moves), group = "g")], width = 260, gap = 0))
+  k = row("Kid", p)
+  _ = mouse("up", k.X + 50, k.Y + 14, lifted("Doc", k.X + 50, k.Y + 14, p))
+  _ = mouse("up", k.X + 50, k.Y - 15, lifted("Doc", k.X + 50, k.Y - 15, p))
+  value.IsEmpty(web.Get(moves))
+end
+
+(* ---- Toasts *)
+
+defn isToastTimed()
+  (** A toast whose web.Toasts goes with its view lasts as long as it would have; there, one with a button needs a web.Toasts. *)
+  undo = web.Button("Undo", () -> missing)
+  routes = [web.Route("/", p -> web.Toasts(web.Stack([web.Button("Throw", () -> web.Toast(p, "Thrown", action = undo)), web.Button("Both", defn ()
+    web.Toast(p, "Thrown", action = undo)
+    web.Go("/two", p)
+  end)]))), web.Route("/two", p -> web.Shell(p, web.Button("Again", () -> web.Toast(p, "Again", action = undo))))]
+  at1 = guard -> headless.Open(web.App(routes, theme = look.Light), width = 1000, height = 500, guard = guard)
+  oks = []
+  for how in ["then", "at once"]
+    p = at1(false)
+    p = if how == "then" web.Handle({Kind: "nav", Path: "/two"}, headless.ClickOn("Throw", p)) else headless.ClickOn("Both", p) end
+    p = headless.Settle(p)
+    bug.Assert(has("\"Thrown\"", p), "$how $(headless.Draw(p))")
+    p = headless.Settle(headless.Pass(5, p))
+    bug.Assert(has("\"Thrown\"", p), "$how, 5 s")
+    p = headless.Settle(headless.Pass(6, p))
+    oks = list.Append(not has("\"Thrown\"", p), oks)
+  end
+  p = headless.Settle(web.Handle({Kind: "nav", Path: "/two"}, at1(false)))
+  got = fiber.Wait(fiber.Spawn(() -> headless.ClickOn("Again", p)))
+  list.All(oks) and result.IsErr(got) and text.Contains("needs a web.Toasts", got.Error.Message)
+end
+
+(* ---- The editor *)
+
+long(n) = doc.New([doc.Block("b$i", "paragraph", [doc.Run("line $i")]) for i in 1..n])   (* A document of n lines. *)
+
+defn isLeavingTold()
+  (** The app hears missing when the editor goes with the caret in it, once; nothing when it had none. *)
+  heard = web.Signal([])
+  on = web.Signal(true)
+  d = web.Signal(long(3))
+  p = open(_ -> web.Stack([() -> if web.Get(on) web.Editor(d, "Page", "me", width = 600, onSelection = s -> web.Set(heard, list.Append(s, web.Get(heard)))) else web.Text("Gone") end]))
+  web.Set(on, false)
+  p = headless.Settle(p)
+  bug.Assert(value.IsEmpty(web.Get(heard)), "$(web.Get(heard))")
+  web.Set(on, true)
+  p = headless.Settle(headless.Press("tab", headless.Settle(p)))
+  web.Set(on, false)
+  p = headless.Settle(p)
+  got = web.Get(heard)
+  value.Len(got) == 2 and value.IsSome(got[1]) and value.IsMissing(got[2])
+end
+
+defn shows(d, show)
+  (** A page of an editor of d that shows the place of the signal show. *)
+  headless.Settle(open(_ -> web.Stack([web.Editor(d, "Page", "me", width = 600, show = show)])))
+end
+
+defn isPlaceAwaited()
+  (** A place whose block comes later is shown as it comes, another's step in between; not once the person moved his caret or
+      scrolled; and one that says no block shows nothing, the page whole. *)
+  oks = []
+  for how in ["nothing", "caret", "scroll", "other"]
+    d = web.Signal(long(40))
+    show = web.Signal({Block: "b70"})
+    p = shows(d, show)
+    if how == "caret"
+      p = headless.Settle(headless.Press("down", headless.Settle(headless.Press("tab", p))))
+    else if how == "scroll"
+      p = headless.Settle(headless.Wheel(300, 300, -200, headless.Settle(p)))
+    else if how == "other"
+      web.Set(d, doc.Apply(web.Get(d), doc.Replace("b1", 0, 0, [doc.Run("Oh ")])).Value)
+      p = headless.Settle(p)
+    end
+    was = p.ScrollY
+    web.Set(d, long(80))
+    p = headless.Settle(p)
+    oks = list.Append(if how in ["nothing", "other"] p.ScrollY > 800 else p.ScrollY == was end, oks)
+  end
+  bug.Assert(value.Equal(oks, [true, true, true, true]), "$oks")
+  for bad in [{Block: missing, Offset: 2}, {Offset: 1}, {}, "b2", 3]
+    p = headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Editor(web.Signal(long(3)), "Page", "me", width = 600, show = web.Signal(bad)))], theme = look.Light), width = 1000, height = 500, guard = true))
+    bug.Assert(has("\"line 2\"", p), "$bad $(headless.Draw(p))")
+  end
+  true
+end
+
+(* ---- The hits of an empty field *)
+
+defn isStartFailing()
+  (** A start that raises an error is said in the list; the field stays, and what is typed is searched; it is asked again once what
+      it read changes. An Err is said as search's is. *)
+  n = web.Signal(0)
+  start = () -> if web.Get(n) == 0 bug.Panic("no") else [{Title: "Welcome"}] end
+  for inline in [false, true]
+    web.Set(n, 0)
+    p = open(_ -> web.Stack([web.SearchBox(q -> [{Title: "Found $q"}], start = start, inline = inline, label = "Find")]), guard = true)
+    p = headless.Settle(headless.Press("tab", p))
+    bug.Assert(said("combobox \"Find\"", p) and has("Search failed", p), "$inline $(headless.Draw(p))")
+    q = headless.Settle(headless.Pass(0.3, headless.Type("x", p)))
+    bug.Assert(said("Found x", q), headless.Tree(q))
+    web.Set(n, 1)
+    p = headless.Settle(p)
+    bug.Assert(said("option \"Welcome\"", p), "$inline $(headless.Tree(p))")
+  end
+  true
+end

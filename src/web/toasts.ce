@@ -42,7 +42,7 @@ end
 
 defn layToast(id, maxW, ui)
   (** The words of the moment: 42 high on the dark ground, a check, the words and the button; no size while there are
-      none. The button is mounted with its words, its time asked of the page's timers. *)
+      none. The button is mounted with its words. *)
   u = ui
   got = if value.IsSome(u.Router) watched(id, () -> Get(u.Router.Toast), u) else {Value: missing, Ui: u} end
   u = got.Ui
@@ -78,9 +78,6 @@ defn layToast(id, maxW, ui)
         _ = Announce(x, if value.IsSome(act) "$s, $(act.Label)" else s end)
         x
       end, u)
-      if value.IsSome(act)
-        u = later("toast$id", toastHold, x -> toastOver(id, one.Seq, x), u)
-      end
     end
   end
   if value.IsMissing(one)
@@ -119,15 +116,34 @@ defn toastDone(r, seq, act)
   act.On()
 end
 
-defn toastOver(id, seq, ui)
-  (** The time of the toast seq is over: it goes, unless its button has the focus or the mouse, which it waits for. *)
-  one = nowOf(ui.Router.Toast)
-  if not (id in ui.Boxes) or value.IsMissing(one) or one.Seq != seq
+defn toastKept(ui)
+  (** The page after each update: once the web.Toasts that drew the words went with its view, a toast with a button finds none
+      (web.Toast); and a toast with a button gets its time, the page's own timer, whatever draws it by then. *)
+  if value.IsMissing(ui.Router)
     return ui
   end
-  ks = ui.Boxes[id].Kids
+  if peek(ui.Router.Toasts) != 0 and not (peek(ui.Router.Toasts) in ui.Boxes)
+    put(0, ui.Router.Toasts)
+  end
+  one = nowOf(ui.Router.Toast)
+  if value.IsMissing(ui.Plus) or value.IsMissing(one) or value.IsMissing(dict.Get("Action", one)) or dict.GetOr("ToastSeq", 0, ui.Plus) == one.Seq
+    return ui
+  end
+  u = ui
+  u.Plus.ToastSeq = one.Seq
+  later("toast", toastHold, x -> toastOver(one.Seq, x), u)
+end
+
+defn toastOver(seq, ui)
+  (** The time of the toast seq is over: it goes, unless its button has the focus or the mouse, which it waits for. *)
+  one = nowOf(ui.Router.Toast)
+  if value.IsMissing(one) or one.Seq != seq
+    return ui
+  end
+  id = peek(ui.Router.Toasts)   (* the web.Toasts, whose second kid holds the button *)
+  ks = if id in ui.Boxes ui.Boxes[ui.Boxes[id].Kids[2]].Kids else [] end
   if not value.IsEmpty(ks) and (ui.Focus == ks[1] or ui.Hover == ks[1])
-    return later("toast$id", 1, x -> toastOver(id, seq, x), ui)
+    return later("toast", 1, x -> toastOver(seq, x), ui)
   end
   Set(ui.Router.Toast, missing)
   ui

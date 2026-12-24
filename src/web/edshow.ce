@@ -28,19 +28,42 @@ defn toldNow(id, sel, ui)
   ui
 end
 
+defn leftTold(id, ui)
+  (** The page once the box id goes: when it is an editor whose app heard a selection (onSelection), it is due to hear missing. *)
+  st = dict.Get(id, dict.GetOr("Editors", dict.Dict(), ui.Plus))
+  heard = if value.IsSome(st) dict.Get("Heard", st) else missing end
+  if value.IsMissing(heard) or value.IsMissing(heard[1])
+    return ui
+  end
+  f = ui.Boxes[id].Node.OnSelection
+  u = ui
+  u.Later = list.Append(() -> f(missing), u.Later)
+  u
+end
+
 defn shownPlace(id, place, d, st, places, spots, ui)
   (** What the place to show of the editor id draws, under the letters: its block tinted for shownFor seconds from when
       it changed; and, when it just did, its line brought in sight after the frame: {Under, St, Ui}. A block hidden in a
-      toggle shut is shown as the text before it; one that isn't in the document shows nothing. *)
+      toggle shut is shown as the text before it; one that isn't in the document yet is waited for, until the person moves
+      his caret or scrolls (isElsewhere). *)
   if value.IsMissing(place) and value.IsMissing(dict.Get("Shown", st))
     return {Under: [], St: st, Ui: ui}
   end
   u = ui
   out = st
   now = clock(u)
-  if value.IsMissing(dict.Get("Shown", st)) or not value.Equal(st.Shown.For, [place])
-    p = if value.IsDict(place) placeToShow(place, d, places, spots) else missing end
-    out.Shown = {For: [place], Block: if value.IsSome(p) p.Block else missing end, At: now}
+  was = dict.Get("Shown", st)
+  same1 = value.IsSome(was) and value.Equal(was.For, [place])
+  waits = same1 and value.IsSome(was.Wait)
+  if waits and isElsewhere(id, was.Wait, st, u)
+    waits = false
+    out.Shown.Wait = missing
+  end
+  if not same1 or waits
+    named = value.IsDict(place) and value.IsText(dict.Get("Block", place))
+    p = if named placeToShow(place, d, places, spots) else missing end
+    wait = if named and value.IsMissing(p) {Head: st.Head, Acts: u.Acts, Off: offsetsOver(id, u)} else missing end
+    out.Shown = {For: [place], Block: if value.IsSome(p) p.Block else missing end, At: now, Wait: wait}
     if value.IsSome(p)
       u = later("show$id", 0, x -> if id in x.Boxes placeSeen(id, p, x) else x end, u)
       u = later("showed$id", shownFor + 0.01, x -> if id in x.Boxes touch(id, x) else x end, u)
@@ -49,6 +72,23 @@ defn shownPlace(id, place, d, st, places, spots, ui)
   p = if value.IsSome(out.Shown.Block) and now - out.Shown.At < shownFor list.FindFirst(q -> q.Id == out.Shown.Block, places) else missing end
   under = if value.IsMissing(p) [] else [{Kind: "rect", X: p.X - 4, Y: p.Y, W: p.W + 8, H: p.H, Color: role("Soft", u.Theme), Radius: 3}] end
   {Under: under, St: out, Ui: u}
+end
+
+defn isElsewhere(id, wait, st, ui)
+  (** Did the person go elsewhere since a place waits for its block: something scrolled, or his caret moved by what he did (Acts, his
+      keys and his presses; a caret moved by another's step isn't)? *)
+  not value.Equal(wait.Off, offsetsOver(id, ui)) or ui.Acts != wait.Acts and not value.Equal(wait.Head, st.Head)
+end
+
+defn offsetsOver(id, ui)
+  (** How far the page and the scrolls around the box id are scrolled. *)
+  out = [ui.ScrollY]
+  k = above(ui.Boxes[id].Parent, "scroll", ui)
+  while k != 0
+    out = list.Append(nowOf(ui.Boxes[k].Node.Offset), out)
+    k = above(ui.Boxes[k].Parent, "scroll", ui)
+  end
+  out
 end
 
 defn placeToShow(place, d, places, spots)

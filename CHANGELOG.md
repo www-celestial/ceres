@@ -21,6 +21,11 @@
 - `web.Toasts(page)` shows the words of `web.Toast` in a page without a `web.Shell`, and `web.Toast(…, action =
   web.Button("Undo", …))` a button that takes back what was done, for ten seconds and as long as the focus or the mouse
   is on it (`tests/know-over.test.ce`).
+- Trees of a group: a row goes to the tree seen under the pointer, side by side or in scrolls, and the wheel or a change by
+  somebody else during a drag moves what is drawn with it; a drag that ends in any way leaves nothing drawn; a page shown
+  in two trees goes under itself in neither. A toast with a button lasts its ten seconds whatever view comes. An editor
+  that goes with the caret in it says so (`onSelection(missing)`), and `show` waits for a block that isn't there yet
+  (`tests/know-marks.test.ce`).
 - `web.SearchBox(…, start)`: the hits of the empty field, a list, a signal or a function of one; and a hit's `Icon` may be
   any widget (`tests/searchbox.test.ce`).
 - `web.Editor(…, onSelection, show)`: `onSelection` tells where the person is, `show` brings a place in sight and tints it
