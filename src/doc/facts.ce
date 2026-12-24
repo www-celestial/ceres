@@ -32,6 +32,7 @@
    trees", 2021; Weidner, Kleppmann, "The Art of the Fugue", 2023. *)
 use std/dict
 use std/list
+use std/math
 use std/text
 use std/value
 
@@ -177,7 +178,8 @@ end
 (* ---- Whose line a text is in *)
 
 (* A reading v is {W, Where, Info, Kids, Path, Cut, R}: Where, the place of each block, {L, S, Rises}; Info and Kids
-   what is read already, by block; Takes, the lines on the page found to take what is joined to them; Path what is being
+   what is read already, by block, as Unseen (unseenRead); Segs, where letters are (segsRead); Takes, the lines on the
+   page found to take what is joined to them; Path what is being
    read, [{K, R, S}], each followed by a join (R 2) or an undone cut (1) of the stamp S; Cut, when joins and moves make
    a circle, the block of its last join, else of its last undone cut, where it is cut, so that where the reading began
    doesn't matter; R what was asked. *)
@@ -198,7 +200,7 @@ defn readingOf(w, ids)
       where[p.B] = {L: p.L, S: p.Slot, Rises: p.Rises}
     end
   end
-  {W: w, Where: where, Info: {}, Kids: {}, Takes: {}, Path: [], Cut: missing, R: missing}
+  {W: w, Where: where, Info: {}, Kids: {}, Takes: {}, Unseen: {}, Segs: {}, Path: [], Cut: missing, R: missing}
 end
 
 defn isUnderItself(w, where, p)
@@ -318,10 +320,11 @@ defn stands(v, k)
        *)
     p = baseOf(k)
     on = isKept(v.W, k) or rises(v, k) or not holdsNothing(kindIn(v.W, p)) or value.IsEmpty(holding(v.W, factOf(v.W, p).Marks))
-  else if on and isBorn(v.W, k) and k in v.W.Prev and value.IsSome(factOf(v.W, k).From) and not value.IsEmpty(unseenBy(v.W, k))
+  else if on and isBorn(v.W, k) and k in v.W.Prev and value.IsSome(factOf(v.W, k).From)
     (* so does a piece cut from a line that somebody removed without having seen that cut *)
-    on = false
-    for t in [v.W.Prev[k], factOf(v.W, k).From]
+    v = unseenRead(v, k)
+    on = value.IsEmpty(v.Unseen[k])
+    for t in if on [] else [v.W.Prev[k], factOf(v.W, k).From] end
       v = infoOf(v, t)
       if value.Equal(v.Cut, k)
         v.Cut = missing
@@ -337,12 +340,27 @@ defn stands(v, k)
   gave(v, {H: k, On: on, How: "stands"})
 end
 
-defn unseenBy(w, k)
-  (** The acts that removed the line that the start k was cut from, by who hadn't seen that cut. *)
-  return [] if not (k in w.Prev) or isBorn(w, k) and isMoved(w, k)
+defn unseenRead(v, k)
+  (** v with, in Unseen, the acts that removed the line that the start k was cut from, by who hadn't seen that cut. *)
+  w = v.W
+  todo = []
+  while not (k in v.Unseen)
+    todo = list.Append(k, todo)
+    break if not (k in w.Prev) or isBorn(w, k) and isMoved(w, k)
+    k = w.Prev[k]
+  end
+  for x in list.Reverse(todo)
+    v.Unseen[x] = if not (x in w.Prev) or isBorn(w, x) and isMoved(w, x) [] else unseenOf(w, x, v.Unseen[w.Prev[x]]) end
+  end
+  v
+end
+
+defn unseenOf(w, k, before)
+  (** What unseenRead says of k, before what it says of the start before it. *)
   p = w.Prev[k]
   f = factOf(w, p)
-  acts = list.Concat([m.A for m in list.Concat(holding(w, f.Marks), holding(w, f.Weak))], unseenBy(w, p))
+  acts = [m.A for m in list.Concat(holding(w, f.Marks), holding(w, f.Weak))]
+  acts = if value.IsEmpty(before) acts else list.Concat(acts, before) end
   return acts if value.IsEmpty(acts)
   (* seen as a line of its own, or its text as a line after the divider that alone was removed; an older removal that
      was known then is answered too *)
@@ -393,7 +411,8 @@ defn infoRead(v, k)
   joins = joinsOf(w, k)
   return stands(v, k) if value.IsEmpty(joins) and (isO or isBorn(w, k))
   for j in list.Concat(turnsOf(w, k), joins)
-    t = startOf(w, j.At)
+    v = segsRead(v, j.At)
+    t = startIn(v, j.At)
     if t in v.Info and v.Info[t].On and v.Info[t].H in v.Takes and v.Info[t].H != k
       v.R = v.Info[t]
     else
@@ -419,6 +438,32 @@ defn infoRead(v, k)
   i = v.R
   return stands(v, k) if value.Equal(i.H, k) or not i.On and isKept(w, k)
   gave(v, {H: i.H, On: i.On, How: "follows", T: t})
+end
+
+defn segsRead(v, a)
+  (** v with, in Segs, where the letters of the origin of a are when they are in many texts: [{K, N, S}], S the text, in
+      order. *)
+  all = dict.GetOr(a.O, [], v.W.Spots)
+  return v if a.K == 0 or value.Len(all) < 9 or a.O in v.Segs
+  v.Segs[a.O] = list.SortBy(x -> x.K, list.FlatMap(s -> [{K: x.K, N: x.N, S: s} for x in dict.GetOr(s, [], v.W.Text) if x.O == a.O], all))
+  v
+end
+
+defn startIn(v, a)
+  (** startOf, by what segsRead found. *)
+  return startOf(v.W, a) if not (a.O in v.Segs) or a.K == 0
+  xs = v.Segs[a.O]
+  low = 0
+  high = value.Len(xs)
+  while low < high
+    m = math.Floor((low + high + 1) / 2)
+    if xs[m].K <= a.K
+      low = m
+    else
+      high = m - 1
+    end
+  end
+  if low > 0 and a.K < xs[low].K + xs[low].N xs[low].S else missing end
 end
 
 defn accepted(v, k, t)
