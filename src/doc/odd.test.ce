@@ -1,0 +1,113 @@
+(* Dids drawn by a small generator: each effect has the fields it is to have, but together they need make no sense (slots in
+   a circle, places in one another, letters of nobody). None may stop a page, make it another than the server's, or keep
+   an undo from working. *)
+use std/dict
+use std/list
+use std/math
+use std/result
+use std/text
+use std/value
+
+nx(s) = math.Mod(s * 16807, 2147483647)
+
+defn pk(s, xs)
+  (** One of xs, drawn from the state s: {V, S}, S the next state. *)
+  t = nx(s)
+  {V: xs[math.Mod(t, value.Len(xs)) + 1], S: t}
+end
+
+defn eff(s)
+  (** An effect drawn from the state s: {E, S}. *)
+  g = {}
+  opts = {Do: ["type", "type", "take", "cut", "new", "slot", "slot", "fact", "fact", "fact", "attrs", "mark"], B: ["a", "b", "c", "z1", "z2", "b"], L: [0, "a", "b", "$(text.Char(2))a", "$(text.Char(2))b", "$(text.Char(1))a"],
+    F: ["Marks", "Weak", "Keeps", "Floats", "Pins", "Stays", "Places", "Kinds", "Turns", "Shuts", "Shuts", "Places"], AB: ["a", "b", "c", "z1"], I: [0, 0, 1, 2, 3], M: [1, 2, 3], Bo: [true, false], K: ["paragraph", "divider", "image", "heading"], At: [1, 1, 1, 2, 3, 4], R: [1, 2], N: [1, 2]}
+  for f in dict.Keys(opts)
+    got = pk(s, opts[f])
+    g[f] = got.V
+    s = got.S
+  end
+  at = if g.At == 1 {B: g.AB, I: g.I} else if g.At == 2 {Me: g.M, I: 1} else if g.At == 3 {T: g.M, I: 1} else {V: g.M, I: 1} end
+  slotAt = if g.At == 1 {B: g.AB} else if g.At == 2 {Me: g.AB} else if g.At == 3 0 else {B: g.AB, V: g.I} end
+  runs = [Run(if g.R == 1 "X" else "YZ" end)]
+  spans = [{B: g.AB, I: list.Max(1, g.I), N: g.N}]
+  e = if g.Do == "type" (if g.Bo {Do: "type", At: at, Runs: runs, For: [{I: 1, Spans: spans}]} else {Do: "type", At: at, Runs: runs} end)
+  else if g.Do == "take" {Do: "take", Spans: spans}
+  else if g.Do == "cut" {Do: "cut", B: if g.R == 1 "z1" else "z2" end, At: at, From: g.AB, Kind: g.K, Attrs: {}}
+  else if g.Do == "new" {Do: "new", B: if g.R == 1 "z1" else "z2" end, Kind: g.K, Attrs: {}, Runs: runs}
+  else if g.Do == "slot" {Do: "slot", L: g.L, B: g.B, At: if g.At == 2 and value.Equal(g.AB, g.B) 0 else slotAt end, Left: g.Bo, Piece: g.R == 1}
+  else if g.Do == "attrs" {Do: "attrs", B: g.B, Was: {}, To: {Note: g.I}}
+  else if g.Do == "mark" {Do: "mark", Spans: spans, Kind: "bold", Was: missing, To: Mark("bold")}
+  else {Do: "fact", F: g.F, B: g.B, L: g.L, Move: g.Bo, Rises: g.R == 1, Kind: g.K, Rank: g.I, At: at, Into: g.AB, Next: if g.N == 1 missing else g.AB end, Knew: [g.M]} end
+  {E: e, S: s}
+end
+
+steps0 = [Replace("a", 1, 1, [Run("q")]), Remove(["b"]), Join("b"), Split("a", 1, "z3"), Move("c"), Move("b", parent = "a"), Set("b", attrs = {N: 1}), {Step: "steps", Steps: []}, {Step: "steps", Steps: []}, {Step: "steps", Steps: []}]
+
+defn oddOf(seed)
+  (** What is off, "" when right, once a person at work got four steps with odd Dids drawn from seed, then undid. *)
+  s = nx(nx(seed))
+  base = New([Block("a", "paragraph", [Run("un")]), Block("b", "paragraph", [Run("deux")]), Block("c", "paragraph", [Run("trois")])])
+  theirs = []
+  now = base
+  for _ in 1..4
+    k = pk(s, 1..4)
+    s = k.S
+    es = []
+    for _ in 1..k.V
+      e = eff(s)
+      s = e.S
+      es = list.Append(e.E, es)
+      if e.E.Do in ["cut", "new"]
+        es = list.Concat(es, [{Do: "slot", L: 0, B: e.E.B, At: 0, Left: false, Piece: e.E.Do == "cut"}, {Do: "fact", F: "Places", B: e.E.B, L: 0, Move: false, Rises: false}])
+      else if e.E.Do == "fact" and e.E.F == "Places"
+        es = list.Concat(es, [{Do: "slot", L: e.E.L, B: e.E.B, At: 0, Left: false, Piece: false}])
+      end
+    end
+    st = pk(s, steps0)
+    s = st.S
+    x = dict.Put("Did", {Es: es}, st.V)
+    got = Apply(now, x)
+    if result.IsOk(got)
+      now = got.Value
+      theirs = list.Append(x, theirs)
+    end
+  end
+  h = History()
+  shown = base
+  for m in [pk(s, steps0).V, Replace("c", 1, 1, [Run("M")])]
+    got = Apply(shown, m)
+    if result.IsOk(got)
+      h = Record(h, [m], shown, shown.Version * 10, kind = "other")
+      shown = got.Value
+    end
+  end
+  (* one after the other *)
+  b = base
+  pend = [e.Step for e in shown.Log]
+  for t in theirs
+    r = Received(shown, b, pend, [t])
+    h = Others(h, Since(shown, r.Doc))
+    shown = r.Doc
+    b = r.Base
+    pend = r.Pending
+  end
+  same = list.Reduce((d, s) -> result.Unwrap(Apply(d, s)), b, pend)
+  return "differ" if not value.Equal(same.Blocks, shown.Blocks) or not value.Equal(b.Blocks, now.Blocks)
+  for _ in 1..2
+    u = Undo(h, shown)
+    break if value.IsMissing(u)
+    h = u.History
+    shown = u.Doc
+  end
+  ""
+end
+
+defn oddsIn(from, count)
+  (** The seeds that are off, of count from from on. *)
+  [seed for seed in from..(from + count - 1) if oddOf(seed) != ""]
+end
+
+isOddDid1() = value.Equal(oddsIn(1, 150), [])
+isOddDid2() = value.Equal(oddsIn(1001, 150), [])
+isOddDid3() = value.Equal(oddsIn(2001, 150), [])
+isOddDid4() = value.Equal(oddsIn(3001, 150), [])
