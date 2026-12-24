@@ -728,7 +728,7 @@ end
 holdsNothing(kind) = kind == "divider"   (* Does a block of the kind hold neither text nor blocks? *)
 blockMade(p, b, kind, runs, kids) = {Id: nameOf(p.W, b), Kind: kind, Attrs: dict.GetOr(b, {}, p.W.Attrs), Runs: runs, Kids: kids}
 (* The id on the page of the block k. *)
-nameOf(w, k) = if isOver(k) overName(w, "$(nameOf(w, baseOf(k)))~") else dict.GetOr(k, k, w.Names) end
+nameOf(w, k) = if isOver(k) and not (k in w.Names) overName(w, "$(nameOf(w, baseOf(k)))~") else dict.GetOr(k, k, w.Names) end
 (* The id of an overflow paragraph, that of its block and "~": with as many "'" after it as it takes when an app has a
    block of that id. *)
 overName(w, id) = if keyOfId(id) in w.Kind overName(w, "$id'") else id end
@@ -772,6 +772,12 @@ defn renamed(p, near)
         else
           w.Names = dict.Drop(k, w.Names)
         end
+        o = overOf(k)
+        if o in w.Names
+          w.Keys = dict.Drop(w.Names[o], w.Keys)
+          w.Names = if o in p.Parts w.Names else dict.Drop(o, w.Names) end
+          held = if o in p.Parts dict.Put(w.Names[o], true, held) else held end
+        end
       end
       for n in list.Prepend(id, ["$id~$i" for i in 1..value.Len(w.Same[key])])
         w.Keys = dict.Drop(n, w.Keys)
@@ -787,6 +793,19 @@ defn renamed(p, near)
           n += 1
         end
         w.Keys[w.Names[k]] = k
+      end
+      (* their overflow paragraphs too: one may be there when its divider no longer is, and a new block has that id *)
+      for k in w.Same[key]
+        o = overOf(k)
+        if o in p.Parts
+          name = "$(if k in w.Names w.Names[k] else id end)~"
+          while not (o in w.Names) and (name in held or keyOfId(name) in w.Kind)
+            name = "$name'"
+          end
+          w.Names[o] = if o in w.Names w.Names[o] else name end
+          held[w.Names[o]] = true
+          w.Keys[w.Names[o]] = o
+        end
       end
     end
   end

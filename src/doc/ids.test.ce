@@ -32,6 +32,11 @@ defn met(first, mine, theirs)
     why = apart(shown, base, pending)
     return why if why != ""
   end
+  backAndForth(h, shown, base, pending, alone)
+end
+
+defn backAndForth(h, shown, base, pending, alone)
+  (** What is off, "" when right, once all of h is undone, which is to give the page alone, then done again. *)
   full = shown
   undone = 0
   u = Undo(h, shown)
@@ -100,6 +105,39 @@ defn isOverIdTaken()
   back = list.Prepend(Set("a", kind = "paragraph", attrs = {}), neuf)
   offs = [met(page, neuf, rule), met(page, rule, neuf), met(left, back, [Replace("a~", 0, 0, [Run("X")]), Set("a", attrs = {N: 1})]), met([line("a", "un"), line("b", "fin")], neuf, list.Concat([Replace("a", 0, 2, [])], list.Concat(rule, [Move("a", after = "b"), Replace("b", 0, 0, [Run("T")])])))]
   list.All([off == "" for off in offs])
+end
+
+defn isOverIdOutlives()
+  (* the text of a line that I make a divider while another types in it goes on in a paragraph; the divider goes, a new block
+     gets its id, and the paragraph is still itself: typed in, moved, cut, taken away; the new block may be a divider too *)
+  gone = [Replace("a", 0, 2, []), Set("a", kind = "divider", attrs = {})]
+  mores = [[], [Remove(["a~"])], [Replace("a~", 1, 1, [Run("x")])], [Move("a~", after = "b")], [Split("a~", 1, "q")], [Move("b", after = "a~"), Remove(["a~"])], [Remove(["a"]), Remove(["a~"])]]
+  offs = list.FlatMap(neuf -> [lived(gone, list.Concat([Remove(["a"]), Insert([neuf], after = "b")], more)) for more in mores], [line("a", "neuf"), Block("a", "divider")])
+  value.Equal([off for off in offs if off != ""], [])
+end
+
+defn lived(gone, more)
+  (** What is off, "" when right, once a person did gone while another typed in "a", all of it confirmed, then more. *)
+  page = New([line("a", "un"), line("b", "fin")])
+  shown = page
+  h = History()
+  for s in gone
+    h = Record(h, [s], shown, shown.Version * 10, kind = "other")
+    shown = result.Unwrap(Apply(shown, s))
+  end
+  typed = Replace("a", 2, 2, [Run("MOI")])
+  r = Received(shown, page, [e.Step for e in shown.Log], [typed])
+  h = Others(h, Since(shown, r.Doc))
+  shown = r.Doc
+  base = list.Reduce((d, s) -> result.Unwrap(Apply(d, s)), r.Base, r.Pending)   (* mine come back confirmed *)
+  confirmed = shown
+  for s in more
+    got = Apply(shown, s)
+    return "$s: $(got.Error), $(shows(shown))" if result.IsErr(got)
+    h = Record(h, [list.Last(got.Value.Log).Step], shown, shown.Version * 10, kind = "other")
+    shown = got.Value
+  end
+  backAndForth(h, shown, base, Since(confirmed, shown), result.Unwrap(Apply(page, typed)))
 end
 
 defn isTwoOverIds()
