@@ -16,6 +16,8 @@
 
 - `web.Editor(…, focus = signal)`: each change of the signal gives the editor the focus, its caret at the start of its
   first text, so that Enter in a page's title goes to its text (`tests/know-fields.test.ce`).
+- The Err of an action that waited while somebody else signed in, which is never sent, has the Code `"account"`: a page that
+  sends again what had no answer can tell the two apart (`tests/drop.test.ce`).
 - `web.Unsaved(…, closing = true)`: asks only as the tab closes or another address is loaded, not on the way to another
   route, for an app that goes on saving once the view is left (`tests/route.test.ce`). Without it, nothing changes.
 - `web.TextArea(…, bare = true)`: a field without edge, fill, ring or room, for the title of a page; its placeholder and

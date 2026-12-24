@@ -90,7 +90,7 @@ defn pipe(from, to)
   net.Close(from)
 end
 
-defn app(changes, ran, resume = 120)
+defn app(changes, ran, resume = 120, who = missing, same = missing)
   (** An app of std/live on a free port: the show unpaid, and the action pay, which counts its runs by invoice. *)
   l = net.Listen(0).Value
   pay = defn (s, args)
@@ -99,7 +99,7 @@ defn app(changes, ran, resume = 120)
     fiber.Send(d, ran)
     {Paid: args.Id, Key: s.Key}
   end
-  fiber.Spawn(() -> http.Serve(http.App() then live.Route("/live", s -> [live.Show("unpaid", changes)], actions = {pay: pay}, resume = resume,
+  fiber.Spawn(() -> http.Serve(http.App() then live.Route("/live", s -> [live.Show("unpaid", changes)], actions = {pay: pay}, resume = resume, who = who, same = same,
     client = {PingEvery: 1, DeadAfter: 3, ReconnectFirst: 100, ReconnectMax: 400}), listener = l))
   net.Port(l)
 end
@@ -135,6 +135,24 @@ defn isActionKeptWhileOfflineAndRunOnce()
   p = headless.Settle(p, until = q -> has("Paid", q) and has("F-3", q), timeout = 10)
   d = peek(ran)
   list.All([offline, waiting, has("F-3", p), has("Paid", p), has("back after a break, nothing missed", p), dict.GetOr(2, 0, d) == 1])
+end
+
+defn isActionOfAnotherAccountSaidSo()
+  (** Somebody else signs in while an action waits: it is never sent, and its Err says so by its Code, apart from one whose reply
+      didn't come. *)
+  changes = fiber.Channel()
+  ran = cellOf(dict.Dict())
+  account = cellOf("ana")
+  n = network(app(changes, ran, who = s -> peek(account), same = (a, b) -> false))
+  fiber.Send({Group: 1, Rows: [{Id: 1, Number: "F-1"}]}, changes)
+  p = headless.Open(web.App([web.Route("/", page)], live = "/live"), origin = n.Address)
+  p = headless.Settle(p, until = q -> has("Live", q), timeout = 10)
+  n.Cut()
+  p = headless.ClickOn("Pay F-2", headless.Settle(p, until = q -> has("Offline", q), timeout = 10))
+  put("bo", account)
+  n.Back()
+  p = headless.Settle(p, until = q -> has("asked by another account", q), timeout = 10)
+  has("Code", p) and value.IsEmpty(peek(ran))
 end
 
 defn isReloadedAfterTheAppForgot()

@@ -328,7 +328,9 @@ defn Act(name, args, p, base = missing, mine = missing, read = false, andThen = 
       writes, when its args don't hold them as fields, for web.Conflicts to show beside. read, true for an action that
       only reads (a list asked): it waits as the others, but the line of the connection counts only the changes.
       andThen, a function, is called once with the Ok value of the reply when it comes Ok, after the signal holds it:
-      it may set signals and go to another route (web.Go); an Err never calls it, and stays in the signal. *)
+      it may set signals and go to another route (web.Go); an Err never calls it, and stays in the signal. An action still
+      waiting as the page comes back signed in as somebody else, or in another tenant, is never sent: its Err has the Code
+      "account" ({Kind: "live", Code: "account", Message}), apart from one whose reply didn't come. *)
   out = Signal(missing)
   actThen(name, args, screenOf(p), m -> replied(m, out, andThen), base = base, mine = mine, read = read)
   out
@@ -523,7 +525,7 @@ defn pump(screen)
       box = peek(screen.Outbox)
       for a in box
         if value.IsSome(a.Who) and value.IsSome(was) and a.Who != who
-          answered(a.Id, {Err: {Kind: "live", Message: "This action was asked by another account: it is not sent."}}, screen)
+          answered(a.Id, {Err: {Kind: "live", Code: "account", Message: "This action was asked by another account: it is not sent."}}, screen)
         end
       end
       put([dict.Put("Who", if value.IsMissing(a.Who) who else a.Who end, a) for a in peek(screen.Outbox)], screen.Outbox)
