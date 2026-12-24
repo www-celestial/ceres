@@ -3,6 +3,7 @@
 use src/doc
 use std/dict
 use std/list
+use std/math
 use std/result
 use std/text
 use std/value
@@ -676,8 +677,12 @@ defn caretShown(id, ui)
   inSight(id, cb.Y, cb.H, u)
 end
 
-defn inSight(id, top0, h, ui)
-  (** The page once what holds the box id shows its part h high at top0 in it, as caretShown says. *)
+roomIn(room, h, seen) = list.Max(0, list.Min(room, math.Div(seen - h, 2)))   (* The room over and under a part h high shown in seen pixels: what is asked, or what is left there. *)
+
+defn inSight(id, top0, high, ui, room = missing)
+  (** The page once what holds the box id shows its part high pixels high at top0 in it, as caretShown says. With room, that many
+      pixels over and under it, in the scrolls and in the window; whatever the room, the part itself is in sight, or its
+      top when it is higher than what shows it. *)
   u = ui
   y = at(id, u).Y + top0
   s = above(u.Boxes[id].Parent, "scroll", u)
@@ -685,7 +690,9 @@ defn inSight(id, top0, h, ui)
     c = u.Boxes[s].Cache
     if value.IsDict(c) and c.Most > 0
       top = at(s, u).Y
-      want = if y < top c.Offset - (top - y) else if y + h > top + c.Seen c.Offset + (y + h - top - c.Seen) else c.Offset end
+      h = list.Min(high, c.Seen)
+      r = if value.IsSome(room) roomIn(room, h, c.Seen) else 0 end
+      want = if y - r < top c.Offset - (top - y + r) else if y + h + r > top + c.Seen c.Offset + (y + h + r - top - c.Seen) else c.Offset end
       want = list.Max(0, list.Min(c.Most, want))
       if want != c.Offset
         Set(u.Boxes[s].Node.Offset, want)
@@ -695,10 +702,13 @@ defn inSight(id, top0, h, ui)
     s = above(u.Boxes[s].Parent, "scroll", u)
   end
   (* the page keeps a line of room over and under the caret, as far as it goes *)
-  if y < h
-    return scrolled(u.ScrollY + y - h, u)
-  else if y + 2 * h > seenHeight(u)
-    return scrolled(u.ScrollY + y + 2 * h - seenHeight(u), u)
+  seen = seenHeight(u)
+  h = list.Min(high, seen)
+  r = roomIn(if value.IsSome(room) room else h end, h, seen)
+  if y < r
+    return scrolled(u.ScrollY + y - r, u)
+  else if y + h + r > seen
+    return scrolled(u.ScrollY + y + h + r - seen, u)
   end
   u
 end

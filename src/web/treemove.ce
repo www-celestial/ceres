@@ -152,16 +152,29 @@ defn treeWent(id, tid, l, to, over, ui)
   if was.Tree != tid
     u = treeUnaimed(was, u)
   end
+  (* the trees are drawn again when what they show of the lift changed, the page when what follows the pointer did: a row held
+     still leaves the page at rest *)
+  follows = guided(n)
+  drawn = {Tree: tid, To: to, Over: over, Words: l.Words, No: l.No, Y: if follows or l.Keys 0 else l.Y - at(id, u).Y end}
+  again = not value.Equal(dict.Get("Drawn", l), drawn)
+  l.Drawn = drawn
+  l.Aimed = treeAimedAt(l, u)
   u.Boxes[id].Lift = l
   if tid != id
     u.Boxes[tid].Aim = l
-    u = touch(tid, u)
+    u = if again touch(tid, u) else u end
   end
-  if guided(n)
-    u.Drop = if l.Keys missing else {Items: treeGhost(id, l, u)} end
+  if follows
+    ghost = if l.Keys missing else {Items: treeGhost(id, l, u)} end
+    if not value.Equal(ghost, u.Drop)
+      u.Drop = ghost
+      u.Changed = true
+    end
   end
-  touch(id, u)
+  if again touch(id, u) else u end
 end
+
+treeAimedAt(l, ui) = [l.X, l.Y, ui.ScrollY, ui.Height, ui.Boxes[ui.Root].Laid]   (* What the place of the lift l was found from: the pointer, the page's scroll and its window, and when it was last laid out (its rows, its boxes, its scrolls). *)
 
 defn treeUnaimed(l, ui)
   (** The page once the tree where the lift l would go, another than its own, draws it no more. *)
@@ -222,7 +235,7 @@ end
 (* The colors of what is said over the page on a dark ground (the words at the pointer, a web.Toasts): the page look's bar and its mark, or the ink and the paper turned. *)
 darkOf(t) = if value.IsSome(dict.Get("Chrome", t)) {Back: t.Chrome, Ink: 0xffffff, Mark: role("ChromeMark", t)} else {Back: t.Ink, Ink: t.Paper, Mark: t.Paper} end
 
-treeItems(id, ui) = itemsOf(ui.Boxes[id].Node)   (* The items of the tree id, read without being followed. *)
+treeItems(id, ui) = if value.IsDict(ui.Boxes[id].Cache) ui.Boxes[id].Cache.Given else itemsOf(ui.Boxes[id].Node) end   (* The items of the tree id, those its rows were last laid out from: a move of the mouse asks the app for none. *)
 
 defn treeLifted(id, k, x, y, keys, ui)
   (** The tree id with its row k lifted, the pointer at x, y of the window, by the keys or not; said. *)
@@ -291,7 +304,8 @@ end
 defn treeKept(ui)
   (** The page after each update while a row of a tree is lifted: a lift whose tree went, whose row went, or whose drag ended without
       a drop (a view replaced, a function of the app that failed) is ended, nothing of it left; the others follow the
-      rows as they are now, and the place under the pointer is found again, since the page may have moved under it. *)
+      rows as they are now, and the place under the pointer is found again when the page moved under it. While neither
+      the pointer nor the page moved there is nothing to do. *)
   id = dict.GetOr("Lifting", 0, ui)
   if id == 0
     return ui
@@ -302,6 +316,9 @@ defn treeKept(ui)
   end
   if not l.Keys and (value.IsMissing(ui.Drag) or dict.Get("Kind", ui.Drag) != "tree" or ui.Drag.Box != id)
     return treeEnded(id, false, ui)
+  end
+  if value.Equal(dict.Get("Aimed", l), treeAimedAt(l, ui))
+    return ui
   end
   now1 = treeFind(l.Key, treeItems(id, ui))
   if value.IsMissing(now1)

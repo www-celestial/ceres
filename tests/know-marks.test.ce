@@ -199,6 +199,67 @@ defn isNoRowLitAfterDrop()
   lit(p) == 0 and lit(mouse("move", d.X + 50, d.Y + 12, p)) == 1
 end
 
+defn frames(p, n = 200)
+  (** How many of n turns of a window's loop paint a frame, with no event: {N, Page}. *)
+  u = p
+  k = 0
+  for _ in 1..n
+    u = web.Update(u)
+    if web.Changed(u)
+      k += 1
+      u = web.Painted(u)
+    end
+  end
+  {N: k, Page: u}
+end
+
+defn isStillAtRest()
+  (** A row held without a move lets the page rest once drawn, over a row, over nothing and with words at the pointer; a move, a
+      scroll and a change by somebody else are drawn, then it rests again. *)
+  for group in [missing, "g"]
+    rows = web.Signal(["R$i" for i in 1..12])
+    moves = web.Signal([])
+    p = open(_ -> web.Stack([web.Tree(() -> [web.Item(r) for r in web.Get(rows)], label = "T", move = if value.IsSome(group) taking(moves) else (k, parent, i) -> web.Set(moves, [k, parent, i]) end, group = group,
+      hint = if value.IsSome(group) (k, parent, i, tree) -> {Words: "Place $i"} else missing end)], width = 240, gap = 0))
+    f = row("R5", p)
+    got = frames(lifted("R1", f.X + 50, f.Y + 2, p))
+    bug.Assert(got.N >= 1 and got.N <= 2, "$group at first: $(got.N)")
+    before = headless.Draw(got.Page)
+    got = frames(mouse("move", f.X + 58, f.Y + 3, got.Page))
+    bug.Assert(got.N >= 1 and got.N <= 2 and headless.Draw(got.Page) != before, "$group moved: $(got.N)")
+    before = headless.Draw(got.Page)
+    web.Set(rows, list.Prepend("New", web.Get(rows)))
+    got = frames(got.Page)
+    bug.Assert(got.N >= 1 and got.N <= 2 and headless.Draw(got.Page) != before, "$group a row more: $(got.N)")
+    _ = frames(mouse("up", f.X + 58, f.Y + 3, got.Page))
+    (* under the still pointer is R4 now: before it is after New, R1, R2 and R3 *)
+    at1 = if value.IsSome(group) web.Get(moves)[1] else web.Get(moves) end
+    bug.Assert(value.Equal(list.Take(3, at1), ["R1", missing, 5]), "$group dropped: $(web.Get(moves))")
+  end
+  true
+end
+
+defn isNothingReadInOnePlace()
+  (** A move that stays in one place of a tree with a hint asks the app for no item and no hint again. *)
+  asked = fiber.Channel(size = 1000)
+  p = open(_ -> web.Stack([web.Tree(defn ()
+    fiber.Send("items", asked)
+    [web.Item("R$i") for i in 1..12]
+  end, label = "T", move = (k, parent, i) -> missing, hint = defn (k, parent, i, tree)
+    fiber.Send("hint", asked)
+    {Words: "Place $i"}
+  end)], width = 240, gap = 0))
+  f = row("R5", p)
+  p = frames(lifted("R1", f.X + 50, f.Y + 12, p)).Page
+  first = fiber.Receive(asked, timeout = 0)
+  while result.IsOk(fiber.Receive(asked, timeout = 0))
+  end
+  for i in 1..5
+    p = frames(mouse("move", f.X + 50 + 4 * i, f.Y + 12, p)).Page
+  end
+  result.IsOk(first) and result.IsErr(fiber.Receive(asked, timeout = 0))
+end
+
 (* ---- Toasts *)
 
 defn isToastTimed()
@@ -299,6 +360,34 @@ defn isPlaceAwaited()
 end
 
 (* ---- The hits of an empty field *)
+
+defn isLineAlwaysInSight()
+  (** The line of the place shown ends whole in the window and in its scroll, however short they are, a heading or a paragraph, from
+      the top or from the bottom; with room, two lines are over and under it. *)
+  for kind in ["paragraph", "heading"]
+    d = doc.New([if i == 30 doc.Block("b30", kind, [doc.Run("The place")], if kind == "heading" {Level: 1} else {} end) else doc.Block("b$i", "paragraph", [doc.Run("line $i")]) end for i in 1..60])
+    for h in [60, 100, 160, 300, 700]
+      for inner in [false, true]
+        for from in ["b1", "b60"]
+          show = web.Signal({Block: from, Offset: 0})
+          ed = web.Editor(web.Signal(d), "Page", "me", width = 600, show = show)
+          (* the window, or a scroll h high in a window of 700 *)
+          p = headless.Settle(open(_ -> if inner web.Scroll(ed, height = h) else ed end, height = if inner 700 else h end))
+          web.Set(show, {Block: "b30", Offset: 2})
+          p = headless.Settle(p)
+          line = list.FindFirst(l -> text.Contains("\"The place\"", l), drawn(p))
+          what = "$kind, $h high, inner $inner, from $from: $line"
+          bug.Assert(value.IsSome(line), "not drawn: $what")
+          y = text.Number(text.Split(",", text.Split(" ", text.Trim(line))[2])[2])
+          size = if kind == "heading" 36 else 20 end   (* what its letters take, at least *)
+          room = if h >= 300 30 else 0 end
+          bug.Assert(y >= room and y + size + room <= h + (12 if inner else 0), what)
+        end
+      end
+    end
+  end
+  true
+end
 
 defn isStartFailing()
   (** A start that raises an error is said in the list; the field stays, and what is typed is searched; it is asked again once what

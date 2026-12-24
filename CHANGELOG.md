@@ -25,10 +25,10 @@
   somebody else during a drag moves what is drawn with it; a drag that ends in any way leaves nothing drawn; a page shown
   in two trees goes under itself in neither. A toast with a button lasts its ten seconds whatever view comes. An editor
   that goes with the caret in it says so (`onSelection(missing)`), and `show` waits for a block that isn't there yet
-  (`tests/know-marks.test.ce`).
+  (`tests/know-marks.test.ce`). A row held still leaves the page at rest.
 - `web.SearchBox(…, start)`: the hits of the empty field, a list, a signal or a function of one; and a hit's `Icon` may be
   any widget (`tests/searchbox.test.ce`).
-- `web.Editor(…, onSelection, show)`: `onSelection` tells where the person is, `show` brings a place in sight, two lines around it, and tints it
+- `web.Editor(…, onSelection, show)`: `onSelection` tells where the person is, `show` brings a place in sight, two lines around it when there is room, and tints it
   without moving the caret; a peer with `Flag: true` keeps his name in view (`tests/know-show.test.ce`).
 - Seven tokens of a look of `web.PageLook` change how what stands over a page is drawn: `MenuRow`, `MenuIcon`, `MenuLit`,
   `MenuEdge`, `MenuGap`, `ToastMark`, `PeerFont`; a look without them draws as before (`tests/know-menus.test.ce`).
