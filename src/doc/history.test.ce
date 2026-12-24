@@ -2728,3 +2728,14 @@ defn isNumberedApartFromWaiting()
   v = Undo(u.History, u.Doc)
   value.Equal([TextOf(b) for b in u.Doc.Blocks], ["VunM", "deuxT", "trois"]) and value.Equal([TextOf(b) for b in v.Doc.Blocks], ["Vun", "deuxT", "trois"])
 end
+
+defn isDeletedBesideMovedBack()
+  (* a moves a line that b joined another to; b, not seeing it, types at its end and deletes the letter before: two letters
+     typed anew stand for that one. b's undo gives it back, for both *)
+  base = New([line("b1", "a"), Block("b2", "paragraph", [Run("bcd")], {}, [line("b3", "z")])])
+  meet = turns(["b", "a", "b", "a"])
+  events = list.Concat([{Who: "a", Do: Split("b1", 0, "x")}, {Who: "b", Do: Join("b2")}], meet)
+  events = list.Concat(events, [{Who: "a", Do: Move("x", parent = "b1", after = "b3")}, {Who: "b", Do: Replace("x", 4, 4, [Run("B")])}, {Who: "b", Do: Replace("x", 3, 4, [])}])
+  events = list.Concat(events, list.Concat(list.Append({Who: "a", Do: "check"}, meet), list.Concat([{Who: "b", Do: "undo"}], list.Append({Who: "a", Do: "check"}, meet))))
+  scripted(base, events, seen = true) == "b1:{b3:z x:abcdB}"
+end

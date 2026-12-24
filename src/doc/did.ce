@@ -285,14 +285,16 @@ defn letterMeant(w, names, x, made)
   if value.IsMissing(got) missing else {O: got[1].O, K: got[1].K} end
 end
 
-defn areApart(spans)
-  (** Has no letter two of the spans? *)
+didSame = 64   (* How many times one act may take one letter away, or put another for it: more isn't what a person did. *)
+
+defn isEachFew(spans)
+  (** Is no letter in more than didSame of the spans? *)
   set = spanSet(spans)
   for o in dict.Keys(set)
-    at = 0
-    for s in if value.Len(set[o]) > 1 list.SortBy(s -> s.K, set[o]) else [] end
-      return false if s.K < at
-      at = s.K + s.N
+    ends = []   (* Of those that the letter looked at may be in. *)
+    for s in if value.Len(set[o]) > didSame list.SortBy(s -> s.K, set[o]) else [] end
+      ends = list.Append(s.K + s.N, [e for e in ends if e > s.K])
+      return false if value.Len(ends) > didSame
     end
   end
   true
@@ -300,8 +302,8 @@ end
 
 defn didOf(p, did, by, act)
   (** What Did says, read on the page p, for the act act of by: {Off} or {On}, acts of by, or {Es}; missing when its
-      shape isn't right (wrongDid), when it names what isn't known or what another did, or when it takes away a letter
-      twice, or types two for one that was there. *)
+      shape isn't right (wrongDid), when it names what isn't known or what another did, or when it takes a letter away,
+      or types another for it, more than didSame times. *)
   w = p.W
   return missing if value.IsSome(wrongDid(did))
   for way in ["Off", "On"]
@@ -343,7 +345,7 @@ defn didOf(p, did, by, act)
       es = list.Append(one, es)
     end
   end
-  if areApart(took) and areApart(stoodFor) {Es: es} else missing end
+  if isEachFew(took) and isEachFew(stoodFor) {Es: es} else missing end
 end
 
 defn effectMeant(p, names, e, a, made, by)
