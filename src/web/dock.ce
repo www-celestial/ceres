@@ -221,21 +221,24 @@ defn StatusBar(items)
     Height: missing, Align: "center", Grow: 0, Kit: kit}
 end
 
-defn Item(label, icon = missing, kids = [], on = missing, count = missing, key = missing, to = missing, tone = missing, mark = missing, actions = [])
+defn Item(label, icon = missing, kids = [], on = missing, count = missing, key = missing, to = missing, tone = missing, mark = missing, actions = [], tail = missing)
   (** A row of a web.Tree or a web.Nav, or an item of a web.TabBar: its label, an icon of web.Icons, the rows under it,
       on(), what choosing it does, a count shown at its right (in a bar of tabs, in a badge), in the color tone (a role
       of the theme, as "Danger" for "1 failed"), and key, what tells it apart, its label by default. to, a route of the
       app, makes the row a link to it: choosing it goes there, as web.Go does, and in a browser Ctrl or the middle
       button opens it in a new tab. In a web.Tree, mark is a widget drawn before the label in place of the icon (a
       web.IconTile), and actions are widgets (web.IconButton) shown at the row's right while the mouse is over it or
-      it is chosen with the focus in the tree, always on a phone and once a finger touched the page (a tablet).
+      it is chosen with the focus in the tree, always on a phone and once a finger touched the page (a tablet); they stay
+      while a menu that one of them opened is open. tail is a widget at the row's right, as the small face of who reads
+      a page, which gives its place to the actions while the mouse shows them; its words are said after the row's. It
+      stays the same while the row is there, as mark does: what changes in it is a live part, a function.
 
         Item("Users", icon = "person", count = 7).Count --> 7
         Item("Users", to = "/users").To --> "/users" *)
-  {Label: label, Icon: icon, Kids: kids, On: on, Count: count, Key: if value.IsMissing(key) label else key end, To: to, Tone: tone, Mark: mark, Actions: actions}
+  {Label: label, Icon: icon, Kids: kids, On: on, Count: count, Key: if value.IsMissing(key) label else key end, To: to, Tone: tone, Mark: mark, Actions: actions, Tail: tail}
 end
 
-defn Tree(items, chosen = missing, closed = [], label = "", indent = missing, move = missing)
+defn Tree(items, chosen = missing, closed = [], label = "", indent = missing, move = missing, group = missing, hint = missing, key = missing)
   (** An outliner: rows of web.Item under rows, each under its parent and further in; a triangle opens or closes a
       row that has some, and a click anywhere else on a row chooses it, which runs its on() (one with neither on nor to
       opens or closes too). A label too long ends with « … ». items is a list, a signal of one or a
@@ -247,15 +250,26 @@ defn Tree(items, chosen = missing, closed = [], label = "", indent = missing, mo
       top or bottom quarter of another puts it before or after that one, the middle half held 600 ms puts it in that
       one, last, and opens it. The keys: Space lifts the row chosen, Up and Down move it, Right puts it under the row
       above it, Left one level out, Space drops it, Escape puts it back; Enter runs it. A screen reader hears each step.
+      group, a name, lets the rows of the trees that have the same one go from one to another, as a page from Private to
+      the team: move then gets a fourth argument, move(key, parent, index, tree), tree the key of the tree the row goes
+      to (its own when it stays), and it is the move of the tree it leaves that runs. key is that name of a tree, its
+      label by default. With the keys, Down at the end of a tree goes to the next one of the group, Up at its start to
+      the one before. hint(key, parent, index, tree) says what a place means, as {Words, Refused}: Words, a short text,
+      follows the pointer ("Under Clients"), and Refused = true takes no drop there, a screen reader hearing why; a place under
+      the row itself is always refused, and hint is asked its words too. A tree with a group or a hint draws a move so:
+      a small card of the row under the pointer, the words under it, a line that starts at a circle where the row would go
+      between two others, the row it would go into on the soft fill in a frame, on the fill of an error where it is
+      refused; and a row goes into another at once, the hold of 600 ms only opening it.
       In a page look a row is 28 high and a pixel under the one before, its arrow of 12 in the faint ink, the row chosen
       on the soft fill.
 
-        Tree([Item("Data", kids = [Item("Invoices")])]).Kind --> "tree" *)
+        Tree([Item("Data", kids = [Item("Invoices")])]).Kind --> "tree"
+        Tree([], label = "Private", group = "pages").Key --> "Private" *)
   shut = dict.Dict()
   for k in closed
     shut[k] = true
   end
-  {Kind: "tree", Items: items, Chosen: Signal(chosen), Closed: Signal(shut), Label: label, Indent: indent, Move: move, Kit: kit}
+  {Kind: "tree", Items: items, Chosen: Signal(chosen), Closed: Signal(shut), Label: label, Indent: indent, Move: move, Group: group, Hint: hint, Key: if value.IsMissing(key) label else key end, Kit: kit}
 end
 
 defn TreeHead(label, actions = [])
@@ -1218,26 +1232,38 @@ defn layTree(id, maxW, ui)
   hov = if u.Hover == id u.HoverPart else if within(u.Hover, id, u) was else missing end
   ci = indexWhere(r -> r.Item.Key == chosen, rows)
   lift = dict.Get("Lift", u.Boxes[id])
+  aim = treeLit(id, u)
+  if value.IsSome(aim) and guided(n)
+    hov = missing
+  end
   (* the row of an action that has the focus keeps its actions shown, wherever the mouse goes *)
   had = dict.GetOr("RowKids", dict.Dict(), b)
-  fr = indexWhere(r -> u.Focus in dict.GetOr(text.Str(r.Item.Key), {Tools: []}, had).Tools, rows)
+  toolsHad = r -> dict.GetOr(text.Str(r.Item.Key), {Tools: []}, had).Tools
+  fr = indexWhere(r -> u.Focus in toolsHad(r), rows)
+  (* and so does the row of an action whose menu is open over the page, which would close with it *)
+  mr = if value.IsSome(u.Plus) and not value.IsEmpty(u.Plus.Layers) indexWhere(r -> list.Any([toolOpen(a, u) for a in toolsHad(r)]), rows) else missing end
   (* every row's actions shown on a phone and once a finger touched the page (no hover there) *)
   acts = if value.IsSome(lift) [] else if dict.GetOr("Phone", false, t) or dict.GetOr("Touched", false, u) [k for k in 1..value.Len(rows)] else list.Concat(if value.IsSome(hov) [hov] else [] end,
-    list.Concat(if holdsFocus(id, u) and value.IsSome(ci) and ci != hov [ci] else [] end, if value.IsSome(fr) [fr] else [] end)) end
+    list.Concat(if holdsFocus(id, u) and value.IsSome(ci) and ci != hov [ci] else [] end, list.Concat(if value.IsSome(fr) [fr] else [] end, if value.IsSome(mr) [mr] else [] end))) end
   u = treeKidsMounted(id, rows, acts, u)
   kids = u.Boxes[id].Cache0
   items = if page treePaged(id, maxW, rows, chosen, hov, kids, indent, rh, u) else treeDesk(id, maxW, rows, chosen, kids, indent, rh, u) end
   u = items.Ui
   h = list.Max(rh, value.Len(rows) * rh)
   own = treeFaded(items.Own, items.Rows, id, u)
+  if value.IsSome(aim)
+    own = list.Concat(treeAimFill(id, aim, maxW, rh, page, u), own)
+  end
   over = list.Concat(treeLiftItems(id, maxW, rows, rh, indent, page, items.Own, items.Rows, u), items.Ring)
   cache = {Rows: rows, Row: rh, Chosen: chosen, Text: n.Label, HoverRow: hov, Indent: indent, Paged: page}
-  if value.IsEmpty(u.Boxes[id].Kids) and value.IsMissing(lift)
+  if value.IsEmpty(u.Boxes[id].Kids) and value.IsMissing(aim)
     return cached(id, maxW, h, list.Concat(own, over), cache, u)
   end
   (* the row lifted fades with its mark *)
   faint = if value.IsSome(lift) and lift.Row <= value.Len(kids) kids[lift.Row].Mark else 0 end
-  marks = [group(u.Boxes[c].X, u.Boxes[c].Y, u.Boxes[c].W, u.Boxes[c].H, false, if c == faint faded(u.Boxes[c].Items, 0.4) else u.Boxes[c].Items end) for c in u.Boxes[id].Kids]
+  (* a tail whose place the row's actions took isn't drawn *)
+  hid = [one.Tail for one in kids if one.Tail != 0 and not one.TailOn]
+  marks = [group(u.Boxes[c].X, u.Boxes[c].Y, u.Boxes[c].W, u.Boxes[c].H, false, if c == faint faded(u.Boxes[c].Items, 0.4) else if c in hid [] else u.Boxes[c].Items end) for c in u.Boxes[id].Kids]
   boxed(id, maxW, h, list.Concat(list.Concat(own, marks), over), cache, u, over = value.Len(over))
 end
 
@@ -1253,7 +1279,7 @@ defn treeKidsMounted(id, rows, acts, ui)
   for k in acts
     open[k] = true
   end
-  want = [[rows[k].Item.Key, value.IsSome(dict.Get("Mark", rows[k].Item)), if k in open value.Len(dict.GetOr("Actions", [], rows[k].Item)) else 0 end] for k in 1..value.Len(rows)]
+  want = [[rows[k].Item.Key, value.IsSome(dict.Get("Mark", rows[k].Item)), if k in open value.Len(dict.GetOr("Actions", [], rows[k].Item)) else 0 end, value.IsSome(dict.Get("Tail", rows[k].Item))] for k in 1..value.Len(rows)]
   b = u.Boxes[id]
   if value.Equal(dict.Get("Want0", b), want) and value.IsSome(dict.Get("Cache0", b))
     return u
@@ -1266,7 +1292,7 @@ defn treeKidsMounted(id, rows, acts, ui)
   for k in 1..value.Len(rows)
     one = rows[k].Item
     key = text.Str(one.Key)
-    old = dict.GetOr(key, {Mark: 0, Tools: []}, had)
+    old = dict.GetOr(key, {Mark: 0, Tools: [], Tail: 0}, had)
     mark = 0
     if value.IsSome(dict.Get("Mark", one))
       if old.Mark > 0 and old.Mark in u.Boxes
@@ -1278,6 +1304,18 @@ defn treeKidsMounted(id, rows, acts, ui)
       end
       ids = list.Append(mark, ids)
       keep[text.Str(mark)] = true
+    end
+    tail = 0
+    if value.IsSome(dict.Get("Tail", one))
+      if old.Tail > 0 and old.Tail in u.Boxes
+        tail = old.Tail
+      else
+        got = mount(one.Tail, id, u)
+        u = got.Ui
+        tail = got.Id
+      end
+      ids = list.Append(tail, ids)
+      keep[text.Str(tail)] = true
     end
     tools = []
     if k in open
@@ -1296,8 +1334,9 @@ defn treeKidsMounted(id, rows, acts, ui)
         keep[text.Str(t)] = true
       end
     end
-    per = list.Append({Mark: mark, Tools: tools}, per)
-    byKey[key] = {Mark: mark, Tools: tools}
+    (* the tail shows but where the mouse or the keys brought the actions over it *)
+    per = list.Append({Mark: mark, Tools: tools, Tail: tail, TailOn: value.IsEmpty(tools) or dict.GetOr("Phone", false, u.Theme) or dict.GetOr("Touched", false, u)}, per)
+    byKey[key] = {Mark: mark, Tools: tools, Tail: tail}
   end
   for c in b.Kids
     if not (text.Str(c) in keep)
@@ -1348,7 +1387,7 @@ defn treeDesk(id, maxW, rows, chosen, kids, indent, rh, ui)
       items = list.Append(iconItem(x, y + iy, one.Icon, ic, ink if on else t.Muted), items)
       x += ic + 6
     end
-    right = treeTools(id, kids[k].Tools, maxW - 4, y, rh, u)
+    right = treeTail(id, kids[k], maxW - 4, y, rh, u)
     u = right.Ui
     s = if value.IsSome(one.Count) shown(one.Count) else "" end
     cx = right.X - 4 - if s == "" 0 else widthOf(s, t.Size, "code", u) end
@@ -1403,9 +1442,9 @@ defn treePaged(id, maxW, rows, chosen, hov, kids, indent, rh, ui)
       items = list.Append(iconItem(x, y + math.Div(hh - ic, 2), one.Icon, ic, ink), items)
       x += ic + 8
     end
-    right = treeTools(id, kids[k].Tools, maxW - 4, y, hh, u)
+    right = treeTail(id, kids[k], maxW - 4, y, hh, u)
     u = right.Ui
-    s = if value.IsSome(one.Count) and right.X == maxW - 4 shown(one.Count) else "" end
+    s = if value.IsSome(one.Count) and value.IsEmpty(kids[k].Tools) shown(one.Count) else "" end
     cw = if s == "" 0 else widthOf(s, cs, "body", u) end
     room = list.Max(0, right.X - 4 - x)
     face = "strong" if on else "medium"
@@ -1413,7 +1452,7 @@ defn treePaged(id, maxW, rows, chosen, hov, kids, indent, rh, ui)
     said = cutText(shown(one.Label), if s == "" room else room - cw - 6 end, ls, face, u)
     items = list.Append(group(x, y, room, hh, true, [words(0, ty, said, ls, ink, face)]), items)
     if s != ""
-      items = list.Append(words(maxW - 8 - cw, y + math.Div(hh - lineOf(cs, u), 2), s, cs, faint), items)
+      items = list.Append(words(right.X - 4 - cw, y + math.Div(hh - lineOf(cs, u), 2), s, cs, faint), items)
     end
     spans = list.Append([first, value.Len(items)], spans)
   end
@@ -1445,6 +1484,26 @@ defn treeTools(id, tools, right, y, rh, ui)
     u = place(k, x, y + math.Div(rh - u.Boxes[k].H, 2), u)
   end
   {X: x, Ui: u}
+end
+
+defn treeTail(id, per, right, y, rh, ui)
+  (** The actions of a row and, at their left, its tail when it shows, placed from the right edge right leftwards:
+      {X, Ui}, as treeTools. *)
+  got = treeTools(id, per.Tools, right, y, rh, ui)
+  if per.Tail == 0
+    return got
+  end
+  if not per.TailOn
+    return {X: got.X, Ui: layout(per.Tail, 64, true, got.Ui)}
+  end
+  treeTools(id, [per.Tail], if got.X == right right - 4 else got.X - 4 end, y, rh, got.Ui)
+end
+
+defn treeTailSaid(id, k, ui)
+  (** The words of the tail of the row k of the tree id, for a screen reader, or "". *)
+  per = dict.GetOr("Cache0", [], ui.Boxes[id])
+  c = if k <= value.Len(per) per[k].Tail else 0 end
+  if c == 0 or not (c in ui.Boxes) "" else saidOf(semOf(c, 0, 0, ui)) end
 end
 
 defn laySection(id, maxW, ui)
@@ -1736,6 +1795,9 @@ defn dropItems(ui)
   if value.IsMissing(d)
     return []
   end
+  if "Items" in d
+    return d.Items
+  end
   t = ui.Theme
   [{Kind: "rect", X: d.X, Y: d.Y, W: d.W, H: d.H, Color: t.Accent, Radius: 0, Alpha: 56}, frame(d.X, d.Y, d.W, d.H, t.Accent)]
 end
@@ -1918,6 +1980,10 @@ defn treeSem(b, x, y, ui, inner = [])
     if value.IsSome(dict.Get("To", r.Item))
       one.Href = r.Item.To
     end
+    tail = treeTailSaid(b.Id, k, ui)
+    if tail != ""
+      one.Desc = tail
+    end
     rows = list.Append(one, rows)
   end
   node("tree", b.Node.Label, b, x, y, ui, kids = rows)
@@ -2008,6 +2074,10 @@ defn treePatch(id, b, ex, ey, x, y, f, ax, ay, at, since, ui)
     end
     if value.IsSome(dict.Get("To", r.Item))
       more.Href = r.Item.To
+    end
+    tail = treeTailSaid(id, k, ui)
+    if tail != ""
+      more.Desc = tail
     end
     re = json.Text([rid, "treeitem", shown(r.Item.Label), if value.IsMissing(r.Item.Count) missing else shown(r.Item.Count) end,
       x - nax, y + (k - 1) * c.Row - nay, b.W, c.Row, false, more])

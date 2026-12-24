@@ -1,0 +1,152 @@
+(* The rows of a web.Tree moved as a knowledge tool's boards draw it: trees of one group that take each other's rows, the
+   words of a place at the pointer, a place refused, the marks of where a row goes; a row's tail; a row whose action has
+   its menu open. In the notes look (examples/notes/look). *)
+use examples/notes/look
+use src/web
+use src/headless
+use std/list
+use std/text
+use std/value
+
+drawn(p) = text.Split("\n", headless.Draw(p))   (* The lines of the draw list of the page p. *)
+count(part, p) = value.Len([l for l in drawn(p) if text.Contains(part, l)])   (* How many lines of the draw list hold part. *)
+mouse(action, x, y, p) = web.Handle({Kind: "mouse", Action: action, X: x, Y: y, Button: 1, Amount: 0}, p)   (* An event of the mouse. *)
+heard(p) = list.Map(s -> s.Words, headless.Said(p))   (* What a screen reader heard. *)
+
+defn hintOf(key, parent, index, tree)
+  (** What a place means in these pages: a row called Fixed takes none. *)
+  if parent == "Fixed"
+    return {Words: "Fixed takes no page", Refused: true}
+  end
+  if value.IsSome(parent) and key == "Projects"
+    return {Words: "A page doesn't go under itself"}
+  end
+  {Words: if value.IsMissing(parent) "At the top of $tree" else "Under $parent" end}
+end
+
+defn page(moves, hint = hintOf)
+  (** Two trees of a group in a sidebar of 260: Team (Clients, Projects with Kitchen under it, Fixed) and Private (Notes). *)
+  move = (k, parent, i, tree) -> web.Set(moves, list.Append([k, parent, i, tree], web.Get(moves)))
+  team = web.Tree([web.Item("Clients", mark = web.IconTile("database", size = 20)), web.Item("Projects", kids = [web.Item("Kitchen")]), web.Item("Fixed")], label = "Team", move = move, group = "pages", hint = hint, key = "team")
+  mine = web.Tree([web.Item("Notes")], label = "Private", move = move, group = "pages", hint = hint, key = "private")
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([team, web.TreeHead("Private"), mine], width = 260, pad = 8, gap = 0))], theme = look.Light), width = 1000, height = 400)
+end
+
+defn node(name, n)
+  (** The first node named name of the semantics tree n, or missing. *)
+  if n.Name == name and n.W > 0 and n.Role == "treeitem"
+    return n
+  end
+  for c in n.Kids
+    got = node(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+row(name, p) = node(name, web.Semantics(p))   (* The row called name. *)
+
+defn held(name, to, dy, p)
+  (** The page with the row name pressed and dragged over the row to, dy pixels under its top. *)
+  a = row(name, p)
+  b = row(to, p)
+  mouse("move", b.X + 100, b.Y + dy, mouse("move", a.X + 90, a.Y + 20, mouse("down", a.X + 80, a.Y + 14, p)))
+end
+
+defn dropped(name, to, dy, moves)
+  (** What move got once the row name was dropped dy pixels under the top of the row to. *)
+  p = held(name, to, dy, page(moves))
+  b = row(to, p)
+  _ = mouse("up", b.X + 100, b.Y + dy, p)
+  web.Get(moves)
+end
+
+defn isMovedToTheOtherTree()
+  value.Equal(dropped("Notes", "Projects", 2, web.Signal([])), [["Notes", missing, 2, "team"]]) and
+    value.Equal(dropped("Clients", "Notes", 26, web.Signal([])), [["Clients", missing, 2, "private"]])
+end
+
+isGoesInAtOnce() = value.Equal(dropped("Notes", "Clients", 14, web.Signal([])), [["Notes", "Clients", 1, "team"]])   (* The middle of a row takes it without a hold. *)
+isRefusedStays() = value.IsEmpty(dropped("Notes", "Fixed", 14, web.Signal([]))) and value.IsEmpty(dropped("Projects", "Kitchen", 14, web.Signal([])))   (* A place refused takes nothing; under itself neither, whatever the hint says. *)
+isHomeIndexKept() = value.Equal(dropped("Fixed", "Clients", 2, web.Signal([])), [["Fixed", missing, 1, "team"]])   (* In its own tree, as before, with the tree's key. *)
+
+defn isWordsAtThePointer()
+  p = held("Notes", "Clients", 14, web.Handle({Kind: "motion", Still: false}, page(web.Signal([]))))
+  q = held("Notes", "Fixed", 14, page(web.Signal([])))
+  count("\"Under Clients\"", p) == 1 and count("\"Notes\"", p) == 2 and count("\"Fixed takes no page\"", q) == 1 and count("\"Notes\"", q) == 1
+end
+
+defn isGoneOnceDropped()
+  (** Nothing of a move stays drawn after it, dropped or put back. *)
+  p = page(web.Signal([]))
+  was = headless.Draw(p)
+  p = held("Notes", "Fixed", 14, p)
+  b = row("Fixed", p)
+  p = headless.Settle(mouse("up", b.X + 100, b.Y + 14, p))
+  count("Fixed takes", p) == 0 and count("\"Notes\"", p) == 1 and value.Len(was) > 0
+end
+
+defn isTargetLit()
+  (** Into a row: the soft fill under it and its frame; between two rows: a line from an open circle. *)
+  soft = value.Len([l for l in drawn(held("Notes", "Clients", 14, page(web.Signal([])))) if text.StartsWith("frame 2", text.Trim(l)) and text.Contains(" 2", l) and (text.Contains("20,20 244x28 #2f6be0", l) or text.Contains("21,21 242x26 #2f6be0", l))])
+  line = value.Len([l for l in drawn(held("Notes", "Fixed", 2, page(web.Signal([])))) if text.Contains(" 8x8 ", l) and text.Contains("#2f6be0", l)])
+  soft == 2 and line == 1
+end
+
+defn isStillWithoutCard()
+  (** Under less motion (a test's page) no card follows the pointer; its words do. *)
+  p = held("Notes", "Clients", 14, page(web.Signal([])))
+  count("\"Notes\"", p) == 1 and count("\"Under Clients\"", p) == 1
+end
+
+defn isKeysCrossTrees()
+  (** Space lifts Notes, Up goes to the end of the team's tree and Down back; where a place is refused it is said, and stays. *)
+  moves = web.Signal([])
+  p = headless.Settle(headless.ClickOn("Notes", page(moves)))
+  p = headless.Settle(headless.Press("up", headless.Press("space", p)))
+  up = heard(p)
+  p = headless.Settle(headless.Press("space", p))
+  ok = list.Any([text.Contains("position 4 of 4 in Team", w) for w in up]) and value.Equal(web.Get(moves), [["Notes", missing, 4, "team"]])
+  p = headless.Settle(headless.Press("right", headless.Press("up", headless.Press("space", p))))
+  p = headless.Settle(headless.Press("space", p))
+  ok and value.Len(web.Get(moves)) == 1 and list.Any([text.Contains("Fixed takes no page", w) for w in heard(p)]) and list.Any([text.Contains("Notes back in its place", w) for w in heard(p)])
+end
+
+defn isEmptyTreeTakes()
+  (** A tree with no row takes one of its group. *)
+  moves = web.Signal([])
+  move = (k, parent, i, tree) -> web.Set(moves, [k, parent, i, tree])
+  one = (items, name) -> web.Tree(items, label = name, move = move, group = "g")
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([one([web.Item("A")], "One"), one([], "Two")], width = 200, gap = 20))], theme = look.Light), width = 600, height = 300)
+  a = row("A", p)
+  p = mouse("move", 60, a.Y + 60, mouse("move", 60, a.Y + 30, mouse("down", 60, a.Y + 10, p)))
+  _ = mouse("up", 60, a.Y + 60, p)
+  value.Equal(web.Get(moves), ["A", missing, 1, "Two"])
+end
+
+defn tailed(width = 1000)
+  (** A tree of a row that has a tail, HR, and an action, a menu. *)
+  menu = web.Menu("More", [web.MenuItem("Copy", () -> missing)], icon = "ellipsis", bare = true)
+  t = web.Tree([web.Item("Journal", tail = () -> web.Text("HR", size = 11), actions = [menu]), web.Item("Other")], label = "Pages")
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([t], width = 260, pad = 8))], theme = look.Light), width = width, height = 400)
+end
+
+defn isTailGivesWay()
+  p = tailed()
+  r = row("Journal", p)
+  over = headless.Settle(headless.Move(r.X + 60, r.Y + 14, p))
+  count("\"HR\"", p) == 1 and count("\"HR\"", over) == 0 and row("Journal", p).Desc == "HR"
+end
+
+isTailBesideOnPhone() = count("\"HR\"", tailed(width = 390)) == 1   (* With the actions always shown, the tail stays at their left. *)
+
+defn isMenuKeepsItsRow()
+  (** The menu of a row's action stays open as the mouse goes to it, and closes with the row's actions after. *)
+  p = tailed()
+  r = row("Journal", p)
+  p = headless.Settle(headless.ClickOn("More", headless.Settle(headless.Move(r.X + 60, r.Y + 14, p))))
+  p = headless.Settle(headless.Move(600, 300, p))
+  ok = text.Contains("menuitem \"Copy\"", headless.Tree(p))
+  p = headless.Settle(headless.Move(601, 300, headless.Click(600, 300, p)))
+  ok and not text.Contains("menuitem \"Copy\"", headless.Tree(p))
+end

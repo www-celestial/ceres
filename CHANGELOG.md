@@ -14,6 +14,14 @@
 
 ### Added
 
+- `web.Tree(..., group = missing, hint = missing, key = missing)` and `web.Item(..., tail = missing)`: the rows of the
+  trees of one `group` go from one to another, as a page from Private to the team, by the mouse and by the keys, `move`
+  then given a fourth argument, the `key` of the tree a row goes to (its `label` by default). `hint(key, parent, index,
+  tree)` gives `{Words, Refused}`: the words follow the pointer, a place refused is shown so and takes no drop. Such a
+  tree draws a move as a small card of the row under the pointer, a line that starts at a circle, the row it would go
+  into framed on a soft fill, and a row goes into another at once. `tail` is a widget at a row's right that gives its
+  place to the row's actions. The actions of a row stay while a menu that one of them opened is open: the menu no longer
+  closes as the mouse goes to it (`tests/know-drag.test.ce`).
 - `web.Editor(…, focus = signal)`: each change of the signal gives the editor the focus, its caret at the start of its
   first text, so that Enter in a page's title goes to its text (`tests/know-fields.test.ce`).
 - The Err of an action that waited while somebody else signed in, which is never sent, has the Code `"account"`: a page that
