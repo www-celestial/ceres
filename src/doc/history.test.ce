@@ -1059,7 +1059,7 @@ defn stepOn(c, one, k, kind)
   out
 end
 
-defn together(seed, dense = false, rich = false, again = false)
+defn together(seed, dense = false, rich = false, again = "")
   (** One case drawn from the state seed: two or three clients and 12 to 30 turns, played, with bursts when dense, on
       richStart when rich, the document read again now and then when again. {Why, S}: Why "" when right, else what is
       off (the case printed); S the next state. *)
@@ -1090,14 +1090,21 @@ defn allLetters(e)
   dict.MapValues(at -> up[at.Block], lettersOf(e))
 end
 
-defn played(count, draws, told, dense, rich, again = false)
+defn heard(why, again)
+  (** why, "" for what is let go when a document is read again at 0: nobody knows then which steps an undo names, and it is
+      read by what it does to the page, so that a letter another took away may come back with it, or be told as gone and
+      be there. No letter may be lost. *)
+  if again == "at 0" and list.Any([text.Contains(w, why) for w in ["a letter taken away came back", "an undo told as gone a letter that is there"]]) "" else why end
+end
+
+defn played(count, draws, told, dense, rich, again = "")
   (** What is off, "" when right, once count clients and a server took turns, one of a client each, drawn from the
       states draws: it acts, gets some of the batches it lacks, or sends some of its steps (not told whether they were
       taken: it learns it when they come back). Then all get and send all: every client is to end on the server's
       document, no letter lost but as replayedWell and undoWell say, and all a client's groups undone to give back all
       they took and leave nothing of its own (allBack), then done again to give the document back. Each turn is printed when told.
-      When again, a client that has nothing waiting reads the document again, one time in three: its blocks alone, at the
-      server's version or at 0, its history the same. *)
+      When again, "at its version" or "at 0", a client that has nothing waiting reads the document again, one time in
+      three: its blocks alone, at that version (at 0, one time in two, else at its version), its history the same. *)
   base = if rich richStart() else start() end
   server = {Doc: base, Batches: [], Why: ""}
   clients = [{Name: name, Base: base, Doc: base, Local: [], At: 0, History: History(), Put: dict.Dict(), Blocks: dict.Dict(), Known: allLetters(base), Theirs: dict.Dict(), Told: dict.Dict(), Out: dict.Dict(), Outs: []} for name in list.Take(count, ["a", "b", "c"])]
@@ -1119,21 +1126,21 @@ defn played(count, draws, told, dense, rich, again = false)
     if told
       io.Print("$(c.Name) $(if what.N <= 5 "acts" else if what.N <= 7 "gets" else "sends" end): $(got.C.Local)")
     end
-    if again and value.IsEmpty(got.C.Local) and math.Mod(draw.S, 3) == 0
+    if again != "" and value.IsEmpty(got.C.Local) and math.Mod(draw.S, 3) == 0
       if told
         io.Print("$(c.Name) reads the document again")
       end
-      got.C.Doc = New(got.C.Doc.Blocks, version = if math.Mod(draw.S, 2) == 0 0 else got.C.Base.Version end)
+      got.C.Doc = New(got.C.Doc.Blocks, version = if again == "at 0" and math.Mod(draw.S, 2) == 0 0 else got.C.Base.Version end)
       got.C.Base = got.C.Doc
     end
     clients[who.N] = got.C
-    why = if why != "" why else if got.Why != "" got.Why else server.Why end
-    why = if why != "" why else unsound(caughtUp(got.C.History).Woven, isAnew = again) end
+    why = if why != "" why else if heard(got.Why, again) != "" got.Why else server.Why end
+    why = if why != "" why else unsound(caughtUp(got.C.History).Woven, isAnew = again != "") end
   end
   for _ in 1..2
     for j in 1..count
       got = received(clients[j], server, value.Len(server.Batches))
-      why = if why == "" got.Why else why end
+      why = if why == "" heard(got.Why, again) else why end
       server = sent(got.C, server, value.Len(got.C.Local))
       got = received(got.C, server, value.Len(server.Batches))
       clients[j] = got.C
@@ -1145,7 +1152,7 @@ defn played(count, draws, told, dense, rich, again = false)
       why = "client $(c.Name) isn't on the server's document"
     end
     if why == ""
-      why = allUndone(c, isAnew = again)
+      why = heard(allUndone(c, isAnew = again != ""), again)
     end
   end
   why
@@ -1239,7 +1246,7 @@ isTogetherRichInBursts3() = isAllTogether(1246807450, 25, true, true)
 
 isTogetherRichInBursts4() = isAllTogether(477654656, 25, true, true)
 
-defn isAllTogether(s, count, dense, rich, again = false)
+defn isAllTogether(s, count, dense, rich, again = "")
   (** Are count cases drawn from the state s, one after the other, right? *)
   for _ in 1..count
     c = together(s, dense = dense, rich = rich, again = again)
@@ -2656,5 +2663,15 @@ defn isReadAgainThenAnything()
 end
 
 (* The document read again among the turns, from states of their own *)
-isReadAgainTogether() = isAllTogether(71, 25, false, false, again = true)
-isReadAgainTogetherRich() = isAllTogether(1071, 25, true, true, again = true)
+isReadAgainAt0() = isAllTogether(171, 25, false, false, again = "at 0")
+isReadAgainAt0Rich() = isAllTogether(1171, 25, true, true, again = "at 0")
+isReadAgainTogether() = isAllTogether(71, 25, false, false, again = "at its version")
+isReadAgainTogetherRich() = isAllTogether(1071, 25, true, true, again = "at its version")
+
+defn isReadAgainFound()
+  (* cases that lost a letter or stopped: one's own letter left when another put one in just there, an undo that names a
+     step of another numbering, a divider's paragraph that outlives it *)
+  value.Equal([together(2137744945, again = "at 0").Why, together(445000248, dense = true, rich = true, again = "at 0").Why, together(2050781950, dense = true, rich = true, again = "at 0").Why, together(1936764040, dense = true, rich = true, again = "at its version").Why], ["", "", "", ""])
+end
+isReadAgainFound2() = isAllTogether(23757, 25, true, true, again = "at 0")
+isReadAgainFound3() = isAllTogether(110866, 25, true, true, again = "at 0")

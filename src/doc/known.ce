@@ -140,6 +140,9 @@ defn stepDone(w, s, a, by, want = missing)
     else
       (* the steps say what the document is *)
       more = between(r.Blocks, want)
+      (* acts undone that aren't those meant (a document opened at another version than the server's) take text away that
+         the step leaves: it isn't typed again as another's *)
+      return stepAlone(before, s, a, by, want) if value.IsSome(known) and textPut(more) > textPut(steps)
       got = eachRead(if value.IsEmpty(more) r else pageHere(q, regionNear(q, more)) end, more, a, by)
       r = splicedIn(got.R)
       q = withPage(got.W, r)
@@ -169,6 +172,15 @@ defn stepDone(w, s, a, by, want = missing)
   out = {W: q, Es: es, Gone: gone}
   return unnamed(out, a) if value.IsSome(did) and value.IsMissing(known)
   if value.IsSome(known) and not ("Es" in known) dict.Merge(out, known) else out end
+end
+
+defn textPut(steps)
+  (** How many letters the steps put in. *)
+  n = 0
+  for s in flatSteps({Step: "steps", Steps: steps})
+    n += if s.Step == "replace" runsLength(s.Runs) else if s.Step == "insert" list.Sum([runsLength(b.Runs) for b in allIn(s.Blocks, [])]) else 0 end
+  end
+  n
 end
 
 defn stepAlone(w, s, a, by, want)
