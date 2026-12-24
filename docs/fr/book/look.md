@@ -132,6 +132,7 @@ rien ne change ; aucun des deux themes d'ici ne les a.
 | `MenuIcon` | la couleur des icônes d'un menu | celle de leur libellé |
 | `MenuLit` | le remplissage de la ligne active d'un menu ou d'une liste de résultats | `Soft` |
 | `MenuEdge` | le cadre d'un menu, d'un dialogue, d'un popover | `Line` |
+| `MenuGap` | les pixels entre un bouton et son menu ou son popover ; sans place à droite, celui-ci finit alors où finit le bouton | 2 pour un menu, 4 pour un popover |
 | `ToastMark` | le bouton d'un `web.Toast` | `ChromeMark` |
 | `PeerFont` | la font du nom d'un collègue dans un `web.Editor`, comme `"strong"` | `"body"` |
 

@@ -30,8 +30,8 @@
   any widget (`tests/searchbox.test.ce`).
 - `web.Editor(…, onSelection, show)`: `onSelection` tells where the person is, `show` brings a place in sight and tints it
   without moving the caret; a peer with `Flag: true` keeps his name in view (`tests/know-show.test.ce`).
-- Six tokens of a look of `web.PageLook` change how what stands over a page is drawn: `MenuRow`, `MenuIcon`, `MenuLit`,
-  `MenuEdge`, `ToastMark`, `PeerFont`; a look without them draws as before (`tests/know-menus.test.ce`).
+- Seven tokens of a look of `web.PageLook` change how what stands over a page is drawn: `MenuRow`, `MenuIcon`, `MenuLit`,
+  `MenuEdge`, `MenuGap`, `ToastMark`, `PeerFont`; a look without them draws as before (`tests/know-menus.test.ce`).
 - `web.Menu(…, open)`, a signal true while the menu shows, and its `items` may be a function, read as it opens;
   `web.SearchBox(…, inline = "menu")` draws the field framed and the hits as a menu's rows (`tests/know-menus.test.ce`).
 - `web.Tree(..., group = missing, hint = missing, key = missing)` and `web.Item(..., tail = missing)`: the rows of the
