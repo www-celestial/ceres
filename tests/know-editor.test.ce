@@ -5,6 +5,7 @@ use examples/notes/look
 use src/doc
 use src/web
 use src/headless
+use std/bug
 use std/dict
 use std/fiber
 use std/json
@@ -1246,6 +1247,44 @@ defn isBlockDragScrollsAtEdge()
   ghost = count("\"ligne1\"", drawn(p)) == 2
   p = headless.Pass(0.2, p)
   ghost and p.ScrollY > 0
+end
+
+defn isTallPageInAScroll()
+  (* a page of the lines of a paragraph, 27.2 high each, taller than the scroll it is in: whole pixels, and it scrolls to its end *)
+  list.All([scrolledWhole(n) for n in 28..33])
+end
+
+defn scrolledWhole(n)
+  (** Is an editor of n paragraphs in a scroll drawn, to its end, its height whole? *)
+  d = web.Signal(doc.New([doc.Block("b$i", "paragraph", [run("ligne$i")]) for i in 1..n]))
+  p = headless.Open(web.App([web.Route("/", _ -> web.Scroll(web.Editor(d, "Page", "me"), height = 300))]), width = 800, height = 600)
+  top = drawn(p)
+  s = list.FindFirst(k -> p.Boxes[k].Node.Kind == "scroll", dict.Keys(p.Boxes))
+  p = web.Update(headless.Wheel(300, 150, -100, p))
+  c = p.Boxes[s].Cache
+  count("ligne1\"", top) == 1 and p.Boxes[p.Boxes[s].Kids[1]].H == math.Round(p.Boxes[p.Boxes[s].Kids[1]].H) and c.Offset == c.Most and c.Most > 0 and count("ligne$n\"", drawn(p)) == 1
+end
+
+defn isScrolledToItsCaret()
+  (* the caret goes down from line to line, 27.2 apart: the scroll follows it, drawn each time *)
+  d = web.Signal(doc.New([doc.Block("b$i", "paragraph", [run("ligne$i")]) for i in 1..33]))
+  p = headless.Open(web.App([web.Route("/", _ -> web.Scroll(web.Editor(d, "Page", "me"), height = 300))]), width = 800, height = 600)
+  s = list.FindFirst(k -> p.Boxes[k].Node.Kind == "scroll", dict.Keys(p.Boxes))
+  p = headless.Click(300, 40, p)
+  for _ in 1..25
+    p = web.Update(headless.Press("down", p))
+  end
+  p.Boxes[s].Cache.Offset > 100 and count("ligne26\"", drawn(p)) == 1
+end
+
+defn isScrollBroughtToAFraction()
+  (* brought to a widget that stands between two pixels, a block of the app under lines 27.2 high: the scroll is drawn, at a whole pixel *)
+  d = web.Signal(doc.New([doc.Block("b$i", "paragraph", [run("ligne$i")]) for i in 1..33]))
+  p = headless.Open(web.App([web.Route("/", _ -> web.Scroll(web.Editor(d, "Page", "me"), height = 300))]), width = 800, height = 600)
+  s = list.FindFirst(k -> p.Boxes[k].Node.Kind == "scroll", dict.Keys(p.Boxes))
+  web.Set(p.Boxes[s].Node.Offset, 108.8)
+  p = web.Update(p)
+  p.Boxes[s].Cache.Offset == 109 and count("ligne6\"", drawn(p)) == 1
 end
 
 defn isHoldLiftsBlock()

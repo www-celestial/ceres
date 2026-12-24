@@ -35,6 +35,9 @@
 
 ### Fixed
 
+- `web.Editor` in a `web.Scroll`: a document taller than the scroll stopped its part of the page when its height was no
+  whole number of pixels (`tests/know-editor.test.ce`).
+- The wheel over an editor, or another widget of the kit that doesn't take it, moves the `web.Scroll` around it.
 - `web.Editor`: what a browser types, pastes or composes in a document without a block makes its first paragraph; the
   letters were lost, and a paste stopped the page.
 - A live part made again (a column folded, a window resized) keeps the caret, the selection, the history and the focus
