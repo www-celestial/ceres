@@ -28,7 +28,7 @@
   (`tests/know-marks.test.ce`).
 - `web.SearchBox(…, start)`: the hits of the empty field, a list, a signal or a function of one; and a hit's `Icon` may be
   any widget (`tests/searchbox.test.ce`).
-- `web.Editor(…, onSelection, show)`: `onSelection` tells where the person is, `show` brings a place in sight and tints it
+- `web.Editor(…, onSelection, show)`: `onSelection` tells where the person is, `show` brings a place in sight, two lines around it, and tints it
   without moving the caret; a peer with `Flag: true` keeps his name in view (`tests/know-show.test.ce`).
 - Seven tokens of a look of `web.PageLook` change how what stands over a page is drawn: `MenuRow`, `MenuIcon`, `MenuLit`,
   `MenuEdge`, `MenuGap`, `ToastMark`, `PeerFont`; a look without them draws as before (`tests/know-menus.test.ce`).

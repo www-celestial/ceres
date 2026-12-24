@@ -120,7 +120,7 @@ Two tokens have no role of their own and are read by name: `Input`, the fill of 
 and `Focus`, the color of the frame of a field that has the focus (`#14807b`, `#0f6e6e`), with `FocusHalo`, the halo
 around it (`[0x5dd0c6, 56]`, `[0x0f6e6e, 41]`).
 
-A look of your own may name six tokens more, which change how what stands over a page is drawn. Without them nothing
+A look of your own may name seven tokens more, which change how what stands over a page is drawn. Without them nothing
 changes; none of the two themes here has them.
 
 | Token | What it changes | Without it |

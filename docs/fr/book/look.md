@@ -123,7 +123,7 @@ Deux tokens n'ont pas de rôle à eux et se lisent par leur nom : `Input`, le re
 `#ffffff` en clair), et `Focus`, la couleur du cadre d'un champ qui a le focus (`#14807b`, `#0f6e6e`), avec `FocusHalo`, le
 halo autour (`[0x5dd0c6, 56]`, `[0x0f6e6e, 41]`).
 
-Un look à soi peut nommer six tokens de plus, qui changent le dessin de ce qui se tient au-dessus d'une page. Sans eux
+Un look à soi peut nommer sept tokens de plus, qui changent le dessin de ce qui se tient au-dessus d'une page. Sans eux
 rien ne change ; aucun des deux themes d'ici ne les a.
 
 | Token | Ce qu'il change | Sans lui |
