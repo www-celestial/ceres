@@ -38,7 +38,7 @@ have another way to be taken back, as a trash.
 ## Keys
 
 Tab reaches the button of a toast as the last widget of the page, and Enter or Space presses it; its time stops while it
-has the focus.
+has the focus. The focus then goes back where it was when the toast came.
 
 ## What a screen reader hears
 
