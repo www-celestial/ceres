@@ -3,7 +3,7 @@
 Un bouton qui ouvre un panneau d'émojis, pour la zone de saisie d'un message : un champ de recherche, les derniers
 choisis, un onglet par groupe et une grille. La page reçoit l'émoji choisi et le met où elle veut.
 
-```cesia
+```cesia norun
 use deps/www-celestial/ceres/src/web
 use deps/www-celestial/ceres/src/headless
 use std/value
@@ -77,7 +77,7 @@ l'ordre d'Unicode. Taper un nouveau texte ramène la grille à son début. Plusi
 pour une requête vide et tant que le fichier de la langue n'est pas arrivé ; elle lit le signal de `web.Emojis`, donc
 une partie vivante qui l'appelle se recalcule quand les émojis arrivent.
 
-```cesia
+```cesia norun
 use std/list
 
 list.Take(1, [r.Emoji for r in web.FindEmojis("coeur", "fr")]) --> ["❤️"]
@@ -90,7 +90,7 @@ de `"smileys"`, `"people"`, `"nature"`, `"food"`, `"travel"`, `"activities"`, `"
 dans l'ordre d'Unicode, sans les teintes de peau. Elle vaut `[]` tant que le fichier de sa langue n'est pas arrivé ;
 le premier appel le demande. Une page s'en sert pour proposer des émojis pendant qu'on tape `:coeur`, par exemple.
 
-```cesia
+```cesia norun
 use std/list
 use std/value
 

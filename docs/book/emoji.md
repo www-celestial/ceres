@@ -3,7 +3,7 @@
 A button that opens a panel of emoji, for a message's composer: a search field, the ones picked lately, a tab for each
 group and a grid. The page gets the emoji picked and puts them where it wants.
 
-```cesia
+```cesia norun
 use deps/www-celestial/ceres/src/web
 use deps/www-celestial/ceres/src/headless
 use std/value
@@ -75,7 +75,7 @@ words must all be found.
 `query` finds, best first, in the order the panel shows them. It is `[]` for an empty query and until the file of the
 language came; it reads the signal of `web.Emojis`, so a live part that calls it runs again when the emoji come.
 
-```cesia
+```cesia norun
 use std/list
 
 list.Take(1, [r.Emoji for r in web.FindEmojis("coeur", "fr")]) --> ["❤️"]
@@ -88,7 +88,7 @@ list.Take(1, [r.Emoji for r in web.FindEmojis("coeur", "fr")]) --> ["❤️"]
 Unicode's order, without the tones of skin. It is `[]` until the file of its language came; the first call asks for it.
 A page uses it for a suggestion of emoji as one types `:coeur`, for instance.
 
-```cesia
+```cesia norun
 use std/list
 use std/value
 

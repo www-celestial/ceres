@@ -40,7 +40,7 @@ et de son chevron : le menu du compte d'une app dessiné comme le visage rond de
 bouton pour un lecteur d'écran ; le bouton est un seul arrêt de Tab, un appui, Entrée, Espace ou Bas ouvre le menu, et
 Échap rend le focus au bouton, comme pour tout menu. Quand le clavier y amène le focus, un anneau entoure le visage, à son
 rayon.
-`web.Button(label, onClick, face = widget)` prend un visage de la même façon ([Button](../../book/widgets.md#button)) ;
+`web.Button(label, onClick, face = widget)` prend un visage de la même façon ([Button](widgets.md#button)) ;
 ici le visage est un `web.Avatar`, les initiales de la personne sur un cercle d'une des couleurs du thème.
 
 ```cesia
@@ -73,7 +73,8 @@ web.Get(thrown) --> true
 
 ![Le menu Actions ouvert : Rename avec un crayon, un trait, Move to the trash avec son icône, les deux en rouge, puis un trait et dessous, en petites lettres grises, Last changed by Ana, today at 10:12.](../../book/images/elements-menu-foot-dark.png)
 
-Une liste de personnes, un formulaire, tout ce qui n'est pas une liste d'actions va plutôt dans un `web.Popover`.
+Une liste de personnes, un formulaire, tout ce qui n'est pas une liste d'actions va plutôt dans un
+[popover](popover.md).
 
 ## Touches
 

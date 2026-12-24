@@ -21,7 +21,8 @@ application web sur le web, comme des panneaux ancrés dans une fenêtre.
    [un texte en segments](text.md), le corps d'un message, ses mots en gras, en italique, barrés ou en code.
 4. [Éléments d'une application web](elements.md) : [une case à cocher et un interrupteur](checkbox.md),
    [des boutons radio](radio.md), [un curseur et une plage](slider.md), [une progression](progress.md),
-   [une zone de texte](textarea.md), [un dialogue](dialog.md), [un menu](menu.md), [une bulle d'aide](tooltip.md),
+   [une zone de texte](textarea.md), [un dialogue](dialog.md), [un menu](menu.md), [un popover](popover.md), [un toast](toast.md),
+   [une bulle d'aide](tooltip.md), [un arbre](tree.md), [un éditeur](editor.md),
    [une grille de données](grid.md), [un envoi de fichiers](upload.md), [une image](image.md),
    [des textes à copier](selectable.md), [un champ de recherche](searchbox.md), [un sélecteur d'émoji](emoji.md) et [une conversation](chat.md), chacun sur sa page, depuis les
    touches, un doigt et un lecteur d'écran, en sombre et en clair.

@@ -54,6 +54,11 @@ Le même store donné à deux pages, c'est l'appareil qui reste quand on recharg
 thème clair et garde un texte ; la seconde, ouverte plus tard sur le même store, trouve les deux.
 
 ```cesia
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+use std/list
+use std/value
+
 routes = [web.Route("/", p -> web.Stack([web.Button("Light", () -> web.SetLook(p, theme = "light")),
   web.Button("Keep", () -> web.Keep(p, "note", "buy bread"))], pad = 12))]
 app = web.App(routes, theme = web.PageDark, look = "page")

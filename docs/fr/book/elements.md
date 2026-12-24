@@ -14,6 +14,8 @@ ordinateur. Chacun a sa page, avec une page qui s'en sert, les touches qu'il pre
 | un texte de plusieurs lignes | `web.TextArea` | [Zone de texte](textarea.md) |
 | une boîte de dialogue | `web.Dialog` | [Boîte de dialogue](dialog.md) |
 | un menu, un menu contextuel | `web.Menu`, `web.ContextMenu` | [Menu et menu contextuel](menu.md) |
+| des widgets sur une carte sous un bouton | `web.Popover` | [Popover](popover.md) |
+| un mot sur ce qui vient d'arriver | `web.Toast`, `web.Toasts` | [Toast](toast.md) |
 | une infobulle | `web.Tooltip` | [Infobulle](tooltip.md) |
 | une grille de données | `web.Grid` | [Grille](grid.md) |
 | des fichiers envoyés | `web.Upload` | [Envoi de fichiers](upload.md) |
@@ -21,6 +23,8 @@ ordinateur. Chacun a sa page, avec une page qui s'en sert, les touches qu'il pre
 | un texte à copier | `web.Selectable` | [Texte sélectionnable](selectable.md) |
 | une recherche pendant qu'on tape | `web.SearchBox` | [Champ de recherche](searchbox.md) |
 | un panneau d'émojis à choisir | `web.EmojiButton`, `web.Emojis` | [EmojiButton](emoji.md) |
+| des choses qui en contiennent d'autres | `web.Tree`, `web.Item` | [Arbre](tree.md) |
+| un document fait de blocs | `web.Editor` | [Éditeur](editor.md) |
 | des messages, une conversation en direct | `web.Chat`, `web.Screen` | [Conversation](chat.md) |
 
 ## Ce que fait chacun
@@ -113,6 +117,9 @@ Chaque élément dans Chrome, sombre et clair, tel que les prend `tools/docshots
 | Zone de texte | ![La zone de texte Notes de deux lignes, Call Ana about invoice 1017. et Send the reminder on Monday., avec le focus, son curseur à la fin.](../../book/images/elements-textarea-dark.png) | ![La même zone de texte dans le thème clair.](../../book/images/elements-textarea-light.png) |
 | Boîte de dialogue | ![La boîte de dialogue Rename the file par-dessus la page assombrie : son titre, un bouton de fermeture en haut à droite, le champ New name qui contient invoice-1017.pdf avec le focus, et les boutons Cancel et Rename en bas.](../../book/images/elements-dialog-dark.png) | ![La même boîte de dialogue dans le thème clair.](../../book/images/elements-dialog-light.png) |
 | Menu | ![Le menu File ouvert sous son bouton : Open avec son icône et sa touche Ctrl O, Bold coché, Export avec une flèche, son sous-menu ouvert à sa droite avec PDF et CSV, un trait, puis Delete grisé.](../../book/images/elements-menu-dark.png) | ![Le même menu dans le thème clair.](../../book/images/elements-menu-light.png) |
+| Popover | ![Le bouton Filters, et sous lui une carte avec la case Unpaid only cochée et le bouton Clear.](../../book/images/elements-popover-dark.png) | ![La même carte dans le thème clair.](../../book/images/elements-popover-light.png) |
+| Toast | ![Au pied de la page, Quotes moved to the trash et le bouton Undo, en gras.](../../book/images/elements-toast-dark.png) | ![Le même toast dans le thème clair.](../../book/images/elements-toast-light.png) |
+| Arbre, une ligne déplacée | ![La ligne Notes tenue au-dessus de l’arbre Team, le trait là où elle irait, et les mots Everybody will see it.](../../book/images/elements-tree-move-dark.png) | ![Le même déplacement dans le thème clair.](../../book/images/elements-tree-move-light.png) |
 | Infobulle | ![Le bouton Save, et dessous son infobulle Save the file (Ctrl+S) sur la couleur d'un menu.](../../book/images/elements-tooltip-dark.png) | ![La même infobulle dans le thème clair.](../../book/images/elements-tooltip-light.png) |
 | Grille | ![La grille Invoices de 100 000 lignes : Number, Client et Total, les lignes F-2 à F-4 choisies, de la couleur d'accent, après Maj et Bas deux fois, le focus sur une cellule de F-4.](../../book/images/elements-grid-dark.png) | ![La même grille dans le thème clair.](../../book/images/elements-grid-light.png) |
 | Envoi de fichiers | ![La zone d'un envoi de fichiers, son bord en tirets, son icône, Drop files here or, et le bouton Choose files.](../../book/images/elements-upload-dark.png) | ![La même zone dans le thème clair.](../../book/images/elements-upload-light.png) |
