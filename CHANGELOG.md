@@ -47,6 +47,9 @@
 - As a dialog, a menu or a popover closes while the widget that had the focus is gone, the focus goes to the nearest one around
   it, no longer to none; for a button of a row of a `web.Tree`, to that row, in the tree of its group where it is now
   (`tests/know-back.test.ce`).
+- In a browser, what a tree hides or fades of its rows is so on the screen as in the draw list: the actions of a `web.TreeHead` while
+  they don't show, a row's tail under its actions, the actions beside the one whose menu is open, the mark of a row lifted
+  (`tests/encode.test.ce`).
 - `web.Editor(…, focus = signal)`: each change of the signal gives the editor the focus, its caret at the start of its
   first text, so that Enter in a page's title goes to its text (`tests/know-fields.test.ce`).
 - The Err of an action that waited while somebody else signed in, which is never sent, has the Code `"account"`: a page that

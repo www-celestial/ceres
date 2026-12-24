@@ -1,6 +1,7 @@
 (* web.Encoded, the bytes of a frame kept box by box, paints what web.Encode(web.Frame(page)) paints: both read as a
    painter reads them (each group's offset, a 3's text at its place, a 9's after the 9 before) give the same items at
    the same places with the same texts, on a page of each kind of box, after each step that changes a part of it. *)
+use examples/notes/look
 use src/doc
 use src/web
 use src/headless
@@ -42,6 +43,11 @@ defn painted(bytes)
       pts = [f[k + skip + j - 1] + (xs[d] if math.Mod(j, 2) == 1 else ys[d]) for j in 1..(2 * m)]
       out = list.Append("$op $(f[k + 2]) $(f[k + 3]) $(f[k + 4]) $pts", out)
       k += skip + 2 * m
+    else if op == 14 or op == 16
+      (* a shadow, an edge of widths per side: a place, then numbers *)
+      m = 12 if op == 14 else 11
+      out = list.Append("$op $(f[k + 1] + xs[d]) $(f[k + 2] + ys[d]) $([f[k + j] for j in 3..m])", out)
+      k += m + 1
     else if op == 6
       xs = list.Append(f[k + 1] + xs[d], xs)
       ys = list.Append(f[k + 2] + ys[d], ys)
@@ -116,6 +122,33 @@ defn isRadiusPastHalfClamped()
     io.Print(text.Join("\n", frames))
   end
   pill and half
+end
+
+defn isEncodedPaintsATree()
+  (** What a web.Tree hides or fades of its rows' widgets is so in the bytes too, as a browser paints them: the tail under the actions, the action beside the
+      one whose menu is open (alone), the mark of a row lifted; and the actions of a web.TreeHead without the mouse; moving or not. *)
+  bad = []
+  for motion in [false, true]
+    item = name -> web.Item(name, mark = () -> web.Text("M$name", size = 12), tail = () -> web.Text("T$name", size = 12),
+      actions = [web.IconButton("plus", "Add to $name", () -> missing), web.Menu("More of $name", [web.MenuItem("Copy", () -> missing)], icon = "ellipsis", bare = true)])
+    tree = web.Tree([item("A"), item("B"), item("C")], label = "Pages", alone = true, move = (k, parent, i) -> missing)
+    ui = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.TreeHead("Team", actions = [web.IconButton("plus", "Add", () -> missing)]), tree], width = 260))], theme = look.Light), width = 900, height = 400, motion = motion)
+    mouse = (action, x, y, u) -> web.Handle({Kind: "mouse", Action: action, X: x, Y: y, Button: 1, Amount: 0}, u)
+    steps = [u -> u, u -> headless.Move(100, 26, u), u -> headless.Move(100, 62, u), u -> headless.ClickOn("More of A", u), u -> headless.Press("escape", u), u -> mouse("down", 90, 62, u),
+      u -> mouse("move", 100, 88, u), u -> mouse("move", 104, 118, u), u -> headless.Press("escape", u)]
+    for k in 1..value.Len(steps)
+      ui = headless.Settle(steps[k](ui))
+      for _ in 1..2
+        got = web.Encoded(ui)
+        if not value.Equal(painted(got.Bytes), painted(web.Encode(web.Frame(got.Ui), theme = got.Ui.Theme)))
+          bad = list.Append([motion, k], bad)
+        end
+        ui = web.Painted(got.Ui)
+      end
+    end
+  end
+  bug.Assert(value.IsEmpty(bad), "other than the frame: $(list.Unique(bad))")
+  true
 end
 
 defn isEncodedPaintsAChatsTools()
