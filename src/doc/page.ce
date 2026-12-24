@@ -390,7 +390,8 @@ defn isOnPage(p, id)
   id in p.Ids or value.IsSome(p.Near) and not (baseOf(keyFor(p.W, id)) in p.Near) and value.IsSome(findIn(id, p.Blocks))
 end
 
-spotKey(l, s) = "$l $overSign $s"   (* The key of the slot s of the list l. *)
+(* The key of the slot s of the list l: no two slots have one name, but the first of each list, 0, that no block "0" is. *)
+spotKey(l, s) = if value.IsText(s) "$l $overSign $s" else "$l $postSign 0" end
 
 defn goesOnFrom(w, e, i)
   (** The text e, whose line i says, as what goes on from the text i.T: {Key, K}, or missing when it stands. *)
@@ -727,20 +728,29 @@ end
 holdsNothing(kind) = kind == "divider"   (* Does a block of the kind hold neither text nor blocks? *)
 blockMade(p, b, kind, runs, kids) = {Id: nameOf(p.W, b), Kind: kind, Attrs: dict.GetOr(b, {}, p.W.Attrs), Runs: runs, Kids: kids}
 (* The id on the page of the block k. *)
-nameOf(w, k) = if isOver(k) "$(nameOf(w, baseOf(k)))~" else dict.GetOr(k, k, w.Names) end
+nameOf(w, k) = if isOver(k) overName(w, "$(nameOf(w, baseOf(k)))~") else dict.GetOr(k, k, w.Names) end
+(* The id of an overflow paragraph, that of its block and "~": with as many "'" after it as it takes when an app has a
+   block of that id. *)
+overName(w, id) = if keyOfId(id) in w.Kind overName(w, "$id'") else id end
 
 (* The key of a new block id: another than that of a block of that id that was there once. *)
-newKey(w, id) = if id in w.Kind "$id $overSign $(w.Tick)" else id end
+newKey(w, id) = (k -> if k in w.Kind "$k $overSign $(w.Tick)" else k end)(keyOfId(id))
 
 defn named(w, k)
   (** w, the new block k known by the id it was made for, that of blocks no longer there: Same has them all, by id. *)
   i = text.Find(" $overSign ", k)
-  return w if value.IsMissing(i)
+  if value.IsMissing(i)
+    if text.Contains(signSign, k)
+      w.Names[k] = idOfKey(k)
+      w.Keys[idOfKey(k)] = k
+    end
+    return w
+  end
   id = text.Slice(1, i - 1, k)
   w.Same[id] = list.Append(k, dict.GetOr(id, [id], w.Same))
   w = pageLess(tiedTo(w, id, k))   (* No region is kept once a name depends on what else is on the page (partOn). *)
-  w.Names[k] = id
-  w.Keys[id] = k
+  w.Names[k] = idOfKey(id)
+  w.Keys[idOfKey(id)] = k
   w
 end
 
@@ -748,11 +758,12 @@ defn renamed(p, near)
   (** The page p with the blocks that were made for one id named: each keeps the name it has while it is there; one that
       comes back has its id again, or another when a block there has it. *)
   w = p.W
-  for id in dict.Keys(w.Same)
-    if value.IsMissing(near) or id in near
+  for key in dict.Keys(w.Same)
+    if value.IsMissing(near) or key in near
+      id = idOfKey(key)
       out = []
       held = {}
-      for k in w.Same[id]
+      for k in w.Same[key]
         if k in p.Parts
           out = list.Append(k, out)
           if k in w.Names
@@ -762,14 +773,14 @@ defn renamed(p, near)
           w.Names = dict.Drop(k, w.Names)
         end
       end
-      for n in list.Prepend(id, ["$id~$i" for i in 1..value.Len(w.Same[id])])
+      for n in list.Prepend(id, ["$id~$i" for i in 1..value.Len(w.Same[key])])
         w.Keys = dict.Drop(n, w.Keys)
       end
       for k in out
         n = 0
         while not (k in w.Names)
           name = if n == 0 id else "$id~$n" end
-          if not (name in held) and (n == 0 or not (name in w.Kind))
+          if not (name in held) and (n == 0 or not (keyOfId(name) in w.Kind))
             w.Names[k] = name
             held[name] = true
           end

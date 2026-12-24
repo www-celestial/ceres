@@ -299,8 +299,8 @@ end
 
 defn shownAfter(blocks, step)
   (** The step Insert or Move, but just after the divider it would put something under, nothing showing there; and, put
-      just after a divider, after the paragraph that has its text (its id and "~") when that comes next: nothing goes
-      between. *)
+      just after a divider, after the paragraph that has its text (isOverId) when that comes next: nothing goes between.
+      *)
   id = dict.Get("Id", step)
   if value.IsSome(step.Parent) and value.IsMissing(step.After) and id != step.Parent
     b = findIn(step.Parent, blocks)
@@ -310,11 +310,24 @@ defn shownAfter(blocks, step)
     end
   end
   b = if value.IsSome(step.After) findIn(step.After, blocks) else missing end
-  over = "$(step.After)~"
-  if value.IsSome(b) and holdsNothing(b.Kind) and id != over and value.IsSome(findIn(over, blocks)) and value.Equal(afterOf(placeOf(over, blocks), blocks), step.After)
-    step.After = over
+  put = if value.IsSome(id) id else if value.IsEmpty(dict.GetOr("Blocks", [], step)) "" else step.Blocks[1].Id end
+  if value.IsSome(b) and holdsNothing(b.Kind) and not isOverId(put, b.Id)
+    beside = kidsOf(placeOf(b.Id, blocks).Parent, blocks)
+    next = list.FindFirst(i -> beside[i].Id == b.Id, 1..value.Len(beside)) + 1
+    step.After = if next <= value.Len(beside) and isOverId(beside[next].Id, b.Id) beside[next].Id else step.After end
   end
   step
+end
+
+defn isOverId(id, of)
+  (** Is id one that a paragraph gets to hold the text of the block of, of a kind that holds none: the block's, "~", then
+      as many "'" as it takes for no other block to have it? *)
+  n = value.Len(of)
+  return false if value.Len(id) <= n or not text.StartsWith("$of~", id)
+  while n + 1 < value.Len(id) and text.Slice(value.Len(id), value.Len(id), id) == "'"
+    id = text.Slice(1, value.Len(id) - 1, id)
+  end
+  value.Len(id) == n + 1
 end
 
 defn moveApplied(blocks, step)
@@ -331,7 +344,7 @@ defn moveApplied(blocks, step)
     if value.IsSome(findIn(step.Parent, [b]))
       return no("block $(step.Id) can't go under itself")
     end
-    if "$(step.Id)~" == step.Parent or "$(step.Id)~" in upFrom(step.Parent, blocks)
+    if list.Any([isOverId(x, step.Id) for x in list.Append(step.Parent, upFrom(step.Parent, blocks))])
       return no("block $(step.Id) can't go under the paragraph that has its own text")
     end
   end

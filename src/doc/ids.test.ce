@@ -1,0 +1,114 @@
+(* The id of a block is what the app makes it: whatever it holds, the signs of the engine's own keys among it, or the
+   name that a paragraph would get to hold a divider's text, steps met at once give one page and undo gives it back. *)
+use std/dict
+use std/list
+use std/result
+use std/text
+use std/value
+
+line(id, words) = Block(id, "paragraph", [Run(words)])
+shows(d) = [[b.Id, b.Kind, TextOf(b)] for b in d.Blocks]
+
+defn met(first, mine, theirs)
+  (** What is off, "" when right, once a person did mine on the page first, not confirmed, theirs came from another, one
+      step after the other, and they undid all they did, then did it again. *)
+  base = New(first)
+  shown = base
+  h = History()
+  for s in mine
+    h = Record(h, [s], shown, shown.Version * 10, kind = "other")
+    shown = result.Unwrap(Apply(shown, s))
+  end
+  pending = [e.Step for e in shown.Log]
+  alone = base
+  for s in theirs
+    r = Received(shown, base, pending, [s])
+    return "missed: $(r.Missed)" if not value.IsEmpty(r.Missed)
+    h = Others(h, Since(shown, r.Doc))
+    shown = r.Doc
+    base = r.Base
+    pending = r.Pending
+    alone = result.Unwrap(Apply(alone, s))
+    why = apart(shown, base, pending)
+    return why if why != ""
+  end
+  full = shown
+  undone = 0
+  u = Undo(h, shown)
+  while value.IsSome(u) and not value.IsEmpty(u.Steps)
+    undone += 1
+    shown = u.Doc
+    h = u.History
+    pending = list.Concat(pending, u.Steps)
+    why = apart(shown, base, pending)
+    return "undone, $why" if why != ""
+    u = Undo(h, shown)
+  end
+  return "all undone: $(shows(shown)), not $(shows(alone))" if not value.Equal(shows(shown), shows(alone))
+  for _ in 1..undone
+    r = Redo(h, shown)
+    shown = r.Doc
+    h = r.History
+  end
+  if value.Equal(shown.Blocks, full.Blocks) "" else "done again: $(shows(shown)), not $(shows(full))" end
+end
+
+defn apart(shown, base, pending)
+  (** "" when shown is the server's page base with pending and has no id twice, else what is off. *)
+  server = list.Reduce((d, s) -> if value.IsMissing(d) d else (got -> if result.IsOk(got) got.Value else missing end)(Apply(d, s)) end, base, pending)
+  return "a step doesn't apply" if value.IsMissing(server)
+  return "not the server's page: $(shows(shown)), $(shows(server))" if not value.Equal(server.Blocks, shown.Blocks)
+  ids = [b.Id for b in allIn(shown.Blocks, [])]
+  if value.Len(list.Unique(ids)) == value.Len(ids) "" else "an id twice: $ids" end
+end
+
+oddIds = ["$(text.Char(1))a", "$(text.Char(2))b", "$(text.Char(3))a", "$(text.Char(3))aa", text.Char(1), text.Char(3), "a~", "a~'", "a~~", "a~1", "b~", "a $(text.Char(1)) 5", "a $(text.Char(2)) b", "4096 a", "4096 $(text.Char(2)) a",
+  "8193 a", "0", "4096", "8193", "missing", " ", "'", "~"]
+
+defn isOddIdInserted()
+  (* a block of such an id put in, typed in, cut, moved, set and taken away by one, another at work beside it *)
+  mine = [Replace("a", 7, 7, [Run("MOI")]), Replace("b", 1, 1, [Run("MOI")])]
+  page = [line("a", "un deux"), line("b", "trois"), line("c", "quatre")]
+  steps = (id) -> [Insert([line(id, "neuf")], after = "a"), Replace(id, 1, 1, [Run("o")]), Split(id, 2, "q"), Set(id, kind = "quote"), Replace("a", 0, 7, []), Set("a", kind = "divider", attrs = {}), Move(id, after = "c"), Move("q", after = id), Join("q"), Remove([id])]
+  offs = list.FlatMap(id -> [[id, n, met(page, mine, list.Take(n, steps(id)))] for n in [2, 3, 6, 7, 9, 10]], oddIds)
+  value.IsEmpty([x for x in offs if x[3] != ""])
+end
+
+defn isOddIdMine()
+  (* the same steps by me, the other at work beside them *)
+  page = (id) -> [line("a", "un deux"), line(id, "trois"), line("c", "quatre")]
+  mine = (id) -> [Replace(id, 1, 1, [Run("M")]), Split(id, 3, "q"), Move("a", after = id), Remove([id])]
+  theirs = (id) -> [Replace(id, 5, 5, [Run("T")]), Move(id, after = "c"), Replace("a", 0, 7, []), Set("a", kind = "divider", attrs = {}), Split(id, 1, "$id-")]
+  offs = list.FlatMap(id -> [[id, n, met(page(id), list.Take(n, mine(id)), theirs(id))] for n in 1..4], oddIds)
+  value.IsEmpty([x for x in offs if x[3] != ""])
+end
+
+defn isOddIdUnder()
+  (* blocks under such a block, and two people who cut it at once *)
+  page = (id) -> [Block(id, "bullet", [Run("un deux")], {}, [line("k", "sous")]), line("z", "fin")]
+  offs = [[id, met(page(id), [Split(id, 3, "x"), Insert([line("n", "neuf")], parent = id)], [Split(id, 5, "y"), Move("k", after = "z"), Remove([id])])] for id in oddIds]
+  value.IsEmpty([x for x in offs if x[2] != ""])
+end
+
+defn isOverIdTaken()
+  (* a page that has the paragraph once made for the text of a divider, the divider a line again: turned back while the other
+     types in it, both orders; and that paragraph's name taken while it shows *)
+  page = [Block("a", "paragraph"), line("a~", "ancien"), line("b", "fin")]
+  rule = [Set("a", kind = "divider", attrs = {})]
+  neuf = [Replace("a", 0, 0, [Run("neuf")])]
+  left = [Block("a", "divider"), line("a~", "ancien"), line("b", "fin")]
+  back = list.Prepend(Set("a", kind = "paragraph", attrs = {}), neuf)
+  offs = [met(page, neuf, rule), met(page, rule, neuf), met(left, back, [Replace("a~", 0, 0, [Run("X")]), Set("a", attrs = {N: 1})]), met([line("a", "un"), line("b", "fin")], neuf, list.Concat([Replace("a", 0, 2, [])], list.Concat(rule, [Move("a", after = "b"), Replace("b", 0, 0, [Run("T")])])))]
+  list.All([off == "" for off in offs])
+end
+
+defn isTwoOverIds()
+  (* beside a divider whose own text shows after a block that has its first name: what is put after it goes after both, and it
+     can't go under it *)
+  page = [Block("a", "divider"), line("a~'", "à elle"), line("a~", "autre"), line("b", "fin")]
+  d = New(page)
+  got = result.Unwrap(Apply(d, Move("b", after = "a")))
+  value.Equal([b.Id for b in got.Blocks], ["a", "a~'", "b", "a~"]) and result.IsErr(Apply(d, Move("a", parent = "a~'"))) and result.IsOk(Apply(d, Move("a", parent = "b")))
+end
+
+isKeyOfIdBack() = list.All([idOfKey(keyOfId(id)) == id and not text.Contains(overSign, keyOfId(id)) and not text.Contains(postSign, keyOfId(id)) for id in oddIds]) and value.Len(list.Unique([keyOfId(id) for id in oddIds])) == value.Len(oddIds)

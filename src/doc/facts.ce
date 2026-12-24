@@ -24,7 +24,8 @@
 
    Two more things need no act. The overflow paragraph of a block holds its text when it is of a kind that holds none,
    and stands just after it, in the first slot of the block's post, the list of what stands just after it and goes with
-   it. Their keys are the block's id after a sign (overSign, postSign).
+   it. Their keys are the block's id after a sign (overSign, postSign). An id is what an app makes it: one that holds a
+   sign itself has another key (keyOfId), known by Keys and Names, so that no key made here is that of a block.
 
    After Yu, Elvinger, Ignat, "A Generic Undo Support for State-Based CRDTs", OPODIS 2019; Kleppmann, "Moving Elements
    in List CRDTs", PaPoC 2020; Kleppmann, Mulligan, Gomes, Beresford, "A highly-available move operation for replicated
@@ -40,8 +41,8 @@ noFacts = {From: missing, Born: 0, S: 0, Marks: [], Weak: [], Shuts: [], Turns: 
 (* There in every list, that of the overflow paragraph in a post. *)
 firstSlot = {S: 0, At: missing, Left: false, Piece: false, B: missing}
 
-defn factsOf(blocks)
-  (** The blocks of a document with nothing done to them yet. *)
+defn factsOf(blocks, isKeyed = false)
+  (** The blocks of a document with nothing done to them yet; isKeyed, their ids are keys already. *)
   texts = {}
   rows = {}
   base = {}
@@ -71,15 +72,29 @@ defn factsOf(blocks)
     end
     rows[one.L] = row
   end
+  if not isKeyed and hasSign(text.Join("", dict.Keys(kind)))
+    (* ids with a sign: the same read with their keys *)
+    w = factsOf(keyed(blocks), isKeyed = true)
+    for id in dict.Keys(kind)
+      if hasSign(id)
+        w.Names[keyOfId(id)] = id
+        w.Keys[id] = keyOfId(id)
+      end
+    end
+    return dict.Put("Blocks", blocks, w)
+  end
   {Blocks: blocks, Text: texts, Prev: {}, Next: {}, Spots: {}, Facts: {}, Rows: rows, Base: base, Kind: kind, Attrs: attrs, Off: {}, New: {}, Tick: 0, Acts: {}, V: 0, Of: {}, Gone: {}, Last: {}, Anew: 0, Ties: {}, Units: {}, Whole: isOdd(blocks), Keys: {}, Names: {}, Same: {}, Sets: {}, Inks: {}, Anews: {}, Shut: false}
 end
+
+(* The blocks with their keys for ids. *)
+keyed(blocks) = [dict.Merge(b, {Id: keyOfId(b.Id), Kids: keyed(b.Kids)}) for b in blocks]
 
 (* The same, its blocks not read yet: typing reads its line alone (lineRead), all else the whole (allRead). *)
 shutOf(blocks) = {Blocks: blocks, Text: {}, Prev: {}, Next: {}, Spots: {}, Facts: {}, Rows: {}, Base: {}, Kind: {}, Attrs: {}, Off: {}, New: {}, Tick: 0, Acts: {}, V: 0, Of: {}, Gone: {}, Last: {}, Anew: 0, Ties: {}, Units: {}, Whole: false, Keys: {}, Names: {}, Same: {}, Sets: {}, Inks: {}, Anews: {}, Shut: true}
 
 defn lineRead(w, id)
   (** w with the line id read, when it is one like most and w isn't read whole. *)
-  return w if not w.Shut or id in w.Kind or text.EndsWith("~", id)
+  return w if not w.Shut or id in w.Kind or text.Contains("~", id) or hasSign(id)
   b = findIn(id, w.Blocks)
   if value.IsSome(b) and b.Kind in textKinds
     w.Kind[id] = b.Kind
@@ -92,7 +107,7 @@ defn allRead(w)
   (** w with all its blocks read; the text of those that were typed in is known already. *)
   return w if not w.Shut
   all = factsOf(w.Blocks)
-  for f in ["Kind", "Rows", "Base", "Attrs", "Whole"]
+  for f in ["Kind", "Rows", "Base", "Attrs", "Whole", "Names", "Keys"]
     w[f] = all[f]
   end
   w.Text = dict.Merge(all.Text, w.Text)
@@ -116,6 +131,12 @@ factOf(w, k) = dict.GetOr(k, noFacts, w.Facts)
 holding(w, facts) = if value.IsEmpty(facts) facts else [f for f in facts if not (f.A in w.Off)] end
 overSign = text.Char(1)   (* What the key of an overflow paragraph begins with, before the id of its block. *)
 postSign = text.Char(2)   (* The same for a post. *)
+signSign = text.Char(3)   (* What a sign in an id is in its key, before a letter that says which. *)
+hasSign(id) = text.Contains(overSign, id) or text.Contains(postSign, id) or text.Contains(signSign, id)
+(* The key of the block id: without a sign of the engine but in this one's pairs. *)
+keyOfId(id) = if hasSign(id) text.Replace(postSign, "$(signSign)b", text.Replace(overSign, "$(signSign)a", text.Replace(signSign, "$(signSign)c", id))) else id end
+(* The id of the key k. *)
+idOfKey(k) = if text.Contains(signSign, k) text.Replace("$(signSign)c", signSign, text.Replace("$(signSign)a", overSign, text.Replace("$(signSign)b", postSign, k))) else k end
 overOf(k) = "$overSign$k"   (* The key of the overflow paragraph of the block k. *)
 postOf(k) = "$postSign$k"   (* The key of the list of what stands just after the block k. *)
 isOver(k) = value.IsText(k) and text.StartsWith(overSign, k)
@@ -426,7 +447,7 @@ takes(w, i, k) = i.On and not value.Equal(i.H, k) and holdsRuns(w, i.H) and (not
 chainShown(v, k) = listShown(v, placeIn(v, k).L)   (* v, R whether the list that k stands in is on the page. *)
 (* The place of the block k, {L, S}: the first slot of its block's post for an overflow paragraph that nobody put
    elsewhere; no slot of the page for a block that has none. *)
-placeIn(v, k) = if k in v.Where v.Where[k] else if isOver(k) {L: postOf(baseOf(k)), S: 0} else {L: 0, S: missing} end
+placeIn(v, k) = if k in v.Where v.Where[k] else if isOver(k) {L: postOf(baseOf(k)), S: 0} else {L: 0, S: postSign} end
 
 defn listShown(v, l)
   (** v, R whether the list l is on the page. *)
