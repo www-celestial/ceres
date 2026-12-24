@@ -1059,9 +1059,10 @@ defn stepOn(c, one, k, kind)
   out
 end
 
-defn together(seed, dense = false, rich = false)
+defn together(seed, dense = false, rich = false, again = false)
   (** One case drawn from the state seed: two or three clients and 12 to 30 turns, played, with bursts when dense, on
-      richStart when rich. {Why, S}: Why "" when right, else what is off (the case printed); S the next state. *)
+      richStart when rich, the document read again now and then when again. {Why, S}: Why "" when right, else what is
+      off (the case printed); S the next state. *)
   n = pick(seed, 2)
   turns = pick(n.S, 19)
   s = turns.S
@@ -1070,10 +1071,10 @@ defn together(seed, dense = false, rich = false)
     s = nextOf(s)
     draws = list.Append({S: s, K: 1000 + 3 * t}, draws)
   end
-  why = played(n.N + 1, draws, false, dense, rich)
+  why = played(n.N + 1, draws, false, dense, rich, again = again)
   if why != ""
-    io.Print("together, seed $seed, dense $dense, rich $rich: $why")
-    played(n.N + 1, draws, true, dense, rich)
+    io.Print("together, seed $seed, dense $dense, rich $rich, again $again: $why")
+    played(n.N + 1, draws, true, dense, rich, again = again)
   end
   {Why: why, S: nextOf(s)}
 end
@@ -1089,12 +1090,14 @@ defn allLetters(e)
   dict.MapValues(at -> up[at.Block], lettersOf(e))
 end
 
-defn played(count, draws, told, dense, rich)
+defn played(count, draws, told, dense, rich, again = false)
   (** What is off, "" when right, once count clients and a server took turns, one of a client each, drawn from the
       states draws: it acts, gets some of the batches it lacks, or sends some of its steps (not told whether they were
       taken: it learns it when they come back). Then all get and send all: every client is to end on the server's
       document, no letter lost but as replayedWell and undoWell say, and all a client's groups undone to give back all
-      they took and leave nothing of its own (allBack), then done again to give the document back. Each turn is printed when told. *)
+      they took and leave nothing of its own (allBack), then done again to give the document back. Each turn is printed when told.
+      When again, a client that has nothing waiting reads the document again, one time in three: its blocks alone, at the
+      server's version or at 0, its history the same. *)
   base = if rich richStart() else start() end
   server = {Doc: base, Batches: [], Why: ""}
   clients = [{Name: name, Base: base, Doc: base, Local: [], At: 0, History: History(), Put: dict.Dict(), Blocks: dict.Dict(), Known: allLetters(base), Theirs: dict.Dict(), Told: dict.Dict(), Out: dict.Dict(), Outs: []} for name in list.Take(count, ["a", "b", "c"])]
@@ -1116,9 +1119,16 @@ defn played(count, draws, told, dense, rich)
     if told
       io.Print("$(c.Name) $(if what.N <= 5 "acts" else if what.N <= 7 "gets" else "sends" end): $(got.C.Local)")
     end
+    if again and value.IsEmpty(got.C.Local) and math.Mod(draw.S, 3) == 0
+      if told
+        io.Print("$(c.Name) reads the document again")
+      end
+      got.C.Doc = New(got.C.Doc.Blocks, version = if math.Mod(draw.S, 2) == 0 0 else got.C.Base.Version end)
+      got.C.Base = got.C.Doc
+    end
     clients[who.N] = got.C
     why = if why != "" why else if got.Why != "" got.Why else server.Why end
-    why = if why != "" why else unsound(caughtUp(got.C.History).Woven) end
+    why = if why != "" why else unsound(caughtUp(got.C.History).Woven, isAnew = again) end
   end
   for _ in 1..2
     for j in 1..count
@@ -1135,7 +1145,7 @@ defn played(count, draws, told, dense, rich)
       why = "client $(c.Name) isn't on the server's document"
     end
     if why == ""
-      why = allUndone(c)
+      why = allUndone(c, isAnew = again)
     end
   end
   why
@@ -1229,10 +1239,10 @@ isTogetherRichInBursts3() = isAllTogether(1246807450, 25, true, true)
 
 isTogetherRichInBursts4() = isAllTogether(477654656, 25, true, true)
 
-defn isAllTogether(s, count, dense, rich)
+defn isAllTogether(s, count, dense, rich, again = false)
   (** Are count cases drawn from the state s, one after the other, right? *)
   for _ in 1..count
-    c = together(s, dense = dense, rich = rich)
+    c = together(s, dense = dense, rich = rich, again = again)
     if c.Why != ""
       return false
     end
@@ -2588,3 +2598,63 @@ defn isActNumberedAlone()
   w = {Acts: {8193: {By: 2, Es: []}}}
   freshAct(w, 8194) == 8194 and freshAct(w, 8193) == 12288 and freshAct(w, 8193, waiting = [{A: 12288}, {A: 16384}]) == 20480 and freshAct(w, 12288, waiting = [{A: 12288}]) == 16384
 end
+
+(* ---- A page read again *)
+
+defn readAgain(version, mine, then1)
+  (** What is off, "" when right, once a person did the steps mine, all confirmed, another's letter came, the document was read
+      again from the server, its version version, and the same history goes on: they do then1, "undo", "redo" or a step, two
+      letters of another come, one after the other; then all of it undone. *)
+  base = New([line("p", "un"), line("q", "deux"), line("r", "trois")])
+  c = {Doc: base, Base: base, Pending: [], H: History()}
+  did = (c, s) -> (now -> {Doc: now, Base: c.Base, Pending: list.Append(list.Last(now.Log).Step, c.Pending), H: Record(c.H, [s], c.Doc, now.Version * 10, kind = "other")})(result.Unwrap(Apply(c.Doc, s)))
+  come = (c, steps) -> (r -> {Doc: r.Doc, Base: r.Base, Pending: r.Pending, H: Others(c.H, Since(c.Doc, r.Doc))})(Received(c.Doc, c.Base, c.Pending, steps))
+  for s in mine
+    c = did(c, s)
+  end
+  c.Base = applyAll(c.Base, c.Pending)
+  c.Pending = []
+  c = come(c, [Replace("r", 0, 0, [Run("Z")])])
+  again = New(c.Base.Blocks, version = version)
+  c.Doc = again
+  c.Base = again
+  for x in then1
+    if value.IsText(x)
+      u = if x == "undo" Undo(c.H, c.Doc) else Redo(c.H, c.Doc) end
+      if value.IsSome(u)
+        c = {Doc: u.Doc, Base: c.Base, Pending: list.Concat(c.Pending, u.Steps), H: u.History}
+      end
+    else
+      c = did(c, x)
+    end
+  end
+  for ch in ["Y", "W"]
+    c = come(c, [Replace("r", 0, 0, [Run(ch)])])
+    server = applyAll(c.Base, c.Pending)
+    return "not on the server's page after $ch: $server" if value.IsText(server) or not value.Equal(server.Blocks, c.Doc.Blocks)
+  end
+  u = Undo(c.H, c.Doc)
+  while value.IsSome(u) and not value.IsEmpty(u.Steps)
+    c = {Doc: u.Doc, Base: c.Base, Pending: list.Concat(c.Pending, u.Steps), H: u.History}
+    u = Undo(c.H, c.Doc)
+  end
+  server = applyAll(c.Base, c.Pending)
+  return "not on the server's page, all undone" if value.IsText(server) or not value.Equal(server.Blocks, c.Doc.Blocks)
+  if treeOf(c.Doc.Blocks) == "p:un q:deux r:WYZtrois" "" else "all undone: $(treeOf(c.Doc.Blocks))" end
+end
+
+(* What a person did before the page was read again, and what after. *)
+readAgainMine = [[Replace("p", 2, 2, [Run("X")])], [Replace("p", 0, 1, [])], [Move("q")], [Split("q", 2, "s")], [Join("q")], [Remove(["q"])], [Set("q", kind = "heading", attrs = {Level: 1})],
+  [AddMark("q", 0, 2, Mark("bold"))], [Insert([line("n", "neuf")], after = "p")], [Split("q", 2, "s"), Join("s")], [Replace("p", 2, 2, [Run("X")]), Move("p", after = "q")]]
+readAgainThen = [["undo"], ["undo", "redo"], ["undo", "redo", "undo"], ["undo", "undo"], [Replace("p", 0, 0, [Run("K")]), "undo", "undo"], ["undo", Replace("p", 0, 0, [Run("K")])], ["undo", Move("p", after = "r")], ["undo", Join("r"), "undo"]]
+
+defn isReadAgainThenAnything()
+  (* the document read again, what is undone or done again since still waits when another's letters come: nothing stops, all
+     are on one page, and all undone gives what the others left *)
+  off = list.FlatMap(v -> list.FlatMap(i -> [[v, i, k, readAgain(v, readAgainMine[i], readAgainThen[k])] for k in 1..value.Len(readAgainThen)], 1..value.Len(readAgainMine)), [0, 1, 7, 9])
+  value.IsEmpty([x for x in off if x[4] != ""])
+end
+
+(* The document read again among the turns, from states of their own *)
+isReadAgainTogether() = isAllTogether(71, 25, false, false, again = true)
+isReadAgainTogetherRich() = isAllTogether(1071, 25, true, true, again = true)
