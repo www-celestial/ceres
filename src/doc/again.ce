@@ -618,8 +618,7 @@ defn lostIn(was, now, mine, come, lost)
       spans = if e.A in lost [] else spansIn(e.Es) end
       away = unseen(w, spans, shown)
       if e.A in lost and value.Equal(part, mine) or not value.IsEmpty(away)
-        (* a step with Did isn't what its text says: what is lost of it is told alone *)
-        for s in if "Did" in e.Step and not value.IsEmpty(away) [Replace(baseOf(u.S), 0, 0, u.Runs) for u in away] else [e.Step] end
+        for s in toldOf(e.Step, away)
           out = list.Append(if value.Equal(part, come) dict.Put("Theirs", true, s) else s end, out)
         end
         said = list.Concat(said, spans)
@@ -633,6 +632,33 @@ defn lostIn(was, now, mine, come, lost)
   back = list.FlatMap(e -> if "Off" in e list.FlatMap(a -> takenBy(w, a), e.Off) else if "On" in e list.FlatMap(a -> spansIn(dict.GetOr(a, {Es: []}, w.Acts).Es), e.On) else [] end, come)
   list.Concat(out, [Replace(baseOf(u.S), 0, 0, u.Runs) for u in unseen(w, list.Concat(rest, spansLess(back, spanSet(list.Concat(rest, said)))), shown)])
 end
+
+defn toldOf(s, away)
+  (** The steps that tell what is lost of the step s, away the texts of it that are (unseen), none when s wasn't done. What is
+      lost of a step with Did, that isn't what its text says, or of one of several, is told alone: in the blocks that it
+      put in, each with what is lost of its text, else as text put back in its line. *)
+  isAll = value.IsEmpty(away)   (* All that it put in. *)
+  steps = if "Did" in s [s] else flatSteps(s) end
+  return [s] if value.Len(steps) == 1 and (isAll or not ("Did" in s))
+  return [x for x in steps if x.Step == "insert" or x.Step == "replace" and not value.IsEmpty(x.Runs)] if isAll
+  texts = {}
+  for u in away
+    id = baseOf(u.S)
+    texts[id] = mergedRuns(list.Concat(dict.GetOr(id, [], texts), u.Runs))
+  end
+  out = []
+  for x in steps
+    ids = if x.Step == "insert" [b.Id for b in allIn(x.Blocks, []) if b.Id in texts] else [] end
+    if not value.IsEmpty(ids)
+      out = list.Append(dict.Put("Blocks", withRuns(x.Blocks, texts), x), out)
+      texts = list.Reduce((all, id) -> dict.Drop(id, all), texts, ids)
+    end
+  end
+  list.Concat(out, [Replace(id, 0, 0, texts[id]) for id in dict.Keys(texts)])
+end
+
+(* The blocks blocks, the runs of each those of texts, by id, or none. *)
+withRuns(blocks, texts) = [dict.Merge(b, {Runs: dict.GetOr(b.Id, [], texts), Kids: withRuns(b.Kids, texts)}) for b in blocks]
 
 (* The letters that the act a took away, as spans. *)
 takenBy(w, a) = list.FlatMap(e -> if e.Do == "take" e.Spans else [] end, dict.GetOr(a, {Es: []}, w.Acts).Es)

@@ -335,8 +335,8 @@ defn lastOver(last, over)
   dict.Merge(last, {Block: p.Block, From: p.Offset - n, To: p.Offset - n + last.To - last.From})
 end
 
-(* The steps of s one by one, none when it hasn't the shape of one. *)
-alone(s) = if not isStep(s) [] else if s.Step == "steps" and not ("Did" in s) list.FlatMap(alone, s.Steps) else [wholeOf(s)] end
+(* Those of steps that have the shape of one. A step of several stays one: it is one act, and one version. *)
+wellMade(steps) = [wholeOf(s) for s in steps if isStep(s)]
 
 defn Rebase(d, local, over, bias = 1, shown = missing)
   (** The steps local, made one after the other on a document, replayed on the document d, that document once the
@@ -351,8 +351,8 @@ defn Rebase(d, local, over, bias = 1, shown = missing)
       two marks of a kind or two Moves of a block, local's stays with bias 1.
 
         Rebase(New([Block("b1", "paragraph", [Run("xyBonjour")])]), [Replace("b1", 5, 5, [Run("!")])], [dict.Put("Old", [], Replace("b1", 0, 0, [Run("xy")]))]).Steps[1].From --> 7 *)
-  mine = list.FlatMap(alone, local)
-  theirs = list.FlatMap(alone, over)
+  mine = wellMade(local)
+  theirs = wellMade(over)
   base = before(d.Blocks, theirs)
   if value.IsMissing(base)
     base = d.Blocks
@@ -379,7 +379,7 @@ end
 
 (* What Apply adds to a step that its undoing needs. *)
 loggedWith = {replace: ["Old"], addMark: ["Old"], removeMark: ["Old"], marks: ["Old"], remove: ["Back"], move: ["From"], set: ["Was"], split: ["Kids", "Last", "Len"], join: ["Into", "At", "Kids", "Last", "Len", "Prev"]}
-isLogged(s) = list.All([f in s for f in dict.GetOr(s.Step, [], loggedWith)])
+isLogged(s) = list.All([f in s for f in dict.GetOr(s.Step, [], loggedWith)]) and (s.Step != "steps" or list.All([isLogged(x) for x in s.Steps]))
 
 defn before(blocks, steps)
   (** The blocks blocks before steps, as Apply logged them, were applied; missing when they can't be undone. *)

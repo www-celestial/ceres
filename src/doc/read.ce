@@ -501,22 +501,31 @@ defn usedBy(p, s)
   if k != "join" out else list.Append(if value.IsSome(dict.Get("Into", s)) keyFor(p.W, s.Into) else list.FindFirst(x -> x.K == out[1], keysOn(p)).Before end, out) end
 end
 
-defn before1(w, a)
-  (** The letter before the letter a in its text, or the start of it. *)
+defn before1(w, a, later = {})
+  (** The letter before the letter a in its text, or the start of it; not one of later, by origin the first K of those not
+      to look at. *)
   s = startOf(w, a)
   was = {O: s, K: 0}
   for x in w.Text[s]
     if x.O == a.O and x.K <= a.K and a.K < x.K + x.N
       return if a.K > x.K {O: x.O, K: a.K - 1} else was end
     end
-    was = {O: x.O, K: x.K + x.N - 1}
+    was = lastOf(x, was, later)
   end
   was
 end
 
-defn lastBefore1(w, b)
-  (** The letter before the start b in its thread. *)
+defn lastOf(x, was, later)
+  (** The last letter of the item x but those of later (before1); was when it has no other. *)
+  n = if x.O in later list.Min(x.N, later[x.O] - x.K) else x.N end
+  if n > 0 {O: x.O, K: x.K + n - 1} else was end
+end
+
+defn lastBefore1(w, b, later = {})
+  (** The letter before the start b in its thread; later as before1 has it. *)
   s = w.Prev[b]
   items = dict.GetOr(s, [], w.Text)
-  if value.IsEmpty(items) {O: s, K: 0} else (x -> {O: x.O, K: x.K + x.N - 1})(list.Last(items)) end
+  return {O: s, K: 0} if value.IsEmpty(items)
+  return lastOf(list.Last(items), missing, later) if value.IsEmpty(later)
+  list.Reduce((was, x) -> lastOf(x, was, later), {O: s, K: 0}, items)
 end

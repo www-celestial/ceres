@@ -839,6 +839,29 @@ defn isDocumentReadAgain()
   value.Equal([typed(x) for x in ["ZZZZabcd", "abZZcd", "a"]], [["ZZZZabcdX", "ZZZZabcd"], ["abZZcdX", "abZZcd"], ["aX", "a"]])
 end
 
+defn isPartsUndoneAfterReading()
+  (* text chosen over two lines and deleted, confirmed; the page read again from the server; a letter typed, confirmed;
+     Ctrl+Z twice, the second a step of several that says nothing more: another's letter comes, and what is shown is
+     what the server has once it takes what waits *)
+  s = sharedLines([["p", "abc"], ["q", "def"], ["z", "fin"]])
+  defn confirm()
+    web.Set(s.Base, list.Reduce((d, x) -> doc.Apply(d, x).Value, web.Get(s.Base), web.Get(s.Pending)))
+    web.Set(s.Pending, [])
+  end
+  p = press(["home", "right"], startOf("abc", page(s.D, onSteps = waiting(s))))
+  p = press(["backspace"], press(["down"], p, shift = true))
+  one = texts(s.D)
+  confirm()
+  again = doc.New(web.Get(s.Base).Blocks, version = 9)
+  web.Set(s.Base, again)
+  web.Set(s.D, again)
+  p = headless.Type("S", press(["end"], p))
+  confirm()
+  p = press(["z", "z"], p, ctrl = true)
+  arrive(s, [doc.Replace("z", 0, 0, [run("Y")])])
+  value.Equal(one, ["aef", "fin"]) and value.Equal(onServer(s), ["abc", "def", "Yfin"])
+end
+
 defn isForgedStepHarmless()
   (* a step from elsewhere with what only the editor's own steps hold (Over), at any depth: typing goes on *)
   d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("un")])]))

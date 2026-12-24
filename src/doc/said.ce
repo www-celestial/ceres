@@ -26,7 +26,7 @@ defn wrongDid(did)
   if ways[1] != "Es"
     return if areInts(xs) missing else "a Did whose versions aren't whole numbers" end
   end
-  (* Typed: the letters that each effect types; Made: the blocks put in; Slots: by block, the lists of its slots, in
+  (* Typed: the letters that each effect puts in; Made: the blocks put in; Slots: by block, the lists of its slots, in
      order; Todo: the blocks put in that have no place yet *)
   z = {Typed: {}, Made: {}, Slots: {}, Todo: {}, Parts: 0, Letters: 0, Bad: missing}
   for i in 1..value.Len(xs)
@@ -48,9 +48,14 @@ defn isLetterSaid(z, x)
   x.I >= 1 and (value.IsInt(dict.Get("V", x)) or value.IsInt(dict.Get("T", x)))
 end
 
-(* Is x the name of letters side by side, {B, I, N}, {V, I, N} or {T, I, N}? *)
-isSpanSaid(x) = value.IsDict(x) and isCount(dict.Get("I", x)) and isCount(dict.Get("N", x)) and (if "B" in x value.IsText(x.B) else value.IsInt(dict.Get("V", x)) or value.IsInt(dict.Get("T", x)) end)
-areSpansSaid(xs) = value.IsArray(xs) and list.All([isSpanSaid(x) for x in xs])
+defn isSpanSaid(z, x)
+  (** Is x the name of letters side by side, {B, I, N}, {V, I, N}, {T, I, N} or {Me, I, N}, for an effect after those that z knows? *)
+  return false if not value.IsDict(x) or not isCount(dict.Get("I", x)) or not isCount(dict.Get("N", x))
+  return value.IsInt(x.Me) and x.I + x.N - 1 <= dict.GetOr(x.Me, 0, z.Typed) if "Me" in x
+  if "B" in x value.IsText(x.B) else value.IsInt(dict.Get("V", x)) or value.IsInt(dict.Get("T", x)) end
+end
+
+areSpansSaid(z, xs) = value.IsArray(xs) and list.All([isSpanSaid(z, x) for x in xs])
 
 defn isListSaid(l, b)
   (** Can l be the list where the block b is put: not one of its own? *)
@@ -70,7 +75,7 @@ defn effectSaid(z, e, i)
       return bad(z, "For isn't a list") if not value.IsArray(e.For)
       at = 1
       for f in e.For
-        return bad(z, "what For says") if not value.IsDict(f) or not isCount(dict.Get("I", f)) or f.I < at or not areSpansSaid(dict.Get("Spans", f))
+        return bad(z, "what For says") if not value.IsDict(f) or not isCount(dict.Get("I", f)) or f.I < at or not areSpansSaid(z, dict.Get("Spans", f))
         at = f.I + list.Sum([s.N for s in f.Spans])
         return bad(z, "For says more letters than it types") if at > n + 1
         z.Parts += 1 + value.Len(f.Spans)
@@ -80,7 +85,7 @@ defn effectSaid(z, e, i)
     z.Letters += n
     return z
   else if k == "take" or k == "mark"
-    return bad(z, "no letters") if not areSpansSaid(dict.Get("Spans", e))
+    return bad(z, "no letters") if not areSpansSaid(z, dict.Get("Spans", e))
     z.Parts += value.Len(e.Spans)
     if k == "mark"
       marks = [m for m in [dict.Get("Was", e), dict.Get("To", e)] if value.IsSome(m)]
@@ -97,7 +102,8 @@ defn effectSaid(z, e, i)
       return bad(z, "no place for a cut") if not isLetterSaid(z, dict.Get("At", e)) or not value.IsText(dict.Get("From", e)) or baseOf(e.From) == b
     else
       return bad(z, "no runs") if not areRuns(dict.Get("Runs", e))
-      z.Letters += runsLength(e.Runs)
+      z.Typed[i] = runsLength(e.Runs)
+      z.Letters += z.Typed[i]
     end
     z.Made[b] = true
     z.Todo[b] = true
