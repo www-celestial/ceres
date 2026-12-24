@@ -2690,3 +2690,41 @@ defn isRedoneOnRetyped()
   got = scripted(base, events, seen = true)
   got != "" and not text.Contains("a", got) and text.Contains("b3:c", got)
 end
+
+defn isTypedAnewTold()
+  (* b types at the end of the line that a moves away, a removes a line: the letters that b's step puts beside its own are
+     told with it, so that they are the same letters for both, and none is lost once both undo *)
+  base = New([line("b1", "a"), Block("b2", "paragraph", [Run("b")], {}, [line("b3", "c")])])
+  offs = []
+  for order in [["a", "b"], ["b", "a"]]
+    meet = list.Append({Who: "a", Do: "check"}, turns(list.Concat(order, order)))
+    for two in [["x", "x"], ["x", "b1"], ["b3", "b3"]]
+      acts = [[Split("b1", 0, "x"), Join("b2")], [Move("x", parent = "b1", after = "b3"), Replace("x", 2, 2, [Run("B")])], [Remove([two[1]]), Remove([two[2]])]]
+      events = list.FlatMap(pair -> list.Concat([{Who: "a", Do: pair[1]}, {Who: "b", Do: pair[2]}], meet), acts)
+      events = list.Concat(events, list.FlatMap(who -> list.Prepend({Who: who, Do: "undo all"}, meet), ["a", "b"]))
+      why = scripted(base, events)
+      offs = if why == "" offs else list.Append(why, offs) end
+    end
+  end
+  value.Equal(offs, [])
+end
+
+defn isNumberedApartFromWaiting()
+  (* a document read again at 0, its history kept: a step that comes has the number of an older one, and gets another, which
+     isn't that of what one typed since and that waits. One's undo takes back one's own alone, and all of it *)
+  base = New([line("a", "un"), line("b", "deux"), line("c", "trois")])
+  first = Replace("a", 2, 2, [Run("M")])
+  h = Record(History(), [first], base, 0, kind = "other")
+  d = result.Unwrap(Apply(base, first))
+  r = Received(d, d, [], [Replace("b", 4, 4, [Run("T")])])
+  h = Others(h, Since(d, r.Doc))
+  d = New(r.Doc.Blocks)
+  mine = Replace("c", 5, 5, [Run("N")])
+  h = Record(h, [mine], d, 10, kind = "other")
+  shown = result.Unwrap(Apply(d, mine))
+  r = Received(shown, d, [list.Last(shown.Log).Step], [Replace("a", 0, 0, [Run("V")])])
+  h = Others(h, Since(shown, r.Doc))
+  u = Undo(h, r.Doc)
+  v = Undo(u.History, u.Doc)
+  value.Equal([TextOf(b) for b in u.Doc.Blocks], ["VunM", "deuxT", "trois"]) and value.Equal([TextOf(b) for b in v.Doc.Blocks], ["Vun", "deuxT", "trois"])
+end
