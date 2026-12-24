@@ -174,7 +174,7 @@ end
 
 (* ---- Dialogs *)
 
-defn Dialog(open, title, body, actions = [], close = true, width = 480, alert = false, top = false, bare = false)
+defn Dialog(open, title, body, actions = [], close = true, width = 480, alert = false, top = false, bare = false, radius = missing)
   (** A dialog over the page, while the signal open is true: its title, body (a widget), and actions (buttons, at its
       foot, at the right); the page under it is dimmed and takes neither the mouse nor the keys. The focus goes to the
       first widget of body, else of actions, and comes back where it was when it closes. With close, a button at the
@@ -193,6 +193,7 @@ defn Dialog(open, title, body, actions = [], close = true, width = 480, alert = 
       title (title still names it for a screen reader), no button to close (Escape and a press outside close it), no
       room around it, its corners rounded at 14 in a page theme; a palette, whose field is its head. On a phone it
       keeps its title and its button to close, where no Escape key is at hand.
+      radius, in pixels, rounds its corners, instead of the look's RDialog.
 
         Dialog(Signal(false), "Rename", Text("...")).Is --> "dialog"
         Dialog(Signal(false), "Go to", Text("..."), top = true).Top --> true
@@ -204,6 +205,9 @@ defn Dialog(open, title, body, actions = [], close = true, width = 480, alert = 
   end
   if bare
     out.Bare = true
+  end
+  if value.IsNumber(radius)
+    out.Corner = radius
   end
   out
 end
@@ -232,7 +236,7 @@ defn layDialog(id, maxW, ui)
   u = got.Ui
   off = list.Max(0, list.Min(got.Value, ph - h))
   u = place(panel, 0, -off, u)
-  r = shape("RDialog", t, if paged(t) and dict.GetOr("Bare", false, n) 14 else shape("RMenu", t, dict.GetOr("Radius", 4, t) + 2) end)
+  r = if value.IsNumber(dict.Get("Corner", n)) n.Corner else shape("RDialog", t, if paged(t) and dict.GetOr("Bare", false, n) 14 else shape("RMenu", t, dict.GetOr("Radius", 4, t) + 2) end) end
   out = list.Concat(lifted("Dialog", w, h, r, t, [{Kind: "rect", X: 2, Y: 6, W: w, H: h, Color: 0x000000, Radius: r, Alpha: liftShade(70, t)}]),
     [rect(0, 0, w, h, role(if paged(t) "Raised" else "Panel" end, t), r), group(0, 0, w, h, true, kidGroups(u.Boxes[id], u)), frame(0, 0, w, h, liftEdge(t), r)])
   over = 1
@@ -279,7 +283,7 @@ defn openDialog(a, ui)
   end
   panel = if bare Stack(parts, gap = 0, pad = 1) else Stack(parts, gap = 16, pad = 20) end
   u = layer("d$a", "dialog", a, {Kind: "layer", Is: "dialog", Title: n.Title, Alert: n.Alert, Close: n.Close, Open: n.Open, Width: n.Width, Off: Signal(0),
-    Top: dict.GetOr("Top", false, n), Bare: bare, Kids: [panel], Pack: "plus", Kit: plus, Fns: dialogFns}, true, ui)
+    Top: dict.GetOr("Top", false, n), Bare: bare, Corner: dict.Get("Corner", n), Kids: [panel], Pack: "plus", Kit: plus, Fns: dialogFns}, true, ui)
   l = layerOf("d$a", u)
   p = u.Boxes[l.Root].Kids[1]
   parts = u.Boxes[p].Kids

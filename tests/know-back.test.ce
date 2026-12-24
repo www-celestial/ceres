@@ -1,0 +1,120 @@
+(* Where the focus goes as a layer closes while what had it is gone: the nearest thing around it that can have it; for the button of a
+   row of a tree, that row, in its new place when it moved. In the notes look. *)
+use examples/notes/look
+use src/headless
+use src/web
+use std/bug
+use std/list
+use std/value
+
+row(name, p) = node(name, web.Semantics(p))   (* The row called name, or missing. *)
+
+defn node(name, n)
+  (** The first row called name in the semantics tree n, or missing. *)
+  if n.Name == name and n.Role == "treeitem"
+    return n
+  end
+  for c in n.Kids
+    got = node(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+focused(n) = list.Concat(if n.Focused [n] else [] end, list.FlatMap(c -> focused(c), n.Kids))
+focus(p) = [n.Name for n in focused(web.Semantics(p))]   (* The names of what has the focus. *)
+
+defn sure(asked, yes)
+  (** The question asked while the signal asked names a row: « Yes » runs yes(name). *)
+  web.Dialog(web.Memo(() -> web.Get(asked) != ""), "Sure?", web.Text("It goes."), alert = true, actions = [web.Button("Cancel", () -> web.Set(asked, "")), web.Button("Yes", defn ()
+    yes(web.Get(asked))
+    web.Set(asked, "")
+  end)])
+end
+
+defn column(rows, asked, yes)
+  (** Two trees of a group, their rows from the signal rows, {Mine, Team}; each row has a menu that asks a question. Ran keeps the
+      rows that ran. *)
+  ran = web.Signal([])
+  item = name -> web.Item(name, on = () -> web.Set(ran, list.Append(name, web.Get(ran))), actions = [web.Menu("Actions of $name", [web.MenuItem("Take", () -> web.Set(asked, name))], icon = "ellipsis", bare = true)])
+  tree = part -> web.Tree(() -> [item(r) for r in web.Get(rows)[part]], label = part, group = "pages", move = (k, parent, i, to) -> missing)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Row([web.Stack([tree("Mine"), tree("Team")], width = 240), web.Button("Far", () -> missing)], gap = 300), sure(asked, yes)]))], theme = look.Light), width = 900, height = 500)
+  {Page: p, Ran: ran}
+end
+
+defn asking(name, p)
+  (** The question asked from the menu of the row name, the mouse gone to the dialog, whose row shows no action any more. *)
+  r = row(name, p)
+  p = headless.Settle(headless.Move(r.X + 60, r.Y + 14, p))
+  p = headless.Settle(headless.ClickOn("Actions of $name", p))
+  p = headless.Settle(headless.ClickOn("Take", p))
+  headless.Settle(headless.Move(700, 400, p))
+end
+
+defn isRowTakesItBack()
+  (** « Cancel »: the keys are on the tree, at the row whose button asked, which is not chosen by it: Down goes to the next. *)
+  asked = web.Signal("")
+  c = column(web.Signal({Mine: ["A", "B", "C"], Team: ["D"]}), asked, name -> missing)
+  p = headless.Settle(headless.ClickOn("Cancel", asking("B", c.Page)))
+  bug.Assert(value.Equal(focus(p), ["Mine"]) and value.IsEmpty(web.Get(c.Ran)) and not row("B", p).Selected, "$(focus(p)) $(web.Get(c.Ran))")
+  q = headless.Settle(headless.Press("tab", p))   (* the actions of that row are the next stop *)
+  bug.Assert(value.Equal(focus(q), ["Actions of B"]), "$(focus(q))")
+  q = headless.Settle(headless.Press("down", p))
+  bug.Assert(value.Equal(web.Get(c.Ran), ["C"]) and row("C", q).Selected, "$(web.Get(c.Ran))")
+  (* from then on the keys go on from the row chosen, also when it was chosen already *)
+  q = headless.Settle(headless.Press("up", headless.Settle(headless.Press("up", q))))
+  bug.Assert(value.Equal(web.Get(c.Ran), ["C", "B", "A"]), "$(web.Get(c.Ran))")
+  p = headless.Settle(headless.ClickOn("Cancel", asking("C", q)))
+  _ = headless.Settle(headless.Press("up", headless.Settle(headless.Press("home", p))))
+  bug.Assert(value.Equal(web.Get(c.Ran), ["C", "B", "A", "A"]), "$(web.Get(c.Ran))")
+  true
+end
+
+defn isRowFollowed()
+  (** The row gone to the other tree of the group by the yes: the keys are on it there. Gone altogether: on the row now at its place. *)
+  after = defn (now, key)
+    rows = web.Signal({Mine: ["A", "B", "C"], Team: ["D", "E"]})
+    asked = web.Signal("")
+    c = column(rows, asked, name -> web.Set(rows, now))
+    p = headless.Settle(headless.ClickOn("Yes", asking("B", c.Page)))
+    _ = headless.Settle(headless.Press(key, p))
+    [focus(p), web.Get(c.Ran)]
+  end
+  moved = after({Mine: ["A", "C"], Team: ["D", "B", "E"]}, "down")
+  thrown = after({Mine: ["A", "C"], Team: ["D", "E"]}, "up")
+  bug.Assert(value.Equal(moved, [["Team"], ["E"]]) and value.Equal(thrown, [["Mine"], ["A"]]), "$moved $thrown")
+  true
+end
+
+defn isRowMovedByKeysFollowed()
+  (** The question of a row lifted by the keys to the other tree: the yes takes the keys along with the row, « Cancel » leaves them. *)
+  at = defn (answer)
+    rows = web.Signal({Mine: ["A", "B"], Team: ["D"]})
+    asked = web.Signal("")
+    tree = part -> web.Tree(() -> [web.Item(r) for r in web.Get(rows)[part]], label = part, group = "pages", move = (k, parent, i, to) -> web.Set(asked, k))
+    p = headless.Open(web.App([web.Route("/", _ -> web.Stack([tree("Mine"), tree("Team"), sure(asked, name -> web.Set(rows, {Mine: ["A"], Team: ["B", "D"]}))], width = 240))], theme = look.Light), width = 900, height = 500)
+    p = headless.Settle(headless.ClickOn("B", p))
+    p = headless.Settle(headless.Press("space", headless.Press("down", headless.Press("space", p))))
+    focus(headless.Settle(headless.ClickOn(answer, p)))
+  end
+  bug.Assert(value.Equal([at("Yes"), at("Cancel")], [["Team"], ["Mine"]]), "$(at("Yes")) $(at("Cancel"))")
+  true
+end
+
+defn isNearestTakesIt()
+  (** No tree: the button that opened a dialog is gone as it closes; the nearest one around it has the focus, a field never,
+      which would call a phone's keyboard; with the button still there, it has it back. *)
+  at = defn (stays)
+    open = web.Signal(false)
+    there = web.Signal(true)
+    one = () -> if web.Get(there) web.Button("Go", () -> web.Set(open, true)) else web.Text("Gone") end
+    ask = web.Dialog(open, "Sure?", web.Text("Body"), actions = [web.Button("Yes", defn ()
+      web.Set(there, stays)
+      web.Set(open, false)
+    end)])
+    p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Button("Top", () -> missing), web.Stack([one, web.Input(web.Signal(""), label = "Name"), web.Button("Next", () -> missing)]), ask]))], theme = look.Light), width = 900, height = 500)
+    focus(headless.Settle(headless.ClickOn("Yes", headless.Settle(headless.ClickOn("Go", p)))))
+  end
+  bug.Assert(value.Equal([at(true), at(false)], [["Go"], ["Next"]]), "$(at(true)) $(at(false))")
+  true
+end

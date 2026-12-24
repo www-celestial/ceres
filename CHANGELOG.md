@@ -41,7 +41,12 @@
   tree draws a move as a small card of the row under the pointer, a line that starts at a circle, the row it would go
   into framed on a soft fill, and a row goes into another at once. `tail` is a widget at a row's right that gives its
   place to the row's actions. The actions of a row stay while a menu that one of them opened is open: the menu no longer
-  closes as the mouse goes to it (`tests/know-drag.test.ce`).
+  closes as the mouse goes to it (`tests/know-drag.test.ce`). With `alone = true` the row shows that action and no other
+  while its menu is open.
+- `web.Dialog(…, radius)` rounds a dialog's corners, instead of the look's (`tests/know-menus.test.ce`).
+- As a dialog, a menu or a popover closes while the widget that had the focus is gone, the focus goes to the nearest one around
+  it, no longer to none; for a button of a row of a `web.Tree`, to that row, in the tree of its group where it is now
+  (`tests/know-back.test.ce`).
 - `web.Editor(…, focus = signal)`: each change of the signal gives the editor the focus, its caret at the start of its
   first text, so that Enter in a page's title goes to its text (`tests/know-fields.test.ce`).
 - The Err of an action that waited while somebody else signed in, which is never sent, has the Code `"account"`: a page that

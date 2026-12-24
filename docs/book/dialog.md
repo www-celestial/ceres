@@ -10,10 +10,11 @@ use deps/www-celestial/ceres/src/headless
 
 `web.Dialog(open, title, body, actions = [])` shows while the signal `open` is true: its title, `body` (a widget) and
 `actions` (buttons, at its foot, at the right). The page under it is dimmed. The focus goes to the first widget of
-`body`, else of `actions`, and comes back where it was when it closes. With `close` (true by default), a button at its
+`body`, else of `actions`, and comes back where it was when it closes, or to the nearest widget around it when that one is
+gone; for a button of a row of a `web.Tree`, to that row, where it is now. With `close` (true by default), a button at its
 top right, Escape and a press outside close it; `alert = true`, for a question that must be answered (Delete this
 invoice?), keeps it open until an action closes it, and a screen reader says it at once. `width` is its width, 480
-pixels by default; a body taller than the window scrolls inside it.
+pixels by default; a body taller than the window scrolls inside it. `radius` rounds its corners, instead of the look's.
 
 ```cesia
 open = web.Signal(false)

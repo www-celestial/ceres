@@ -1,0 +1,115 @@
+(* Where the focus goes as a layer (a dialog, a menu, a popover) closes while what had it is gone: the nearest thing around it that can
+   have it. A layer keeps, as it opens, the way up from what has the focus (wayUp): that box and those it is in, then, from a
+   layer, those of what opened it. A step at a tree keeps the row that the focus was in, so that the keys go to that row, in the tree of
+   its group where it is now; a tree whose box has At, the key of a row, takes the keys from that row, which isn't chosen by it. *)
+use std/dict
+use std/list
+use std/value
+
+defn wayUp(id, ui)
+  (** The steps from the box id up: [{Id, X, Y, Row, At, Group}], X, Y where id is in the window, Row, At and Group for a tree: the key of the
+      row that id is in, its place among the rows, the tree's group. *)
+  if id == 0 or not (id in ui.Boxes)
+    return []
+  end
+  p = at(id, ui)
+  out = []
+  k = id
+  under = 0
+  while k != 0 and k in ui.Boxes
+    b = ui.Boxes[k]
+    step = {Id: k, X: p.X, Y: p.Y}
+    if b.Node.Kind == "tree" and value.IsDict(b.Cache)
+      r = rowOfKid(b, under)
+      step.At = r
+      step.Row = if r > 0 b.Cache.Rows[r].Item.Key else treeKeyed(b) end
+      step.Group = dict.Get("Group", b.Node)
+    end
+    out = list.Append(step, out)
+    under = k
+    k = b.Parent
+  end
+  l = if value.IsSome(ui.Plus) list.FindFirst(l -> l.Root == under, ui.Plus.Layers) else missing end
+  if value.IsSome(l) list.Concat(out, l.Way) else out end
+end
+
+defn rowOfKid(b, kid)
+  (** The number of the row of the tree b whose mark, tail or action is the box kid, or 0. *)
+  per = dict.GetOr("Cache0", [], b)
+  k = if kid == 0 missing else indexWhere(one -> one.Mark == kid or one.Tail == kid or kid in one.Tools, per) end
+  if value.IsSome(k) and k <= value.Len(b.Cache.Rows) k else 0 end
+end
+
+treeKeyed(b) = if value.IsSome(dict.Get("At", b)) b.At else b.Cache.Keyed end   (* The key of the row of the tree b that the keys start from: At, or the one chosen. *)
+
+defn focusNearest(way, ui)
+  (** The page with the focus on the nearest thing of way that can have it; a field never takes it so, which would call a phone's
+      keyboard. *)
+  for step in way
+    if "Row" in step
+      got = rowAgain(step, ui)
+      if value.IsSome(got)
+        return keyedAt(got.Tree, got.Row, focus(got.Tree, ui, ring = ui.Ring))
+      end
+    else if step.Id in ui.Boxes
+      near = missing
+      for c in focusables(step.Id, ui)
+        n = ui.Boxes[c].Node
+        if n.Kind != "input" and not (dict.Get("Is", n) in ["textarea", "editor"])
+          p = at(c, ui)
+          far = (p.X - step.X) * (p.X - step.X) + (p.Y - step.Y) * (p.Y - step.Y)
+          if value.IsMissing(near) or far < near.Far
+            near = {Id: c, Far: far}
+          end
+        end
+      end
+      if value.IsSome(near)
+        return focus(near.Id, ui, ring = ui.Ring)
+      end
+    end
+  end
+  ui
+end
+
+defn rowAgain(step, ui)
+  (** The row of a step at a tree as it is now: {Tree, Row}, in its tree or in another of the group, the row it is under when that one is shut;
+      gone, the row now at its place; missing when there is no such row. *)
+  own = if step.Id in ui.Boxes and value.IsDict(ui.Boxes[step.Id].Cache) [step.Id] else [] end
+  others = if value.IsSome(step.Group) [k for k in treesIn(ui.Root, step.Group, ui) if k != step.Id and value.IsDict(ui.Boxes[k].Cache)] else [] end
+  if value.IsSome(step.Row)
+    for k in list.Concat(own, others)
+      got = treeFind(step.Row, treeItems(k, ui))
+      while value.IsSome(got)
+        if list.Any([r.Item.Key == got.Item.Key for r in ui.Boxes[k].Cache.Rows])
+          return {Tree: k, Row: got.Item.Key}
+        end
+        got = if value.IsSome(got.Parent) treeFind(got.Parent, treeItems(k, ui)) else missing end
+      end
+    end
+  end
+  if value.IsEmpty(own) or step.At == 0 or value.IsEmpty(ui.Boxes[step.Id].Cache.Rows)
+    return if value.IsEmpty(own) or value.IsEmpty(ui.Boxes[step.Id].Cache.Rows) missing else {Tree: step.Id, Row: missing} end
+  end
+  rows = ui.Boxes[step.Id].Cache.Rows
+  {Tree: step.Id, Row: rows[list.Min(step.At, value.Len(rows))].Item.Key}
+end
+
+defn keyedAt(id, key, ui)
+  (** The tree id with the keys at the row of key, said to a screen reader, which hears no more than the tree's name else. *)
+  u = ui
+  u.Boxes[id].At = key
+  r = list.FindFirst(r -> r.Item.Key == key, u.Boxes[id].Cache.Rows)
+  if value.IsSome(r)
+    _ = Announce(u, shown(r.Item.Label))
+  end
+  touch(id, u)
+end
+
+defn rowWent(way, ui)
+  (** Did the row of the tree at the start of way, still there, go to another tree of its group? *)
+  if value.IsEmpty(way) or not ("Row" in way[1]) or value.IsMissing(way[1].Row) or value.IsMissing(way[1].Group) or value.IsSome(treeFind(way[1].Row, treeItems(way[1].Id, ui)))
+    return false
+  end
+  got = rowAgain(way[1], ui)
+  value.IsSome(got) and got.Tree != way[1].Id
+end

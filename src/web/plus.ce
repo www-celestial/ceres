@@ -420,7 +420,7 @@ defn layer(key, is, anchor, node, modal, ui, data = missing)
   u = ui
   made = mount(node, 0, u)
   u = loosened(made.Id, made.Ui)
-  u.Plus.Layers = list.Append({Key: key, Is: is, Anchor: anchor, Root: made.Id, Modal: modal, Back: u.Focus, Data: data}, u.Plus.Layers)
+  u.Plus.Layers = list.Append({Key: key, Is: is, Anchor: anchor, Root: made.Id, Modal: modal, Back: u.Focus, Way: wayUp(u.Focus, u), Data: data}, u.Plus.Layers)
   u.Changed = true
   touch(made.Id, u)
 end
@@ -429,7 +429,7 @@ layerOf(key, ui) = list.FindFirst(l -> l.Key == key, ui.Plus.Layers)   (* The la
 
 defn closeLayer(key, ui, back = true)
   (** The page without the layer of key, and those over it; with back, the focus goes back where it was before it
-      opened, when that widget is still there. *)
+      opened, or to the nearest thing around it when that widget is gone (nearest.ce). *)
   u = ui
   i = indexWhere(l -> l.Key == key, u.Plus.Layers)
   if value.IsMissing(i)
@@ -447,8 +447,12 @@ defn closeLayer(key, ui, back = true)
     end
   end
   first = gone[1]
-  if back and value.IsSome(first.Back) and (first.Back == 0 or first.Back in u.Boxes) and (u.Focus == 0 or not (u.Focus in u.Boxes) or inLayer(u.Focus, first.Root, ui))
-    u = focus(first.Back, u, ring = u.Ring)
+  if back and value.IsSome(first.Back) and (u.Focus == 0 or not (u.Focus in u.Boxes) or inLayer(u.Focus, first.Root, ui))
+    if first.Back == 0 or first.Back in u.Boxes and not rowWent(first.Way, u)
+      u = focus(first.Back, u, ring = u.Ring)
+    else if inLayer(ui.Focus, first.Root, ui) or first.Modal
+      u = focusNearest(first.Way, u)
+    end
   end
   u.Changed = true
   u

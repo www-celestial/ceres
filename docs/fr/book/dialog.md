@@ -11,11 +11,12 @@ use deps/www-celestial/ceres/src/headless
 
 `web.Dialog(open, title, body, actions = [])` s'affiche tant que le signal `open` est vrai : son titre, `body` (un
 widget) et `actions` (des boutons, en bas, à droite). La page en dessous est assombrie. Le focus va au premier widget de
-`body`, sinon d'`actions`, et revient là où il était quand elle se ferme. Avec `close` (vrai par défaut), un bouton en
+`body`, sinon d'`actions`, et revient là où il était quand elle se ferme, ou au widget le plus proche autour s'il n'est
+plus là ; pour un bouton d'une ligne d'un `web.Tree`, à cette ligne, là où elle est maintenant. Avec `close` (vrai par défaut), un bouton en
 haut à droite, Échap et un appui à l'extérieur la ferment ; `alert = true`, pour une question à laquelle il faut
 répondre (Supprimer cette facture ?), la garde ouverte jusqu'à ce qu'une action la ferme, et un lecteur d'écran
 l'annonce tout de suite. `width` est sa largeur, 480 pixels par défaut ; un contenu plus haut que la fenêtre défile à
-l'intérieur.
+l'intérieur. `radius` arrondit ses coins, à la place de ceux du look.
 
 ```cesia
 open = web.Signal(false)

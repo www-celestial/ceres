@@ -4,6 +4,7 @@
 use examples/notes/look
 use src/web
 use src/headless
+use std/bug
 use std/list
 use std/text
 use std/value
@@ -149,4 +150,21 @@ defn isMenuKeepsItsRow()
   ok = text.Contains("menuitem \"Copy\"", headless.Tree(p))
   p = headless.Settle(headless.Move(601, 300, headless.Click(600, 300, p)))
   ok and not text.Contains("menuitem \"Copy\"", headless.Tree(p))
+end
+
+defn isOpenActionAlone()
+  (** With alone, the row whose action has its menu open draws that action and no other, in their place its label; once closed, or
+      without alone, all of them. *)
+  look1 = defn (alone)
+    menu = web.Menu("More", [web.MenuItem("Copy", () -> missing)], icon = "ellipsis", bare = true)
+    t = web.Tree([web.Item("Journal", actions = [web.IconButton("plus", "Add", () -> missing), menu])], label = "Pages", alone = alone)
+    p = headless.Open(web.App([web.Route("/", _ -> web.Stack([t], width = 260, pad = 8))], theme = look.Light), width = 1000, height = 400)
+    r = row("Journal", p)
+    over = headless.Settle(headless.Move(r.X + 60, r.Y + 14, p))
+    open = headless.Settle(headless.ClickOn("More", over))
+    shut = headless.Settle(headless.Press("escape", open))
+    [[count("\"plus\"", q), count("\"ellipsis\"", q)] for q in [over, open, shut]]
+  end
+  bug.Assert(value.Equal([look1(true), look1(false)], [[[1, 1], [0, 1], [1, 1]], [[1, 1], [1, 1], [1, 1]]]), "$(look1(true)) $(look1(false))")
+  true
 end

@@ -133,3 +133,25 @@ defn isReadInForcedColors()
   bug.Assert(list.All([value.IsEmpty(drawn(c, p)) for c in ["#eaedf4", "#7c828c", "#e6e8ec"]]), headless.Draw(p))
   value.Len(drawn("260x32 #000001", p)) == 1 and value.Len(drawn("\"link\" 16 #fffff1", p)) == 1
 end
+
+defn isFlagSquareAtItsCaret()
+  (** With PeerFont, the flag of a name has its corners of 2 but the one on the caret, square, as the board's. *)
+  d = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("First line")])]))
+  peers = web.Signal([{Name: "Nina", Color: 0x7a4fd0, Selection: {Block: "a", Offset: 3}, Flag: true}])
+  p = theme -> headless.Settle(shown(_ -> web.Stack([web.Stack([], height = 60), web.Editor(d, "Page", "me", width = 600, peers = peers)], gap = 0), theme = theme))
+  parts = theme -> [text.Split(" ", text.Trim(l)) for l in drawn("#7a4fd0", p(theme))]
+  flag = list.FindFirst(l -> text.Contains("x16", l[3]), parts(boards))
+  xy = [text.Number(n) for n in text.Split(",", flag[2])]
+  corner = [l for l in parts(boards) if l[2] == "$(xy[1]),$(xy[2] + 14)" and l[3] == "2x2"]
+  bug.Assert(value.Len(corner) == 1 and value.Len(corner[1]) == 4, "$(parts(boards))")   (* no radius *)
+  list.All([l[3] != "2x2" for l in parts(plain)])
+end
+
+defn isDialogRadius()
+  (** A dialog takes the radius it is given, a palette as a question; without one, the look's. *)
+  of = (r, bare) -> headless.Draw(headless.Settle(shown(_ -> web.Dialog(web.Signal(true), "Go to", web.Text("Body"), width = 360, bare = bare, radius = r))))
+  framed = (r, bare) -> [text.Split(" ", text.Trim(l)) for l in text.Split("\n", of(r, bare)) if text.Contains("frame ", l) and text.Contains(" 360x", l)][1]
+  last = r -> [list.Last(framed(r, b)) for b in [true, false]]
+  bug.Assert(value.Equal(last(4), ["r4", "r4"]) and value.Equal(last(missing), ["r14", "r4"]), "$(last(4)) $(last(missing))")
+  true
+end
