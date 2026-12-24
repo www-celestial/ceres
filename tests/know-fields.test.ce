@@ -214,3 +214,60 @@ defn isLateLetterAfterEnter()
   p = headless.Tell(["edit", sid, "Tê", 2, 2, "T"], p)
   web.Get(title) == "Tê" and value.Equal(texts(d), ["a"])
 end
+
+defn both()
+  (** A title and an editor, the caret at the end of the title: {P, D, Title, Ids: {Title, Page}}, their elements. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Bonjour")])]))
+  title = web.Signal("Titre")
+  p = opened(web.Stack([web.TextArea(title, label = "Title", rows = 1), web.Editor(d, "Page", "me")], pad = 40))
+  page = area("Page", web.Semantics(headless.ClickOn("Bonjour", p))).Id
+  p = headless.Press("end", headless.ClickOn("Title", p))
+  {P: p, D: d, Title: title, Ids: {Title: area("Title", web.Semantics(p)).Id, Page: page}}
+end
+
+defn isLateLetterAfterClick()
+  (** A click from the title to the text, and the reverse, then a letter that the browser still typed in the element
+      left, which says "typed": it goes to the field in focus. *)
+  b = both()
+  p = headless.Press("end", headless.ClickOn("Page", b.P))
+  p = headless.Tell(["edit", b.Ids.Title, "TitreZ", 6, 6, "Titre", "typed"], p)
+  bug.Assert(web.Get(b.Title) == "Titre" and value.Equal(texts(b.D), ["BonjourZ"]), "$(web.Get(b.Title)) $(texts(b.D))")
+  p = headless.Press("end", headless.ClickOn("Title", p))
+  p = headless.Tell(["edit", b.Ids.Page, "BonjourZY", 9, 9, "BonjourZ", "typed"], p)
+  web.Get(b.Title) == "TitreY" and value.Equal(texts(b.D), ["BonjourZ"])
+end
+
+defn isCompositionEndedElsewhere()
+  (** A composition that the way to another field ends says "composed": its text stays where it was written, from the
+      title to the text and the reverse, by a click or by Enter. *)
+  b = both()
+  p = headless.Press("end", headless.ClickOn("Page", b.P))
+  p = headless.Tell(["edit", b.Ids.Title, "Titreê", 6, 6, "Titre", "composed"], p)
+  bug.Assert(web.Get(b.Title) == "Titreê" and value.Equal(texts(b.D), ["Bonjour"]), "$(web.Get(b.Title)) $(texts(b.D))")
+  p = headless.Press("end", headless.ClickOn("Title", p))
+  p = headless.Tell(["edit", b.Ids.Page, "Bonjourê", 8, 8, "Bonjour", "composed"], p)
+  bug.Assert(web.Get(b.Title) == "Titreê" and value.Equal(texts(b.D), ["Bonjourê"]), "$(web.Get(b.Title)) $(texts(b.D))")
+  d = web.Signal(doc.New())
+  title = web.Signal("T")
+  asked = web.Signal(0)
+  p = opened(web.Stack([web.TextArea(title, label = "Title", rows = 1, keys = {enter: t -> web.Set(asked, web.Get(asked) + 1)}), web.Editor(d, "Page", "me", focus = asked)]))
+  p = headless.Press("end", headless.ClickOn("Title", p))
+  sid = area("Title", web.Semantics(p)).Id
+  p = headless.Tell(["edit", sid, "Tê", 2, 2, "T", "composed"], headless.Press("enter", p))
+  web.Get(title) == "Tê" and value.IsEmpty(texts(d))
+end
+
+defn isInFocusTheSame()
+  (** In the field in focus, "typed", "composed" and nothing said do the same; an element left that says nothing, as
+      an older page's, keeps what it says, as before. *)
+  for more in [[], ["typed"], ["composed"]]
+    b = both()
+    p = headless.Tell(list.Concat(["edit", b.Ids.Title, "TitreZ", 6, 6, "Titre"], more), b.P)
+    p = headless.Press("end", headless.ClickOn("Page", p))
+    p = headless.Tell(list.Concat(["edit", b.Ids.Page, "BonjourZ", 8, 8, "Bonjour"], more), p)
+    bug.Assert(web.Get(b.Title) == "TitreZ" and value.Equal(texts(b.D), ["BonjourZ"]), "$more $(web.Get(b.Title)) $(texts(b.D))")
+  end
+  b = both()
+  p = headless.Tell(["edit", b.Ids.Title, "TitreZ", 6, 6, "Titre"], headless.ClickOn("Page", b.P))
+  web.Get(b.Title) == "TitreZ" and value.Equal(texts(b.D), ["Bonjour"])
+end

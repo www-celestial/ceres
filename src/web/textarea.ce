@@ -980,7 +980,7 @@ end
 textTyped(words, ui) = replaced(ui.Focus, words, "type", ui)   (* A text typed, at the caret, over the selection. *)
 
 defn textFrom(m, ui)
-  (** What the browser's <textarea> did: ["edit", id, text, start, end, before], its whole text and selection after
+  (** What the browser's <textarea> did: ["edit", id, text, start, end, before, how], its whole text and selection after
       the browser typed, an IME wrote or a paste landed, and the text it held before. When the page changed its text
       meanwhile (emptied once sent, a mention put in), the <textarea> wasn't told yet: only what was typed there, the
       difference between before and text, goes in, at the caret, over the selection. A selection that the browser
@@ -995,10 +995,7 @@ defn textFrom(m, ui)
     return touch(id, ui)
   end
   before = if value.Len(m) >= 6 and value.IsText(m[6]) m[6] else missing end
-  left = dict.Get("Left", ui.Plus)
-  if value.IsSome(before) and value.IsSome(left) and left.From == id and left.To == ui.Focus and ui.Focus in ui.Boxes and typedIn(before, s) != ""
-    (* the page itself moved the focus (Enter in a title): what the browser typed here before it knew goes where the
-       focus is. Only then: after a click, an element may be ending a composition, which is its own *)
+  if ui.Focus != id and value.IsSome(before) and ui.Focus in ui.Boxes and isLate(m, id, ui) and typedIn(before, s) != ""
     return typed(typedIn(before, s), touch(id, ui))
   end
   if value.IsSome(before) and before != textOfArea(n)
@@ -1006,6 +1003,18 @@ defn textFrom(m, ui)
   end
   whole = wholeSpan(s, m[4], m[5])
   changed(id, s, whole[2], whole[1], "type", ui)
+end
+
+howOf(m) = if value.Len(m) >= 7 m[7] else missing end   (* How the text of an "edit" came, as web/plus.js says it: "typed", "composed", or missing. *)
+
+defn isLate(m, id, ui)
+  (** Is the edit m of the area id, which hasn't the focus any more, a letter typed before the browser knew that the
+      page moved it: it goes where the focus is. The end of a composition is the area's own. A page of before, which
+      doesn't say which, is trusted only when the page itself moved the focus (Enter in a title), as no composition
+      can be under way then. *)
+  left = dict.Get("Left", ui.Plus)
+  how = howOf(m)
+  how == "typed" or value.IsMissing(how) and value.IsSome(left) and left.From == id and left.To == ui.Focus
 end
 
 defn typedIn(before, after)

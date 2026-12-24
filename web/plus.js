@@ -80,11 +80,13 @@ function area(el, e, host) {
     el.style.resize = 'none'
     el.style.whiteSpace = 'pre-wrap'
     el.spellcheck = true
-    // with the text the page last gave it, or that went to the page: a page that changed it since sees what was typed
-    const sent = () => { tell('edit', el._id, el.value, points(el.value, el.selectionStart), points(el.value, el.selectionEnd), el._base); el._base = el.value }
+    // with the text the page last gave it, or that went to the page: a page that changed it since sees what was typed;
+    // and how: 'typed', a letter of a key, 'composed', the end of a composition, or nothing for the rest (a deletion, a
+    // correction, dictation). A page that already moved the focus takes a letter there, and leaves a composition here
+    const sent = how => { tell('edit', el._id, el.value, points(el.value, el.selectionStart), points(el.value, el.selectionEnd), el._base, how); el._base = el.value }
     // an editor draws what an IME composes where it goes, underlined, before it is committed: it is told each change
     el.addEventListener('input', ev => {
-      if (!ev.isComposing) sent()
+      if (!ev.isComposing) sent(ev.inputType === 'insertText' ? 'typed' : null)
       else if (el._editor) tell('compose', el._id, el.value, points(el.value, el.selectionStart), points(el.value, el.selectionEnd), el._base)
     })
     // while an IME composes, the frames that come (an editor draws the composition) leave its text and selection alone
@@ -100,7 +102,7 @@ function area(el, e, host) {
       const c = ev.clipboardData
       tell('paste', el._id, c.getData('text/plain'), c.getData('text/html'), c.getData('application/x-ceres-doc'), listed(c.files))
     })
-    el.addEventListener('compositionend', () => { el._composing = false; sent() })
+    el.addEventListener('compositionend', () => { el._composing = false; sent('composed') })
     el.addEventListener('keydown', ev => {
       ev.stopPropagation()
       const k = keyOf(ev, el._editor, el._space)
