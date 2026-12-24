@@ -14,6 +14,8 @@ page, with a page that uses it, the keys it takes and what a screen reader hears
 | text of many lines | `web.TextArea` | [TextArea](textarea.md) |
 | a dialog | `web.Dialog` | [Dialog](dialog.md) |
 | a menu, a context menu | `web.Menu`, `web.ContextMenu` | [Menu and ContextMenu](menu.md) |
+| widgets on a card under a button | `web.Popover` | [Popover](popover.md) |
+| a word of what just happened | `web.Toast`, `web.Toasts` | [Toast](toast.md) |
 | a tip | `web.Tooltip` | [Tooltip](tooltip.md) |
 | a data grid | `web.Grid` | [Grid](grid.md) |
 | files sent | `web.Upload` | [Upload](upload.md) |
@@ -21,6 +23,8 @@ page, with a page that uses it, the keys it takes and what a screen reader hears
 | text to copy | `web.Selectable` | [Selectable](selectable.md) |
 | a search as one types | `web.SearchBox` | [SearchBox](searchbox.md) |
 | a panel of emoji to pick from | `web.EmojiButton`, `web.Emojis` | [EmojiButton](emoji.md) |
+| things that hold others | `web.Tree`, `web.Item` | [Tree](tree.md) |
+| a document of blocks | `web.Editor` | [Editor](editor.md) |
 | messages, a conversation live | `web.Chat`, `web.Screen` | [Chat](chat.md) |
 
 ## What each one does
@@ -108,6 +112,9 @@ Each element in Chrome, dark and light, as `tools/docshots.sh` takes them, on th
 | TextArea | ![The text area Notes of two lines, Call Ana about invoice 1017. and Send the reminder on Monday., in focus, its caret at the end.](images/elements-textarea-dark.png) | ![The same text area in the light theme.](images/elements-textarea-light.png) |
 | Dialog | ![The dialog Rename the file over the dimmed page: its title, a close button at its top right, the field New name holding invoice-1017.pdf in focus, and the buttons Cancel and Rename at its foot.](images/elements-dialog-dark.png) | ![The same dialog in the light theme.](images/elements-dialog-light.png) |
 | Menu | ![The menu File open under its button: Open with its icon and its key Ctrl O, Bold checked, Export with an arrow, its submenu open at its right with PDF and CSV, a line, then Delete greyed out.](images/elements-menu-dark.png) | ![The same menu in the light theme.](images/elements-menu-light.png) |
+| Popover | ![The button Filters, and under it a card with the box Unpaid only checked and the button Clear.](images/elements-popover-dark.png) | ![The same card in the light theme.](images/elements-popover-light.png) |
+| Toast | ![At the foot of the page, Quotes moved to the trash and the button Undo, bold.](images/elements-toast-dark.png) | ![The same toast in the light theme.](images/elements-toast-light.png) |
+| Tree, a row that moves | ![The row Notes held over the tree Team, the line where it would go, and the words Everybody will see it.](images/elements-tree-move-dark.png) | ![The same move in the light theme.](images/elements-tree-move-light.png) |
 | Tooltip | ![The button Save, and under it its tip Save the file (Ctrl+S) on the color of a menu.](images/elements-tooltip-dark.png) | ![The same tip in the light theme.](images/elements-tooltip-light.png) |
 | Grid | ![The grid Invoices of 100,000 rows: Number, Client and Total, the rows F-2 to F-4 chosen in the accent's color after Shift and Down twice, the focus on a cell of F-4.](images/elements-grid-dark.png) | ![The same grid in the light theme.](images/elements-grid-light.png) |
 | Upload | ![The zone of an upload, its dashed edge, its icon, Drop files here or, and the button Choose files.](images/elements-upload-dark.png) | ![The same zone in the light theme.](images/elements-upload-light.png) |

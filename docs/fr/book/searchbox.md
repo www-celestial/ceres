@@ -38,6 +38,25 @@ fermée, le texte est resté.
 
 ![Le champ qui contient brun, et sous lui la liste des résultats : Invoice F-1, Invoice F-7 éclairé, Invoice F-13 et Invoice F-19, chacun avec ce qu'il est à sa droite, Invoice, et une ligne de son texte dessous dont le mot Brun est en gras ; sous eux, 4 of 11.](../../book/images/elements-searchbox-dark.png)
 
+## Ce que montre un champ vide
+
+`start` donne les résultats du champ tant que rien n'est tapé, comme les dernières pages ouvertes : une liste, un signal
+ou une fonction qui en donne une. Ils s'affichent dès que le champ a le focus, les mêmes touches les parcourent, et ils
+reviennent quand le champ est vidé. Sans `start`, la liste reste fermée tant que rien n'est tapé. Un résultat peut avoir
+une `Icon`, le nom d'une icône ou n'importe quel widget, comme un `web.IconTile` ou le `web.Avatar` d'une personne ; une
+`Note`, un texte court à sa droite ; et une `Key`, les touches d'une commande. Un lecteur d'écran lit la ligne, la note
+et la touche comme la description du résultat.
+
+```cesia
+last = [{Title: "Quotes", Icon: web.IconTile("folder", size = 20), Note: "Opened today"}, {Title: "Ana Roux", Icon: web.Avatar("Ana Roux", size = 20), Note: "Client"}]
+page = headless.Settle(headless.Press("tab", one(web.SearchBox(find, start = last, choose = hit -> web.Set(opened, hit.Title)))))
+text.Contains("option \"Quotes\"", headless.Tree(page)) --> true
+page = headless.Press("enter", headless.Press("down", headless.Press("down", page)))
+web.Get(opened) --> "Ana Roux"
+```
+
+![Le champ vide avec le focus, et sous lui les résultats du départ : Quotes avec un petit dossier sur sa tuile et Opened today à sa droite, puis Ana Roux avec ses initiales sur un cercle et Client.](../../book/images/elements-searchbox-start-dark.png)
+
 ## La recherche d'une application Centauri
 
 Une application Centauri qui déclare `app.Search` sert `GET /search`, qui trouve les choses du tenant de la personne que

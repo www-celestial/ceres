@@ -52,6 +52,28 @@ page = headless.Press("enter", headless.Press("tab", page))
 text.Contains("menuitem \"Display\" focused", headless.Tree(page)) --> true
 ```
 
+## An item that throws away, a width, a foot
+
+`web.MenuItem(…, tone = "Danger")` draws the label and the icon of an item in a role of the theme: the color warns the
+eye, the words must say it to everyone. `web.Menu(…, width = 272)` gives the menu a width of its own, as a
+column of menus that must line up, where a label too long is cut; `foot` says something about the thing under the items,
+muted, under a line, on as many lines as it needs. It is a text, a signal or a function of one, the keys pass it by, and
+a screen reader reads it as the menu's description. `web.ContextMenu` takes the same `width` and `foot`.
+
+```cesia
+thrown = web.Signal(false)
+row = web.Menu("Actions", [web.MenuItem("Rename", () -> missing, icon = "pencil"), web.Divider(),
+  web.MenuItem("Move to the trash", () -> web.Set(thrown, true), icon = "trash", tone = "Danger")], width = 272, foot = "Last changed by Ana, today at 10:12")
+page = headless.ClickOn("Actions", one(row))
+text.Contains("Last changed by Ana", headless.Draw(page)) --> true
+page = headless.Press("enter", headless.Press("end", page))
+web.Get(thrown) --> true
+```
+
+![The menu Actions open: Rename with a pencil, a line, Move to the trash with its icon, both in red, then a line and under it, in small muted letters, Last changed by Ana, today at 10:12.](images/elements-menu-foot-dark.png)
+
+A list of people, a form, anything that isn't a list of actions goes in a [popover](popover.md) instead.
+
 ## Keys
 
 As the [ARIA Authoring Practices' menu button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) says:

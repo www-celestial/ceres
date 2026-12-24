@@ -53,6 +53,28 @@ page = headless.Press("enter", headless.Press("tab", page))
 text.Contains("menuitem \"Display\" focused", headless.Tree(page)) --> true
 ```
 
+## Un élément qui jette, une largeur, un pied
+
+`web.MenuItem(…, tone = "Danger")` dessine le libellé et l'icône d'un élément dans un rôle du thème : la couleur avertit
+l'œil, les mots doivent le dire à tout le monde. `web.Menu(…, width = 272)` donne au menu sa propre largeur, où un
+libellé trop long est coupé ; `foot` dit quelque chose de l'objet sous les éléments, en gris, sous un trait, sur autant
+de lignes qu'il en faut. C'est un texte, un signal ou une fonction qui en donne un ; les touches le passent, et un
+lecteur d'écran le lit comme la description du menu. `web.ContextMenu` prend les mêmes `width` et `foot`.
+
+```cesia
+thrown = web.Signal(false)
+row = web.Menu("Actions", [web.MenuItem("Rename", () -> missing, icon = "pencil"), web.Divider(),
+  web.MenuItem("Move to the trash", () -> web.Set(thrown, true), icon = "trash", tone = "Danger")], width = 272, foot = "Last changed by Ana, today at 10:12")
+page = headless.ClickOn("Actions", one(row))
+text.Contains("Last changed by Ana", headless.Draw(page)) --> true
+page = headless.Press("enter", headless.Press("end", page))
+web.Get(thrown) --> true
+```
+
+![Le menu Actions ouvert : Rename avec un crayon, un trait, Move to the trash avec son icône, les deux en rouge, puis un trait et dessous, en petites lettres grises, Last changed by Ana, today at 10:12.](../../book/images/elements-menu-foot-dark.png)
+
+Une liste de personnes, un formulaire, tout ce qui n'est pas une liste d'actions va plutôt dans un `web.Popover`.
+
 ## Touches
 
 Comme le dit le [menu button des ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) :

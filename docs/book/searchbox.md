@@ -36,6 +36,24 @@ told. Down went to the first, Down again to the second, and Enter chose it: the 
 
 ![The field holding brun, and under it the list of hits: Invoice F-1, Invoice F-7 lit, Invoice F-13 and Invoice F-19, each with what it is at its right, Invoice, and a line of its text under it whose word Brun is in bold; under them, 4 of 11.](images/elements-searchbox-dark.png)
 
+## What an empty field shows
+
+`start` gives the hits of the field while nothing is typed, as the pages opened last: a list, a signal or a function of
+one. They show as soon as the field has the focus, the same keys go through them, and they come back when the field is
+emptied. Without `start`, the list stays closed until something is typed. A hit may have an `Icon`, the name of an icon
+or any widget, as a `web.IconTile` or a person's `web.Avatar`; a `Note`, a short text at its right; and a `Key`, the keys
+of a command. A screen reader reads the line, the note and the key as the description of the hit.
+
+```cesia
+last = [{Title: "Quotes", Icon: web.IconTile("folder", size = 20), Note: "Opened today"}, {Title: "Ana Roux", Icon: web.Avatar("Ana Roux", size = 20), Note: "Client"}]
+page = headless.Settle(headless.Press("tab", one(web.SearchBox(find, start = last, choose = hit -> web.Set(opened, hit.Title)))))
+text.Contains("option \"Quotes\"", headless.Tree(page)) --> true
+page = headless.Press("enter", headless.Press("down", headless.Press("down", page)))
+web.Get(opened) --> "Ana Roux"
+```
+
+![The field empty and in focus, and under it the hits it starts with: Quotes with a small folder on its tile and Opened today at its right, then Ana Roux with her initials on a circle and Client.](images/elements-searchbox-start-dark.png)
+
 ## The search of a Centauri app
 
 A Centauri app that declares `app.Search` serves `GET /search`, which finds the things of the person's tenant that
@@ -69,7 +87,7 @@ combobox whose list autocompletes:
 | Up | opens the list on its last hit, or goes to the one before, around |
 | Alt+Down | opens the list as it is |
 | Enter | opens the hit active, or the first |
-| Escape | closes the list; a second Escape clears the field |
+| Escape | closes the list; a second Escape clears the field; in a dialog (`inline = true`), an empty field leaves it to the dialog, which closes |
 | Tab | closes the list and goes on |
 | `/` | brings the focus to the field from anywhere in the page, with `hint = "/"` |
 

@@ -48,7 +48,8 @@ the right, `web.Divider` is a thin line between two groups. `web.StatusBar` hold
 `web.Tree(items, chosen, closed, label)` is an outliner of `web.Item(label, icon, kids, on, count, key, to)`: a row
 with rows under it opens and closes, a click chooses a row and runs its `on()`. A row made with `to`, a route of the
 app, is a link to it: choosing it goes there, the row stays chosen while its page shows (Back and Forward move the
-choice with the page), and in a browser Ctrl or the middle button opens it in a new tab.
+choice with the page), and in a browser Ctrl or the middle button opens it in a new tab. Rows that move, in a tree or
+from one to another, are on [its own page](tree.md).
 
 `web.Inspector(sections)` shows the details of a thing, as a desktop tool's properties: `web.Section(title, rows)`
 opens and closes, each `web.Property(label, editor, note, error)` a label in its column, its editor filling the rest,

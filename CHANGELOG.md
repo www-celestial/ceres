@@ -14,6 +14,17 @@
 
 ### Added
 
+- `web.MenuItem(…, tone)` draws an item in a role of the theme, as `"Danger"`; `web.Menu` and `web.ContextMenu` take a
+  `width` and a `foot`, a text under the items (`tests/know-over.test.ce`).
+- `web.Popover(label, body)`: a button that opens a card of widgets under it, the focus in it, closed by Escape, which
+  gives the focus back, or by a press outside (`tests/know-over.test.ce`).
+- `web.Toasts(page)` shows the words of `web.Toast` in a page without a `web.Shell`, and `web.Toast(…, action =
+  web.Button("Undo", …))` a button that takes back what was done, for ten seconds and as long as the focus or the mouse
+  is on it (`tests/know-over.test.ce`).
+- `web.SearchBox(…, start)`: the hits of the empty field, a list, a signal or a function of one; and a hit's `Icon` may be
+  any widget (`tests/searchbox.test.ce`).
+- `web.Editor(…, onSelection, show)`: `onSelection` tells where the person is, `show` brings a place in sight and tints it
+  without moving the caret; a peer with `Flag: true` keeps his name in view (`tests/know-show.test.ce`).
 - `web.Tree(..., group = missing, hint = missing, key = missing)` and `web.Item(..., tail = missing)`: the rows of the
   trees of one `group` go from one to another, as a page from Private to the team, by the mouse and by the keys, `move`
   then given a fourth argument, the `key` of the tree a row goes to (its `label` by default). `hint(key, parent, index,

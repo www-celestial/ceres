@@ -129,7 +129,7 @@ opened in the clipboard (the page's own address with its route after the `#`), a
 Ctrl+K, or the field of search, opens the palette: the commands of `find()`, each a `web.Command(label, to, on,
 group, icon, key)`, found by what one types; Up and Down choose, Enter goes, Esc closes. `web.Toast(p, "Invoice 1017
 saved")` shows a short word of what just happened at the bottom of the window for four seconds, read aloud by a screen
-reader.
+reader; with a button to take it back, or in a page without a `web.Shell`, see [Toast](toast.md).
 
 ![The palette open over the invoices: clie typed, Clients found among the pages.](images/pages-palette.png)
 

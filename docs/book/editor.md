@@ -1,0 +1,64 @@
+# Editor
+
+The editor holds a document of blocks: paragraphs, headings, lists, boxes to check, toggles, quotes, code, tables,
+columns. Several people can write in it at once. `web.Editor`'s text in the [reference](ref/index.html) has all its
+keys and parameters; this page starts with a first editor, then the others on the page.
+
+```cesia
+use deps/www-celestial/ceres/src/doc
+use deps/www-celestial/ceres/src/web
+use deps/www-celestial/ceres/src/headless
+use std/text
+
+one(w) = headless.Open(web.App([web.Route("/", _ -> w)]), width = 800, height = 500)
+```
+
+## A first editor
+
+`web.Editor(d, label, client)` edits the document in the signal `d`, made with `doc.New`; `label` names it for a screen
+reader, and `client` begins the ids of the blocks it makes, one of its own for each window. `onSteps(steps)` gives what
+changed, to send to the server.
+
+```cesia
+d = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("Call Ana")])]))
+page = headless.Press("end", headless.Settle(headless.Press("tab", one(web.Editor(d, "Notes", "me")))))
+page = headless.Type(" today", page)
+doc.TextOf(web.Get(d).Blocks[1]) --> "Call Ana today"
+```
+
+## The others on the page
+
+`peers`, a signal of `[{Name, Color, Selection, Id}]`, shows where the others write: a caret in each one's color, his
+selection tinted, his name for two seconds after he moved. `Flag: true` keeps the name in view, as for the person one
+follows.
+
+`onSelection(sel)` gives where the person himself is, to send to the others as his `Selection`: `{Anchor, Head}`, each a
+place `{Block, Offset}`, or `missing` once the focus leaves the editor. It runs when the place changes, by his keys or by
+the steps of others, so at each letter typed: send it at most once or twice a second.
+
+```cesia
+mine = web.Signal(missing)
+ed = web.Editor(d, "Notes", "me", onSelection = sel -> web.Set(mine, sel),
+  peers = web.Signal([{Name: "Nina", Color: 0x7a4fd0, Selection: {Block: "a", Offset: 4}, Flag: true}]))
+page = headless.Settle(headless.Press("right", headless.Settle(headless.Press("tab", one(ed)))))
+web.Get(mine).Head --> {Block: "a", Offset: 1}
+text.Contains("\"Nina\"", headless.Draw(page)) --> true
+```
+
+![A document of notes, and in its first line the violet caret of Nina, her name in a small flag over it.](images/elements-editor-peers-light.png)
+
+## A place to show
+
+`show`, a signal of `{Block, Offset}`, brings a place in sight: where a colleague writes, a comment, the block of a
+link. The page scrolls to it and tints its block for two seconds; the focus and the caret stay where they are, so that a
+letter typed goes where one was writing. To show the same place again, put something new in the value.
+
+```cesia
+long = web.Signal(doc.New([doc.Block("b$i", "paragraph", [doc.Run("Line $i")]) for i in 1..60]))
+show = web.Signal(missing)
+page = headless.Settle(one(web.Editor(long, "Notes", "me", show = show)))
+web.Set(show, {Block: "b50", Offset: 0, At: 1})
+headless.Settle(page).ScrollY > 500 --> true
+```
+
+A block hidden in a toggle that is shut is shown as the toggle; one that is no longer in the document shows nothing.
