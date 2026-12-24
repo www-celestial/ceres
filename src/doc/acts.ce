@@ -16,12 +16,14 @@ defn actDone(w, a, effects, by = 1)
   w.Tick += 1024 - math.Mod(w.Tick, 1024)
   done = []
   isStanding = false
+  kin = if value.IsEmpty(w.Anews) missing else kinIn(w) end   (* The letters typed anew before these effects. *)
   beside = if value.IsEmpty(w.New) [] else newBeside(w, effects) end
+  near = missing   (* The slot put last, as slotted gives it. *)
   for e in effects
     w.Tick += 1
     k = e.Do
     if k == "type"
-      w = typed(w, a, if value.IsEmpty(w.Anews) or "For" in e e else dict.Put("At", standAt(w, kinIn(w), e.At), e) end)
+      w = typed(w, a, if value.IsMissing(kin) or "For" in e e else dict.Put("At", standAt(w, kin, e.At), e) end)
       if "For" in e
         w.Anews[a] = true
         isStanding = true
@@ -30,7 +32,7 @@ defn actDone(w, a, effects, by = 1)
       e = if value.IsEmpty(w.New) e else dict.Put("At", before1(w, {O: e.O, K: e.K}), e) end
     else if k == "take"
       for s in e.Spans
-        w = kinHidden(hidden(w, a, s), a, s, false)
+        w = kinHidden(hidden(w, a, s), kin, a, s, false)
       end
     else if k == "cut"
       w = tiedTo(cutAt(w, a, e), e.B, e.From)
@@ -45,7 +47,10 @@ defn actDone(w, a, effects, by = 1)
     else if k == "attrs"
       w = remade(inked(w, a, e, w.Tick), e)
     else if k == "slot"
-      w.Rows[e.L] = slotted(w, rowsOf(w, e.L), {S: e.S, At: e.At, Left: e.Left, Piece: e.Piece, B: e.B})
+      near = slotted(w, rowsOf(w, e.L), {S: e.S, At: e.At, Left: e.Left, Piece: e.Piece, B: e.B}, if value.IsSome(near) and value.Equal(near.L, e.L) near else missing end)
+      near.L = e.L
+      w.Rows[e.L] = near.Rows
+      near = dict.Drop("Rows", near)
     else
       f = factOf(w, e.B)
       f[e.F] = list.Prepend(dict.Merge(e, {A: a, S: w.Tick}), f[e.F])
@@ -191,38 +196,98 @@ end
    (newBeside). *)
 
 defn kinIn(w)
-  (** Which letters stand for which in w: {Next, Prev}, by origin the runs {K, N, O, To, A} of letters from K on, for
-      which those of O from To on stand (Next), typed by the act A, or for which they do (Prev). *)
+  (** Which letters stand for which in w: {Next, Prev}, by origin the runs {K, N, O, To, A, Q} of letters from K on, for
+      which those of O from To on stand (Next), typed by the act A, or for which they do (Prev); Q, their place in the
+      order of the acts. They are in layers, lists each in the order of K whose runs have no letter in common (linksAt). *)
   next = {}
   prev = {}
+  q = 0
   for a in dict.Keys(w.Anews)
     for e in dict.GetOr(a, {Es: []}, w.Acts).Es
       for f in if "For" in e e.For else [] end
-        next[f.O] = list.Append({K: f.K, N: f.N, O: e.O, To: e.K + f.I - 1, A: a}, dict.GetOr(f.O, [], next))
-        prev[e.O] = list.Append({K: e.K + f.I - 1, N: f.N, O: f.O, To: f.K, A: a}, dict.GetOr(e.O, [], prev))
+        q += 1
+        next[f.O] = list.Append({K: f.K, N: f.N, O: e.O, To: e.K + f.I - 1, A: a, Q: q}, dict.GetOr(f.O, [], next))
+        prev[e.O] = list.Append({K: e.K + f.I - 1, N: f.N, O: f.O, To: f.K, A: a, Q: q}, dict.GetOr(e.O, [], prev))
       end
     end
   end
-  {Next: next, Prev: prev}
+  {Next: dict.MapValues(layered, next), Prev: dict.MapValues(layered, prev)}
 end
 
-defn kinOf(kin, a)
-  (** The letter a and all that are one with it (kinIn), the first of them first: [{O, K, A}], A the act that typed it
-      to stand for another, 0 for the first. *)
-  met = (x, links) -> [{O: l.O, K: l.To + x.K - l.K, A: l.A} for l in dict.GetOr(x.O, [], links) if l.K <= x.K and x.K < l.K + l.N]
+defn layered(links)
+  (** The runs links in layers (kinIn). *)
+  out = []
+  for l in if value.Len(links) < 2 links else list.SortBy(l -> l.K, links) end
+    i = 1
+    while i <= value.Len(out) and (x -> x.K + x.N > l.K)(list.Last(out[i]))
+      i += 1
+    end
+    if i > value.Len(out)
+      out = list.Append([l], out)
+    else
+      out[i] = list.Append(l, out[i])
+    end
+  end
+  out
+end
+
+defn linksAt(layers, k)
+  (** The runs of layers that have the letter k, and N, the letters from k on that all have the same. *)
+  on = []
+  n = 1000000000
+  for links in layers
+    (* the last that begins at k or before *)
+    low = 0
+    high = value.Len(links)
+    while low < high
+      m = math.Floor((low + high + 1) / 2)
+      if links[m].K <= k
+        low = m
+      else
+        high = m - 1
+      end
+    end
+    if low > 0 and k < links[low].K + links[low].N
+      on = list.Append(links[low], on)
+      n = list.Min(n, links[low].K + links[low].N - k)
+    else if low < value.Len(links)
+      n = list.Min(n, links[low + 1].K - k)
+    end
+  end
+  {On: if value.Len(on) < 2 on else list.SortBy(l -> l.Q, on) end, N: n}
+end
+
+kinOf(kin, a) = kinRun(kin, a, 1).All   (* The letter a and all that are one with it, as kinRun gives them. *)
+
+defn kinRun(kin, a, most)
+  (** The letter a and all that are one with it (kinIn), the first of them first, All: [{O, K, A}], A the act that typed
+      it to stand for another, 0 for the first; and N, at most most: so many letters from a on, and from each of these
+      on, are one with each other in the same way. *)
+  n = most
   first = {O: a.O, K: a.K, A: 0}
-  up = met(first, kin.Prev)
-  while not value.IsEmpty(up)
-    first = dict.Put("A", 0, up[1])
-    up = met(first, kin.Prev)
+  up = linksAt(dict.GetOr(a.O, [], kin.Prev), a.K)
+  n = list.Min(n, up.N)
+  while not value.IsEmpty(up.On)
+    l = up.On[1]
+    first = {O: l.O, K: l.To + first.K - l.K, A: 0}
+    up = linksAt(dict.GetOr(first.O, [], kin.Prev), first.K)
+    n = list.Min(n, up.N)
   end
   out = []
   todo = [first]
   while not value.IsEmpty(todo)
     out = list.Concat(out, todo)
-    todo = list.FlatMap(x -> met(x, kin.Next), todo)
+    next = []
+    for x in todo
+      down = linksAt(dict.GetOr(x.O, [], kin.Next), x.K)
+      n = list.Min(n, down.N)
+      for l in down.On
+        next = list.Append({O: l.O, K: l.To + x.K - l.K, A: l.A}, next)
+      end
+    end
+    todo = next
   end
-  out
+  {All: out, N: n}
 end
 
 defn itemWith(w, a)
@@ -235,12 +300,33 @@ defn itemWith(w, a)
   missing
 end
 
+defn itemsRun(w, all, most)
+  (** The items of the letters all, missing for one that is forgotten, Items; and N, at most most: so many letters from
+      each of these on are in the same items. *)
+  out = []
+  n = most
+  for m in all
+    x = itemWith(w, m)
+    n = if value.IsMissing(x) 1 else list.Min(n, x.K + x.N - m.K) end
+    out = list.Append(x, out)
+  end
+  {Items: out, N: n}
+end
+
 defn standAt(w, kin, a)
   (** The letter a, or the one that shows for it now (kin, of kinIn): what is typed after a goes after that one. *)
-  all = kinOf(kin, {O: a.O, K: a.K})
-  return a if value.Len(all) == 1 or a.K == 0
-  one = list.FindFirst(m -> (x -> value.IsSome(x) and isShown(w, x))(itemWith(w, m)), all)
-  if value.IsMissing(one) a else {O: one.O, K: one.K} end
+  return a if a.K == 0
+  standRun(w, kin, a, 1).At
+end
+
+defn standRun(w, kin, a, most)
+  (** standAt, At; and N, at most most: so for that many letters from a on, one after the other. *)
+  one = {O: a.O, K: a.K}
+  run = kinRun(kin, one, most)
+  return {At: a, N: run.N} if value.Len(run.All) == 1
+  got = itemsRun(w, run.All, run.N)
+  i = list.FindFirst(i -> value.IsSome(got.Items[i]) and isShown(w, got.Items[i]), 1..value.Len(run.All))
+  {At: if value.IsMissing(i) a else {O: run.All[i].O, K: run.All[i].K} end, N: got.N}
 end
 
 defn newBeside(w, effects)
@@ -253,41 +339,60 @@ defn newBeside(w, effects)
   isIn = {}   (* By text, whether it is in no line that is there and has something unseen: where to look. *)
   for e in effects
     for f in if e.Do == "type" and "For" in e e.For else [] end
-      for i in 0..(f.N - 1)
-        at = standAt(w, kin, {O: f.O, K: f.K + i})
+      i = 0
+      while i < f.N
+        run = standRun(w, kin, {O: f.O, K: f.K + i}, f.N - i)
+        at = run.At
+        n = 1
         s = startOf(w, at)
         if value.IsSome(s) and not (s in isIn)
           isIn[s] = list.Any([x.O in w.New and x.K + x.N > w.New[x.O] for x in dict.GetOr(s, [], w.Text)]) and isDead(w, s)
         end
-        place = if value.IsSome(s) and isIn[s] itemAt(w, s, at) else missing end
-        (* a letter with one that is seen and shows after it in its own item has nothing beside it *)
-        isLast = value.IsSome(place) and (place.Cut == 0 or (x -> isNewTo(w, {O: x.O, K: at.K + 1}) or not isShown(w, x))(w.Text[s][place.I]))
-        for x in if isLast list.Reverse(list.TakeWhile(x -> isNewTo(w, x) or not isShown(w, x), openedAt(w.Text[s], place).After)) else [] end
-          out = if isNewTo(w, x) list.Append(dict.Put("At", {O: e.O, K: e.K + f.I - 1 + i}, x), out) else out end
+        if value.IsSome(s) and isIn[s]
+          place = itemAt(w, s, at)
+          x = if place.I > 0 w.Text[s][place.I] else missing end
+          (* a letter with one that is seen and shows after it in its own item has nothing beside it *)
+          if place.Cut == 0 or isNewTo(w, {O: x.O, K: at.K + 1}) or not isShown(w, x)
+            for y in list.Reverse(list.TakeWhile(y -> isNewTo(w, y) or not isShown(w, y), openedAt(w.Text[s], place).After))
+              out = if isNewTo(w, y) list.Append(dict.Put("At", {O: e.O, K: e.K + f.I - 1 + i}, y), out) else out end
+            end
+          else
+            (* nor have those that follow it there, but the last *)
+            last = if x.O in w.New list.Min(x.K + x.N - 1, w.New[x.O] - 1) else x.K + x.N - 1 end
+            n = list.Max(1, list.Min(run.N, last - at.K))
+          end
+        else if value.IsSome(s)
+          x = itemWith(w, at)
+          n = if value.IsMissing(x) 1 else list.Min(run.N, x.K + x.N - at.K) end
         end
+        i += n
       end
     end
   end
   out
 end
 
-oneLetter(a) = {O: a.O, K: a.K, N: 1}   (* The letter a as a span. *)
-
-defn kinHidden(w, a, span, isFirst, isOut = false)
-  (** w with those that are one with the letters of span hidden by a as they are, or no more when isOut; isFirst: for
-      the letters that stand for no other alone. *)
-  return w if value.IsEmpty(w.Anews)
-  kin = kinIn(w)
-  return w if not (span.O in kin.Next or span.O in kin.Prev)
-  for k in span.K..(span.K + span.N - 1)
-    all = kinOf(kin, {O: span.O, K: k})
-    isAt = all[1].O == span.O and all[1].K == k
-    for m in if isFirst and not isAt [] else all end
-      x = itemWith(w, m)
-      if value.IsSome(x) and (a in x.H) == isOut
-        w = if isOut unhidden(w, a, oneLetter(m)) else hidden(w, a, oneLetter(m)) end
+defn kinHidden(w, kin, a, span, isFirst, isOut = false)
+  (** w with those that are one (kin, of kinIn; missing: none is) with the letters of span hidden by a as they are, or no
+      more when isOut; isFirst: for the letters that stand for no other alone. *)
+  return w if value.IsMissing(kin) or not (span.O in kin.Next or span.O in kin.Prev)
+  k = span.K
+  while k < span.K + span.N
+    run = kinRun(kin, {O: span.O, K: k}, span.K + span.N - k)
+    all = run.All
+    n = run.N
+    if value.Len(all) > 1 and (not isFirst or all[1].O == span.O and all[1].K == k)
+      got = itemsRun(w, all, n)
+      n = got.N
+      for i in 1..value.Len(all)
+        x = got.Items[i]
+        if value.IsSome(x) and (a in x.H) == isOut
+          one = {O: all[i].O, K: all[i].K, N: n}
+          w = if isOut unhidden(w, a, one) else hidden(w, a, one) end
+        end
       end
     end
+    k += n
   end
   w
 end
@@ -299,19 +404,25 @@ defn stood(w, a)
   es = w.Acts[a].Es
   for e in es
     for f in if "For" in e e.For else [] end
-      for i in 0..(f.N - 1)
+      i = 0
+      while i < f.N
         me = {O: e.O, K: e.K + f.I - 1 + i}
-        all = kinOf(kin, me)
+        run = kinRun(kin, me, f.N - i)
+        all = run.All
+        got = itemsRun(w, all, run.N)
+        n = got.N
         typed1 = [m.A for m in all]
-        first = itemWith(w, all[1])
+        first = got.Items[1]
         had = if value.IsMissing(first) [] else [h for h in first.H if not (h in typed1)] end
-        w = changed(w, oneLetter(me), x -> dict.Put("H", list.Unique(list.Concat(had, [h for h in x.H if h == 0 - a])), x))
-        for m in all
-          x = itemWith(w, m)
+        w = changed(w, dict.Put("N", n, me), x -> dict.Put("H", list.Unique(list.Concat(had, [h for h in x.H if h == 0 - a])), x))
+        for j in 1..value.Len(all)
+          m = all[j]
+          x = got.Items[j]
           if not (m.O == me.O and m.K == me.K) and value.IsSome(x) and not (a in x.H)
-            w = hidden(w, a, oneLetter(m))
+            w = hidden(w, a, {O: m.O, K: m.K, N: n})
           end
         end
+        i += n
       end
     end
   end
@@ -366,7 +477,7 @@ defn changed(w, span, f)
   w
 end
 
-defn hangingOn(rows, by, r, at)
+defn hangingOn(by, r, at)
   (** The slot that hangs on at by which the slot r does, itself or one it hangs on; missing when none. by: the slots by
       name. *)
   while value.IsSome(r) and value.IsSome(r.At)
@@ -376,34 +487,42 @@ defn hangingOn(rows, by, r, at)
   missing
 end
 
-defn slotted(w, rows, one)
-  (** The slots rows with one: before or after the slot it hangs on, after those put there the same way, those of a cut
-      first (and, what is done again going first, before those its person hadn't seen). *)
+defn slotted(w, rows, one, near = missing)
+  (** The slots rows with one, Rows: before or after the slot it hangs on, after those put there the same way, those of a
+      cut first (and, what is done again going first, before those its person hadn't seen). near: what it gave for the
+      slot put before in the same list, {I, By}, I its place, By the slots by name when they were looked for. *)
   first = dict.GetOr("First", false, w)
   (* Is the place of s after that of one? *)
   goesAfter = (s) -> one.Piece and not s.Piece or first and one.Piece == s.Piece and s.S in w.New
-  by = {}
-  i = 1
-  for k in 1..value.Len(rows)
-    by[rows[k].S] = rows[k]
-    i = if value.Equal(rows[k].S, one.At) k else i end
-  end
-  if one.Left
-    j = i
-    while j > 1
-      up = hangingOn(rows, by, rows[j - 1], one.At)
-      break if value.IsMissing(up) or not up.Left
-      j -= 1
-      i = if goesAfter(up) j else i end
+  n = value.Len(rows)
+  by = if value.IsMissing(near) missing else near.By end
+  i = if value.IsSome(near) and value.Equal(rows[near.I].S, one.At) near.I else list.FindFirst(k -> value.Equal(rows[k].S, one.At), 1..n) end
+  i = if value.IsMissing(i) 1 else i end
+  at = rows[i]
+  isOwn = not value.Equal(at.S, at.B) and not value.Equal(at.S, 0)   (* Did an act put it there? One of the first document hangs on none of these. *)
+  j = i
+  while if one.Left j > 1 else j < n end
+    r = rows[if one.Left j - 1 else j + 1 end]
+    up = missing
+    if value.Equal(r.At, one.At)
+      up = r
+    else if not value.Equal(at.At, r.S) and not (isOwn and value.Equal(r.S, r.B))
+      if value.IsMissing(by)
+        by = dict.Dict([{Key: x.S, Value: x} for x in rows])
+      end
+      up = hangingOn(by, r, one.At)
     end
-    return list.Concat(list.Append(one, list.Take(i - 1, rows)), list.Skip(i - 1, rows))
+    break if value.IsMissing(up) or up.Left != one.Left
+    j = if one.Left j - 1 else j + 1 end
+    if one.Left
+      i = if goesAfter(up) j else i end
+    else
+      break if goesAfter(up)
+      i = j
+    end
   end
-  while i < value.Len(rows)
-    up = hangingOn(rows, by, rows[i + 1], one.At)
-    break if value.IsMissing(up) or up.Left or goesAfter(up)
-    i += 1
-  end
-  list.Concat(list.Append(one, list.Take(i, rows)), list.Skip(i, rows))
+  i = if one.Left i - 1 else i end
+  {Rows: list.Concat(list.Append(one, list.Take(i, rows)), list.Skip(i, rows)), I: i + 1, By: if value.IsMissing(by) by else dict.Put(one.S, one, by) end}
 end
 
 pageLess(w) = if "Pages" in w dict.Drop("Pages", w) else w end   (* w without what was read of it (partOn). *)
@@ -412,13 +531,14 @@ defn turnedOff(w, a)
   (** w with the act a undone. *)
   return w if a in w.Off
   w.Off[a] = true
+  kin = if value.IsEmpty(w.Anews) missing else kinIn(w) end
   for e in dict.GetOr(a, {Es: []}, w.Acts).Es
     if e.Do == "type"
       s = {O: e.O, K: e.K, N: runsLength(e.Runs)}
-      w = kinHidden(hidden(w, 0 - a, s), 0 - a, s, true)
+      w = kinHidden(hidden(w, 0 - a, s), kin, 0 - a, s, true)
     else if e.Do == "new" and not value.IsEmpty(e.Runs)
       s = {O: e.B, K: 1, N: runsLength(e.Runs)}
-      w = kinHidden(hidden(w, 0 - a, s), 0 - a, s, true)
+      w = kinHidden(hidden(w, 0 - a, s), kin, 0 - a, s, true)
     else if e.Do == "mark" or e.Do == "attrs"
       w = remade(w, e)
     end
@@ -430,13 +550,14 @@ defn turnedOn(w, a)
   (** w with the act a done again. *)
   return w if not (a in w.Off)
   w.Off = dict.Drop(a, w.Off)
+  kin = if value.IsEmpty(w.Anews) missing else kinIn(w) end
   for e in dict.GetOr(a, {Es: []}, w.Acts).Es
     if e.Do == "type"
       s = {O: e.O, K: e.K, N: runsLength(e.Runs)}
-      w = kinHidden(unhidden(w, 0 - a, s), 0 - a, s, true, isOut = true)
+      w = kinHidden(unhidden(w, 0 - a, s), kin, 0 - a, s, true, isOut = true)
     else if e.Do == "new" and not value.IsEmpty(e.Runs)
       s = {O: e.B, K: 1, N: runsLength(e.Runs)}
-      w = kinHidden(unhidden(w, 0 - a, s), 0 - a, s, true, isOut = true)
+      w = kinHidden(unhidden(w, 0 - a, s), kin, 0 - a, s, true, isOut = true)
     else if e.Do == "mark" or e.Do == "attrs"
       w = remade(w, e)
     end

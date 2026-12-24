@@ -62,6 +62,12 @@ wrongDids = [
   {Es: [{Do: "fact", F: "Kinds", B: "a", Kind: 3}]}, {Es: [{Do: "fact", F: "Places", B: "a", L: "zz", Move: true, Rises: true}]}, {Es: [{Do: "fact", F: "Places", B: "a", L: 0, Move: 3, Rises: true}]},
   {Es: [{Do: "fact", F: "Shuts", B: "b", At: {B: "a", I: 1}, Next: 3, Into: "a"}]}, {Es: [{Do: "fact", F: "Shuts", B: "b", At: {B: "a", I: 1}, Into: "zz"}]}, {Es: [{Do: "fact", F: "Turns", B: "b", At: {B: "a", I: 1}, Rank: "x"}]}]
 
+defn refusedWhole(shown, base, mine, s)
+  (** "" when the step s, that Apply refuses, is told as Missed and changes nothing, else what is off. *)
+  r = Received(shown, base, mine, [s])
+  if value.Equal(r.Missed, [s]) and value.Equal(r.Doc.Blocks, shown.Blocks) and value.Equal(r.Base, base) "" else "refused, but not whole" end
+end
+
 defn metWithDid(s, did, first = [])
   (** I type "MOI" in a and "!" in c while another does the step s, its Did did: "" when all is right, else what is off.
       The steps first are done by me before. *)
@@ -74,7 +80,9 @@ defn metWithDid(s, did, first = [])
     now = result.Unwrap(Apply(now, one))
     mine = list.Append(list.Last(now.Log).Step, mine)
   end
-  theirs = result.Unwrap(Apply(base, dict.Put("Did", did, s)))
+  got = Apply(base, dict.Put("Did", did, s))
+  return refusedWhole(now, base, mine, dict.Put("Did", did, s)) if result.IsErr(got)
+  theirs = got.Value
   r = Rebase(theirs, mine, [list.Last(theirs.Log).Step], shown = now)
   (* the page is that of the steps told: those of the server, then mine *)
   told = theirs
@@ -104,7 +112,8 @@ defn joinedTwice(knew)
   d = result.Unwrap(Apply(base, Replace("a", 0, 0, [Run("m")])))
   two = result.Unwrap(Apply(d, Join("b")))
   h = Others(h, [dict.Put("By", 2, list.Last(two.Log).Step)])
-  three = result.Unwrap(Apply(two, {Step: "steps", Steps: [], Did: {Es: [dict.Put("At", {B: "a", I: 8}, joinSaid(knew))]}}))
+  got = Apply(two, {Step: "steps", Steps: [], Did: {Es: [dict.Put("At", {B: "a", I: 8}, joinSaid(knew))]}})
+  three = if result.IsOk(got) got.Value else result.Unwrap(Apply(two, {Step: "steps", Steps: []})) end
   h = Others(h, [dict.Put("By", 3, list.Last(three.Log).Step)])
   u = Undo(h, three)
   text.Join("|", [TextOf(b) for b in u.Doc.Blocks])
@@ -129,9 +138,10 @@ defn isWrongForHarmless()
 end
 
 defn isHugeDidRefused()
-  (* more effects, or more names, than one act has: not read *)
+  (* more effects, or more names, than one act has: refused *)
   many = {Es: [{Do: "fact", F: "Marks", B: "b"} for _ in 1..(didMost + 1)]}
-  names = {Off: [1 for _ in 1..5000]}
+  names = {Off: [1 for _ in 1..(didMost + 1)]}
+  return false if value.IsMissing(wrongDid(many)) or value.IsMissing(wrongDid(names))
   metWithDid(Replace("b", 1, 1, [Run("--")]), many) == "" and metWithDid(Replace("b", 1, 1, [Run("--")]), names) == ""
 end
 
@@ -166,4 +176,97 @@ defn isPageWithAtomCompleted()
   w = factsOf(d.Blocks)
   s = Replace("a", 0, 1, [Run("z")])
   value.Equal(standIns(pageHere(w, regionNear(w, [s]), isExact = true), s, pageOf(w), [], 0), [])
+end
+
+(* ---- A Did well made in each part, wrong as a whole *)
+
+slotIn(b, at, l = 0) = {Do: "slot", L: l, B: b, At: at, Left: false, Piece: false}
+placeOfIt(b, l = 0) = {Do: "fact", F: "Places", B: b, L: l, Move: false, Rises: false}
+newIt(b) = {Do: "new", B: b, Kind: "paragraph", Attrs: {}, Runs: [Run("X")]}
+
+circles = [   (* Slots that hang on themselves, or on one after them; blocks without a place, or in themselves. *)
+  [slotIn("b", {Me: "b"}), slotIn("c", 0)], [slotIn("b", {Me: "b"})], [slotIn("b", {Me: "c"}), slotIn("c", {Me: "b"})], [slotIn("b", {Me: "c"}), slotIn("c", 0)],
+  [slotIn("b", 0), slotIn("c", {Me: "b", I: 1})], [slotIn("b", 0), slotIn("c", {Me: "b"}, l = "a")], [slotIn("b", 0, l = "b")], [slotIn("b", 0, l = postOf("b"))],
+  [newIt("z1")], [{Do: "cut", B: "z1", At: {B: "a", I: 1}, From: "a", Kind: "paragraph", Attrs: {}}], [newIt("z1"), slotIn("z1", 0)], [newIt("z1"), placeOfIt("z1")],
+  [newIt("z1"), slotIn("z1", 0, l = "z1"), placeOfIt("z1", l = "z1")], [newIt("z1"), slotIn("z1", 0), placeOfIt("z1", l = "a")], [placeOfIt("b")],
+  [newIt("z1"), newIt("z1"), slotIn("z1", 0), placeOfIt("z1")], [{Do: "fact", F: "Shuts", B: "b", At: {B: "a", I: 1}, Into: "b"}]]
+
+defn isCircleRefused()
+  (* what goes round in a circle, or has no place, is refused by Apply, for every step; one who gets it all the same has it
+     in Missed, the page as it was *)
+  off = [es for es in circles if value.IsMissing(wrongDid({Es: es})) or metWithDid({Step: "steps", Steps: []}, {Es: es}) != "" or metWithDid(Remove(["b"]), {Es: es}) != ""]
+  value.IsEmpty(off)
+end
+
+defn isPlaceInCircleHarmless()
+  (* two new blocks, each in the other: nothing in its shape is wrong, no page can be that *)
+  es = [newIt("z1"), newIt("z2"), slotIn("z1", 0, l = "z2"), placeOfIt("z1", l = "z2"), slotIn("z2", 0, l = "z1"), placeOfIt("z2", l = "z1")]
+  posts = [newIt("z1"), newIt("z2"), slotIn("z1", 0, l = postOf("z2")), placeOfIt("z1", l = postOf("z2")), slotIn("z2", 0, l = postOf("z1")), placeOfIt("z2", l = postOf("z1"))]
+  metWithDid({Step: "steps", Steps: []}, {Es: es}) == "" and metWithDid(Remove(["b"]), {Es: posts}) == ""
+end
+
+defn contradicted(es, s)
+  (** I removed b and typed M in c, not confirmed; another does the step s, that says es, then nothing: "" when my page
+      is the server's with what I still send, and I undo all I did, else what is off. *)
+  base = pageOfDid()
+  h = History()
+  shown = base
+  for one in [Remove(["b"]), Replace("c", 1, 1, [Run("M")])]
+    h = Record(h, [one], shown, shown.Version * 10, kind = "other")
+    shown = result.Unwrap(Apply(shown, one))
+  end
+  pending = [e.Step for e in shown.Log]
+  for t in [dict.Put("Did", {Es: es}, s), {Step: "steps", Steps: []}]
+    r = Received(shown, base, pending, [t])
+    return "missed" if not value.IsEmpty(r.Missed)
+    return "told as lost: $(r.Dropped)" if not value.IsEmpty(r.Dropped)
+    h = Others(h, Since(shown, r.Doc))
+    shown = r.Doc
+    base = r.Base
+    pending = r.Pending
+    server = list.Reduce((d, s) -> result.Unwrap(Apply(d, s)), base, pending)
+    return "not the server's page: $([b.Id for b in shown.Blocks]) $([b.Id for b in server.Blocks])" if not value.Equal(server.Blocks, shown.Blocks)
+    return "my acts lost: $([TextOf(b) for b in shown.Blocks])" if not value.Equal([TextOf(b) for b in shown.Blocks], ["un deux", "qMuatre"])
+  end
+  u = Undo(h, shown)
+  u = Undo(u.History, u.Doc)
+  if value.Equal([TextOf(b) for b in u.Doc.Blocks], ["un deux", "trois", "quatre"]) "" else "not all undone: $([TextOf(b) for b in u.Doc.Blocks])" end
+end
+
+defn isContradictionUnused()
+  (* a Did that would do something else than its step: the step is done, the Did isn't *)
+  set = Set("b", attrs = {N: 1})
+  none = {Step: "steps", Steps: []}
+  offs = [contradicted(x[1], x[2]) for x in [[[slotIn("c", 0), placeOfIt("c")], set], [[{Do: "fact", F: "Marks", B: "c"}], none], [[{Do: "fact", F: "Marks", B: "c"}, {Do: "fact", F: "Marks", B: "a"}], set],
+    [[{Do: "take", Spans: [{B: "c", I: 1, N: 3}]}], none], [[{Do: "fact", F: "Weak", B: "c"}, {Do: "take", Spans: [{B: "c", I: 1, N: 6}]}], none]]]
+  list.All([off == "" for off in offs])
+end
+
+defn isMovedTwiceKept()
+  (* a step that moves one block twice, another after it between: what is known of the page is all kept, and undone *)
+  d = New([Block(x, "paragraph", [Run(x)]) for x in ["a", "b", "c", "d"]])
+  twice = {Step: "steps", Steps: [Move("b", after = "d"), Move("c", after = "b"), Move("b", after = "c")]}
+  h = Record(History(), [Replace("a", 0, 0, [Run("X")])], d, 0, kind = "other")
+  d1 = result.Unwrap(Apply(d, Replace("a", 0, 0, [Run("X")])))
+  h = Record(h, [twice], d1, 100, kind = "other")
+  d2 = result.Unwrap(Apply(d1, twice))
+  r = Received(d2, d, [e.Step for e in d2.Log], [Insert([Block("n", "paragraph", [Run("n")])], after = "d")])
+  h = Others(h, Since(d2, r.Doc))
+  isSame = value.Equal(list.Reduce((d, s) -> result.Unwrap(Apply(d, s)), r.Base, r.Pending).Blocks, r.Doc.Blocks)
+  u = Undo(h, r.Doc)
+  v = Undo(u.History, u.Doc)
+  isSame and not ("Cleared" in h.Woven.S) and value.Equal([TextOf(b) for b in u.Doc.Blocks], ["Xa", "b", "c", "d", "n"]) and value.Equal([TextOf(b) for b in v.Doc.Blocks], ["a", "b", "c", "d", "n"])
+end
+
+defn isManyForQuick()
+  (* 20000 letters typed anew for 20000, and as many that would all stand for one: each looked at once *)
+  n = 20000
+  d = New([Block("a", "paragraph", [Run(text.Repeat(n, "x"))]), Block("b", "paragraph", [Run("b")])])
+  mine = result.Unwrap(Apply(d, Replace("b", 0, 0, [Run("m")])))
+  defn isRight(fors)
+    s = dict.Put("Did", {Es: [{Do: "take", Spans: [{B: "a", I: 1, N: n}]}, {Do: "type", At: {B: "a", I: 0}, Runs: [Run(text.Repeat(n, "y"))], For: fors}]}, Replace("a", 0, n, [Run(text.Repeat(n, "y"))]))
+    r = Received(mine, d, [list.Last(mine.Log).Step], [s])
+    value.IsEmpty(r.Missed) and TextOf(r.Doc.Blocks[1]) == text.Repeat(n, "y")
+  end
+  isRight([{I: 1, Spans: [{B: "a", I: 1, N: n}]}]) and isRight([{I: k, Spans: [{B: "a", I: 1, N: 1}]} for k in 1..n])
 end

@@ -89,7 +89,9 @@ end
 hasOverText(w, k) = k in w.Facts and not value.IsEmpty(w.Facts[k].Kinds)
 
 defn stepDone(w, s, a, by, want = missing)
-  (** w once by did the step s, as Apply logged it, its act a: {W, Es, Gone, Did}; or missing when it doesn't apply. *)
+  (** w once by did the step s, as Apply logged it, its act a: {W, Es, Gone, Did}; or missing when it doesn't apply.
+      What the step does to the page is what it says without its Did. One whose effects would do something else isn't
+      used; acts undone or done again by it, its own person's, are, the step saying the rest. *)
   did = dict.Get("Did", s)
   if value.IsMissing(want)
     got = applied(w.Blocks, if "Did" in s dict.Drop("Did", s) else s end)
@@ -97,6 +99,7 @@ defn stepDone(w, s, a, by, want = missing)
     want = got.Value.Blocks
   end
   k = s.Step
+  before = w
   w = if value.IsMissing(did) and "Block" in s and value.IsText(s.Block) lineRead(w, s.Block) else w end
   if value.IsMissing(did) and k in ["replace", "addMark", "removeMark", "marks"] and plainLine(w, s.Block)
     (* a line like most: nothing to read again but its text *)
@@ -124,6 +127,10 @@ defn stepDone(w, s, a, by, want = missing)
     es = dict.GetOr("Es", [], known)
   end
   isWanted = isPageOf(r, want)
+  if value.IsSome(known) and "Es" in known and not isWanted
+    page = splicedIn(r).Blocks
+    return stepAlone(before, s, a, by, want) if not value.Equal(page, want) and not (isOdd(want) and isSameLifted(page, want))
+  end
   r = if isWanted dict.Put("Blocks", want, counted(r)) else splicedIn(r) end
   q = withPage(q, r)
   r.W = q
@@ -140,6 +147,7 @@ defn stepDone(w, s, a, by, want = missing)
       es = list.Concat(es, got.Es)
       q.Anew += 1
       if not value.Equal(r.Blocks, want)
+        return stepAlone(before, s, a, by, want) if value.IsSome(known)
         q = dict.Merge(factsOf(want), {V: q.V, Anew: q.Anew, Cleared: true})
         r = pageOf(q)
       else if list.Any([e.Do == "type" for e in got.Es])
@@ -158,14 +166,23 @@ defn stepDone(w, s, a, by, want = missing)
   gone = goneBetween(p, r)
   q.Blocks = want
   q = atNext(q, a, gone)
-  if value.IsSome(did) and value.IsMissing(known)
-    (* it names what was forgotten: read as it shows, it may not be the same act as its person's, so nothing is named
-       after it *)
-    q.Of = dict.Drop(a, q.Of)
-    q.Gone = dict.Drop(q.V, q.Gone)
-  end
   out = {W: q, Es: es, Gone: gone}
+  return unnamed(out, a) if value.IsSome(did) and value.IsMissing(known)
   if value.IsSome(known) and not ("Es" in known) dict.Merge(out, known) else out end
+end
+
+defn stepAlone(w, s, a, by, want)
+  (** stepDone for a step whose Did isn't used, w the facts before it. *)
+  out = stepDone(w, dict.Drop("Did", s), a, by, want = want)
+  if value.IsMissing(out) out else unnamed(out, a) end
+end
+
+defn unnamed(out, a)
+  (** What stepDone gives, out, for the act a whose Did wasn't used (it names what was forgotten, or says what its step
+      doesn't do): read as it shows, it may not be the same act as its person's, so nothing is named after it. *)
+  out.W.Of = dict.Drop(a, out.W.Of)
+  out.W.Gone = dict.Drop(out.W.V, out.W.Gone)
+  out
 end
 
 (* The kind of the mark that names a letter while a step is done (standIns): no mark of a document has it. *)

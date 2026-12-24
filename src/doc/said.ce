@@ -1,0 +1,146 @@
+(* The shape of Did (did.ce), looked at before anything is done with it: Did comes from elsewhere. What is wrong in it
+   by itself makes its step no step (wrongIn): Apply refuses it, on the server as with a client, so nobody ever has it.
+   Whether what it names is there is for didOf, that has the facts. Each part of it is looked at once. *)
+use std/dict
+use std/list
+use std/value
+
+didMost = 65536   (* The effects that a Did may have, or the versions. *)
+didParts = 262144   (* What its effects may name, all together: letters side by side as one, and versions. *)
+didLetters = 4194304   (* The letters that its effects may put in, all together. *)
+stampLists = ["Marks", "Weak", "Keeps", "Floats", "Pins", "Stays"]   (* The lists of facts that say nothing but who. *)
+
+isCount(n) = value.IsInt(n) and n >= 1 and n <= 1000000000000
+areInts(xs) = value.IsArray(xs) and list.All([value.IsInt(x) for x in xs])
+
+defn wrongDid(did)
+  (** What is wrong in the shape of did, a text, or missing: every field is there and of its kind; what it says of
+      itself (Me) is something that came before in it, so that nothing goes round in a circle; each block that it makes
+      has a slot and a place there; and it isn't larger than an act can be. *)
+  return "a Did that isn't a dict" if not value.IsDict(did)
+  ways = [f for f in ["Off", "On", "Es"] if f in did]
+  return "a Did without one of Off, On and Es alone" if value.Len(ways) != 1
+  xs = did[ways[1]]
+  return "a Did whose $(ways[1]) isn't a list" if not value.IsArray(xs)
+  return "a Did of $(value.Len(xs)) parts, more than $didMost" if value.Len(xs) > didMost
+  if ways[1] != "Es"
+    return if areInts(xs) missing else "a Did whose versions aren't whole numbers" end
+  end
+  (* Typed: the letters that each effect types; Made: the blocks put in; Slots: by block, the lists of its slots, in
+     order; Todo: the blocks put in that have no place yet *)
+  z = {Typed: {}, Made: {}, Slots: {}, Todo: {}, Parts: 0, Letters: 0, Bad: missing}
+  for i in 1..value.Len(xs)
+    z = effectSaid(z, xs[i], i)
+    return "the effect $i of a Did: $(z.Bad)" if value.IsSome(z.Bad)
+    return "a Did that names more than $didParts things" if z.Parts > didParts
+    return "a Did that puts in more than $didLetters letters" if z.Letters > didLetters
+  end
+  if value.IsEmpty(z.Todo) missing else "a Did that puts in blocks without a place" end
+end
+
+bad(z, why) = dict.Put("Bad", why, z)
+
+defn isLetterSaid(z, x)
+  (** Is x the name of a letter, or of a start (I 0), for an effect after those that z knows? *)
+  return false if not value.IsDict(x) or not value.IsInt(dict.Get("I", x)) or x.I < 0
+  return value.IsInt(x.Me) and x.I >= 1 and x.I <= dict.GetOr(x.Me, 0, z.Typed) if "Me" in x
+  return value.IsText(x.B) if "B" in x
+  x.I >= 1 and (value.IsInt(dict.Get("V", x)) or value.IsInt(dict.Get("T", x)))
+end
+
+(* Is x the name of letters side by side, {B, I, N}, {V, I, N} or {T, I, N}? *)
+isSpanSaid(x) = value.IsDict(x) and isCount(dict.Get("I", x)) and isCount(dict.Get("N", x)) and (if "B" in x value.IsText(x.B) else value.IsInt(dict.Get("V", x)) or value.IsInt(dict.Get("T", x)) end)
+areSpansSaid(xs) = value.IsArray(xs) and list.All([isSpanSaid(x) for x in xs])
+
+defn isListSaid(l, b)
+  (** Can l be the list where the block b is put: not one of its own? *)
+  value.Equal(l, 0) or value.IsText(l) and (baseOf(l) != baseOf(b) or isOver(b) and isPost(l))
+end
+
+defn effectSaid(z, e, i)
+  (** z once the i-th effect e of a Did is looked at; Bad, what is wrong in it. *)
+  return bad(z, "not a dict") if not value.IsDict(e)
+  k = dict.Get("Do", e)
+  if k == "type"
+    return bad(z, "no letter before what it types") if not isLetterSaid(z, dict.Get("At", e))
+    return bad(z, "no runs") if not areRuns(dict.Get("Runs", e))
+    n = runsLength(e.Runs)
+    return bad(z, "no letter") if n == 0
+    if "For" in e
+      return bad(z, "For isn't a list") if not value.IsArray(e.For)
+      at = 1
+      for f in e.For
+        return bad(z, "what For says") if not value.IsDict(f) or not isCount(dict.Get("I", f)) or f.I < at or not areSpansSaid(dict.Get("Spans", f))
+        at = f.I + list.Sum([s.N for s in f.Spans])
+        return bad(z, "For says more letters than it types") if at > n + 1
+        z.Parts += 1 + value.Len(f.Spans)
+      end
+    end
+    z.Typed[i] = n
+    z.Letters += n
+    return z
+  else if k == "take" or k == "mark"
+    return bad(z, "no letters") if not areSpansSaid(dict.Get("Spans", e))
+    z.Parts += value.Len(e.Spans)
+    if k == "mark"
+      marks = [m for m in [dict.Get("Was", e), dict.Get("To", e)] if value.IsSome(m)]
+      return bad(z, "no mark") if not value.IsText(dict.Get("Kind", e)) or not list.All([isMark(m) and m.Kind == e.Kind for m in marks])
+    end
+    return z
+  end
+  b = dict.Get("B", e)
+  return bad(z, "no block") if not value.IsText(b) or baseOf(b) == "" and isOver(b)
+  if k == "cut" or k == "new"
+    return bad(z, "a block that can't be new") if b == "" or b in z.Made or isOver(b) or isPost(b)
+    return bad(z, "a new block without a kind or attrs") if not value.IsText(dict.Get("Kind", e)) or not value.IsDict(dict.Get("Attrs", e))
+    if k == "cut"
+      return bad(z, "no place for a cut") if not isLetterSaid(z, dict.Get("At", e)) or not value.IsText(dict.Get("From", e)) or baseOf(e.From) == b
+    else
+      return bad(z, "no runs") if not areRuns(dict.Get("Runs", e))
+      z.Letters += runsLength(e.Runs)
+    end
+    z.Made[b] = true
+    z.Todo[b] = true
+    return z
+  else if k == "attrs"
+    return if value.IsDict(dict.Get("Was", e)) and value.IsDict(dict.Get("To", e)) z else bad(z, "no attrs") end
+  else if k == "slot"
+    return bad(z, "no list for a slot") if not isListSaid(dict.Get("L", e), b)
+    return bad(z, "a slot without a side") if not value.IsBool(dict.Get("Left", e)) or not value.IsBool(dict.Get("Piece", e))
+    x = dict.Get("At", e)
+    if not value.Equal(x, 0)
+      return bad(z, "no slot that it hangs on") if not value.IsDict(x) or not value.IsInt(dict.GetOr("I", 0, x))
+      if "Me" in x
+        ls = if value.IsText(x.Me) dict.GetOr(x.Me, [], z.Slots) else [] end
+        n = dict.GetOr("I", 0, x) + 1
+        return bad(z, "a slot that hangs on none before it") if n < 1 or n > value.Len(ls) or not value.Equal(ls[n], e.L)
+      else
+        return bad(z, "no slot that it hangs on") if not value.IsText(dict.Get("B", x)) or "V" in x and not value.IsInt(x.V)
+      end
+    end
+    z.Slots[b] = list.Append(e.L, dict.GetOr(b, [], z.Slots))
+    return z
+  else if k == "fact"
+    f = dict.Get("F", e)
+    if "Knew" in e
+      return bad(z, "what it knew isn't versions") if not areInts(e.Knew)
+      z.Parts += value.Len(e.Knew)
+    end
+    return z if f in stampLists
+    if f == "Places"
+      ls = dict.GetOr(b, [], z.Slots)
+      return bad(z, "a place without its slot") if value.IsEmpty(ls) or not value.Equal(list.Last(ls), dict.Get("L", e))
+      return bad(z, "a place without Move or Rises") if not value.IsBool(dict.Get("Move", e)) or not value.IsBool(dict.Get("Rises", e))
+      z.Todo = if b in z.Todo dict.Drop(b, z.Todo) else z.Todo end
+      return z
+    else if f == "Kinds"
+      return if value.IsText(dict.Get("Kind", e)) z else bad(z, "no kind") end
+    else if f == "Turns"
+      return if value.IsInt(dict.Get("Rank", e)) and isLetterSaid(z, dict.Get("At", e)) z else bad(z, "a turn without its rank or its letter") end
+    else if f == "Shuts"
+      isRight = isLetterSaid(z, dict.Get("At", e)) and value.IsText(dict.Get("Into", e)) and e.Into != b and isTextOrNone(dict.Get("Next", e))
+      return if isRight z else bad(z, "a join without its letter or its lines") end
+    end
+  end
+  bad(z, "none that is known")
+end

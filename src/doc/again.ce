@@ -151,7 +151,7 @@ defn actTold(p, q, e, by)
       return loggedStep(p, s)
     end
   end
-  did = didSaid(p, q.W, e.A, e.Es)
+  did = didSaid(p, q.W, e.Es)
   s = if value.IsSome(s) s else composed(between(p.Blocks, q.Blocks)) end
   loggedStep(p, if value.IsSome(did) dict.Put("Did", did, s) else s end)
 end
@@ -544,29 +544,36 @@ defn standing(w, spans, shown, isTold)
       among shown (spanSet), or that somebody took away (or whose items aren't as isTold says). *)
   kin = kinIn(w)
   out = []
-  done = {}
+  done = {}   (* The first of those met, as spanSet gives them. *)
   for s in spans
     if not (s.O in kin.Next) and not (s.O in kin.Prev)
       out = list.Append(s, out)
     else
-      for k in s.K..(s.K + s.N - 1)
-        all = kinOf(kin, {O: s.O, K: k})
-        name = "$(all[1].O) $(all[1].K)"
-        if not (name in done)
-          done[name] = true
+      k = s.K
+      while k < s.K + s.N
+        run = kinRun(kin, {O: s.O, K: k}, s.K + s.N - k)
+        all = run.All
+        got = itemsRun(w, all, run.N)
+        n = got.N
+        items = [{M: all[i], X: got.Items[i]} for i in 1..value.Len(all) if value.IsSome(got.Items[i])]
+        span = (m, n) -> {O: m.O, K: m.K, N: n}
+        (* one by one where only some of them were met, or show *)
+        isPart = (set, m) -> (xs -> not value.IsEmpty(xs) and list.Sum([x.N for x in xs]) != n)(spansLess([span(m, n)], set))
+        n = if n > 1 and (isPart(done, all[1]) or list.Any([isPart(shown, one.M) for one in items])) 1 else n end
+        if not value.IsEmpty(spansLess([span(all[1], n)], done))
+          done[all[1].O] = list.Append(span(all[1], n), dict.GetOr(all[1].O, [], done))
           typed1 = [m.A for m in all]
-          items = [{M: m, X: itemWith(w, m)} for m in all]
-          items = [one for one in items if value.IsSome(one.X)]
-          isThere = list.Any([value.IsEmpty(spansLess([oneLetter(one.M)], shown)) for one in items])
+          isThere = list.Any([value.IsEmpty(spansLess([span(one.M, n)], shown)) for one in items])
           if not isThere and not value.IsEmpty(items)
             x = items[1].X
             x.H = [h for h in x.H if not (h in typed1)]
             last = list.FindFirst(one -> list.All([not (math.Abs(h) in typed1) or h > 0 and h in w.Off for h in one.X.H]), list.Reverse(items))
             if value.IsSome(last) and (if value.IsMissing(isTold) isShown(w, x) else isTold(x) end)
-              out = list.Append(oneLetter(last.M), out)
+              out = list.Append(span(last.M, n), out)
             end
           end
         end
+        k += n
       end
     end
   end

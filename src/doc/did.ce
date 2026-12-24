@@ -3,42 +3,58 @@
    for it does something to what isn't on the page. In them a letter is {B, I}, the I-th of the block B of the page
    before the step (0: its start), or, when it isn't there, {V, I}, the I-th of those that the step of version V took
    off the page, or, when no page ever showed it, {T, I}, the I-th of those that the step of version T put in; a slot is
-   {B}, that where the block B stands, or {B, V}, that where the step V put it (0: where it stood at first). Did comes
-   from elsewhere: didOf looks at all of it, and one whose names aren't known is as if it weren't there. *)
+   {B}, that where the block B stands, or {B, V}, that where the step V put it (0: where it stood
+   at first), I times after the first time when it put it more than once; {Me: B}, with I too, is that of the block B in
+   the same Did, as {Me, I} the I-th letter of its effect Me. Did comes
+   from elsewhere: wrongDid (said.ce) looks at its shape; one that names what isn't known, or that doesn't make of the
+   page what its step does (stepDone), is as if it weren't there. *)
 use std/dict
 use std/list
+use std/math
 use std/value
 
 defn letterSaid(p, a)
   (** The letter a as Did says it, on the page p; missing when nothing names it. *)
+  got = lettersSaid(p, a, 1)
+  if value.IsMissing(got) missing else got.X end
+end
+
+defn lettersSaid(p, a, most)
+  (** The letter a as Did says it, X, and N, at most most: so many letters from a on that are said in the same way, one
+      after the other; missing when nothing names a. *)
   w = p.W
-  return {B: a.O, I: 0} if a.K == 0
+  return {X: {B: a.O, I: 0}, N: 1} if a.K == 0
   s = startOf(w, a)
-  return typedSaid(w, a) if value.IsMissing(s)
+  return typedSaid(w, a, 1) if value.IsMissing(s)
+  item = itemWith(w, a)
+  most = list.Min(most, item.K + item.N - a.K)
   h = lineWith(p, s)
   if value.IsSome(h)
     n = 0
     for x in seenItems(p, h)
-      return {B: h, I: n + a.K - x.K + 1} if x.O == a.O and x.K <= a.K and a.K < x.K + x.N
+      return {X: {B: h, I: n + a.K - x.K + 1}, N: list.Min(most, x.K + x.N - a.K)} if x.O == a.O and x.K <= a.K and a.K < x.K + x.N
       n += x.N
     end
   end
   for v in list.Reverse(dict.Keys(w.Gone))
     n = 0
     for x in w.Gone[v]
-      return {V: v, I: n + a.K - x.K + 1} if x.O == a.O and x.K <= a.K and a.K < x.K + x.N
+      return {X: {V: v, I: n + a.K - x.K + 1}, N: list.Min(most, x.K + x.N - a.K)} if x.O == a.O and x.K <= a.K and a.K < x.K + x.N
+      (* the letters from x on are said in this way, not in that of an older version *)
+      most = if x.O == a.O and x.K > a.K list.Min(most, x.K - a.K) else most end
       n += x.N
     end
   end
-  typedSaid(w, a)
+  typedSaid(w, a, most)
 end
 
-defn typedSaid(w, a)
-  (** The letter a, that no page showed, as Did says it: the I-th of those that the step of version T put in. *)
+defn typedSaid(w, a, most)
+  (** lettersSaid for a letter that no page showed: the I-th of those that the step of version T put in. *)
   for act in list.Reverse(dict.Keys(w.Of))
     n = 0
     for t in typedBy(w, act)
-      return {T: w.Of[act], I: n + a.K - t.K + 1} if t.O == a.O and t.K <= a.K and a.K < t.K + t.N
+      return {X: {T: w.Of[act], I: n + a.K - t.K + 1}, N: list.Min(most, t.K + t.N - a.K)} if t.O == a.O and t.K <= a.K and a.K < t.K + t.N
+      most = if t.O == a.O and t.K > a.K list.Min(most, t.K - a.K) else most end
       n += t.N
     end
   end
@@ -49,12 +65,6 @@ defn typedBy(w, act)
   (** The letters that the act act put in, as spans, in the order of its effects. *)
   es = if act in w.Acts w.Acts[act].Es else [] end
   [if e.Do == "type" {O: e.O, K: e.K, N: runsLength(e.Runs)} else {O: e.B, K: 1, N: runsLength(e.Runs)} end for e in es if e.Do == "type" or e.Do == "new"]
-end
-
-defn typedMeant(w, v)
-  (** The letters that the step of version v put in, as spans; none when it isn't known. *)
-  act = if value.IsInt(v) list.FindFirst(a -> w.Of[a] == v, dict.Keys(w.Of)) else missing end
-  if value.IsMissing(act) [] else typedBy(w, act) end
 end
 
 defn lineWith(p, s)
@@ -70,36 +80,50 @@ defn spansSaid(p, spans)
   (** The letters of spans as Did says them, [{B, I, N} or {V, I, N}]; missing when one has no name. *)
   out = []
   for s in spans
-    for k in s.K..(s.K + s.N - 1)
-      one = letterSaid(p, {O: s.O, K: k})
-      return missing if value.IsMissing(one)
+    k = s.K
+    while k < s.K + s.N
+      got = lettersSaid(p, {O: s.O, K: k}, s.K + s.N - k)
+      return missing if value.IsMissing(got)
+      one = got.X
       n = value.Len(out)
       if n > 0 and out[n].I + out[n].N == one.I and value.Equal(dict.Get("B", out[n]), dict.Get("B", one)) and value.Equal(dict.Get("V", out[n]), dict.Get("V", one)) and value.Equal(dict.Get("T", out[n]), dict.Get("T", one))
-        out[n].N += 1
+        out[n].N += got.N
       else
-        out = list.Append(dict.Put("N", 1, one), out)
+        out = list.Append(dict.Put("N", got.N, one), out)
       end
+      k += got.N
     end
   end
   out
 end
 
-defn slotSaid(p, l, s, a)
-  (** The slot s of the list l as Did says it, the act a being the one told. *)
+defn slotSaid(p, l, s)
+  (** The slot s of the list l as Did says it, on the page p. *)
   return 0 if value.Equal(s, 0)
   r = list.FindFirst(r -> value.Equal(r.S, s), rowsOf(p.W, l))
   return missing if value.IsMissing(r)
   return {B: r.B} if value.Equal(placeIn(p, r.B).S, s) and value.Equal(placeIn(p, r.B).L, l)
   return {B: r.B, V: 0} if value.Equal(s, r.B)
-  v = list.FindFirst(x -> slotName(x, r.B) == s, dict.Keys(p.W.Of))
-  if value.IsMissing(v) missing else {B: r.B, V: p.W.Of[v]} end
+  put = list.FindFirst(f -> f.Slot == s, factOf(p.W, r.B).Places)
+  return missing if value.IsMissing(put) or not (put.A in p.W.Of)
+  n = list.FindFirst(i -> i.Slot == s, placesBy(p.W, r.B, put.A)).N
+  if n == 0 {B: r.B, V: p.W.Of[put.A]} else {B: r.B, V: p.W.Of[put.A], I: n} end
 end
 
-defn didSaid(p, q, a, es)
-  (** The effects es of the act a, done on the page p, as Did says them; missing when something in them has no name. q:
-      the facts once they are done, which say after what each letter and each slot came to stand. *)
+defn placesBy(w, b, a)
+  (** The places that the act a gave to the block b, from the first, N the number of those before. *)
+  all = list.Reverse([f for f in factOf(w, b).Places if f.A == a])
+  [dict.Put("N", i - 1, all[i]) for i in 1..value.Len(all)]
+end
+
+defn didSaid(p, q, es)
+  (** The effects es of an act done on the page p as Did says them; missing when something in them has no name, or when
+      there are more than a Did may have. q: the facts once they are done, which say after what each letter and each
+      slot came to stand. *)
   out = []
-  mine = []
+  mine = {}   (* The letters that they type, by origin: [{K, N, Me}]. *)
+  slots = {}   (* Their slots, by name, and how many they have for each block. *)
+  many = {}
   for e in es
     k = e.Do
     one = dict.Drop("O", dict.Drop("K", e))
@@ -107,12 +131,12 @@ defn didSaid(p, q, a, es)
       at = if k == "type" before1(q, {O: e.O, K: e.K}) else lastBefore1(q, e.B) end
       one.At = letterSaid(p, at)
       if value.IsMissing(one.At)
-        own = list.FindFirst(t -> t.O == at.O and t.K <= at.K and at.K < t.K + t.N, mine)
+        own = list.FindFirst(t -> t.K <= at.K and at.K < t.K + t.N, dict.GetOr(at.O, [], mine))
         one.At = if value.IsSome(own) {Me: own.Me, I: at.K - own.K + 1} else missing end
       end
       return missing if value.IsMissing(one.At)
       if k == "type"
-        mine = list.Append({O: e.O, K: e.K, N: runsLength(e.Runs), Me: value.Len(out) + 1}, mine)
+        mine[e.O] = list.Append({K: e.K, N: runsLength(e.Runs), Me: value.Len(out) + 1}, dict.GetOr(e.O, [], mine))
         if "For" in e
           fors = [{I: f.I, Spans: spansSaid(p, [f])} for f in e.For]
           return missing if list.Any([value.IsMissing(f.Spans) for f in fors])
@@ -128,9 +152,11 @@ defn didSaid(p, q, a, es)
       one = {Do: "mark", Spans: spans, Kind: e.Kind, Was: e.Was, To: e.To}
     else if k == "slot"
       one = dict.Drop("S", one)
-      own = list.FindFirst(x -> x.Do == "slot" and value.Equal(x.S, e.At), es)
-      one.At = if value.IsSome(own) {Me: own.B} else slotSaid(p, e.L, e.At, a) end
+      one.At = if value.IsText(e.At) and e.At in slots slots[e.At] else slotSaid(p, e.L, e.At) end
       return missing if value.IsMissing(one.At)
+      n = dict.GetOr(e.B, 0, many)
+      many[e.B] = n + 1
+      slots[e.S] = if n == 0 {Me: e.B} else {Me: e.B, I: n} end
     else if k == "fact" and e.F == "Places"
       one = dict.Drop("Slot", one)
     else if k == "fact" and e.F in ["Shuts", "Turns"]
@@ -146,204 +172,255 @@ defn didSaid(p, q, a, es)
     end
     out = list.Append(one, out)
   end
-  {Es: out}
+  did = {Es: out}
+  if value.IsMissing(wrongDid(did)) did else missing end
 end
 
-(* The letters, on no page, among which Did says x. *)
-lettersOff(w, x) = if "T" in x typedMeant(w, x.T) else if value.IsInt(dict.Get("V", x)) dict.GetOr(x.V, [], w.Gone) else [] end
-
-defn letterMeant(p, x)
-  (** The letter that Did says x; missing when it isn't known. *)
-  return missing if not value.IsDict(x) or not value.IsInt(dict.Get("I", x)) or x.I < 0
-  if "B" in x
-    return missing if not isKeyOf(p.W, x.B)
-    return {O: x.B, K: 0} if x.I == 0
-    return missing if not isOnPage(p, nameOf(p.W, x.B)) or x.I > Length(blockOn(p, x.B))
-    a = letterOf(p, x.B, x.I)
-    return {O: a.O, K: a.K}
-  end
-  spans = lettersOff(p.W, x)
-  n = x.I
-  return missing if n == 0
-  for s in spans
-    if n <= s.N
-      (* a letter forgotten since isn't known any more *)
-      a = {O: s.O, K: s.K + n - 1}
-      return if value.IsMissing(startOf(p.W, a)) missing else a end
-    end
-    n -= s.N
-  end
-  missing
-end
+(* ---- What it means on a page *)
 
 isKeyOf(w, k) = value.IsText(k) and baseOf(k) in w.Kind   (* Is k the key of a block that w knows? *)
-isListOf(w, l) = value.Equal(l, 0) or isKeyOf(w, l) or isPost(l) and baseOf(l) in w.Kind
 
-defn spansMeant(p, xs)
-  (** The letters that Did says xs, as spans; missing when one isn't known. *)
-  return missing if not value.IsArray(xs)
-  out = []
-  for x in xs
-    return missing if value.IsMissing(letterMeant(p, x)) or not value.IsInt(dict.Get("N", x)) or x.N < 1
-    if "B" in x
-      return missing if x.I < 1 or x.I + x.N - 1 > Length(blockOn(p, x.B))
-      out = list.Concat(out, spansOf(p, x.B, x.I - 1, x.I - 1 + x.N))
+defn spansIndexed(spans)
+  (** The spans, one after the other, for lettersIn: {Spans, Ends}, Ends the letters up to the end of each. *)
+  ends = []
+  n = 0
+  for s in spans
+    n += s.N
+    ends = list.Append(n, ends)
+  end
+  {Spans: spans, Ends: ends}
+end
+
+defn lettersIn(ix, i, n)
+  (** The n letters from the i-th on of the spans ix (spansIndexed), as spans; missing when there aren't so many. *)
+  low = 1
+  high = value.Len(ix.Ends)
+  return missing if i < 1 or n < 1 or high == 0 or i + n - 1 > ix.Ends[high]
+  while low < high
+    m = math.Floor((low + high) / 2)
+    if ix.Ends[m] >= i
+      high = m
     else
-      all = lettersOff(p.W, x)
-      return missing if x.I + x.N - 1 > list.Sum([s.N for s in all])
-      at = 0
-      for s in all
-        a = list.Max(x.I - 1, at)
-        z = list.Min(x.I - 1 + x.N, at + s.N)
-        if a < z
-          return missing if list.Any([value.IsMissing(startOf(p.W, {O: s.O, K: s.K + k - 1 - at})) for k in (a + 1)..z])
-          out = list.Append({O: s.O, K: s.K + a - at, N: z - a}, out)
+      low = m + 1
+    end
+  end
+  out = []
+  while n > 0
+    s = ix.Spans[low]
+    skip = i - (ix.Ends[low] - s.N) - 1
+    some = list.Min(n, s.N - skip)
+    out = list.Append({O: s.O, K: s.K + skip, N: some}, out)
+    n -= some
+    i += some
+    low += 1
+  end
+  out
+end
+
+defn namesMeant(p, es)
+  (** What the names in the effects es of a Did are looked for in, on the page p: {Acts, Lines, Offs, Typed}: Acts, the
+      act of each version; by block, the letters of its line; by version, those that its step took off the page, and
+      those that it put in (spansIndexed). *)
+  w = p.W
+  out = {Acts: {}, Lines: {}, Offs: {}, Typed: {}}
+  for a in dict.Keys(w.Of)
+    out.Acts[w.Of[a]] = a
+  end
+  for e in es
+    xs = if "Spans" in e e.Spans else [] end
+    xs = if "At" in e and value.IsDict(e.At) and e.Do != "slot" list.Append(e.At, xs) else xs end
+    xs = if "For" in e list.Concat(xs, list.FlatMap(f -> f.Spans, e.For)) else xs end
+    for x in xs
+      if "Me" in x
+        x = x
+      else if "B" in x
+        if not (x.B in out.Lines) and isKeyOf(w, x.B)
+          isThere = isOnPage(p, nameOf(w, x.B)) and kindIn(w, x.B) in textKinds
+          out.Lines[x.B] = spansIndexed(if isThere [{O: s.O, K: s.K, N: s.N} for s in seenItems(p, x.B)] else [] end)
         end
-        at += s.N
+      else if "V" in x
+        if not (x.V in out.Offs)
+          out.Offs[x.V] = spansIndexed(dict.GetOr(x.V, [], w.Gone))
+        end
+      else if not (x.T in out.Typed)
+        out.Typed[x.T] = spansIndexed(if x.T in out.Acts typedBy(w, out.Acts[x.T]) else [] end)
       end
     end
   end
   out
 end
 
-defn standInsMeant(p, fors, n)
-  (** What For says on the wire, [{I, Spans}], of n letters typed: [{I, O, K, N}]; missing when it isn't right. *)
-  return missing if not value.IsArray(fors)
-  out = []
-  at = 1
-  for f in fors
-    return missing if not value.IsDict(f) or not value.IsInt(dict.Get("I", f)) or f.I < at
-    spans = spansMeant(p, dict.Get("Spans", f))
-    return missing if value.IsMissing(spans)
-    at = f.I
-    for s in spans
-      out = list.Append({I: at, O: s.O, K: s.K, N: s.N}, out)
-      at += s.N
+defn isHeld(w, spans)
+  (** Are the letters of spans all known yet: none forgotten? *)
+  for s in spans
+    k = s.K
+    while k < s.K + s.N
+      x = itemWith(w, {O: s.O, K: k})
+      return false if value.IsMissing(x)
+      k = x.K + x.N
     end
-    return missing if at > n + 1
+  end
+  true
+end
+
+defn spansMeant(w, names, xs)
+  (** The letters that Did says xs, as spans; missing when one isn't known. *)
+  out = []
+  for x in xs
+    ix = if "B" in x dict.Get(x.B, names.Lines) else if "V" in x dict.Get(x.V, names.Offs) else dict.Get(x.T, names.Typed) end
+    got = if value.IsMissing(ix) missing else lettersIn(ix, x.I, x.N) end
+    return missing if value.IsMissing(got) or not ("B" in x) and not isHeld(w, got)
+    out = list.Concat(out, got)
   end
   out
 end
 
+defn letterMeant(w, names, x, made)
+  (** The letter that Did says x, made: what the effects before it put in; missing when it isn't known. *)
+  return (t -> {O: t.O, K: t.K + x.I - 1})(made.Typed[x.Me]) if "Me" in x
+  if "B" in x and x.I == 0
+    return if isKeyOf(w, x.B) or x.B in made.Blocks {O: x.B, K: 0} else missing end
+  end
+  got = spansMeant(w, names, [dict.Put("N", 1, x)])
+  if value.IsMissing(got) missing else {O: got[1].O, K: got[1].K} end
+end
+
+defn areApart(spans)
+  (** Has no letter two of the spans? *)
+  set = spanSet(spans)
+  for o in dict.Keys(set)
+    at = 0
+    for s in if value.Len(set[o]) > 1 list.SortBy(s -> s.K, set[o]) else [] end
+      return false if s.K < at
+      at = s.K + s.N
+    end
+  end
+  true
+end
+
 defn didOf(p, did, by, act)
   (** What Did says, read on the page p, for the act act of by: {Off} or {On}, acts of by, or {Es}; missing when its
-      shape isn't right, or when it names what isn't known or what another did. *)
+      shape isn't right (wrongDid), when it names what isn't known or what another did, or when it takes away a letter
+      twice, or types two for one that was there. *)
   w = p.W
-  return missing if not value.IsDict(did)
+  return missing if value.IsSome(wrongDid(did))
   for way in ["Off", "On"]
     if way in did
-      return missing if not value.IsArray(did[way]) or value.Len(did[way]) > 4096
       acts = {}
       for a in dict.Keys(w.Acts)
         if w.Acts[a].By == by and a in w.Of
           acts[w.Of[a]] = a
         end
       end
-      return missing if list.Any([not (value.IsInt(v) and v in acts) for v in did[way]])
-      return dict.Put(way, [acts[v] for v in did[way]], {})
+      return if list.All([v in acts for v in did[way]]) dict.Put(way, [acts[v] for v in did[way]], {}) else missing end
     end
   end
-  return missing if not value.IsArray(dict.Get("Es", did)) or value.Len(did.Es) > didMost
+  names = namesMeant(p, did.Es)
+  made = {Typed: {}, Blocks: {}, Slots: {}}   (* What the effects read put in: the letters, by effect; the blocks; the slots, by block. *)
   es = []
-  made = {}
-  a = act
-  for e in did.Es
-    one = effectMeant(p, e, a, made, by)
+  took = []
+  stoodFor = []
+  parts = 0
+  for i in 1..value.Len(did.Es)
+    one = effectMeant(p, names, did.Es[i], act, made, by)
     return missing if value.IsMissing(one)
     if one.Do == "type"
-      made[value.Len(es) + 1] = one
+      made.Typed[i] = one
       p.W.Last[one.O] = one.K + runsLength(one.Runs) - 1   (* What it types next goes on from there. *)
+      stoodFor = if "For" in one list.Concat(stoodFor, one.For) else stoodFor end
+    else if one.Do == "take"
+      took = list.Concat(took, one.Spans)
     else if one.Do in ["cut", "new"]
-      made[one.B] = true
+      made.Blocks[one.B] = true
+    else if one.Do == "slot"
+      made.Slots[one.B] = list.Append(one.S, dict.GetOr(one.B, [], made.Slots))
     end
-    es = list.Concat(es, if one.Do == "marks" one.Es else [one] end)
+    if one.Do == "marks"
+      parts += value.Len(one.Es)
+      return missing if parts > didParts
+      es = list.Concat(es, one.Es)
+    else
+      es = list.Append(one, es)
+    end
   end
-  {Es: es}
+  if areApart(took) and areApart(stoodFor) {Es: es} else missing end
 end
 
-didMost = 65536   (* The effects that a Did may have. *)
-stampLists = ["Marks", "Weak", "Keeps", "Floats", "Pins", "Stays"]   (* The lists of facts that say nothing but who. *)
-
-defn effectMeant(p, e, a, made, by)
-  (** The effect that Did says e, of the act a, on the page p, made: the letters and the blocks that those before it put
-      in; missing when it isn't right. *)
+defn effectMeant(p, names, e, a, made, by)
+  (** The effect that Did says e, its shape right (effectSaid), of the act a, on the page p, made: what those before it
+      put in (didOf); missing when it names what isn't known. *)
   w = p.W
-  return missing if not value.IsDict(e)
-  k = dict.Get("Do", e)
-  hasKey = (b) -> value.IsText(b) and (isKeyOf(w, b) or baseOf(b) in made)
+  k = e.Do
+  hasKey = (b) -> isKeyOf(w, b) or baseOf(b) in made.Blocks
   at = missing
-  if k in ["type", "cut"] or k == "fact" and dict.Get("F", e) in ["Shuts", "Turns"]
-    x = dict.Get("At", e)
-    if value.IsDict(x) and "Me" in x
-      at = if value.IsInt(x.Me) and x.Me in made and value.IsInt(dict.Get("I", x)) (t -> if x.I >= 1 and x.I <= runsLength(t.Runs) {O: t.O, K: t.K + x.I - 1} else missing end)(made[x.Me]) else missing end
-    else if value.IsDict(x) and value.IsText(dict.Get("B", x)) and x.B in made and dict.Get("I", x) == 0
-      at = {O: x.B, K: 0}
-    else
-      at = letterMeant(p, x)
-    end
+  if k in ["type", "cut"] or k == "fact" and e.F in ["Shuts", "Turns"]
+    at = letterMeant(w, names, e.At, made)
     return missing if value.IsMissing(at)
   end
   if k == "type"
-    return missing if not areRuns(dict.Get("Runs", e)) or runsLength(e.Runs) == 0
     one = typeSeen(w, a, at, e.Runs, by)
     return one if not ("For" in e)
-    fors = standInsMeant(p, e.For, runsLength(e.Runs))
-    return if value.IsMissing(fors) missing else dict.Put("For", fors, one) end
+    fors = []
+    for f in e.For
+      i = f.I
+      spans = spansMeant(w, names, f.Spans)
+      return missing if value.IsMissing(spans)
+      for s in spans
+        fors = list.Append({I: i, O: s.O, K: s.K, N: s.N}, fors)
+        i += s.N
+      end
+    end
+    return dict.Put("For", fors, one)
   else if k == "take"
-    spans = spansMeant(p, dict.Get("Spans", e))
+    spans = spansMeant(w, names, e.Spans)
     return if value.IsMissing(spans) missing else {Do: "take", Spans: spans} end
   else if k == "mark"
-    spans = spansMeant(p, dict.Get("Spans", e))
-    good = value.IsSome(spans) and value.IsText(dict.Get("Kind", e)) and list.All([value.IsMissing(m) or isMark(m) and m.Kind == e.Kind for m in [dict.Get("Was", e), dict.Get("To", e)]])
-    return if good {Do: "marks", Es: [dict.Merge(s, {Do: "mark", Kind: e.Kind, Was: dict.Get("Was", e), To: dict.Get("To", e)}) for s in spans]} else missing end
+    spans = spansMeant(w, names, e.Spans)
+    return if value.IsMissing(spans) missing else {Do: "marks", Es: [dict.Merge(s, {Do: "mark", Kind: e.Kind, Was: dict.Get("Was", e), To: dict.Get("To", e)}) for s in spans]} end
   end
-  b = dict.Get("B", e)
+  b = e.B
   if k == "cut" or k == "new"
-    return missing if not value.IsText(b) or b == "" or b in w.Kind or b in made or isOver(b) or isPost(b) or not value.IsText(dict.Get("Kind", e)) or not value.IsDict(dict.Get("Attrs", e))
-    if k == "cut"
-      return if hasKey(dict.Get("From", e)) {Do: "cut", B: b, At: at, From: e.From, Kind: e.Kind, Attrs: e.Attrs} else missing end
-    end
-    return if areRuns(dict.Get("Runs", e)) {Do: "new", B: b, Kind: e.Kind, Attrs: e.Attrs, Runs: e.Runs} else missing end
+    return missing if b in w.Kind
+    return {Do: "new", B: b, Kind: e.Kind, Attrs: e.Attrs, Runs: e.Runs} if k == "new"
+    return if hasKey(e.From) {Do: "cut", B: b, At: at, From: e.From, Kind: e.Kind, Attrs: e.Attrs} else missing end
   end
   return missing if not hasKey(b)
-  isL = (l) -> isListOf(w, l) or value.IsText(l) and baseOf(l) in made
+  isL = (l) -> value.Equal(l, 0) or hasKey(l)
   if k == "attrs"
-    return if value.IsDict(dict.Get("Was", e)) and value.IsDict(dict.Get("To", e)) {Do: "attrs", B: b, Was: e.Was, To: e.To} else missing end
+    return {Do: "attrs", B: b, Was: e.Was, To: e.To}
   else if k == "slot"
-    return missing if not isL(dict.Get("L", e)) or not value.IsBool(dict.Get("Left", e)) or not value.IsBool(dict.Get("Piece", e))
-    x = dict.Get("At", e)
-    s = if value.Equal(x, 0) 0
-    else if not value.IsDict(x)
-      missing
-    else if value.IsText(dict.Get("Me", x))
-      slotName(a, x.Me)
-    else if isKeyOf(w, dict.Get("B", x))
-      if "V" in x and value.Equal(x.V, 0) x.B
-      else if "V" in x
-        (v -> if value.IsMissing(v) missing else slotName(v, x.B) end)(list.FindFirst(y -> w.Of[y] == x.V, dict.Keys(w.Of))) else placeIn(p, x.B).S end
-    else
-      missing
-    end
-    return if value.IsMissing(s) missing else {Do: "slot", L: e.L, S: slotName(a, b), At: s, Left: e.Left, Piece: e.Piece, B: b} end
-  else if k == "fact"
-    f = dict.Get("F", e)
-    knew = {}
-    if (f == "Keeps" or f == "Shuts") and "Knew" in e
-      return missing if not value.IsArray(e.Knew) or value.Len(e.Knew) > 4096 or list.Any([not value.IsInt(v) for v in e.Knew])
-      knew = {Knew: [x for x in dict.Keys(w.Of) if w.Of[x] in e.Knew]}
-    end
-    return fact(f, b, more = knew) if f == "Keeps"
-    return fact(f, b) if f in stampLists
-    if f == "Places"
-      return if isL(dict.Get("L", e)) and value.IsBool(dict.Get("Move", e)) and value.IsBool(dict.Get("Rises", e)) fact(f, b, more = {L: e.L, Slot: slotName(a, b), Move: e.Move, Rises: e.Rises}) else missing end
-    else if f == "Kinds"
-      return if value.IsText(dict.Get("Kind", e)) fact(f, b, more = {Kind: e.Kind}) else missing end
-    else if f == "Turns"
-      return if value.IsInt(dict.Get("Rank", e)) fact(f, b, more = {At: at, Rank: e.Rank}) else missing end
-    else if f == "Shuts"
-      next = dict.Get("Next", e)
-      return if hasKey(dict.Get("Into", e)) and (value.IsMissing(next) or hasKey(next)) fact(f, b, more = dict.Merge({At: at, Next: next, Into: e.Into}, knew)) else missing end
-    end
+    s = if isL(e.L) slotMeant(p, names, e.L, e.At, made) else missing end
+    n = value.Len(dict.GetOr(b, [], made.Slots))
+    return if value.IsMissing(s) missing else {Do: "slot", L: e.L, S: slotName(a, b, n = n), At: s, Left: e.Left, Piece: e.Piece, B: b} end
   end
-  missing
+  f = e.F
+  knew = if (f == "Keeps" or f == "Shuts") and "Knew" in e {Knew: list.Unique(list.Sort([names.Acts[v] for v in e.Knew if v in names.Acts]))} else {} end
+  if f in stampLists
+    fact(f, b, more = knew)
+  else if f == "Places"
+    if isL(e.L) fact(f, b, more = {L: e.L, Slot: list.Last(made.Slots[b]), Move: e.Move, Rises: e.Rises}) else missing end
+  else if f == "Kinds"
+    fact(f, b, more = {Kind: e.Kind})
+  else if f == "Turns"
+    fact(f, b, more = {At: at, Rank: e.Rank})
+  else
+    next = dict.Get("Next", e)
+    if hasKey(e.Into) and (value.IsMissing(next) or hasKey(next)) fact(f, b, more = dict.Merge({At: at, Next: next, Into: e.Into}, knew)) else missing end
+  end
+end
+
+defn slotMeant(p, names, l, x, made)
+  (** The slot of the list l that Did says x; missing when it isn't known, or is in another list. *)
+  return 0 if value.Equal(x, 0)
+  return made.Slots[x.Me][dict.GetOr("I", 0, x) + 1] if "Me" in x
+  return missing if not isKeyOf(p.W, x.B)
+  if not ("V" in x)
+    at = placeIn(p, x.B)
+    return if value.Equal(at.L, l) and value.IsSome(at.S) at.S else missing end
+  else if x.V == 0
+    return if x.B in p.W.Base and value.Equal(p.W.Base[x.B].L, l) x.B else missing end
+  end
+  puts = if x.V in names.Acts placesBy(p.W, x.B, names.Acts[x.V]) else [] end
+  n = dict.GetOr("I", 0, x) + 1
+  if n >= 1 and n <= value.Len(puts) and value.Equal(puts[n].L, l) puts[n].Slot else missing end
 end
