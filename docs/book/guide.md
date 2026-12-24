@@ -12,7 +12,7 @@ The app takes Ceres's packages, and Cepheus's for its server:
 ```toml
 [project]
 name = "office"
-cesia = "1.3"
+cesia = "1.4"
 
 [deps.ceres]
 from = "github.com/www-celestial/ceres"

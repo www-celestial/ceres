@@ -38,16 +38,31 @@ defn isFaultOfADocumentSaid()
   list.All([IsFault(x) for x in [Apply(d, s), Rebase(d, [s], [s]), Since(d, dict.Put("Version", 5, start()))]])
 end
 
-defn isFaultLeavesReceivedAsItWas()
-  (* what a client keeps is as it was, and all that came is missed: it reads the page again, as when steps were lost *)
+over() = [Replace("q", 0, 0, [Run("Y")])]   (* What another typed. *)
+
+defn received()
+  (** What Received gives for over to a client that typed mine, its page broken by hand, and what it gave: {Got, Shown, Base, Pending}. *)
   base = start()
   s = Replace("p", 0, 0, [Run("mine")])
   shown = result.Unwrap(Apply(base, s))
   shown.Log[1].Step.Over = {Known: 7, Ours: isOurs}
-  pending = [Replace("p", 0, 0, [Run("mine")])]
-  over = [Replace("q", 0, 0, [Run("Y")])]
-  r = Received(shown, base, pending, over)
-  value.Equal(r.Doc.Blocks, shown.Blocks) and r.Doc.Version == shown.Version and value.Equal(r.Base, base) and value.Equal(r.Pending, pending) and value.Equal(r.Missed, over) and value.IsEmpty(r.Dropped) and text.StartsWith("an inner fault of doc", r.Fault)
+  {Got: Received(shown, base, [s], over()), Shown: shown, Base: base, Pending: [s]}
+end
+
+defn isFaultLeavesReceivedAsItWas()
+  (* what a client keeps is as it was, and all that came is missed: it reads the page again, as when steps were lost *)
+  z = received()
+  r = z.Got
+  value.Equal(r.Doc.Blocks, z.Shown.Blocks) and r.Doc.Version == z.Shown.Version and value.Equal(r.Base, z.Base) and value.Equal(r.Pending, z.Pending) and value.Equal(r.Missed, over()) and value.IsEmpty(r.Dropped) and text.StartsWith("an inner fault of doc", r.Fault)
+end
+
+defn isPendingKeptAfterAFault()
+  (* the page read again as Received says: what was typed is there once, to be sent, and so is what the other typed *)
+  r = received().Got
+  read = New(result.Unwrap(Apply(start(), over()[1])).Blocks, version = 9)
+  now = Rebase(read, r.Pending, Since(r.Base, read))
+  sent = list.Reduce((d, s) -> result.Unwrap(Apply(d, s)), read, now.Steps)
+  value.Equal([TextOf(b) for b in now.Doc.Blocks], ["mineabc", "Ydef"]) and value.Equal(sent.Blocks, now.Doc.Blocks) and value.Len(now.Steps) == 1 and value.IsEmpty(now.Dropped)
 end
 
 defn isRefusalNoFault()

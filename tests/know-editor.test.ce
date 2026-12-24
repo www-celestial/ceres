@@ -896,6 +896,85 @@ defn isFaultStopsNoPage()
   isRight(cut, ["abcX", "Z", "def"], ["abcX", "", "def"]) and isRight(undone, ["abcXZ", "def"], ["abcX", "def"]) and isRight(other, ["abcXZ", "Ydef"], ["abcX", "Ydef"])
 end
 
+defn isSelectionClosedByAFault()
+  (* bc of abc chosen, then another's document whose changes can't be told: the key typed next takes away no letter *)
+  s = sharedLines([["p", "abc"], ["q", "def"]])
+  p = press(["home", "right"], startOf("abc", page(s.D, onSteps = waiting(s))))
+  p = press(["right", "right"], p, shift = true)
+  for id in dict.Keys(p.Plus.Editors)
+    p.Plus.Editors[id].Seen = {Blocks: [{Id: "p", Kind: "paragraph"}], Version: 0, Log: []}
+  end
+  web.Set(s.D, doc.New([doc.Block("p", "paragraph", [run("ZZabc")]), doc.Block("q", "paragraph", [run("def")])], version = 5))
+  p = headless.Type("X", web.Update(p))
+  value.Equal(texts(s.D), ["ZZaXbc", "def"])
+end
+
+defn lateBy(n, f)
+  (** f() in a fiber, ready n turns from now: its task. *)
+  fiber.Spawn(defn ()
+    for k in 1..n
+      fiber.Wait(fiber.Spawn(() -> k))
+    end
+    f()
+  end)
+end
+
+defn isBothThere(s)
+  (** Has the app of s the X typed after abc and another's Y before def: shown, X alone to be sent, and the server's
+      document the one shown? *)
+  waits = [[x.Block, x.From, [r.Text for r in x.Runs]] for x in web.Get(s.Pending)]
+  value.Equal(onServer(s), ["abcX", "Ydef"]) and value.Equal(waits, [["p", 3, ["X"]]])
+end
+
+defn isTypedAsAnotherComes()
+  (* another's Y comes to a fiber of the app, as its socket's, ready as X is typed or some turns later: both are there *)
+  defn after(n)
+    s = sharedLines([["p", "abc"], ["q", "def"]])
+    p = press(["end"], startOf("abc", page(s.D, onSteps = waiting(s))))
+    came = lateBy(n, () -> arrive(s, [doc.Replace("q", 0, 0, [run("Y")])]))
+    p = headless.Type("X", p)
+    fiber.Wait(came)
+    isBothThere(s)
+  end
+  list.All([after(n) for n in 0..8])
+end
+
+defn isAnotherComesAsTyped()
+  (* the other way: X is typed in a fiber, ready as the app takes Y or some turns later *)
+  defn after(n)
+    s = sharedLines([["p", "abc"], ["q", "def"]])
+    p = press(["end"], startOf("abc", page(s.D, onSteps = waiting(s))))
+    typed = lateBy(n, () -> headless.Type("X", p))
+    arrive(s, [doc.Replace("q", 0, 0, [run("Y")])])
+    fiber.Wait(typed)
+    isBothThere(s)
+  end
+  list.All([after(n) for n in 0..8])
+end
+
+defn isTypedAsManyCome()
+  (* the app's fiber takes from a channel what others send, a letter before each key and one in the middle of it: every
+     letter typed waits to be sent, every other one is there *)
+  s = sharedLines([["p", "abc"], ["q", "def"]])
+  p = press(["end"], startOf("abc", page(s.D, onSteps = waiting(s))))
+  inbox = fiber.Channel()
+  app = fiber.Spawn(defn ()
+    for steps in inbox
+      arrive(s, steps)
+    end
+  end)
+  for k in ["1", "2", "3", "4", "5", "6"]
+    fiber.Send([doc.Replace("q", 0, 0, [run("Y")])], inbox)
+    later = lateBy(math.Mod(text.Number(k), 3), () -> fiber.Send([doc.Replace("q", 0, 0, [run("Z")])], inbox))
+    p = headless.Type(k, p)
+    fiber.Wait(later)
+  end
+  fiber.Close(inbox)
+  fiber.Wait(app)
+  now = onServer(s)
+  now[1] == "abc123456" and value.Equal([value.Len(text.Split(c, now[2])) - 1 for c in ["Y", "Z", "def"]], [6, 6, 1])
+end
+
 defn isJoinedThenOpened()
   (* Ana joins q to p, confirmed; Bob opens the page and types BOB in p; Ana, not having seen it, deletes the line: both
      are told of BOB *)
