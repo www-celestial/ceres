@@ -431,3 +431,100 @@ defn isABareDialogTitledOnAPhone()
   p = headless.Open(web.App([web.Route("/", _ -> page)], theme = web.PageDark), width = 390, height = 700)
   text.Contains("\"Go to\"", headless.Draw(p)) and text.Contains("button \"Close\"", headless.Tree(p))
 end
+
+(* ---- The hits of the empty field, and an icon that is a widget *)
+
+last = [{Title: "Journal", Note: "Private", Key: "Alt J"}, {Title: "Clients", Label: "Page"}]   (* The pages opened last. *)
+
+defn starting(chosen, start, inline = false)
+  p -> web.Stack([web.Button("Before", () -> missing), web.SearchBox(found, label = "Find", start = start, inline = inline, choose = hit -> web.Set(chosen, hit.Title)), web.Button("After", () -> missing)], pad = 10)
+end
+
+defn focusedField(body)
+  (** The page of body, its second stop, the field, in focus. *)
+  p = headless.Open(web.App([web.Route("/", body)]), width = 600, height = 500)
+  headless.Settle(headless.Press("tab", headless.Press("tab", p)))
+end
+
+defn isASearchBoxStartedWithItsHits()
+  (** The hits of the empty field show once it has the focus, are moved in and chosen by the keys, give way to those of a text, and come
+      back when the field is emptied. *)
+  chosen = web.Signal("")
+  p = focusedField(starting(chosen, last))
+  first = told(headless.Tree(p), ["listbox \"Find\"", "option \"Journal\"", "option \"Clients, Page\""])
+  none = web.Get(chosen) == "" and headless.Tree(headless.Press("enter", p)) == headless.Tree(p) and web.Get(chosen) == ""
+  q = headless.Settle(headless.Pass(1, headless.Type("brun", p)))
+  hits = told(headless.Tree(q), ["option \"Atelier Brun"]) and not text.Contains("Journal", headless.Tree(q))
+  for _ in 1..4
+    q = headless.Press("backspace", q)
+  end
+  back = told(headless.Tree(headless.Settle(q)), ["option \"Journal\""])
+  _ = headless.Press("enter", headless.Press("down", headless.Press("down", p)))
+  value.Equal([first, none, hits, back, web.Get(chosen)], [true, true, true, true, "Clients"])
+end
+
+defn isASearchBoxsStartClosed()
+  (** Escape closes the hits of the empty field, Down opens them again, the focus elsewhere closes them; with no hit, no list. *)
+  chosen = web.Signal("")
+  p = focusedField(starting(chosen, last))
+  shut = headless.Settle(headless.Press("escape", p))
+  again = headless.Settle(headless.Press("down", shut))
+  gone = headless.Settle(headless.Press("tab", p))
+  none = focusedField(starting(chosen, []))
+  shows = x -> text.Contains("listbox", headless.Tree(x))
+  value.Equal([shows(p), shows(shut), shows(again), shows(gone), shows(none)], [true, false, true, false, false])
+end
+
+defn isASearchBoxsStartFollowed()
+  (** The hits of the empty field, a signal, change with it; a function of one too. *)
+  chosen = web.Signal("")
+  rows = web.Signal([])
+  oks = []
+  for start in [rows, () -> web.Get(rows)]
+    web.Set(rows, [])
+    p = focusedField(starting(chosen, start))
+    before = text.Contains("listbox", headless.Tree(p))
+    web.Set(rows, last)
+    oks = list.Append(not before and told(headless.Tree(headless.Settle(p)), ["option \"Journal\""]), oks)
+  end
+  list.All(oks)
+end
+
+defn isAPaletteStarted()
+  (** In a dialog, the hits of the empty field lie under it; Escape closes the dialog at once, as with an empty field. *)
+  chosen = web.Signal("")
+  open = web.Signal(true)
+  p = headless.Open(web.App([web.Route("/", p -> web.Dialog(open, "Go to", web.SearchBox(found, label = "Find", start = last, inline = true, choose = hit -> web.Set(chosen, hit.Title)), bare = true))]), width = 900, height = 600)
+  p = headless.Settle(p)
+  shown = told(headless.Tree(p), ["option \"Journal\""])
+  q = headless.Settle(headless.Press("escape", p))
+  shown and not web.Get(open) and not text.Contains("listbox", headless.Tree(q))
+end
+
+defn isAHitsNoteRead()
+  (** The line, the note and the key of a hit are its description. *)
+  p = focusedField(starting(web.Signal(""), last))
+  nodeOf(web.Semantics(p), "option").Desc == "Private · Alt J"
+end
+
+defn isAHitsIconAWidget()
+  (** A hit's icon may be a widget: drawn before its title, not read, pressed as the row; changed with the hits. *)
+  chosen = web.Signal("")
+  with = [{Title: "Journal", Icon: web.IconTile("book", size = 20)}, {Title: "Ana Roux", Icon: web.Avatar("Ana Roux", size = 28)}]
+  oks = []
+  for inline in [false, true]
+    p = focusedField(starting(chosen, with, inline = inline))
+    lines = text.Split("\n", headless.Draw(p))
+    row = nodeOf(web.Semantics(p), "option")
+    shown = list.Any([text.Contains("\"AR\"", l) for l in lines]) and told(headless.Tree(p), ["option \"Journal\"", "option \"Ana Roux\""]) and not text.Contains("img", headless.Tree(p))
+    q = headless.Click(row.X + 18, row.Y + 16, p)
+    picked = web.Get(chosen)
+    r = headless.Settle(headless.Pass(1, headless.Type("brun", p)))
+    oks = list.Concat(oks, [shown, picked == "Journal", not text.Contains("\"AR\"", headless.Draw(r))])
+    web.Set(chosen, "")
+  end
+  if not list.All(oks)
+    io.Print("$oks")
+  end
+  list.All(oks)
+end

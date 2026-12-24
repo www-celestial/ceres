@@ -23,7 +23,7 @@ use std/text
 use std/value
 
 defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wait = 0.25, width = missing, hint = missing, most = 8, query = missing,
-  inline = false)
+  inline = false, start = missing)
   (** A field that searches as one types. search(q) gives the hits of the text q: a list, a page {Rows, Total}, a
       result of one (web.Act's Ok or Err), or a signal of one that comes later, as web.Act gives; or search is what
       web.Searching gives, the search of a Centauri app. A hit is a dictionary {Title, Snippet, Label}: its title, a
@@ -42,13 +42,20 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
       side to side with no frame, its icon 18 and its text 16, the key Esc at its right and a hairline under it; the
       hits lie 6 pixels in, each a row 7 pixels over and under its line, its kind over them 12 bold and muted, the
       one active on Soft with the key Enter at its right, the first active once hits came. A hit may also have an Icon (a name of
-      web.Icons, before its title, in the link's color while active, else muted), a Note (a short text, 12 muted, at
-      its right, as where a message was written and when) and a Key (the keys of a command, as "Alt N", a key cap at
-      its right), in every theme.
+      web.Icons or a web.Vector, before its title, in the link's color while active, else muted; or any widget, drawn
+      as it is, as a web.IconTile or a web.Avatar), a Note (a short text, 12 muted, at its right, as where a message was
+      written and when) and a Key (the keys of a command, as "Alt N", a key cap at its right), in every theme; a screen
+      reader reads the line, the note and the key as what describes the hit.
+
+      start gives the hits of the empty field, as the pages opened last: a list, a signal or a function of one (or of a
+      page {Rows, Total}). They show as soon as the field has the focus, and again when it is emptied, with the same
+      keys; Escape then closes a list that floats, and is the dialog's when the list is inline. With none, the list
+      stays closed while the field is empty.
 
         SearchBox(q -> []).Is --> "searchbox"
         SearchBox(q -> [], hint = "/").Kids[1].Hint --> "/"
-        SearchBox(q -> [], inline = true).Kids[2].Is --> "searchrows" *)
+        SearchBox(q -> [], inline = true).Kids[2].Is --> "searchrows"
+        SearchBox(q -> [], start = [{Title: "Welcome"}]).Start[1].Title --> "Welcome" *)
   v = if value.IsMissing(query) Signal("") else query end
   find = if value.IsDict(search) search.Find else search end
   pick = if value.IsSome(choose) choose else if value.IsDict(search) dict.Get("Choose", search) else missing end
@@ -57,7 +64,7 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
     field.Head = true   (* the head of a palette in a page theme on a desk (layInput) *)
   end
   kids = if inline [field, {Kind: "area", Is: "searchrows", Kids: [], Pack: "plus", Kit: plus, Fns: searchRowsFns}] else [field] end
-  {Kind: "area", Is: "searchbox", Kids: kids, Value: v, Find: find, Choose: pick, Wait: wait, Label: label, Most: most, Inline: inline, Pack: "plus", Kit: plus,
+  {Kind: "area", Is: "searchbox", Kids: kids, Value: v, Find: find, Choose: pick, Wait: wait, Label: label, Most: most, Inline: inline, Start: start, Pack: "plus", Kit: plus,
     Fns: searchFns}
 end
 
@@ -84,12 +91,13 @@ searchRowsFns() = {Lay: laySearchRows, Sem: semSearchList, Down: searchListDown,
 (* ---- What a search box keeps: ui.Plus.Search[id] = {Typed, Asked, Reply, Open, Active}, the text typed, the text
    asked, what search gave for it (a value or a signal), whether its list shows, and the hit active (0 for none); Last,
    the hits its list showed when the text was asked (foundOf's; none if it was closed), shown while its reply waits;
+   Start, the hits of the empty field (SearchBox's start); Had, whether the field had the focus;
    and, for a list in the page, Over, the hit the mouse was last seen over. *)
 
 defn stateOf(id, ui)
   (** What the search box id keeps. *)
   got = dict.Get(id, dict.GetOr("Search", dict.Dict(), ui.Plus))
-  if value.IsSome(got) got else {Typed: "", Asked: "", Reply: missing, Open: false, Active: 0} end
+  if value.IsSome(got) got else {Typed: "", Asked: "", Reply: missing, Open: false, Active: 0, Start: if id in ui.Boxes dict.Get("Start", ui.Boxes[id].Node) else missing end, Had: false} end
 end
 
 defn kept1(id, st, ui)
@@ -116,7 +124,7 @@ defn listOf(id, ui)
   if value.IsSome(l) and l.Root in ui.Boxes l.Root else 0 end
 end
 
-wants(st) = st.Open and st.Asked != ""   (* Does a search box's list show, as what it keeps says? *)
+wants(st) = st.Open and (st.Asked != "" or foundOf(st).Kind != "idle")   (* Does a search box's list show, as what it keeps says? *)
 
 defn foundOf(st)
   (** What a search box has to show, its reply read (followed when it is a signal): {Kind, Rows, Total, Error, Asked},
@@ -124,7 +132,8 @@ defn foundOf(st)
       Total), Asked the text they answer. While the reply waits, the hits shown before it was asked (Last), so that
       the list doesn't jump at each key, as DocSearch keeps them. *)
   if st.Asked == ""
-    return {Kind: "idle", Rows: [], Total: 0, Error: "", Asked: ""}
+    got = if value.IsMissing(st.Start) missing else hitsOf(valueOf(st.Start), "") end
+    return if value.IsMissing(got) or value.IsEmpty(got.Rows) {Kind: "idle", Rows: [], Total: 0, Error: "", Asked: ""} else got end
   end
   r = st.Reply
   r = if isSignal(r) Get(r) else r end
@@ -136,10 +145,14 @@ defn foundOf(st)
     e = r.Error
     return {Kind: "error", Rows: [], Total: 0, Error: if value.IsDict(e) value.Text(dict.GetOr("Message", "", e)) else value.Text(e) end, Asked: st.Asked}
   end
-  r = if result.IsOk(r) r.Value else r end
+  hitsOf(if result.IsOk(r) r.Value else r end, st.Asked)
+end
+
+defn hitsOf(r, asked)
+  (** The hits of a list or a page {Rows, Total} r, as foundOf gives them, that answer the text asked. *)
   rows = if value.IsArray(r) r else if value.IsDict(r) dict.GetOr("Rows", [], r) else [] end
   total = if value.IsDict(r) and value.IsNumber(dict.Get("Total", r)) r.Total else value.Len(rows) end
-  {Kind: "hits", Rows: rows, Total: list.Max(total, value.Len(rows)), Error: "", Asked: st.Asked}
+  {Kind: "hits", Rows: rows, Total: list.Max(total, value.Len(rows)), Error: "", Asked: asked}
 end
 
 defn saysOf(f, ui)
@@ -176,11 +189,15 @@ defn laySearch(id, maxW, ui)
       st.Asked = ""
       st.Reply = missing
       st.Last = missing
-      st.Open = false
+      st.Open = value.IsSome(st.Start) and u.Focus == f
     else
       u = later("s$id", n.Wait, x -> asked(id, x), u)
     end
   end
+  if u.Focus == f and not st.Had and q == "" and value.IsSome(st.Start)
+    st.Open = true   (* the field takes the focus: the hits of the empty field *)
+  end
+  st.Had = u.Focus == f
   if u.Focus != f and st.Open
     (* the focus left the field: its list closes *)
     st.Open = false
@@ -189,6 +206,10 @@ defn laySearch(id, maxW, ui)
   all = dict.GetOr("Search", dict.Dict(), u.Plus)
   all[id] = st
   u.Plus.Search = all
+  l = if n.Inline missing else layerOf("d$id", u) end
+  if q == "" and value.IsSome(l) and l.Root in u.Boxes
+    u = touch(l.Root, u)   (* emptied, its list shows the hits of the empty field *)
+  end
   got = watched(id, () -> {Text: Get(n.Value), Found: foundOf(st)}, u)
   u = got.Ui
   fb = u.Boxes[f]
@@ -276,7 +297,7 @@ defn searchKey(a, e, ui)
   r = listOf(a, ui)
   m = if r != 0 and value.IsDict(ui.Boxes[r].Cache) value.Len(ui.Boxes[r].Cache.Spots) else list.Min(value.Len(f.Rows), n.Most) end
   if k == "escape"
-    if st.Open and st.Asked != ""
+    if wants(st) and (st.Asked != "" or not n.Inline)
       st.Open = false
       st.Active = 0
       return kept1(a, st, ui)
@@ -289,7 +310,7 @@ defn searchKey(a, e, ui)
     u.Caret = 0
     return touch(u.Focus, u)
   end
-  if st.Typed == ""
+  if st.Typed == "" and f.Kind == "idle"
     return ui
   end
   if st.Asked != st.Typed
@@ -298,7 +319,7 @@ defn searchKey(a, e, ui)
     return asked(a, u)
   end
   if k == "enter"
-    if m == 0
+    if m == 0 or st.Asked == "" and (not st.Open or activeOf(a, st, ui) == 0)
       return ui
     end
     return hitPicked(a, if st.Open and st.Active > 0 st.Active else 1 end, ui)
@@ -466,6 +487,9 @@ defn listed(id, a, w, room, floats, ui)
   hl = lineOf(12, u)
   last = ""   (* the kind of the heading over the hits drawn so far *)
   rows = list.Take(n.Most, f.Rows)
+  got = iconsMade(id, rows, room, u)
+  u = got.Ui
+  marks = got.Kids
   says = ""
   if f.Kind == "hits" and not value.IsEmpty(rows)
     i = 1
@@ -497,7 +521,13 @@ defn listed(id, a, w, room, floats, ui)
       note = if value.IsDict(hit) shown(dict.GetOr("Note", "", hit)) else "" end
       keys = if value.IsDict(hit) dict.Get("Key", hit) else missing end
       tx = in1 + 8 + (if pal 2 else 0 end)
-      if value.IsText(icon)
+      if value.IsSome(dict.Get(i, marks))
+        k = marks[i]
+        u = layout(k, list.Max(16, math.Div(w, 4)), true, u)
+        kb = u.Boxes[k]
+        u = place(k, tx, if kb.H <= lh y + over + math.Div(lh - kb.H, 2) else y + math.Div(rh - kb.H, 2) end, u)
+        tx += kb.W + (if pal 10 else 8 end)
+      else if value.IsText(icon) or isDrawing(icon)
         out = list.Append(iconItem(tx, y + over + math.Div(lh - 16, 2), icon, 16, if lit role("Link", t) else t.Muted end), out)
         tx += 16 + (if pal 10 else 8 end)
       end
@@ -548,12 +578,54 @@ defn listed(id, a, w, room, floats, ui)
     y += lh + 16
   end
   h = y + in1
+  if not value.IsEmpty(marks)
+    (* the icons that are widgets, over the rows; those of the hits there was no room for go *)
+    for i in dict.Keys(marks)
+      if i > value.Len(spots)
+        u.Boxes[id].Kids = [k for k in u.Boxes[id].Kids if k != marks[i]]
+        u = unmount(marks[i], u)
+      end
+    end
+    out = list.Concat(out, kidGroups(u.Boxes[id], u))
+  end
   if floats
     card = shape("RMenu", t, r)
     out = list.Concat([{Kind: "rect", X: 1, Y: 3, W: w, H: h, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}, rect(0, 0, w, h, role("Raised", t), card)], out)
     out = list.Append(frame(0, 0, w, h, liftEdge(t), card), out)
   end
-  cached(id, w, h, out, {Spots: spots, Found: f, Names: names, Lines: lines, Says: says, Active: act, Label: n.Label}, u)
+  kept = {Spots: spots, Found: f, Names: names, Lines: lines, Says: says, Active: act, Label: n.Label}
+  if value.IsEmpty(marks) and u.Boxes[id].Over == 0 cached(id, w, h, out, kept, u) else boxed(id, w, h, out, kept, u, over = if floats 1 else 0 end) end
+end
+
+isDrawing(icon) = value.IsDict(icon) and value.IsSome(dict.Get("Shapes", icon))   (* Is an icon a web.Vector, which iconItem draws? *)
+
+defn iconsMade(id, rows, room, ui)
+  (** The icons of the hits rows of the list id that are widgets, its kids: mounted once, and again when the hits change:
+      {Ui, Kids}, Kids the box of each by its row, for the rows that have one. *)
+  icons = [if value.IsDict(hit) and value.IsDict(dict.Get("Icon", hit)) and not isDrawing(hit.Icon) hit.Icon else missing end for hit in rows]
+  u = ui
+  if value.IsEmpty(u.Boxes[id].Kids) and not list.Any([value.IsSome(x) for x in icons])
+    return {Ui: u, Kids: dict.Dict()}
+  end
+  was = dict.Get("Icons", u.Boxes[id])
+  if value.IsSome(was) and value.Equal(was.For, [icons, room])
+    return {Ui: u, Kids: was.Kids}
+  end
+  for k in u.Boxes[id].Kids
+    u = unmount(k, u)
+  end
+  u.Boxes[id].Kids = []
+  made = dict.Dict()
+  for i in 1..value.Len(icons)
+    if value.IsSome(icons[i])
+      m = mount(kid(icons[i]), id, u)
+      u = m.Ui
+      u.Boxes[id].Kids = list.Append(m.Id, u.Boxes[id].Kids)
+      made[i] = m.Id
+    end
+  end
+  u.Boxes[id].Icons = {For: [icons, room], Kids: made}
+  {Ui: u, Kids: made}
 end
 
 defn semSearchList(b, x, y, ui, inner)
