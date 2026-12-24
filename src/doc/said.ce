@@ -40,9 +40,12 @@ end
 
 bad(z, why) = dict.Put("Bad", why, z)
 
+(* A name says one of B, V, T and Me: the readers would not all look at the same of two. *)
+isOneNamed(x) = value.Len([f for f in ["B", "V", "T", "Me"] if f in x]) == 1
+
 defn isLetterSaid(z, x)
   (** Is x the name of a letter, or of a start (I 0), for an effect after those that z knows? *)
-  return false if not value.IsDict(x) or not value.IsInt(dict.Get("I", x)) or x.I < 0
+  return false if not value.IsDict(x) or not isOneNamed(x) or not value.IsInt(dict.Get("I", x)) or x.I < 0
   return value.IsInt(x.Me) and x.I >= 1 and x.I <= dict.GetOr(x.Me, 0, z.Typed) if "Me" in x
   return value.IsText(x.B) if "B" in x
   x.I >= 1 and (value.IsInt(dict.Get("V", x)) or value.IsInt(dict.Get("T", x)))
@@ -50,7 +53,7 @@ end
 
 defn isSpanSaid(z, x)
   (** Is x the name of letters side by side, {B, I, N}, {V, I, N}, {T, I, N} or {Me, I, N}, for an effect after those that z knows? *)
-  return false if not value.IsDict(x) or not isCount(dict.Get("I", x)) or not isCount(dict.Get("N", x))
+  return false if not value.IsDict(x) or not isOneNamed(x) or not isCount(dict.Get("I", x)) or not isCount(dict.Get("N", x))
   return value.IsInt(x.Me) and x.I + x.N - 1 <= dict.GetOr(x.Me, 0, z.Typed) if "Me" in x
   if "B" in x value.IsText(x.B) else value.IsInt(dict.Get("V", x)) or value.IsInt(dict.Get("T", x)) end
 end
@@ -117,6 +120,7 @@ defn effectSaid(z, e, i)
     if not value.Equal(x, 0)
       return bad(z, "no slot that it hangs on") if not value.IsDict(x) or not value.IsInt(dict.GetOr("I", 0, x))
       if "Me" in x
+        return bad(z, "a slot named twice") if "B" in x or "V" in x
         ls = if value.IsText(x.Me) dict.GetOr(x.Me, [], z.Slots) else [] end
         n = dict.GetOr("I", 0, x) + 1
         return bad(z, "a slot that hangs on none before it") if n < 1 or n > value.Len(ls) or not value.Equal(ls[n], e.L)
