@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ceres order test</title>
+<style>html, body { margin: 0; } #page { width: 480px; height: 400px; }</style>
+<div id="page"><canvas></canvas></div>
+<script>
+// an error of the page's scripts ends the test at once, said in its title
+addEventListener("error", e => { document.title = "done off: " + e.message })
+addEventListener("unhandledrejection", e => { document.title = "done off: " + e.reason })
+// once late, a frame comes that long after the page asks for it, as on a slow machine
+let late = 0
+const frame = window.requestAnimationFrame.bind(window)
+window.requestAnimationFrame = f => late ? setTimeout(() => frame(f), late) : frame(f)
+</script>
+<script type="module" src="/tests/order.js"></script>
+<script type="module">
+// The fields of tests/web/order.ce typed in by the browser itself while every frame comes 1.5 s late, opened with
+// ceres-check in its address: once the title says "ready", tools/webshot.ce clicks each field, moves its caret and types,
+// all of it before the page is drawn again. Each letter, key and click must act in the order it was made: the letters
+// land where the key before them took the caret, in the field clicked last. The hidden DOM checked after every frame
+// (check.js) has no mistake. Writes in the title "done order", or "done off: " and what is off.
+import { Tree } from '/tests/ceres.js'
+await import('/tests/check.js?glue=/tests/ceres.js')
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const until = async (f, ms = 10000) => { for (let t = 0; t < ms && !f(); t += 50) await wait(50); return f() }
+const bad = []
+const said = () => { const m = /all\[[^\]]*\]/.exec(document.getElementById('page').textContent); return m ? m[0] : '' }
+await until(() => Tree() && said() !== '')
+await wait(300)
+if (said() !== 'all[one|two|three]') bad.push('the page starts with ' + said())
+let last = false
+addEventListener('keyup', ev => { if (ev.key === 'F2') last = true }, true)
+late = 1500
+document.title = 'ready'
+await until(() => last, 20000)
+late = 0
+const want = 'all[<one>/|<two>|<three> ?]'
+await until(() => said() === want, 4000)
+if (said() !== want) bad.push('the fields hold ' + said() + ', not ' + want)
+await wait(300)
+const c = globalThis.ceresChecks
+if (!c || c.frames === 0) bad.push('no frame checked')
+else if (c.bad > 0) bad.push(c.bad + ' frames with mistakes: ' + c.first.join('; '))
+document.title = 'done ' + (bad.length ? 'off: ' + bad.join('; ') : 'order')
+</script>

@@ -35,6 +35,12 @@
 
 ### Fixed
 
+- In a browser, keys, letters, pastes and clicks act in the order they were made, in `web.Input`, `web.TextArea` and
+  `web.Editor`, however long a frame takes. The browser's own field learned where the page's caret and focus were only
+  at the next frame: letters typed before it landed where the caret had been (a click, Ctrl+End, then letters), and
+  those typed just after a click that gave the focus were lost, as was a paste. What a key or a press changed is now
+  given to the browser at once (`web.Answered(page)`), and what is typed says which caret it was typed at, so that the
+  page puts it at its caret of now (`tests/know-fields.test.ce`, `tests/web/order.html`).
 - `web.Editor` in a `web.Scroll`: a document taller than the scroll stopped its part of the page when its height was no
   whole number of pixels (`tests/know-editor.test.ce`).
 - The wheel over an editor, or another widget of the kit that doesn't take it, moves the `web.Scroll` around it.

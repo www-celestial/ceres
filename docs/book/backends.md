@@ -32,6 +32,10 @@ which paint what `web.Encode(web.Frame(page))` paints, made again only for the b
 `web.Patch(page)` the nodes of the tree that came, moved or changed since the last patch; each gives the page back, as
 `{Ui, Bytes}` and `{Ui, Text}`, to give to the next one.
 
+A back-end whose fields are the system's own, as a browser's, asks for `web.Answered(page)`, `{Ui, Patch}`, after a key or
+a press: what they changed in the tree, before the frame that draws it, so that the focus, the caret and the selection
+are in the field for the letter, the paste or the copy that comes next.
+
 ### Scrolling by the back-end
 
 A browser scrolls a page of HTML on its *compositor*, the thread that puts the layers of a page together on the GPU:
@@ -213,6 +217,9 @@ anything about the page. The page calls it by `js.Call("../../web/ceres.js", nam
   places: a notch of the wheel over a table moves the rows that stay, adds those that come and drops those that go.
   An element is placed in the element of its node above (a node of a width), as the tree places it. `Mirror(json)`
   takes the whole tree, `web.Semantics(page)` as JSON, the same way;
+- `Early(json)` takes what `web.Answered(page)` gives, after a key or a press, as `Patch` does, without waiting for the
+  frame: a letter typed before it lands at the caret of now. Letters typed while no field has the browser's focus go
+  to the page too, for its field in focus;
 - `Wake()` sends `"frame"` on the channel at the browser's next frame, the time to paint;
 - `Begin()` says that the page paints a frame at once, not at the browser's next frame: its first, whose time in
   `Stats()` counts from there;

@@ -55,7 +55,7 @@ function put(el, e, o, host) {
     if (ACTS[role] && !el._acts) { el._acts = true; el.addEventListener('click', ev => { if (ev.isTrusted && ev.detail === 0) tell('act', el._id) }) }
     if (role.startsWith('menu') && !el._types) {
       el._types = true
-      el.addEventListener('keydown', ev => { if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) host.event({ Kind: 'text', Text: ev.key }) })
+      el.addEventListener('keydown', ev => { ev._typed = true; if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) host.event({ Kind: 'text', Text: ev.key }) })
     }
   }
   if (e[9] || o[9]) for (const f in ARIA) {
@@ -83,14 +83,25 @@ function area(el, e, host) {
     // with the text the page last gave it, or that went to the page: a page that changed it since sees what was typed;
     // and how: 'typed', a letter of a key, 'composed', the end of a composition, or nothing for the rest (a deletion, a
     // correction, dictation). A page that already moved the focus takes a letter there, and leaves a composition here
-    const sent = how => { tell('edit', el._id, el.value, points(el.value, el.selectionStart), points(el.value, el.selectionEnd), el._base, how); el._base = el.value }
+    // and where: the selection before it, when it was where the page had put it. The keys and the clicks since may have moved
+    // the page's caret, which this element is told a moment later: what is typed then is for that caret, and the page puts
+    // it there; a caret that the browser moved by itself (handles, a screen reader) is the element's own word
+    const before = () => {
+      const a = el._at, same = a && el.selectionStart === a[0] && el.selectionEnd === a[1]
+      el._from = same ? [points(el.value, a[0]), points(el.value, a[1])] : [null, null]
+    }
+    const sent = how => {
+      tell('edit', el._id, el.value, points(el.value, el.selectionStart), points(el.value, el.selectionEnd), el._base, how, ...(el._from || [null, null]))
+      el._base = el.value; el._at = [el.selectionStart, el.selectionEnd]; el._from = null
+    }
+    el.addEventListener('beforeinput', ev => { if (!ev.isComposing && !el._composing) before() })
     // an editor draws what an IME composes where it goes, underlined, before it is committed: it is told each change
     el.addEventListener('input', ev => {
-      if (!ev.isComposing) sent(ev.inputType === 'insertText' ? 'typed' : null)
-      else if (el._editor) tell('compose', el._id, el.value, points(el.value, el.selectionStart), points(el.value, el.selectionEnd), el._base)
+      if (!ev.isComposing) sent(HOW[ev.inputType] || null)
+      else if (el._editor) tell('compose', el._id, el.value, points(el.value, el.selectionStart), points(el.value, el.selectionEnd), el._base, null, ...(el._from || [null, null]))
     })
     // while an IME composes, the frames that come (an editor draws the composition) leave its text and selection alone
-    el.addEventListener('compositionstart', () => { el._composing = true })
+    el.addEventListener('compositionstart', () => { before(); el._composing = true })
     // an editor's copy and cut put its own three forms on the clipboard (plain text, HTML, its document as JSON), and
     // what is pasted goes to it whole, files with it, for it to read the best form
     const put = ev => { const c = el._clip; ev.preventDefault(); ev.clipboardData.setData('text/plain', c[0]); ev.clipboardData.setData('text/html', c[1]); ev.clipboardData.setData('application/x-ceres-doc', c[2]) }
@@ -99,8 +110,7 @@ function area(el, e, host) {
     el.addEventListener('paste', ev => {
       if (!el._editor) return
       ev.preventDefault()
-      const c = ev.clipboardData
-      tell('paste', el._id, c.getData('text/plain'), c.getData('text/html'), c.getData('application/x-ceres-doc'), listed(c.files))
+      pasted(el._id, ev.clipboardData)
     })
     el.addEventListener('compositionend', () => { el._composing = false; sent('composed') })
     el.addEventListener('keydown', ev => {
@@ -148,7 +158,14 @@ function selected(el) {
   if (!sel) return
   const a = units(el.value, sel[0]), b = units(el.value, sel[1])
   if (el.selectionStart !== a || el.selectionEnd !== b) el.setSelectionRange(a, b)
+  el._at = [a, b]
 }
+// What a clipboard holds, given to the page for the node id; 0, no field had the browser's focus yet: the page's has it.
+const pasted = (id, c) => tell('paste', id, c.getData('text/plain'), c.getData('text/html'), c.getData('application/x-ceres-doc'), listed(c.files))
+more.pasted = c => pasted(0, c)
+// How a text area was changed, by the browser's name for it: a letter typed or a paste, for where the focus and the
+// caret are; the letter before the caret taken away.
+const HOW = { insertText: 'typed', insertFromPaste: 'typed', deleteContentBackward: 'erased' }
 
 // ---- Pictures: each a texture, drawn by op 10 of the draw list [10, x, y, w, h, n, radius, alpha] in the page's own
 // WebGL, at its place among the other items; n is the picture's number, which Load gave.

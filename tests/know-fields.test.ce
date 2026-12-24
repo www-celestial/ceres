@@ -285,3 +285,111 @@ defn isSameLetterBefore()
   p = headless.Type("x", p)
   value.Equal(texts(b.D), ["xBonjour"])
 end
+
+defn late(p, id, kind, before, now, caret, how, at)
+  (** The page p once the browser's element id, which holds before with the caret at the offset at, as the page last gave it (what
+      the person did since isn't drawn yet), says what it holds now. *)
+  headless.Tell([kind, id, now, caret, caret, before, how, at, at], p)
+end
+
+defn isTypedWhereTheKeysWent()
+  (** A click in a line, a key that moves the caret, then letters before the page is drawn again: the browser puts them where the
+      click was, the page where the key went; in an editor and in a text area. *)
+  for name in ["Page", "Title"]
+    b = both()
+    id = b.Ids[name]
+    was = if name == "Page" "Bonjour" else "Titre" end
+    p = headless.Press("home", headless.ClickOn(name, b.P))
+    p = headless.Press("end", p, ctrl = true)
+    p = late(p, id, "edit", was, "x$was", 1, "typed", 0)
+    p = late(p, id, "edit", "x$was", "xy$was", 2, "typed", 1)
+    now = if name == "Page" text.Join("|", texts(b.D)) else web.Get(b.Title) end
+    bug.Assert(now == "$(was)xy", now)
+  end
+  true
+end
+
+defn isTypedOverWhatTheKeysChose()
+  (** Ctrl+A then a letter before the page is drawn again: the letter takes the place of all. *)
+  for name in ["Page", "Title"]
+    b = both()
+    was = if name == "Page" "Bonjour" else "Titre" end
+    p = headless.Press("a", headless.Press("end", headless.ClickOn(name, b.P)), ctrl = true)
+    p = late(p, b.Ids[name], "edit", was, "$(was)x", value.Len(was) + 1, "typed", value.Len(was))
+    now = if name == "Page" text.Join("|", texts(b.D)) else web.Get(b.Title) end
+    bug.Assert(now == "x", now)
+  end
+  true
+end
+
+defn isErasedWhereTheKeysWent()
+  (** A letter taken away by a phone's keyboard, which sends no key, after the caret moved and before the page is drawn again: the
+      one before the caret of now. *)
+  for name in ["Page", "Title"]
+    b = both()
+    was = if name == "Page" "Bonjour" else "Titre" end
+    p = headless.Press("home", headless.ClickOn(name, b.P))
+    p = headless.Press("end", p)
+    p = late(p, b.Ids[name], "edit", was, text.Slice(2, value.Len(was), was), 0, "erased", 1)
+    now = if name == "Page" text.Join("|", texts(b.D)) else web.Get(b.Title) end
+    bug.Assert(now == text.Slice(1, value.Len(was) - 1, was), now)
+    (* the focus gone to the other field meanwhile: its letter *)
+    other = if name == "Page" "Title" else "Page" end
+    p = headless.Press("end", headless.ClickOn(other, p))
+    p = late(p, b.Ids[name], "edit", now, text.Slice(1, value.Len(now) - 1, now), value.Len(now) - 1, "erased", value.Len(now))
+    both1 = [text.Join("|", texts(b.D)), web.Get(b.Title)]
+    bug.Assert(value.Equal(both1, ["Bonjou", "Titr"]), "$both1")
+  end
+  true
+end
+
+defn isComposedWhereTheKeysWent()
+  (** A composition begun before the page is drawn again after a key: drawn, then written, where the key went. *)
+  b = both()
+  p = headless.Press("end", headless.Press("home", headless.ClickOn("Page", b.P)))
+  p = late(p, b.Ids.Page, "compose", "Bonjour", "^Bonjour", 1, missing, 0)
+  shown = text.Contains("\"Bonjour\"", text.Split("\"^\"", headless.Draw(p))[1])   (* the letters before it drawn before it *)
+  p = late(p, b.Ids.Page, "edit", "Bonjour", "êBonjour", 1, "composed", 0)
+  bug.Assert(value.Equal(texts(b.D), ["Bonjourê"]), "$(texts(b.D))")
+  shown
+end
+
+defn isBrowserCaretItsOwn()
+  (** A caret that the browser moved by itself (a phone's handles, a screen reader), which says no place of the page's: what is typed
+      goes there. *)
+  b = both()
+  p = headless.Tell(["edit", b.Ids.Page, "Bonxjour", 4, 4, "Bonjour", "typed"], headless.Press("end", headless.ClickOn("Page", b.P)))
+  value.Equal(texts(b.D), ["Bonxjour"])
+end
+
+defn isTypedBeforeTheBrowserHasTheFocus()
+  (** Letters, a space and / typed after a click on the text and before the page is drawn again, no element in focus yet: they go
+      to the field in focus, not to the keys of the page; without a field in focus, they are those keys. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Bonjour")])]))
+  q = web.Signal("")
+  p = opened(web.Stack([web.Input(q, hint = "/", placeholder = "Search"), web.Editor(d, "Page", "me")], pad = 40))
+  key = (k, s, p) -> web.Handle({Kind: "key", Key: k, Ctrl: false, Alt: false, Shift: false, Text: s}, p)
+  loose = (s, p) -> web.Handle({Kind: "text", Text: s, Loose: true}, p)
+  p = loose("z", p)
+  c = headless.Press("end", headless.ClickOn("Bonjour", p))
+  c = loose("a", key("?", "?", key("/", "/", key("space", " ", c))))
+  bug.Assert(value.Equal(texts(d), ["Bonjour /?a"]) and web.Get(q) == "", "$(texts(d)) $(web.Get(q))")
+  p = headless.Type("w", key("/", "/", p))
+  web.Get(q) == "w"
+end
+
+defn isPastedWhereTheFocusIs()
+  (** A paste that the browser gave to the element left, or to none, after a click and before the page is drawn again: it goes to
+      the field in focus. *)
+  b = both()
+  p = headless.Press("end", headless.ClickOn("Page", b.P))
+  p = headless.Tell(["paste", 0, "un", "", "", []], p)
+  bug.Assert(value.Equal(texts(b.D), ["Bonjourun"]), "$(texts(b.D))")
+  p = headless.Press("end", headless.ClickOn("Title", p))
+  p = headless.Tell(["paste", b.Ids.Page, "deux", "", "", []], p)
+  p = headless.Tell(["paste", 0, "trois", "", "", []], p)
+  bug.Assert(web.Get(b.Title) == "Titredeuxtrois" and value.Equal(texts(b.D), ["Bonjourun"]), "$(web.Get(b.Title)) $(texts(b.D))")
+  p = headless.Press("end", headless.ClickOn("Page", p))
+  p = late(p, b.Ids.Title, "edit", "Titredeuxtrois", "Titredeuxtroisab", 16, "typed", 14)
+  web.Get(b.Title) == "Titredeuxtrois" and value.Equal(texts(b.D), ["Bonjourunab"])
+end

@@ -99,8 +99,10 @@ defn Run(app, origin = missing, path = missing)
     end
     frame = false
     came = if result.IsOk(got) list.Prepend(got.Value, drain(events)) else drain(events) end
+    acted = false   (* did a key or a press come, which may move the focus, the caret or the selection? *)
     for x in came
       if not value.IsText(x)
+        acted = acted or x[1] == "key" or x[1] == "mouse" and x[2] in ["down", "up"]
         if x[1] == "nav"
           synced = x[2]
         else if x[1] == "resize"
@@ -144,6 +146,14 @@ defn Run(app, origin = missing, path = missing)
       asked = false
       if web.Changed(ui)
         ui = painted(ui, check)
+      end
+    else if acted and web.Changed(ui)
+      (* the browser's field has the focus and the caret at once: the next letter, paste or copy may come before the
+         frame *)
+      early = web.Answered(ui)
+      ui = early.Ui
+      if early.Patch != ""
+        js.Call("../../web/ceres.js", "Early", [early.Patch])
       end
     end
   end
@@ -193,9 +203,16 @@ defn event(x)
     end
     e
   else if k == "key"
-    {Kind: k, Key: x[2], Ctrl: x[3], Alt: x[4], Shift: x[5]}
+    e = {Kind: k, Key: x[2], Ctrl: x[3], Alt: x[4], Shift: x[5]}
+    (* pressed while no field had the browser's focus: what the key types (the space, / and ?), or true for Ctrl+V *)
+    if value.Len(x) >= 6 and value.IsText(x[6])
+      e.Text = x[6]
+    else if value.Len(x) >= 6 and x[6] == true
+      e.Loose = true
+    end
+    e
   else if k == "text"
-    {Kind: k, Text: x[2]}
+    if value.Len(x) >= 3 and x[3] == true {Kind: k, Text: x[2], Loose: true} else {Kind: k, Text: x[2]} end
   else if k == "scheme"
     {Kind: k, Dark: x[2] == true}
   else if k == "nav"

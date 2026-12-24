@@ -1216,6 +1216,7 @@ export function mirror(layer, host) {
   }
   const update = json => whole(JSON.parse(json))
   update.patch = json => patch(JSON.parse(json))
+  update.patchOf = patch
   update.tree = () => tree()
   return update
 }
@@ -1606,8 +1607,8 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 
 // Sets up the canvas of the page (the first <canvas> of the document): it fills its parent, the events go to the page
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
-const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount, e.Touch === true, e.Across === true, e.Ctrl === true, e.Shift === true, ...(e.Hold === true ? [true] : [])] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift]
-  : e.Kind === 'text' ? ['text', e.Text] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
+const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount, e.Touch === true, e.Across === true, e.Ctrl === true, e.Shift === true, ...(e.Hold === true ? [true] : [])] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift, ...(e.Text ? [e.Text] : e.Loose ? [true] : [])]
+  : e.Kind === 'text' ? ['text', e.Text, ...(e.Loose ? [true] : [])] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
   : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'motion' ? ['motion', e.Still] : e.Kind === 'prefs' ? ['prefs', e.Contrast, e.Colors, e.Text] : ['resize', e.Width, e.Height]
 // Where the routes are in the address. A page whose canvas says data-base, the path of the page in its site ("" at the
 // root, "/admin" under it), has its routes as the paths under it, with the History API: /admin/users for the route
@@ -1823,6 +1824,8 @@ export function Start(events, form, net) {
     addEventListener('offline', () => net.send('offline'))
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') net.send('now') })
   }
+  // Is el a field of the browser, of this page or of the one around it, which takes what is typed?
+  const writes = el => el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true
   window.addEventListener('keydown', ev => {
     // a keydown without a key (some an autofill or an extension sends) is none of the page's
     if (typeof ev.key !== 'string' || ev.target.tagName === 'INPUT' || browsers(ev)) return
@@ -1833,7 +1836,19 @@ export function Start(events, form, net) {
       ev.preventDefault(); if (opens(a.getAttribute('href'), a.href)) window.open(a.href, '_blank', 'noopener'); return
     }
     const k = keyName(ev, false)
-    if (k) { ev.preventDefault(); scrolls.sync(); send(keyOf(k, ev)) }
+    // a key that types, though no field has the browser's focus: the page may have given it to one since (a click), which
+    // the browser is told a moment later. The page types it there, or takes the key as one of its own
+    const types = ev.key.length === 1 && !ev._typed && !writes(ev.target) && !ev.isComposing && (ev.getModifierState('AltGraph') || !(ev.ctrlKey || ev.metaKey || ev.altKey))
+    // Ctrl+V: the browser's paste comes after it, for a field that the page gave the focus to since
+    if (k === 'v' && !writes(ev.target) && (ev.ctrlKey || ev.metaKey) && !ev.altKey) { scrolls.sync(); send({ ...keyOf(k, ev), Loose: true }) }
+    else if (k) { ev.preventDefault(); scrolls.sync(); send(types ? { ...keyOf(k, ev), Text: ev.key } : keyOf(k, ev)) }
+    else if (types) send({ Kind: 'text', Text: ev.key, Loose: true })
+  })
+  // a paste while no field has the browser's focus: for the one the page gave it to since the last frame, if any
+  window.addEventListener('paste', ev => {
+    const c = ev.clipboardData
+    if (!c || ev.defaultPrevented || writes(ev.target)) return
+    if (more.pasted) more.pasted(c); else if (c.getData('text/plain')) send({ Kind: 'text', Text: c.getData('text/plain').replace(/\r?\n/g, ' '), Loose: true })
   })
   // the icons left out while their font loaded: the same size sent again, which paints the page again
   const again = () => { if (iconsMissed.size) { iconsMissed.clear(); scrolls.stale(); const r = canvas.parentNode.getBoundingClientRect(); send({ Kind: 'resize', Width: r.width, Height: r.height }) } }
@@ -1940,6 +1955,15 @@ export const Patch = json => {
   shown = true
   if (glue.painted === glue.asked) stats.frames[stats.frames.length - 1] = performance.now() - glue.asked // the frame's work ends here
 }
+// What a key or a press changed in the hidden DOM (web.Answered), before the frame that draws it: the focus, the caret
+// and the selection are there for the next key, paste or copy. A scroller that the page hasn't painted yet has no place for
+// its nodes: they wait for the paint (Paint).
+let sooner = []
+export const Early = json => {
+  const p = JSON.parse(text(json))
+  if (sooner.length || !shown || p[0].some(e => e[1] === 'scroller' && !glue.scrolls.holder(e[0]))) sooner.push(p)
+  else glue.mirrored.patchOf(p)
+}
 // In a page whose address holds ceres-check: the whole tree after every frame, as the event 'ceres-check' of the window,
 // for a test that checks the hidden DOM against it (tests/web/check.js).
 export const Check = json => dispatchEvent(new CustomEvent('ceres-check', { detail: text(json) }))
@@ -1969,6 +1993,7 @@ export function Paint(bytes) {
   const sc = glue.scrolls
   glue.p.paint(sc.frame(bytes), sc.scroller(), sc.place13)
   sc.done()
+  if (sooner.length) { const ps = sooner; sooner = []; for (const p of ps) glue.mirrored.patchOf(p) }
   const now = performance.now()
   if (stats.firstPaint === null) stats.firstPaint = now
   if (codeMissed) codeWanted()

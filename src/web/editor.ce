@@ -685,6 +685,9 @@ defn edFrom(m, ui)
   if not (id in ui.Boxes)
     return ui
   end
+  if m[1] == "paste" and ui.Focus != id and typing(ui)
+    return pastedOn(m, ui)
+  end
   if m[1] == "edit" or m[1] == "compose"
     return edEdited(m, id, unpicked(id, ui))
   else if m[1] == "paste"
@@ -714,10 +717,19 @@ defn edEdited(m, id, ui)
   was = if value.Len(m) >= 6 and value.IsText(m[6]) m[6] else doc.TextOf(b) end
   ch = changeOf(was, now, if value.Len(m) >= 5 and m[4] == m[5] m[5] else missing end)
   s = selOf(st, edSpots(id, ui))
-  span = was == doc.TextOf(b) and s.Lo.Block == s.Hi.Block
+  (* the browser's element may hold a caret and a text of before: what was typed there since the person's keys and clicks
+     moved them is for the caret of now *)
+  span = was == doc.TextOf(b) and s.Lo.Block == s.Hi.Block and not isMoved(m, s.Lo.Offset, s.Hi.Offset)
+  put = if span missing else putIn(m) end
+  if value.IsSome(put)
+    ch.Text = put
+  end
   if value.IsSome(dict.Get("Link", st)) or value.IsSome(dict.Get("Bar", st))
     (* the keys are on the popover of a link, where what was typed goes, or on the format bar, where it goes nowhere *)
     return if m[1] == "edit" and value.IsSome(dict.Get("Link", st)) and ch.Text != "" linkTyped(id, ch.Text, ui) else touch(id, ui) end
+  end
+  if isErasedLate(m, id, ui)
+    return key(backspace, touch(id, ui))
   end
   if m[1] == "edit" and ui.Focus != id and ui.Focus in ui.Boxes and (howOf(m) == "typed" or value.IsMissing(howOf(m)) and value.IsMissing(st.Comp)) and ch.Text != ""
     (* the page moved the focus, and the browser, told of it at the next frame, typed here meanwhile: to the field in
@@ -730,6 +742,9 @@ defn edEdited(m, id, ui)
   end
   st.Comp = missing
   u = withEd(id, st, ui)
+  if not span and ch.Text == "" and howOf(m) == "erased"
+    return key(backspace, u)
+  end
   if not span or empty   (* the first letters of a document without a block make its first paragraph *)
     return typedAt(id, ch.Text, u)
   end

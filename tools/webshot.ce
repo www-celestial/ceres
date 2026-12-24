@@ -19,6 +19,7 @@
    from npm, in .cesia/webshot/axe-core.js. *)
 use examples/invoices/server
 use tools/chrome
+use std/dict
 use std/encode
 use std/fiber
 use std/http
@@ -156,13 +157,22 @@ digit(k) = {Key: "$k", Code: "Digit$k", Vk: 48 + k, Text: "$k"}
 nestingActs = ["Tab", digit(1), "ArrowDown", digit(2), "ArrowDown", digit(3), "ArrowDown", digit(4), "ArrowDown", digit(5),
   "ArrowDown", digit(8), {Click: [240, 186]}, digit(6), {Click: [400, 90]}, digit(7)]
 
+(* What tests/web/order.html is given, 20 ms apart, faster than its frames: in each field a click in the middle, the start,
+   a letter, the end, a letter. *)
+quick(k, s) = {Key: s, Code: k, Vk: 0, Text: s, Wait: 0.02}
+quickKey(k) = dict.Merge(chrome.KeyNamed(k), {Wait: 0.02})
+quickIn(x, y, tail) = list.Concat([{Click: [x, y], Wait: 0.02}, quickKey("Ctrl+Home"), quick("Comma", "<"), quickKey("Ctrl+End")], tail)
+orderActs = list.Concat(quickIn(28, 22, [quick("Period", ">"), quick("Slash", "/")]), list.Concat(quickIn(28, 62, [quick("Period", ">")]),
+  list.Append(quickKey("F2"), quickIn(28, 122, [quick("Period", ">"), quick("Space", " "), quick("Slash", "?")]))))
+
 (* The pages of tests/web that check themselves, each opened with what its title must say once it is done: what a screen
    reader hears (tests/web/announce.ce), a feed (tests/web/feed.ce), F6 between zones (tests/web/zone.ce), the
    keys of a list, a field and a menu (tests/web/roving.ce), the system's forced colors and its stronger contrast at a
    desk's and a phone's width, pictured (tests/web/contrast.ce), the same page at twice the browser's size of text
    (tests/web/larger.html), paragraphs written right to left and a long address (tests/web/bidi.ce), an editor typed in,
    cut and its blocks moved by the browser itself, on blocks selected whole (tests/web/editing.ce), an editor whose
-   first block is a toggle typed in with its caret in blocks under others (tests/web/nesting.ce); a page that waits
+   first block is a toggle typed in with its caret in blocks under others (tests/web/nesting.ce), the fields typed in faster than the page is drawn
+   (tests/web/order.ce); a page that waits
    for keys says "ready" first. *)
 selfChecks = [["announce.html?ceres-check", "done announced"], ["feed.html?ceres-check", "done feed", ["Tab", "ArrowDown"]], ["zone.html?ceres-check", "done zones", ["F6", "F6", "Shift+F6"]],
   ["roving.html?ceres-check", "done roving", rovingActs],
@@ -173,6 +183,7 @@ selfChecks = [["announce.html?ceres-check", "done announced"], ["feed.html?ceres
   ["larger.html?ceres-check", "done larger", [], [], [1280, 800], "shots/larger-1280.png", 32],
   ["bidi.html?ceres-check", "done bidi", [], [], [1100, 860], "shots/bidi.png"],
   ["nesting.html?ceres-check", "done nesting", nestingActs],
+  ["order.html?ceres-check", "done order", orderActs],
   ["editing.html?ceres-check", "done editing", ["Tab", "Escape", "x", "Backspace", "Escape", "Shift+ArrowDown", "Ctrl+x", {Key: "/", Code: "Slash", Vk: 191, Ctrl: true}, "Escape", "Shift+End", "Ctrl+k", "Escape", "Ctrl+z", "Escape", {Key: " ", Code: "Space", Vk: 32, Text: " "}, "ArrowUp", {Key: " ", Code: "Space", Vk: 32, Text: " "}]]]
 
 (* A page of tests/web that checks itself, at the server at, played as its entry says: [page, want], with the keys it is

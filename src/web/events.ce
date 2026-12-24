@@ -1,6 +1,9 @@
 (* Events: a back-end gives each one to Handle as {Kind: "mouse", Action: "down", "up", "move" or "wheel", X, Y,
    Amount} (a wheel of a finger dragged on a touch screen with Touch: true, and Across: true when it goes sideways,
-   Amount its move across), {Kind: "key", Key, Ctrl, Shift, Alt}, {Kind: "text", Text} or {Kind: "resize", Width, Height}, the same on
+   Amount its move across), {Kind: "key", Key, Ctrl, Shift, Alt} (pressed while no
+   field had the browser's focus, a key that types too, the space, / or ?, has it as Text, which a field of the page in
+   focus takes, and Ctrl+V has Loose: true, the browser's paste coming after it), {Kind: "text", Text} (with Loose:
+   true, for a field only) or {Kind: "resize", Width, Height}, the same on
    every platform; in a browser also {Kind: "told", Message}, what the glue of a widget tells it (a file dropped, an
    upload's progress, a picture loaded), {Kind: "focus", Id}, the browser's focus given to the element of a widget
    from outside the page (a screen reader, a script, a program that drives the browser), and {Kind: "fonts"}, the
@@ -45,8 +48,8 @@ end
 defn tookEvent(e, ui)
   (** The page once a widget took the event e, or the page itself (Handle), before its update. *)
   if e.Kind == "mouse" mouse(e, ui)
-  else if e.Kind == "key" key(e, ui)
-  else if e.Kind == "text" typed(e.Text, ui)
+  else if e.Kind == "key" keyOrText(e, ui)
+  else if e.Kind == "text" if dict.GetOr("Loose", false, e) and not typing(ui) ui else typed(e.Text, ui) end
   else if e.Kind == "resize" resized(e, ui)
   else if e.Kind == "scheme" schemed(e.Dark, ui)
   else if e.Kind == "nav" navigated(e.Path, ui)
@@ -57,6 +60,17 @@ defn tookEvent(e, ui)
   else if e.Kind == "motion" stilled(e.Still == true, ui)
   else if e.Kind == "prefs" prefed(e, ui)
   else ui end
+end
+
+defn keyOrText(e, ui)
+  (** A key; pressed while no field had the browser's focus, though a field of the page has it (the browser is told a
+      moment later), it types there (Text), or is left to the browser's paste, which comes next (Loose). *)
+  words = dict.Get("Text", e)
+  loose = dict.GetOr("Loose", false, e)
+  if not (loose or value.IsText(words)) or not typing(ui)
+    return key(e, ui)
+  end
+  if loose ui else typed(words, ui) end
 end
 
 defn liftable(e, ui)
