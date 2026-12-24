@@ -643,8 +643,8 @@ end
 defn ownTaken(w, gone, shown, come)
   (** Those of the letters gone, that aren't on the page any more (shown, as spanSet gives them), that their person typed and
       that a step of come whose Did wasn't used took away, by the text they are in: nobody knows whether who took them
-      had seen them. Not one that this step puts in again elsewhere: there the whole text that it took from a line is
-      typed again, with nothing else than the texts of other lines that it took. *)
+      had seen them. Not one that this step puts in again elsewhere: of what it types, the texts
+      that its Did says new are left out, and what is left is a line's text put back, whole or a part of it. *)
   return [] if value.IsEmpty(gone)
   out = []
   mine = missing
@@ -654,12 +654,11 @@ defn ownTaken(w, gone, shown, come)
       took = spansBoth(spansBoth(gone, mine), spanSet(takenBy(w, e.A)))
       if not value.IsEmpty(took)
         whole = [{S: u.S, Text: TextOf(u)} for u in unseen(w, spansBoth(gone, spanSet(takenBy(w, e.A))), shown, isTold = x -> true)]
-        put = [t for t in [TextOf({Runs: x.Runs}) for x in e.Es if x.Do == "type" or x.Do == "new"] if t != "" and list.Reduce((rest, l) -> text.Replace(l.Text, "", rest), t, whole) == ""]
-        there = {}
-        for l in whole
-          there[l.S] = dict.GetOr(l.S, false, there) or list.Any([text.Contains(l.Text, t) for t in put])
-        end
-        out = list.Concat(out, [u for u in unseen(w, took, shown, isTold = x -> true) if not dict.GetOr(u.S, false, there)])
+        new = [t for t in [TextOf({Runs: x.Runs}) for x in dict.GetOr("Es", [], dict.GetOr("Did", {}, e.Step)) if x.Do == "type" or x.Do == "new"] if t != ""]
+        typed1 = [TextOf({Runs: x.Runs}) for x in e.Es if x.Do == "type" or x.Do == "new"]
+        put = [t for t in list.FlatMap(t -> text.Split("\n", list.Reduce((rest, x) -> text.Replace(x, "\n", rest), t, new)), typed1) if t != ""]
+        isBack = (u) -> list.Any([l.S == u.S and list.Any([text.Contains(l.Text, t) or text.Contains(t, l.Text) and text.Contains(TextOf(u), t) for t in put]) for l in whole])
+        out = list.Concat(out, [u for u in unseen(w, took, shown, isTold = x -> true) if not isBack(u)])
       end
     end
   end
