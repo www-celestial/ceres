@@ -61,6 +61,11 @@ libellé trop long est coupé ; `foot` dit quelque chose de l'objet sous les él
 de lignes qu'il en faut. C'est un texte, un signal ou une fonction qui en donne un ; les touches le passent, et un
 lecteur d'écran le lit comme la description du menu. `web.ContextMenu` prend les mêmes `width` et `foot`.
 
+Les éléments d'un `web.Menu` peuvent être une fonction qui les donne, lue à chaque ouverture : `web.Menu("Actions", () ->
+actionsOf(page))` montre ce qu'on peut faire à ce moment-là, et ne fabrique rien tant qu'il est fermé (les touches de ces
+éléments ne marchent que menu ouvert). `open`, un signal, est vrai tant que le menu se montre : la page dessine alors
+comme tenue la ligne à laquelle il appartient.
+
 ```cesia
 thrown = web.Signal(false)
 row = web.Menu("Actions", [web.MenuItem("Rename", () -> missing, icon = "pencil"), web.Divider(),

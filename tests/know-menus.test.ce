@@ -1,0 +1,97 @@
+(** How an app draws what stands over its pages by the tokens of its look (web.PageLook: MenuRow, MenuIcon, MenuLit, MenuEdge, ToastMark,
+    PeerFont), a search box drawn as a menu, a menu whose items are read as it opens, and one that says when it is open. A look
+    without the tokens draws as before. *)
+use examples/notes/look
+use src/doc
+use src/headless
+use src/web
+use std/bug
+use std/dict
+use std/list
+use std/text
+use std/value
+
+own = {MenuRow: 32, MenuIcon: 0x7c828c, MenuLit: 0xeaedf4, MenuEdge: 0xe6e8ec, ToastMark: 0xffc766, PeerFont: "strong"}   (* An app's own, as its boards draw them. *)
+boards = web.PageLook(dict.Merge(web.Tokens.Web.Light, own), "light", 0x2559c8, shape = {RControl: 3, RMenu: 4, RRow: 3})
+plain = web.PageLook(web.Tokens.Web.Light, "light", 0x2559c8, shape = {RControl: 3, RMenu: 4, RRow: 3})
+
+shown(body, theme = boards) = headless.Open(web.App([web.Route("/", body)], theme = theme), width = 900, height = 500)   (* A page of its own, at rest. *)
+
+drawn(part, p) = [l for l in text.Split("\n", headless.Draw(p)) if text.Contains(part, l)]   (* The lines of the drawing that hold part. *)
+
+items = [web.MenuItem("Copy", () -> missing, icon = "link"), web.Divider(), web.MenuItem("Throw away", () -> missing, icon = "trash", tone = "Danger")]
+
+defn isMenuOfTokens()
+  (** Rows of 32, 5 inside the frame, muted icons but the red one's, the row active on the token's fill, lines from edge to edge. *)
+  p = headless.ClickOn("More", shown(_ -> web.Stack([web.Menu("More", items, width = 272, foot = "Made by Ana")], pad = 20)))
+  has1 = part -> value.Len(drawn(part, p)) >= 1
+  for part in ["frame 32,66 272x126 #e6e8ec r4", "rect 38,72 260x32 #eaedf4 r3", "icon 46,80 \"link\" 16 #7c828c", "text 72,77 \"Copy\"", "rect 33,109 270x1 #e6e8ec",
+      "icon 46,123 \"trash\" 16 #bb2626", "rect 33,152 270x1 #e6e8ec", "text 46,162 \"Made by Ana\" 12.5"]
+    bug.Assert(has1(part), "$part\n$(headless.Draw(p))")
+  end
+  (* the mouse chooses the row it is over: the places kept are those drawn *)
+  q = web.Handle({Kind: "mouse", Action: "move", X: 60, Y: 128}, p)
+  value.Len(drawn("rect 38,115 260x32 #eaedf4", q)) == 1
+end
+
+defn isMenuWithoutTokens()
+  (** A look that names none of them draws its menus as before: the icons in the ink, 10 in, a line 8 in. *)
+  p = headless.ClickOn("More", shown(_ -> web.Stack([web.Menu("More", items, width = 272)], pad = 20), theme = plain))
+  value.Len(drawn("icon 42,75 \"link\" 16 #14181c", p)) == 1 and value.Len(drawn("rect 40,100 256x1", p)) == 1 and value.Len(drawn("frame 32,66 272x69 #cdd3d7", p)) == 1
+end
+
+defn isMenuRead()
+  (** Items given by a function are read as the menu opens, each time; open says while it shows, however it closes. *)
+  n = web.Signal(1)
+  open = web.Signal(false)
+  p = shown(_ -> web.Stack([web.Menu("More", () -> [web.MenuItem("Copy $(web.Get(n))", () -> missing, key = "C-e")], open = open)], pad = 20))
+  p = headless.ClickOn("More", p)
+  bug.Assert(text.Contains("menuitem \"Copy 1\"", headless.Tree(p)) and web.Get(open), headless.Tree(p))
+  p = headless.Press("escape", p)
+  bug.Assert(not web.Get(open), "closed by Escape")
+  web.Set(n, 2)
+  p = headless.ClickOn("More", p)
+  bug.Assert(text.Contains("menuitem \"Copy 2\"", headless.Tree(p)) and web.Get(open), headless.Tree(p))
+  p = headless.Settle(headless.Click(600, 400, p))
+  bug.Assert(not web.Get(open), "closed by a press outside")
+  p = headless.ClickOn("Copy 2", headless.ClickOn("More", p))
+  not web.Get(open)
+end
+
+hits = [{Title: "Clients", Label: "Under a page", Icon: "folder", Note: "in Sales"}, {Title: "The team", Label: "Elsewhere", Icon: "users"}]
+
+defn isBoxAsMenu()
+  (** inline = "menu": the field framed, 34 high, and the hits as the rows of a menu, the first lit; the keys are a palette's. *)
+  picked = web.Signal("")
+  p = shown(_ -> web.Stack([web.SearchBox(_ -> hits, inline = "menu", start = hits, label = "Find", width = 344, choose = h -> web.Set(picked, h.Title))], pad = 20, width = 384))
+  p = headless.Press("tab", p)
+  for part in ["frame 32,32 344x34", "text 40,78 \"Under a page\" 12 strong", "rect 32,100 344x32 #eaedf4 r3", "icon 40,108 \"folder\" 16 #7c828c", "text 40,138 \"Elsewhere\""]
+    bug.Assert(value.Len(drawn(part, p)) == 1, "$part\n$(headless.Draw(p))")
+  end
+  p = headless.Type("cl", p)
+  p = headless.Settle(headless.Pass(0.3, p))
+  bug.Assert(value.IsEmpty(drawn("#2559c8 \"Cl", p)), "the words found keep the ink")
+  _ = headless.Press("enter", headless.Press("down", p))
+  web.Get(picked) == "The team"
+end
+
+defn isToastOfToken()
+  (** The button of a toast takes ToastMark. *)
+  p = shown(p -> web.Toasts(web.Stack([web.Button("Go", () -> web.Toast(p, "Done", action = web.Button("Undo", () -> missing)))], pad = 20)))
+  p = headless.Settle(headless.ClickOn("Go", p))
+  bug.Assert(value.Len(drawn("\"Undo\"", p)) == 1, headless.Draw(p))
+  text.Contains("#ffc766", drawn("\"Undo\"", p)[1])
+end
+
+defn isPeerOfToken()
+  (** With PeerFont, a colleague's caret is 2 wide and his name in that face, 16 high, 5 in; without it, as before. *)
+  d = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("Hello")]), doc.Block("b", "paragraph", [doc.Run("world")])]))
+  place = {Block: "b", Offset: 2}
+  peers = [{Id: 1, Name: "Ana", Color: 0xc2410c, Selection: {Anchor: place, Head: place}, Flag: true}]
+  of = theme -> shown(_ -> web.Stack([web.Editor(d, "Page", "me", width = 500, peers = peers)], pad = 20), theme = theme)
+  p = headless.Settle(of(boards))
+  q = headless.Settle(of(plain))
+  bug.Assert(value.Len(drawn("\"Ana\" 11.5 strong", p)) == 1 and value.Len(drawn("\"Ana\" 11 #", q)) == 1, "$(drawn("#c2410c", p)) $(drawn("Ana", p)) $(drawn("Ana", q))")
+  list.Any([text.Contains(" 2x", l) for l in drawn("#c2410c", p)]) and list.Any([text.Contains("x16 #c2410c", l) for l in drawn("#c2410c", p)]) and
+    not list.Any([text.Contains(" 2x", l) for l in drawn("#c2410c", q)])
+end

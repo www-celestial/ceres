@@ -60,6 +60,10 @@ column of menus that must line up, where a label too long is cut; `foot` says so
 muted, under a line, on as many lines as it needs. It is a text, a signal or a function of one, the keys pass it by, and
 a screen reader reads it as the menu's description. `web.ContextMenu` takes the same `width` and `foot`.
 
+The items of a `web.Menu` may be a function that gives them, read each time it opens: `web.Menu("Actions", () ->
+actionsOf(page))` shows what can be done then, and makes nothing while it is closed (the keys of such items work only
+while the menu is open). `open`, a signal, is true while the menu shows: the page draws the row it belongs to as held.
+
 ```cesia
 thrown = web.Signal(false)
 row = web.Menu("Actions", [web.MenuItem("Rename", () -> missing, icon = "pencil"), web.Divider(),

@@ -94,6 +94,15 @@ combobox whose list autocompletes:
 The focus stays in the field while Down and Up move among the hits, so one can go on typing. The mouse over a hit makes
 it active, a click opens it, and a press out of the list closes it.
 
+In a small dialog where one picks a place or a person, `inline = "menu"` draws the box as a menu: the field in its frame,
+34 high, and the hits under it as the rows of a menu, with the same keys. The dialog gives the room around it:
+
+```cesia
+places = [{Title: "Clients", Label: "Under a page"}, {Title: "The team", Label: "Elsewhere"}]
+box = web.SearchBox(q -> places, start = places, inline = "menu", label = "Move to", width = 344)
+box.Kids[1].Tall --> 34
+```
+
 ## What a screen reader hears
 
 The field is a real `<input>` with the role `combobox`, `aria-autocomplete="list"`, `aria-expanded` while the list shows,

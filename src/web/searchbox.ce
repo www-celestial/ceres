@@ -47,6 +47,11 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
       written and when) and a Key (the keys of a command, as "Alt N", a key cap at its right), in every theme; a screen
       reader reads the line, the note and the key as what describes the hit.
 
+      inline = "menu" draws it as a menu instead, for a small dialog in which one picks a place, a person or a page:
+      the field framed as any field, 34 high, and 6 under it the hits as the rows of a menu, from side to side, each as
+      high as the theme's MenuRow (32 by default), its kind over them 12, strong and muted, the words found in the ink; its
+      hits, keys and roles are those of a palette. The dialog gives the room around it: web.Stack([box], pad = 8).
+
       start gives the hits of the empty field, as the pages opened last: a list, a signal or a function of one (or of a
       page {Rows, Total}). They show as soon as the field has the focus, and again when it is emptied, with the same
       keys; Escape then closes a list that floats, and is the dialog's when the list is inline. With none, the list
@@ -55,16 +60,21 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
         SearchBox(q -> []).Is --> "searchbox"
         SearchBox(q -> [], hint = "/").Kids[1].Hint --> "/"
         SearchBox(q -> [], inline = true).Kids[2].Is --> "searchrows"
+        SearchBox(q -> [], inline = "menu").Kids[1].Tall --> 34
         SearchBox(q -> [], start = [{Title: "Welcome"}]).Start[1].Title --> "Welcome" *)
   v = if value.IsMissing(query) Signal("") else query end
   find = if value.IsDict(search) search.Find else search end
   pick = if value.IsSome(choose) choose else if value.IsDict(search) dict.Get("Choose", search) else missing end
   field = Input(v, label = label, placeholder = placeholder, width = width, icon = "search", hint = hint)
-  if inline
+  small = inline == "menu"
+  if small
+    field.Tall = 34
+  else if inline
     field.Head = true   (* the head of a palette in a page theme on a desk (layInput) *)
   end
-  kids = if inline [field, {Kind: "area", Is: "searchrows", Kids: [], Pack: "plus", Kit: plus, Fns: searchRowsFns}] else [field] end
-  {Kind: "area", Is: "searchbox", Kids: kids, Value: v, Find: find, Choose: pick, Wait: wait, Label: label, Most: most, Inline: inline, Start: start, Pack: "plus", Kit: plus,
+  inside = small or inline == true
+  kids = if inside [field, {Kind: "area", Is: "searchrows", Kids: [], Pack: "plus", Kit: plus, Fns: searchRowsFns}] else [field] end
+  {Kind: "area", Is: "searchbox", Kids: kids, Value: v, Find: find, Choose: pick, Wait: wait, Label: label, Most: most, Inline: inside, Small: small, Start: start, Pack: "plus", Kit: plus,
     Fns: searchFns}
 end
 
@@ -222,7 +232,7 @@ defn laySearch(id, maxW, ui)
     u = layout(r, maxW, false, u)
     rh = u.Boxes[r].H
     (* 4 under the field, none under a palette's head (layInput's Head), whose hairline parts them *)
-    gap = if fb.H > 0 and dict.GetOr("Head", false, fb.Node) and paged(u.Theme) and not dict.GetOr("Phone", false, u.Theme) 0 else 4 end
+    gap = if fb.H > 0 and dict.GetOr("Head", false, fb.Node) and paged(u.Theme) and not dict.GetOr("Phone", false, u.Theme) 0 else if n.Small 6 else 4 end
     u = place(r, 0, if rh > 0 fb.H + gap else fb.H end, u)
     w = maxW
     h = if rh > 0 fb.H + gap + rh else fb.H end
@@ -476,6 +486,8 @@ defn listed(id, a, w, room, floats, ui)
   (* a palette's hits in a page theme on a desk, as its board: 6 in, rows 7 over and under a line of 1.5 times the
      text's size, the kinds in the link's color *)
   pal = page and not floats and not dict.GetOr("Phone", false, t)
+  (* as a menu (SearchBox's inline = "menu"): rows as high as a menu's, side to side *)
+  small1 = pal and a in u.Boxes and dict.GetOr("Small", false, u.Boxes[a].Node)
   lh = if pal math.Round(size * 1.5) else lineOf(size, u) end
   sh = lineOf(small, u)
   r = dict.GetOr("Radius", 4, t)
@@ -483,7 +495,7 @@ defn listed(id, a, w, room, floats, ui)
   spots = []
   names = []
   lines = []
-  in1 = if pal 6 else 4 end
+  in1 = if small1 0 else if pal 6 else 4 end
   y = in1
   hl = lineOf(12, u)
   last = ""   (* the kind of the heading over the hits drawn so far *)
@@ -497,8 +509,8 @@ defn listed(id, a, w, room, floats, ui)
     kindOf = hit -> if value.IsDict(hit) shown(dict.GetOr("Label", "", hit)) else "" end
     (* the height of the heading over a hit of kind after the hits of before: 8 over its kind and 4 under, or none; its
        line in a palette 1.5 times its size, as the board's and as its rows' *)
-    headOf = (kind, before) -> if page and kind != "" and kind != before 12 + (if pal math.Round(12 * 1.5) else hl end) else 0 end
-    over = if pal 7 else 6 end   (* the room over a hit's title *)
+    headOf = (kind, before) -> if page and kind != "" and kind != before (if small1 10 else 12 end) + (if pal math.Round(12 * 1.5) else hl end) else 0 end
+    over = if small1 math.Div(list.Max(dict.GetOr("MenuRow", 32, t), lh) - lh, 2) else if pal 7 else 6 end   (* the room over a hit's title *)
     (* the rows that fit in room, at least one *)
     while i <= value.Len(rows) and (i == 1 or value.IsMissing(room) or y + headOf(kindOf(rows[i]), last) + 2 * over + lh + sh + 2 <= room)
       hit = rows[i]
@@ -506,22 +518,22 @@ defn listed(id, a, w, room, floats, ui)
       line = marked(if value.IsDict(hit) dict.Get("Snippet", hit) else missing end, f.Asked)
       kind = kindOf(hit)
       if headOf(kind, last) > 0
-        out = list.Append(if pal words(in1 + 10, y + 8, kind, 12, t.Muted, "title") else words(12, y + 8, kind, 12, t.Muted, "strong") end, out)
+        out = list.Append(if small1 words(8, y + 6 + math.Div(18 - hl, 2), kind, 12, role("Faint", t), "strong") else if pal words(in1 + 10, y + 8, kind, 12, t.Muted, "title") else words(12, y + 8, kind, 12, t.Muted, "strong") end, out)
         y += headOf(kind, last)
       end
       last = kind
-      rh = 2 * over + lh + (sh + 2 if line.Text != "" else 0)
+      rh = (if small1 list.Max(dict.GetOr("MenuRow", 32, t), lh) else 2 * over + lh end) + (sh + 2 if line.Text != "" else 0)
       lit = act == i
       if lit
-        out = list.Append(rect(in1, y, w - 2 * in1, rh, pickFill(t), r), out)
+        out = list.Append(rect(in1, y, w - 2 * in1, rh, pickFill(t), if small1 shape("RRow", t, r) else r end), out)
       end
       ink = if lit pickInk(t) else t.Ink end
       muted = if lit and not page role("ChosenInk", t) else t.Muted end
-      found = if page role("Link", t) else ink end
+      found = if small1 ink else if page role("Link", t) else ink end
       icon = if value.IsDict(hit) dict.Get("Icon", hit) else missing end
       note = if value.IsDict(hit) shown(dict.GetOr("Note", "", hit)) else "" end
       keys = if value.IsDict(hit) dict.Get("Key", hit) else missing end
-      tx = in1 + 8 + (if pal 2 else 0 end)
+      tx = in1 + 8 + (if pal and not small1 2 else 0 end)
       if value.IsSome(dict.Get(i, marks))
         k = marks[i]
         u = layout(k, list.Max(16, math.Div(w, 4)), true, u)
@@ -529,11 +541,11 @@ defn listed(id, a, w, room, floats, ui)
         u = place(k, tx, if kb.H <= lh y + over + math.Div(lh - kb.H, 2) else y + math.Div(rh - kb.H, 2) end, u)
         tx += kb.W + (if pal 10 else 8 end)
       else if value.IsText(icon) or isDrawing(icon)
-        out = list.Append(iconItem(tx, y + over + math.Div(lh - 16, 2), icon, 16, if lit role("Link", t) else t.Muted end), out)
+        out = list.Append(iconItem(tx, if small1 y + math.Div(2 * over + lh + 1 - 16, 2) else y + over + math.Div(lh - 16, 2) end, icon, 16, if small1 dict.GetOr("MenuIcon", t.Muted, t) else if lit role("Link", t) else t.Muted end), out)
         tx += 16 + (if pal 10 else 8 end)
       end
       (* at the right, from its edge: the key Enter on the hit active (a palette's), its note, its kind (outside a page theme) *)
-      right = w - in1 - (if pal 10 else 8 end)
+      right = w - in1 - (if pal and not small1 10 else 8 end)
       if pal and lit
         kc = keycap(0, 0, said(say, "Enter"), t, u, on = t.Tokens.Dropdown, plain = true)
         right -= kc.W
@@ -547,9 +559,9 @@ defn listed(id, a, w, room, floats, ui)
         right -= 10
       end
       if note != ""
-        nw = widthOf(note, 12, "body", u)
-        right -= nw
-        out = list.Append(words(right, y + over + math.Div(lh - hl, 2), note, 12, t.Muted), out)
+        ns = if small1 12.5 else 12 end
+        right -= widthOf(note, ns, "body", u)
+        out = list.Append(words(right, y + over + math.Div(lh - (if small1 lineOf(ns, u) else hl end), 2), note, ns, if small1 role("Faint", t) else t.Muted end), out)
         right -= 10
       end
       kw = if kind != "" and not page widthOf(kind, small, "body", u) + 12 else 0 end

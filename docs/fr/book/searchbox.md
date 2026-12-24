@@ -98,6 +98,16 @@ combobox modifiable dont la liste complète :
 Le focus reste dans le champ pendant que Bas et Haut parcourent les résultats, si bien qu'on peut continuer à taper. La
 souris sur un résultat le rend actif, un clic l'ouvre, et un appui hors de la liste la ferme.
 
+Dans un petit dialogue où l'on choisit une place ou une personne, `inline = "menu"` dessine la boîte comme un menu : le
+champ dans son cadre, haut de 34, et les résultats dessous comme les lignes d'un menu, avec les mêmes touches. Le
+dialogue donne la place autour :
+
+```cesia
+places = [{Title: "Clients", Label: "Under a page"}, {Title: "The team", Label: "Elsewhere"}]
+box = web.SearchBox(q -> places, start = places, inline = "menu", label = "Move to", width = 344)
+box.Kids[1].Tall --> 34
+```
+
 ## Ce qu'entend un lecteur d'écran
 
 Le champ est un vrai `<input>` de rôle `combobox`, avec `aria-autocomplete="list"`, `aria-expanded` tant que la liste

@@ -120,6 +120,26 @@ Two tokens have no role of their own and are read by name: `Input`, the fill of 
 and `Focus`, the color of the frame of a field that has the focus (`#14807b`, `#0f6e6e`), with `FocusHalo`, the halo
 around it (`[0x5dd0c6, 56]`, `[0x0f6e6e, 41]`).
 
+A look of your own may name six tokens more, which change how what stands over a page is drawn. Without them nothing
+changes; none of the two themes here has them.
+
+| Token | What it changes | Without it |
+|---|---|---|
+| `MenuRow` | the height of a menu's row; its rows then stand 5 inside the frame, with their icons 8 inside the row, and the lines go from edge to edge | as high as a control |
+| `MenuIcon` | the color of a menu's icons | that of their label |
+| `MenuLit` | the fill of the row active in a menu or a list of hits | `Soft` |
+| `MenuEdge` | the frame of a menu, a dialog, a popover | `Line` |
+| `ToastMark` | the button of a `web.Toast` | `ChromeMark` |
+| `PeerFont` | the face of a colleague's name in a `web.Editor`, as `"strong"` | `"body"` |
+
+```cesia
+use std/dict
+
+own = {MenuRow: 32, MenuIcon: 0x7c828c, MenuLit: 0xeaedf4}
+look = web.PageLook(dict.Merge(web.Tokens.Web.Light, own), "light", 0x2559c8)
+look.MenuRow --> 32
+```
+
 Each text, over each surface it is drawn on, reaches the contrast that WCAG 2.2 AA asks of text, 4.5 to 1, and the ring
 of the focus 3 to 1; `tests/contrast.test.ce` measures every pair. Only while a press lasts are three texts under it:
 on the light `Pressed`, `#d7e0e3`, `Faint` is 4.03 to 1, `Ok` 4.39 and a phone's `Danger` 4.19. The design's colors are

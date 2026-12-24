@@ -123,6 +123,26 @@ Deux tokens n'ont pas de rôle à eux et se lisent par leur nom : `Input`, le re
 `#ffffff` en clair), et `Focus`, la couleur du cadre d'un champ qui a le focus (`#14807b`, `#0f6e6e`), avec `FocusHalo`, le
 halo autour (`[0x5dd0c6, 56]`, `[0x0f6e6e, 41]`).
 
+Un look à soi peut nommer six tokens de plus, qui changent le dessin de ce qui se tient au-dessus d'une page. Sans eux
+rien ne change ; aucun des deux themes d'ici ne les a.
+
+| Token | Ce qu'il change | Sans lui |
+|---|---|---|
+| `MenuRow` | la hauteur d'une ligne de menu ; les lignes se tiennent alors à 5 du cadre, leurs icônes à 8 dans la ligne, et les traits vont d'un bord à l'autre | celle d'un contrôle |
+| `MenuIcon` | la couleur des icônes d'un menu | celle de leur libellé |
+| `MenuLit` | le remplissage de la ligne active d'un menu ou d'une liste de résultats | `Soft` |
+| `MenuEdge` | le cadre d'un menu, d'un dialogue, d'un popover | `Line` |
+| `ToastMark` | le bouton d'un `web.Toast` | `ChromeMark` |
+| `PeerFont` | la font du nom d'un collègue dans un `web.Editor`, comme `"strong"` | `"body"` |
+
+```cesia
+use std/dict
+
+own = {MenuRow: 32, MenuIcon: 0x7c828c, MenuLit: 0xeaedf4}
+look = web.PageLook(dict.Merge(web.Tokens.Web.Light, own), "light", 0x2559c8)
+look.MenuRow --> 32
+```
+
 Chaque texte, sur chaque surface où il est dessiné, atteint le contraste que WCAG 2.2 AA demande d'un texte, 4,5 pour 1,
 et l'anneau du focus 3 pour 1 ; `tests/contrast.test.ce` mesure chaque paire. Le temps d'un appui seulement, trois
 textes passent sous ce seuil : sur le `Pressed` clair, `#d7e0e3`, `Faint` est à 4,03 pour 1, `Ok` à 4,39 et le `Danger`

@@ -106,9 +106,9 @@ end
 
 liftShade(a, t) = if dict.Get("Forced", t) == true 0 else if paged(t) 50 else a end   (* The alpha of the shadow under a menu, a dialog or a panel over the page: a, 50 in a page theme, none in forced colors. *)
 
-liftEdge(t) = role(if paged(t) "Line" else "Edge" end, t)   (* The frame of a menu, a dialog or a panel over the page: Edge, Line in a page theme. *)
+liftEdge(t) = if value.IsSome(dict.Get("MenuEdge", t)) t.MenuEdge else role(if paged(t) "Line" else "Edge" end, t) end   (* The frame of a menu, a dialog or a panel over the page: Edge, Line in a page theme, or its MenuEdge. *)
 
-pickFill(t) = role(if paged(t) "Soft" else "Chosen" end, t)   (* The fill of the row active in a menu or a list over the page: Chosen, Soft in a page theme. *)
+pickFill(t) = if value.IsSome(dict.Get("MenuLit", t)) t.MenuLit else role(if paged(t) "Soft" else "Chosen" end, t) end   (* The fill of the row active in a menu or a list over the page: Chosen, Soft in a page theme, or its MenuLit. *)
 
 pickInk(t) = if paged(t) t.Ink else role("ChosenInk", t) end   (* The text on that row: ChosenInk, the ink in a page theme. *)
 
@@ -341,7 +341,7 @@ end
 
 (* ---- Menus *)
 
-defn Menu(label, items, icon = missing, style = missing, bare = false, face = missing, width = missing, foot = missing)
+defn Menu(label, items, icon = missing, style = missing, bare = false, face = missing, width = missing, foot = missing, open = missing)
   (** A button that opens a menu of items under it: web.MenuItem, web.Submenu and web.Divider. A press, Enter, Space or
       Down opens it, the focus on its first item; label and icon are the button's, as web.Button's, and style too. With
       bare = true and an icon, the button shows only its icon, in an icon button's square (as web.IconButton), label
@@ -352,13 +352,15 @@ defn Menu(label, items, icon = missing, style = missing, bare = false, face = mi
       The menu is as wide as its items ask, or width pixels, at most the window's: an item too long is cut there. foot,
       a text, a signal or a function of one, is what the menu says under its items, muted, under a line, on as many
       lines as it needs ("Last changed by Ana, today at 10:12"); no key reaches it, a screen reader reads it as what
-      describes the menu.
+      describes the menu. items may be a function that gives them, read each time the menu opens: the actions of a
+      row, made when they are asked and as they are then (their keys work while the menu is open only). open, a signal, is
+      set true while the menu shows and false once it closed, so that the page draws what it belongs to as held.
 
         Menu("File", [MenuItem("Open", () -> missing, key = "C-o")]).Is --> "menubutton"
         Menu("Me", [MenuItem("Sign out", () -> missing)], face = Stack([], width = 32, height = 32, radius = 16)).Face.Kind --> "stack"
         Menu("More", [MenuItem("Edit", () -> missing)], icon = "ellipsis", bare = true).Bare --> true
         Menu("More", [MenuItem("Edit", () -> missing)], width = 272, foot = "Changed today").Foot --> "Changed today" *)
-  out = {Kind: "control", Is: "menubutton", Label: label, Items: items, Icon: icon, Style: style, Key: missing, Width: width, Foot: foot, Pack: "plus", Kit: plus, Fns: menuFns}
+  out = {Kind: "control", Is: "menubutton", Label: label, Items: items, Icon: icon, Style: style, Key: missing, Width: width, Foot: foot, Shows: open, Pack: "plus", Kit: plus, Fns: menuFns}
   if value.IsSome(face)
     out.Face = kid(face)
   end
@@ -391,7 +393,7 @@ end
 menuFns() = {Lay: layMenu, Sem: semMenu, Down: menuDown, Up: menuUp, Key: menuButtonKey, Hover: menuHover, Modal: menuModal, Typed: menuTyped,
   Place: placeMenu, Move: menuMoved, Wheel: (id, by, ui) -> ui.Boxes[id].Node.Kind == "layer", Act: menuAct, Open: openContext}   (* The functions of a menu, its button and its layers. *)
 
-menuLayer(items, owner, level, width = missing, foot = missing) = {Kind: "layer", Is: "menu", Items: items, Width: width, Foot: foot, Owner: owner, Level: level, Active: Signal(0), Kids: [], Pack: "plus", Kit: plus, Fns: menuFns}   (* The root of a menu's layer. *)
+menuLayer(items, owner, level, width = missing, foot = missing, shows = missing) = {Kind: "layer", Is: "menu", Items: if value.IsFunction(items) items() else items end, Width: width, Foot: foot, Shows: shows, Owner: owner, Level: level, Active: Signal(0), Kids: [], Pack: "plus", Kit: plus, Fns: menuFns}   (* The root of a menu's layer. *)
 
 isRule(one) = dict.Get("Kind", one) == "divider"   (* Is an item of a menu a line between groups? *)
 isSub(one) = dict.Get("Is", one) == "sub"   (* Is an item of a menu a submenu? A line between groups has no Is. *)
@@ -441,10 +443,15 @@ defn layMenu(id, maxW, ui)
   active = got.Value[1]
   rows = [{Label: got.Value[3 * i - 1], Off: got.Value[3 * i], On: got.Value[3 * i + 1]} for i in 1..value.Len(n.Items)]
   size = t.Size
-  rh = list.Max(26, rowOf(t) + 2)
+  (* a look that gives the height of a row (MenuRow) draws the boards' menu: rows 5 inside its frame, what they show 8 in them, 10
+     between an icon and its label, and lines from edge to edge *)
+  own = value.IsNumber(dict.Get("MenuRow", t))
+  rh = if own list.Max(t.MenuRow, lineOf(size, ui) + 4) else list.Max(26, rowOf(t) + 2) end
+  x0 = if own 14 else 10 end
+  side = if own 6 else 4 end
   marks = list.Any([value.IsSome(dict.Get("Checked", one)) for one in n.Items])
   icons = list.Any([value.IsSome(dict.Get("Icon", one)) for one in n.Items])
-  lx = 10 + (20 if marks else 0) + (22 if icons else 0)
+  lx = x0 + (20 if marks else 0) + ((26 if own else 22) if icons else 0)
   lw = list.Max(list.Concat([0], [widthOf(r.Label, size, "body", u) for r in rows]))
   kw = list.Max(list.Concat([0], [if value.IsSome(dict.Get("Key", one)) widthOf(keyName(one.Key), size - 1, "code", u) + 24 else if isSub(one) 24 else 0 end for one in n.Items]))
   w = if value.IsNumber(dict.Get("Width", n)) list.Min(maxW - 8, n.Width) else list.Max(160, list.Min(maxW - 8, lx + lw + kw + 12)) end
@@ -452,20 +459,20 @@ defn layMenu(id, maxW, ui)
   card = shape("RMenu", t, r)
   out = [{Kind: "rect", X: 1, Y: 3, W: w, H: 0, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}, rect(0, 0, w, 0, role("Raised", t), card)]
   spots = []
-  y = 4
+  y = side
   ink = t.Ink
   for i in 1..value.Len(n.Items)
     one = n.Items[i]
     if isRule(one)
-      out = list.Append(rect(8, y + 4, w - 16, 1, role("Edge", t)), out)
-      spots = list.Append({Y: y, H: 9, Rule: true}, spots)
-      y += 9
+      out = list.Append(if own rect(1, y + 5, w - 2, 1, liftEdge(t)) else rect(8, y + 4, w - 16, 1, role("Edge", t)) end, out)
+      spots = list.Append({Y: y, H: if own 11 else 9 end, Rule: true}, spots)
+      y += if own 11 else 9 end
     else
       lit = active == i
       row = rows[i]
       color = if row.Off role("Disabled", t) else if lit pickInk(t) else ink end
       if lit
-        out = list.Append(rect(4, y, w - 8, rh, if row.Off role("Hover", t) else pickFill(t) end, shape("RRow", t, r)), out)
+        out = list.Append(rect(side, y, w - 2 * side, rh, if row.Off role("Hover", t) else pickFill(t) end, shape("RRow", t, r)), out)
         color = if row.Off role("Disabled", t) else pickInk(t) end
       end
       if value.IsSome(dict.Get("Tone", one)) and not row.Off and (not lit or paged(t))
@@ -473,10 +480,10 @@ defn layMenu(id, maxW, ui)
       end
       ty = y + math.Div(rh - lineOf(size, u), 2)
       if row.On == true
-        out = list.Append(tick(10, y + math.Div(rh - 14, 2), 14, color), out)
+        out = list.Append(tick(x0, y + math.Div(rh - 14, 2), 14, color), out)
       end
       if value.IsSome(dict.Get("Icon", one))
-        out = list.Append(iconItem(10 + (20 if marks else 0), y + math.Div(rh - 16, 2), one.Icon, 16, color), out)
+        out = list.Append(iconItem(x0 + (20 if marks else 0), y + math.Div(rh - 16, 2), one.Icon, 16, if row.Off or value.IsSome(dict.Get("Tone", one)) color else dict.GetOr("MenuIcon", color, t) end), out)
       end
       room = w - lx - kw - 12
       out = list.Append(words(lx, ty, if value.IsNumber(dict.Get("Width", n)) and lw > room cutText(row.Label, room, size, "body", u) else row.Label end, size, color), out)
@@ -493,15 +500,17 @@ defn layMenu(id, maxW, ui)
   said1 = if footed got.Value[value.Len(got.Value)] else "" end
   if said1 != ""
     fs = grownBy(12.5, t)
-    out = list.Append(rect(8, y + 4, w - 16, 1, role("Edge", t)), out)
-    y += 13
-    for l in wrapped(said1, w - 24, fs, "body", u)
-      out = list.Append(words(12, y, l, fs, t.Muted), out)
-      y += lineOf(fs, u)
+    out = list.Append(if own rect(1, y + 5, w - 2, 1, liftEdge(t)) else rect(8, y + 4, w - 16, 1, role("Edge", t)) end, out)
+    y += if own 15 else 13 end
+    fx = if own 14 else 12 end
+    fl = if own list.Max(18, lineOf(fs, u)) else lineOf(fs, u) end
+    for l in wrapped(said1, w - 2 * fx, fs, "body", u)
+      out = list.Append(words(fx, y + math.Div(fl - lineOf(fs, u), 2), l, fs, if own role("Faint", t) else t.Muted end), out)
+      y += fl
     end
-    y += 4
+    y += if own 5 else 4 end
   end
-  h = y + 4
+  h = y + side
   out[2].H = h
   out = list.Concat(lifted("Menu", w, h, card, t, [{Kind: "rect", X: 1, Y: 3, W: w, H: h, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}]), list.Skip(1, out))
   out = list.Append(frame(0, 0, w, h, liftEdge(t), card), out)
@@ -619,7 +628,10 @@ defn openMenu(id, ui, last = false)
   (** The menu of the button id opened under it, the focus on its first item, or on its last one. *)
   u = closeMenus(ui)
   n = u.Boxes[id].Node
-  u = layer("m$id", "menu", id, menuLayer(n.Items, id, 1, width = dict.Get("Width", n), foot = dict.Get("Foot", n)), false, u)
+  u = layer("m$id", "menu", id, menuLayer(n.Items, id, 1, width = dict.Get("Width", n), foot = dict.Get("Foot", n), shows = dict.Get("Shows", n)), false, u)
+  if isSignal(dict.Get("Shows", n))
+    Set(n.Shows, true)
+  end
   u = menuFocused(id, 1, u, last = last)
   touch(id, u)
 end
@@ -894,7 +906,7 @@ defn pageMenuKey(e, ui)
   for id in dict.Keys(ui.Boxes)
     n = ui.Boxes[id].Node
     if dict.Get("Pack", n) == "plus" and (dict.Get("Is", n) == "menubutton" or dict.Get("Is", n) == "context")
-      hit = menuKeyed(n.Items, name, ui)
+      hit = if value.IsFunction(n.Items) missing else menuKeyed(n.Items, name, ui) end
       if value.IsSome(hit)
         hit.On()
         return ui
