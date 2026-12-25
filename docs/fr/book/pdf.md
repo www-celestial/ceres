@@ -24,7 +24,30 @@ web.Get(at) --> 2
 
 ![Le plan d'une cuisine dans un cadre, sa barre au-dessus : le nom du fichier, la page 1 sur 2, 82 %, un téléchargement, toute la fenêtre et un menu.](../../book/images/elements-pdf-dark.png)
 
+Son texte se choisit comme dans un texte : en glissant, par deux appuis pour un mot, trois pour une ligne, par un doigt
+tenu immobile sur un mot. Ctrl+C le copie, et aussi le bouton qui se montre dans la barre tant que quelque chose est
+choisi. À côté du texte, glisser déplace la page. Le numéro de la page est un champ : tapez-en un autre, et Entrée y mène.
+
+Ses liens se suivent : un lien vers une adresse du web (`http` ou `https`) s'ouvre dans un autre onglet, un lien vers une
+page du document y mène. Un lien vers autre chose, un script, un fichier du disque, ne fait rien.
+
 Un PDF qui demande un mot de passe le demande, et un PDF illisible est une carte qui le dit et le télécharge.
+
+## Ses mots, pour une recherche
+
+`onWords(words)` donne à l'application le texte de tout le document, pour qu'un serveur le retrouve par ce qu'il dit.
+`words` est `{Pages, Whole}` : le texte de chaque page dans une liste, 2 Mo en tout au plus, et `Whole` vaut `false`
+quand il y en avait plus, ou quand une page n'a pas pu être lue. Une page scannée n'a pas de texte : le sien est `""`.
+
+```cesia
+kept = web.Signal([])
+page = one(web.Pdf("/files/plan.pdf", onWords = words -> web.Set(kept, words.Pages)))
+web.Get(kept) --> []
+```
+
+Le texte vient une fois le document lu ; sans navigateur, comme ici, il ne vient jamais. Les pages sont lues une à une,
+entre deux images de l'écran, et rien n'est lu pour une application qui ne demande rien. Pour demander plus tard, donnez
+un signal : il contient `missing`, puis la fonction quand l'application veut les mots, `web.Set(ask, words -> ...)`.
 
 ## Touches
 
@@ -35,14 +58,17 @@ Un PDF qui demande un mot de passe le demande, et un PDF illisible est une carte
 | les flèches | déplacent la page |
 | +, -, ou Ctrl + et Ctrl - | plus près, plus loin |
 | 0 | la largeur qu'il y a |
-| Échap | quitte la vue sur toute la fenêtre |
+| Tab | d'un lien au suivant ; Entrée le suit |
+| Ctrl + A, Ctrl + C | choisit tout le texte, copie ce qui est choisi |
+| Maj + Gauche, Droite, Début, Fin | étend le choix |
+| Échap | abandonne le choix, puis quitte la vue sur toute la fenêtre ; dans le champ de la page, oublie ce qu'on a tapé |
 
-La souris ou un doigt qui glisse déplace la page. On ne peut pas sélectionner son texte, et ses liens et ses formulaires
-ne répondent pas : téléchargez le fichier pour cela.
+Un doigt qui glisse déplace la page. Les formulaires d'un PDF ne répondent pas : téléchargez le fichier pour cela.
 
 ## Ce qu'entend un lecteur d'écran
 
-Les boutons de la barre, puis chaque page proche de celle qu'on lit, une région "Page 1", avec ses mots.
+Les boutons de la barre et le champ "Go to page", décrit par la page lue, puis chaque page proche de celle-ci, une
+région "Page 1", avec ses mots et ses liens. Une copie se dit : "Copied".
 
 ## Ce que cela coûte, et ce que cela demande à l'application
 

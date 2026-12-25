@@ -58,15 +58,18 @@ web.Get(at) --> 2
 | | Tab | à ses outils, puis à sa légende |
 | en la recadrant | les flèches | déplacent la partie gardée |
 | | Maj et une flèche | change sa taille |
+| | Tab | à ses quatre coins, l'un après l'autre |
+| sur un coin | les flèches | déplacent ce coin |
 | | Entrée, Échap | garde le cadre, y renonce |
 | en grand | Gauche, Droite, Page haut, Page bas | l'image d'avant, celle d'après |
 | | +, -, 0 | plus près, plus loin, toute l'image |
 | | Échap | ferme |
 
 Au doigt, un appui choisit l'image et montre ses outils ; en grand, un doigt qui glisse change d'image et un double
-appui rapproche.
+appui rapproche. Pendant qu'on recadre une image, un doigt tire aussitôt la partie gardée ou un de ses coins ; un coin
+prend un appui de 24 pixels de large, 44 sous un doigt. L'image n'est pas chargée de nouveau quand son cadre change.
 
 ## Ce qu'entend un lecteur d'écran
 
 Une image nommée par sa description, ou "Image without a description" ; sa largeur est un `slider` de 10 à 100, qui dit
-chaque changement. La vue en grand est un `dialog` qui tient le focus et le rend.
+chaque changement. Chaque coin du cadre est un contrôle qui a son nom, "Top left corner". La vue en grand est un `dialog` qui tient le focus et le rend.

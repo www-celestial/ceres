@@ -24,7 +24,30 @@ web.Get(at) --> 2
 
 ![The plan of a kitchen in a frame, its bar over it: the name of the file, page 1 of 2, 82 %, a download, the whole window and a menu.](images/elements-pdf-dark.png)
 
+Its text is chosen as in a text: a drag, two presses for a word, three for a line, a finger held still on a word. Ctrl+C
+copies it, and so does the button that shows in the bar while something is chosen. A drag beside the text moves the
+page. The number of the page is a field: type another one there, and Enter goes to it.
+
+Its links are followed: one to an address of the web (`http` or `https`) opens in another tab, one to a page of the
+document goes there. A link to anything else, a script, a file of the disk, does nothing.
+
 One that needs a password asks for it, and one that can't be read is a card that says so and downloads it.
+
+## Its words, for a search
+
+`onWords(words)` gives the app the text of the whole document, so that a server finds it by what it says. `words` is
+`{Pages, Whole}`: the text of each page in a list, 2 MB in all at most, and `Whole` is `false` when there was more, or
+when a page couldn't be read. A page that is a scan has no text: its text is `""`.
+
+```cesia
+kept = web.Signal([])
+page = one(web.Pdf("/files/plan.pdf", onWords = words -> web.Set(kept, words.Pages)))
+web.Get(kept) --> []
+```
+
+The text comes once the document is read; without a browser, as here, it never does. The pages are read one at a time,
+between two pictures of the screen, and nothing is read for an app that doesn't ask. To ask later, give a signal: it
+holds `missing`, and the function once the app wants the words, `web.Set(ask, words -> ...)`.
 
 ## Keys
 
@@ -35,14 +58,17 @@ One that needs a password asks for it, and one that can't be read is a card that
 | the arrows | move the page |
 | +, -, or Ctrl + and Ctrl - | nearer, further |
 | 0 | the width there is |
-| Escape | leaves the whole window |
+| Tab | from a link to the next; Enter follows it |
+| Ctrl + A, Ctrl + C | chooses all the text, copies what is chosen |
+| Shift + Left, Right, Home, End | stretches the choice |
+| Escape | lets go of the choice, then leaves the whole window; in the field of the page, forgets what was typed |
 
-A drag of the mouse or a finger moves the page. Its text can't be selected, and its links and forms don't answer:
-download the file for these.
+A finger that moves pans the page. The forms of a PDF don't answer: download the file for these.
 
 ## What a screen reader hears
 
-The buttons of the bar, then each page near the one read as a region "Page 1", with its words.
+The buttons of the bar and the field "Go to page", described by the page read, then each page near that one as a region
+"Page 1", with its words and its links. A copy is said: "Copied".
 
 ## What it costs, and what it asks of the app
 

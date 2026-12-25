@@ -820,6 +820,13 @@
   `web.Bookmark(url, title, …)`: a link on a card with its picture, or on a line while it is read (`tests/know-media.test.ce`).
 - `web.Pdf(src, …)`: a PDF read in the page, its pages, its zoom, its password, the whole window. pdf.js 6.5.438 (`tools/pdfjs.sh`)
   and its data come only once a page shows one, a page's picture only near the window (`tests/know-media.test.ce`).
+- `web.Pdf`: its text is chosen and copied, by the mouse, a finger or the keys; its links to the web open apart and those to its pages
+  go there, no other is followed; the number of the page is a field. `onWords`, a function or a signal of one, is given the text of
+  the document, 2 MB at most (`tests/know-media.test.ce`).
+- The corners of a cut of `web.Figure` are controls of 24 pixels, 44 under a finger, by the mouse, a finger or the keys, and its picture
+  is not loaded again when the cut changes (`tests/know-media.test.ce`).
+- Fix: a card of `web.Popover(…, first = "field")` that opens on a text area has the caret after its text; a page that shows no media
+  no longer carries their tables (`tests/know-media.test.ce`).
 - `web.Video(src, …)` and `web.Audio(src, title, …)`: the browser's player under Ceres's own bar and keys, a sound with its shape;
   what it can't play is its file on a card. `web/media.js` comes with the first one shown (`tests/know-media.test.ce`).
 - `web.Image(…, crop, at, state)` draws a part of a picture, says how it covers its box and whether it came; it shows an SVG, and

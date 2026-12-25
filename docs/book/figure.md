@@ -57,15 +57,19 @@ web.Get(at) --> 2
 | | Tab | to its tools, then to its caption |
 | cutting it | the arrows | move the part kept |
 | | Shift and an arrow | sizes it |
+| | Tab | to its four corners, one after the other |
+| on a corner | the arrows | move that corner |
 | | Enter, Escape | keeps the cut, gives it up |
 | in full | Left, Right, Page Up, Page Down | the picture before, the one after |
 | | +, -, 0 | nearer, further, all of it |
 | | Escape | closes |
 
 Under a finger, a tap chooses the picture and shows its tools; in full, a finger dragged across changes the picture and
-a double tap comes nearer.
+a double tap comes nearer. While a picture is cut, a finger drags the part kept or one of its corners at once; a corner
+takes a press 24 pixels wide, 44 under a finger. The picture is not loaded again when its cut changes.
 
 ## What a screen reader hears
 
 An image named by its description, or "Image without a description"; its width is a `slider` from 10 to 100, which
-says each change. The view in full is a `dialog` that holds the focus and gives it back.
+says each change. Each corner of a cut is a control with its name, "Top left corner".
+The view in full is a `dialog` that holds the focus and gives it back.
