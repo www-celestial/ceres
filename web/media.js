@@ -34,7 +34,8 @@ function open(id, kind, src, tell) {
   p.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;pointer-events:none'
   const say = (what, ...more) => { if (players.get(id) === p) tell('media', id, what, ...more) }
   const loaded = () => p.buffered.length ? p.buffered.end(p.buffered.length - 1) : 0
-  const long = () => Number.isFinite(p.duration) ? p.duration : 0
+  // (a sound read whole says its length better than the browser's guess, where the server gives no parts of a file)
+  const long = () => Math.max(p._long || 0, Number.isFinite(p.duration) ? p.duration : 0)
   p.addEventListener('loadedmetadata', () => { if (p._at) p.currentTime = p._at; say('size', p.videoWidth || 0, p.videoHeight || 0, long()) })
   p.addEventListener('durationchange', () => say('size', p.videoWidth || 0, p.videoHeight || 0, long()))
   for (const ev of ['timeupdate', 'seeked', 'progress']) p.addEventListener(ev, () => say('time', p.currentTime, loaded()))
@@ -61,6 +62,8 @@ async function peaks(id, p, n, tell) {
     const r = await fetch(p.currentSrc || p.src, { credentials: 'same-origin' }), size = Number(r.headers.get('Content-Length'))
     if (!r.ok || !size || size > 4e6) { if (r.body) r.body.cancel(); throw 0 }
     const sound = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await r.arrayBuffer()), d = sound.getChannelData(0), each = Math.max(1, Math.floor(d.length / n))
+    p._long = sound.duration
+    if (players.get(id) === p) tell('media', id, 'size', 0, 0, sound.duration)
     let top = 0
     for (let i = 0; i < n; i++) { let m = 0; for (let j = i * each; j < Math.min(d.length, (i + 1) * each); j++) m = Math.max(m, Math.abs(d[j])); out.push(m); top = Math.max(top, m) }
     out = out.map(v => top > 0 ? Math.round(100 * v / top) / 100 : 0)
