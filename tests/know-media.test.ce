@@ -194,6 +194,57 @@ defn isCropSet()
   near(web.Get(s.Crop).W, 0.9)
 end
 
+defn pulled(x, y, tx, ty, p)
+  (** The mouse pressed at x, y and let go at tx, ty. *)
+  at1 = (what, ax, ay) -> {Kind: "mouse", Action: what, X: ax, Y: ay, Button: 1, Amount: 0}
+  headless.Settle(web.Handle(at1("up", tx, ty), headless.Settle(web.Handle(at1("move", tx, ty), web.Handle(at1("down", x, y), p)))))
+end
+
+defn isCropHeldByItsCorners()
+  (** Each corner of what stays is a control of its own, at least 24 by 24 inside the picture even when the corner is the
+      picture's, 44 under a finger: Tab goes to it, its arrows move it alone, a drag from anywhere in it too. *)
+  s = wall(width = 100)
+  p = headless.Settle(headless.Click(350, 200, came(shown(figureOf(s)))))
+  p = came(click("Crop", p))
+  corners = ["Top left corner", "Top right corner", "Bottom left corner", "Bottom right corner"]
+  area = named("Crop", p)
+  for w in corners
+    c = named(w, p)
+    bug.Assert(value.IsSome(c) and c.W >= 24 and c.H >= 24 and c.X >= area.X and c.Y >= area.Y and c.X + c.W <= area.X + area.W and c.Y + c.H <= area.Y + area.H, "$w $c")
+  end
+  p = key("tab", p)
+  bug.Assert(value.Equal(focused(p), ["Top left corner"]), "$(focused(p))")
+  p = key("down", key("right", p))
+  p = key("enter", p)
+  c = web.Get(s.Crop)
+  bug.Assert(near(c.X, 0.02) and near(c.Y, 0.02) and near(c.W, 0.98) and near(c.H, 0.98) and value.Equal(focused(p), ["The wall"]), "$c")
+  (* by the mouse, from the inside of the corner's target *)
+  p = came(click("Crop", p))
+  one = named("Bottom right corner", p)
+  p = pulled(one.X + 2, one.Y + 2, one.X + 2 - 0.5 * area.W, one.Y + 2 - 0.25 * area.H, p)
+  p = key("enter", p)
+  c = web.Get(s.Crop)
+  bug.Assert(near(c.X, 0.02) and near(c.W, 0.48) and near(c.H, 0.73), "$c")
+  tap = (what, x, y, q) -> headless.Settle(web.Handle({Kind: "mouse", Action: what, X: x, Y: y, Button: 1, Amount: 0, Touch: true}, q))
+  b = named("Crop", tap("up", 300, 200, tap("down", 300, 200, p)))
+  p = tap("up", b.X + 9, b.Y + 9, tap("down", b.X + 9, b.Y + 9, p))
+  one = named("Top left corner", p)
+  bug.Assert(value.IsSome(one), headless.Tree(p))
+  one.W >= 44 and one.H >= 44
+end
+
+defn isPictureKeptWhileCut()
+  (** The picture is the same one before, while and after it is cut: nothing of it is asked again. *)
+  s = wall(width = 100)
+  p = headless.Settle(headless.Click(350, 200, came(shown(figureOf(s)))))
+  pictures = q -> dict.Keys(q.Plus.Pics)
+  was = pictures(p)
+  p = click("Crop", p)
+  bug.Assert(value.Equal(pictures(p), was) and drawn("image ", p), "$was $(pictures(p))")
+  p = key("enter", headless.Settle(headless.Press("left", p, shift = true)))
+  near(web.Get(s.Crop).W, 0.98) and value.Equal(pictures(p), was) and drawn(" part 0.0,0.0,0.98,1.0", p)
+end
+
 defn isBrokenImageCard()
   (** A picture that doesn't come leaves its place, what it says and a button to try again. *)
   s = wall()

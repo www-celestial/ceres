@@ -69,10 +69,49 @@ function put(el, e, o, host) {
   if (role === 'combobox' && el.tagName === 'INPUT' && role !== o[1]) el.setAttribute('autocomplete', 'off')
   if (role === 'status' && (e[2] || o[2])) { el.removeAttribute('aria-label'); if (el.textContent !== (e[2] || '')) el.textContent = e[2] || '' }
   if (el.tagName === 'TEXTAREA') area(el, e, host)
+  if (field(e, 'Grab') !== field(o, 'Grab')) grabbing(el, field(e, 'Grab'), host)
   // what the browser alone shows, a video's pictures or another site's frame, is in its node (web/media.js)
   const show = field(e, 'Show')
   if (show !== field(o, 'Show')) withMedia(m => m.Show(el, show ? JSON.parse(show) : null))
 }
+// ---- What a finger drags at once, where elsewhere it pans or is first held still (web/ceres.js): the nodes that say
+// Grab, true, as the corners of what one cuts of a picture, or the parts of them it lists, [[x, y, w, h]]. The finger is the mouse from its press there, and nothing scrolls
+// under it. The page is listened to only while it has one of them: a finger pans as fast as before in the others.
+const grabs = new Set()
+let finger = null // the pointer that drags one
+function grabbing(el, on, host) {
+  el._grab = on
+  if (on) grabs.add(el); else grabs.delete(el)
+  if (on && !grabs.host) {
+    grabs.host = host
+    addEventListener('touchstart', still, { capture: true, passive: false })
+    for (const k of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(k, fingered, true)
+  }
+}
+function grabbed(x, y) {
+  for (const el of grabs) {
+    if (!el.isConnected) { grabs.delete(el); continue }
+    const r = el.getBoundingClientRect()
+    if ((el._grab === true ? [[0, 0, r.width, r.height]] : el._grab).some(g => x >= r.left + g[0] && x < r.left + g[0] + g[2] && y >= r.top + g[1] && y < r.top + g[1] + g[3])) return true
+  }
+  if (!grabs.size && finger === null) {
+    grabs.host = null
+    removeEventListener('touchstart', still, { capture: true })
+    for (const k of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) removeEventListener(k, fingered, true)
+  }
+  return false
+}
+function still(ev) { if (ev.touches.length === 1 && grabbed(ev.touches[0].clientX, ev.touches[0].clientY)) ev.preventDefault() }
+function fingered(ev) {
+  if (ev.pointerType !== 'touch') return
+  const down = ev.type === 'pointerdown'
+  if (down ? finger !== null || !grabbed(ev.clientX, ev.clientY) : ev.pointerId !== finger) return
+  finger = down || ev.type === 'pointermove' ? ev.pointerId : null
+  ev.stopImmediatePropagation()
+  const c = document.querySelector('canvas').getBoundingClientRect()
+  grabs.host.event({ Kind: 'mouse', Action: down ? 'down' : finger === null ? 'up' : 'move', X: Math.floor(ev.clientX - c.left), Y: Math.floor(ev.clientY - c.top), Button: 1, Amount: 0, Touch: true })
+}
+
 // ---- Videos, sounds and frames: web/media.js, imported the first time the page has one.
 let media = null
 const withMedia = f => { media = media || import('./media.js'); media.then(f, () => { media = null }) }
@@ -183,7 +222,8 @@ const HOW = { insertText: 'typed', insertFromPaste: 'typed', deleteContentBackwa
 // painter that draws it (the page's, or the one of a scroller's tiles), at its place among the other items; n is the
 // picture's number, which Load gave. Op 19 is a 10 with the part of the picture shown after it, its left, top, right
 // and bottom as fractions of the picture (web.Image's crop and at).
-const pics = new Map() // n -> {id, bm, tex: Map(gl -> texture)} once loaded; bm, its pixels, let go once they are in a texture
+const pics = new Map() // n -> {id, bm, tex: Map(gl -> texture), url, file} once loaded; bm, its pixels, let go once they are in a texture;
+// file, its bytes, kept while it is shown smaller than it is, for a larger one of it
 const kits = new Map() // gl -> the program that draws pictures in it
 const VS = `#version 300 es
 in vec2 p; in vec2 t; uniform vec2 s; out vec2 vt; out vec2 vp;
@@ -286,16 +326,20 @@ function held(url) { const f = files.get(Number(url.slice(5))); return f ? Promi
 export function Load(id, n, src, w, h, fit) {
   const dpr = window.devicePixelRatio || 1, s = textOf(src), how = textOf(fit || ''), all = { premultiplyAlpha: 'none' }
   const url = s.startsWith('{') ? chosen(JSON.parse(s), w) : s
-  const got = url.startsWith('file:') ? held(url) : fetch(url, { credentials: 'same-origin' }).then(r => { if (!r.ok) throw new Error(r.status); return r.blob() })
-  got.then(b => decoded(b, all, w, h)).then(full => {
+  // the same picture of the same node asked larger (its box grew, a part of it is shown): the file is here already
+  let file = null, smaller = false
+  for (const p of pics.values()) if (p.id === id && p.url === url && p.file) file = p.file
+  const got = file ? Promise.resolve(file) : url.startsWith('file:') ? held(url) : fetch(url, { credentials: 'same-origin' }).then(r => { if (!r.ok) throw new Error(r.status); return r.blob() })
+  got.then(b => { file = b; return decoded(b, all, w, h) }).then(full => {
       const fw = full.width, fh = full.height
       let sx = 0, sy = 0, sw = fw, sh = fh
       if (how !== 'contain' && how !== 'whole' && w > 0 && h > 0) { const k = Math.min(fw / w, fh / h); sw = Math.round(w * k); sh = Math.round(h * k); sx = (fw - sw) >> 1; sy = (fh - sh) >> 1 }
       const k = how === 'contain' ? Math.min(w / fw, h / fh) : how === 'whole' ? Math.max(w / fw, h / fh) : w / Math.max(1, sw)
       const rw = Math.max(1, Math.round(sw * k * dpr)), rh = Math.max(1, Math.round(sh * k * dpr))
+      smaller = rw < sw || file.type.startsWith('image/svg')
       return createImageBitmap(full, sx, sy, sw, sh, rw < sw ? { ...all, resizeWidth: rw, resizeHeight: rh, resizeQuality: 'high' } : all).then(bm => { full.close(); return [bm, fw, fh] })
     })
-    .then(([bm, fw, fh]) => { pics.set(n, { id, bm, tex: new Map() }); tell('loaded', id, n, fw, fh) }).catch(() => tell('failed', id, n))
+    .then(([bm, fw, fh]) => { pics.set(n, { id, bm, tex: new Map(), url, file: smaller ? file : null }); tell('loaded', id, n, fw, fh) }).catch(() => tell('failed', id, n))
 }
 // Forgets the picture n: its textures leave the GPU's memory.
 export function Drop(n) { const p = pics.get(n); if (p) { for (const [gl, tex] of p.tex) gl.deleteTexture(tex); if (p.bm) p.bm.close(); pics.delete(n) } }
@@ -426,7 +470,7 @@ export function Link() {
   more.op = draw
   TAGS.textarea = 'textarea'
   for (const f in ARIA) if (!EXTRAS.includes(f)) EXTRAS.push(f)
-  EXTRAS.push('Sel', 'Font', 'Runs', 'Area')
+  EXTRAS.push('Sel', 'Font', 'Runs', 'Area', 'Grab')
   const canvas = document.querySelector('canvas')
   if (canvas) drops(canvas)
 }
