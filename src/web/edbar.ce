@@ -489,8 +489,9 @@ defn linkFresh(n, lk)
   out = lk
   got = []
   if value.IsFunction(n.Suggest) and not isAddress(lk.Text)
-    opts = n.Suggest("link", lk.Text, lk.Lo)
-    got = list.Take(linkMost, [o for o in (if value.IsArray(opts) opts else [] end) if value.IsDict(o) and value.IsText(dict.Get("Label", o)) and value.IsText(dict.Get("To", o)) and value.IsSome(doc.Href(o.To))])
+    given = offersOf(n.Suggest("link", lk.Text, lk.Lo))
+    out.Width = given.Width
+    got = list.Take(linkMost, [o for o in given.Options if value.IsDict(o) and value.IsText(dict.Get("Label", o)) and value.IsText(dict.Get("To", o)) and value.IsSome(doc.Href(o.To))])
   end
   out.Got = got
   out.Active = if not value.IsEmpty(got) and (lk.Text == "" or not isAddress(lk.Text)) 1 else 0 end
@@ -627,6 +628,10 @@ defn linkSet(id, ui, row = missing)
     return edApply(id, [doc.RemoveMark(p.Block, p.From, p.To, "link") for p in selParts(spots, sel)], "other", u, sel = [lk.Lo, lk.Hi])
   end
   mark = doc.Mark("link", {Href: href})
+  if value.Equal(lk.Lo, lk.Hi) and value.IsSome(o) and value.IsArray(dict.Get("Insert", o))
+    end0 = {Block: lk.Lo.Block, Offset: lk.Lo.Offset + list.Sum([if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end for r in o.Insert])}
+    return edApply(id, [doc.Replace(lk.Lo.Block, lk.Lo.Offset, lk.Lo.Offset, o.Insert)], "other", u, sel = [end0, end0])
+  end
   if value.Equal(lk.Lo, lk.Hi)
     label = if value.IsSome(o) o.Label else href end
     end1 = {Block: lk.Lo.Block, Offset: lk.Lo.Offset + value.Len(label)}
@@ -647,19 +652,27 @@ defn layLinkPop(id, maxW, ui)
   say = dict.Get("Say", ui)
   size = t.Size
   lh = lineOf(size, ui)
-  lw = barSz(linkW, t)
+  own = value.IsNumber(dict.Get("MenuRow", t))
+  lw = barSz(if value.IsNumber(dict.Get("Width", lk)) lk.Width else linkW end, t)
+  lw = list.Min(lw, ui.Width - 8)
   lr = if grown(t) list.Max(linkRow, lh + 12) else linkRow end
   ic = barSz(16, t)
   fx = 8
   fw = lw - 16
   out = [rect(fx, 8, fw, lr, role("Well", t), shape("RControl", t, 4)), frame(fx, 8, fw, lr, role("Link", t), shape("RControl", t, 4))]
+  lead = 10
+  if own
+    (* as the field of a menu that searches: its icon first *)
+    out = list.Append(iconItem(fx + 10, 8 + math.Div(lr - ic, 2), "search", ic, role("Faint", t)), out)
+    lead += ic + 8
+  end
   ty = 8 + math.Div(lr - lh, 2)
   if lk.Text == ""
-    out = list.Append(words(fx + 10, ty, said(say, "Paste a link, or search pages"), size, role("Faint", t)), out)
+    out = list.Append(words(fx + lead, ty, said(say, "Paste a link, or search pages"), size, role("Faint", t)), out)
   else
-    out = list.Append(group(fx + 10, ty, fw - 20, lh, true, [words(0, 0, lk.Text, size, t.Ink)]), out)
+    out = list.Append(group(fx + lead, ty, fw - lead - 10, lh, true, [words(0, 0, lk.Text, size, t.Ink)]), out)
   end
-  cx = fx + 10 + widthOf(text.Slice(1, lk.Caret, lk.Text), size, "body", ui)
+  cx = fx + lead + widthOf(text.Slice(1, lk.Caret, lk.Text), size, "body", ui)
   out = list.Append(rect(list.Min(cx, fx + fw - 8), ty, 1.5, lh, t.Ink), out)
   rows = []
   names = dict.Dict()
@@ -668,12 +681,13 @@ defn layLinkPop(id, maxW, ui)
     o = if r == 0 missing else lk.Got[r] end
     name = if r == 0 lk.Text else o.Label end
     names["$r"] = name
+    side = if own 6 else 4 end
     if r == lk.Active
-      out = list.Append(rect(4, y, lw - 8, lr, pickFill(t), shape("RRow", t, 4)), out)
+      out = list.Append(rect(side, y, lw - 2 * side, lr, pickFill(t), shape("RRow", t, 4)), out)
     end
-    icon = if r == 0 "link" else if value.IsText(dict.Get("Icon", o)) o.Icon else "file-text" end
-    out = list.Append(iconItem(16, y + math.Div(lr - ic, 2), icon, ic, role("Faint", t)), out)
-    out = list.Append(group(24 + ic, y + math.Div(lr - lh, 2), lw - 40 - ic, lh, true, [words(0, 0, name, size, if r == lk.Active role("Link", t) else t.Ink end)]), out)
+    icon = if value.IsMissing(o) "link" else if value.IsSome(dict.Get("Icon", o)) o.Icon else "file-text" end
+    row = {Label: name, Icon: icon, Note: if value.IsSome(o) dict.Get("Note", o) else missing end}
+    out = list.Concat(out, optionItems(row, 16, lw - 16, y, lr, r == lk.Active, ui))
     rows = list.Append({R: r, Y: y, H: lr}, rows)
     y += lr
   end

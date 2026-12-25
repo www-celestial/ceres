@@ -20,6 +20,12 @@
   may be a function: the tools of a picture show as one comes to it (`tests/know-cells.test.ce`).
 - `web.MenuItem(…, switch = true)` draws what it checks as a switch, and `web.Popover(…, align, first, gap)` puts its card at the end of the button
   or of its row (`tests/know-cells.test.ce`).
+- The options of `web.Editor` after `/`, `@` and `[[`, and the pages of its Ctrl+K, are the rows of a menu in a look that gives
+  their height: `web.Command` takes a drawing, an emoji or a face as its icon, a `note` at the right and `apart`, a line over
+  it; `suggest` may give the popup's `Width`; what is typed after the trigger is on a soft fill; an `insert` that is a function
+  puts its runs once they are known, as the link to a page being made (`tests/know-links.test.ce`).
+- An atom of `web.Editor` is drawn as a link in its text when `atom` gives it `Fill = ""`, with `Line`, `Font` and `IconSize`
+  (`tests/know-links.test.ce`).
 - The chip of an atom of `web.Editor` whose words are longer than a line goes over the next ones, within its text's width, its
   icon with its first word: it covered the next cell of a table; one letter still for the caret (`tests/know-atom.test.ce`).
 - `web.Editor(…, atom)`: the app says the words of an atom, `{Label, Icon, Color}`, drawn, read and copied with them while the

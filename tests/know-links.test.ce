@@ -1,0 +1,113 @@
+(* A link to a page as one writes it in web.Editor: the options of [[, @ and / as a look with a menu's rows draws them (a tile, a note at
+   the right, a line over the last), one whose words come later (insert, a function), the letters typed after the trigger
+   tinted, the pages of Ctrl+K, and an atom drawn as a link in its text rather than as a chip. *)
+use examples/notes/look
+use src/doc
+use src/web
+use src/headless
+use std/bug
+use std/dict
+use std/list
+use std/text
+use std/value
+
+drawn(p) = text.Split("\n", headless.Draw(p))   (* The lines of the draw list of the page p. *)
+draws(words, p) = text.Contains(words, headless.Draw(p))
+
+menus = dict.Merge(look.Light, {MenuRow: 32, MenuIcon: 0x7c828c, MenuLit: 0xeaedf4, MenuEdge: 0xe6e8ec})   (* The look with the menu of the boards. *)
+
+tile = web.Vector([web.Shape("M0 0H20V20H0Z", fill = 0xfbe6eb), web.Shape("M4 4H16", stroke = 0xb0305c)], 20, 20)   (* A tile of 20. *)
+
+defn page(d, suggest = missing, atom = missing, onSteps = missing, atomCard = missing)
+  (** An editor of the signal d in a page of 1000 by 700. *)
+  ed = web.Editor(d, "Page", "me", width = 708, suggest = suggest, atom = atom, onSteps = onSteps, atomCard = atomCard)
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([ed]))], theme = menus), width = 1000, height = 700)
+end
+
+one(runs) = web.Signal(doc.New([doc.Block("b1", "paragraph", runs)]))
+words(d) = doc.TextOf(web.Get(d).Blocks[1])
+
+defn offered(trigger, query, at)
+  (** Two pages, then the page to make, on a line of its own; 400 wide after [[. *)
+  opts = [web.Command("Cuisine", group = "Pages", icon = tile, note = "dans Projets", insert = [doc.Atom("page", {Page: 7})], to = "/p/7"), web.Command("Hery", group = "Pages", icon = web.Avatar("Hery Rakoto"), to = "/p/8"),
+    web.Command("Arbre", group = "Pages", icon = "🌳", to = "/p/9"), web.Command("Créer", icon = "plus", apart = true, on = () -> missing)]
+  {Options: opts, Width: 400}
+end
+
+typed(d, s, suggest = offered) = headless.Settle(headless.Type(s, headless.Press("end", headless.Click(70, 12, page(d, suggest = suggest)))))
+
+defn isOptionsAsMenu()
+  (** The popup is 400 wide, its rows 32 high, each with its tile, its letters 44 in and its note at the right, a line over the last one. *)
+  p = typed(one([doc.Run("Pour ")]), "[[cu")
+  t = headless.Tree(p)
+  bug.Assert(text.Contains(" 400x", [l for l in text.Lines(t) if text.Contains("listbox", l)][1]), t)
+  bug.Assert(list.All([draws(w, p) for w in ["\"dans Projets\" 12.5", "\"HR\"", "\"🌳\"", "#fbe6eb"]]), headless.Draw(p))
+  rows = [text.Split(" ", text.Split(" at ", l)[2]) for l in text.Lines(t) if text.Contains("option \"", l)]
+  y = [text.Number(text.Split(",", r[1])[2]) for r in rows]
+  value.Equal([y[2] - y[1], y[3] - y[2], y[4] - y[3]], [32, 32, 43]) and list.All([text.Contains("x32", r[2]) for r in rows])
+end
+
+defn isTypedTinted()
+  (** What is typed after the trigger is on a fill while the popup shows, and no more once Escape closed it. *)
+  p = typed(one([doc.Run("Pour ")]), "[[cu")
+  fill = l -> text.Contains("#eaedf4", l) and text.Contains(" r2", l)
+  bug.Assert(list.Any([fill(l) for l in drawn(p)]), headless.Draw(p))
+  not list.Any([fill(l) for l in drawn(headless.Settle(headless.Press("escape", p)))])
+end
+
+defn isInsertedLater()
+  (** An option whose insert is a function: the popup closes, what was typed stays until put gives its runs, wherever it is by
+      then; an undo takes it back; a text changed meanwhile stays. *)
+  later = web.Signal(missing)
+  offers = (trigger, query, at) -> [web.Command("Créer", insert = put -> web.Set(later, put))]
+  d = one([doc.Run("Pour ")])
+  p = headless.Settle(headless.Press("enter", typed(d, "[[four", suggest = offers)))
+  bug.Assert(words(d) == "Pour [[four" and value.IsSome(web.Get(later)) and not text.Contains("option", headless.Tree(p)), headless.Tree(p))
+  p = headless.Settle(headless.Type(" et la suite", p))
+  p = headless.Settle(headless.Type("Bien, ", headless.Press("home", p)))
+  put = web.Get(later)
+  put([doc.Atom("page", {Page: 12})])
+  p = headless.Settle(headless.Move(900, 600, p))
+  bug.Assert(words(d) == "Bien, Pour $(doc.AtomSign) et la suite", words(d))
+  p = headless.Settle(headless.Press("z", p, ctrl = true))
+  bug.Assert(words(d) == "Bien, Pour [[four et la suite", words(d))
+  d = one([doc.Run("Pour ")])
+  p = headless.Settle(headless.Press("enter", typed(d, "[[four", suggest = offers)))
+  p = headless.Settle(headless.Press("backspace", p))
+  put = web.Get(later)
+  put([doc.Atom("page", {Page: 12})])
+  _ = headless.Settle(headless.Move(900, 600, p))
+  words(d) == "Pour [[fou"
+end
+
+defn isPagesOfCtrlK()
+  (** Ctrl+K offers the same rows, with their tile and their note; on chosen words the link goes on them, at a caret an option with
+      runs to insert puts them. *)
+  d = one([doc.Run("mesures")])
+  p = headless.Press("end", headless.Click(70, 12, page(d, suggest = offered)))
+  p = headless.Settle(headless.Press("k", headless.Press("home", p, shift = true), ctrl = true))
+  bug.Assert(draws("\"dans Projets\" 12.5", p) and draws("#fbe6eb", p) and text.Contains(" 400x", [l for l in text.Lines(headless.Tree(p)) if text.Contains("dialog", l)][1]), headless.Tree(p))
+  _ = headless.Settle(headless.Press("enter", p))
+  bug.Assert(words(d) == "mesures" and web.Get(d).Blocks[1].Runs[1].Marks[1].Attrs.Href == "/p/7", "$(web.Get(d).Blocks[1].Runs)")
+  d = one([doc.Run("Voir ")])
+  p = headless.Settle(headless.Press("k", headless.Press("end", headless.Click(70, 12, page(d, suggest = offered))), ctrl = true))
+  _ = headless.Settle(headless.Press("enter", p))
+  words(d) == "Voir $(doc.AtomSign)"
+end
+
+defn isAtomAsLink()
+  (** An atom with no fill and a line under it stands in the text as a link: its drawing 18 wide, then its letters in the face said, no pad; under
+      the mouse, on the fill of what the mouse is over. *)
+  say = a -> {Label: "Cuisine", Icon: tile, IconSize: 18, Color: "Ink", Fill: "", Line: 0xd3d8e0, Font: "medium", To: "/p/7"}
+  p = page(one([doc.Run("Pour "), doc.Atom("page", {Page: 7})]), atom = say)
+  l = drawn(p)
+  label = [x for x in l if text.Contains("\"Cuisine\" 16 medium", x)]
+  bug.Assert(value.Len(label) == 1 and list.Any([text.Contains("x1 #d3d8e0", x) for x in l]) and list.Any([text.Contains("#fbe6eb", x) for x in l]), headless.Draw(p))
+  box = text.Split(" ", text.Split(" at ", [x for x in text.Lines(headless.Tree(p)) if text.Contains("link \"Cuisine\"", x)][1])[2])
+  x0 = text.Number(text.Split(",", box[1])[1])
+  bug.Assert(text.Contains("text $(x0 + 22),", text.Trim(label[1])), "$box $label")
+  over = headless.Settle(headless.Move(x0 + 30, 14, p))
+  bug.Assert(value.Len([x for x in drawn(over) if text.Contains("#eaedf4", x)]) > value.Len([x for x in l if text.Contains("#eaedf4", x)]), headless.Draw(over))
+  p = page(one([doc.Atom("mention", {Person: 3})]), atom = a -> {Label: "@Hery", Icon: "", Color: 0x1f4fc4, Fill: 0xe6eefc, Font: "medium"})
+  draws("#e6eefc r3", p) and draws("\"@Hery\" 16 medium #1f4fc4", p)
+end

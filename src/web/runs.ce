@@ -92,8 +92,12 @@ end
    between words, holds neither. *)
 ends(b, k) = value.Len(b) >= k and value.IsBool(b[k]) and b[k]
 
-(* The width of a chip (a run's Atom): its pad of 4, its icon of 14 and 4 after it when it has one, its label, its pad. *)
-atomWidth(r, size, u) = 8 + (18 if value.IsSome(r.Atom.Icon) else 0) + widthOf(r.Atom.Label, runSize(r, size), r.Font, u)
+(* The width of a chip (a run's Atom): its pad (chipPad), its icon (of 14, or its IconSize) and 4 after it when it has one, its label, its pad. *)
+atomWidth(r, size, u) = 2 * chipPad(r.Atom) + (4 + chipIcon(r.Atom) if value.IsSome(r.Atom.Icon) else 0) + widthOf(r.Atom.Label, runSize(r, size), r.Font, u)
+
+isBare(a) = "Fill" in a and value.IsText(a.Fill) and a.Fill == ""   (* Is a chip drawn without a fill, as letters of its text? *)
+chipPad(a) = if isBare(a) 0 else 4 end   (* The room on each side of what a chip shows. *)
+chipIcon(a) = dict.GetOr("IconSize", 14, a)   (* The width of its icon. *)
 
 defn runWords(runs, size, u)
   (** The words of the runs, in order, each {Gap, Pieces, W}: Gap the run of the space before it (0 for the first),
@@ -382,20 +386,28 @@ end
 
 defn atomItems(r, x, y, w, s, lh, u)
   (** A chip of a run (its Atom) at x, y, w wide and its line lh high: the soft fill of its tone at the theme's radius of
-      a tag (RTag), its icon of 14 (or an emoji) in its tone's ink 4 pixels in, its label after it; Ink, an ink of its own. *)
+      a tag (RTag), its icon of 14 (or an emoji) in its tone's ink 4 pixels in, its label after it; Ink, an ink of its own, Fill, a fill
+      of its own, "" for none, its icon and its label then without a pad, Line, the colour of a line under it, IconSize, the
+      width of its icon. *)
   t = u.Theme
   a = r.Atom
   ink = if "Ink" in a a.Ink else toneColor(a.Tone, t) end
-  out = [rect(x, y, w, lh, tinted(ink, tok("Recessed", t, "Paper"), 14), shape("RTag", t, 3))]
-  lx = x + 4
+  bare = isBare(a)
+  out = if bare [] else [rect(x, y, w, lh, if "Fill" in a a.Fill else tinted(ink, tok("Recessed", t, "Paper"), 14) end, shape("RTag", t, 3))] end
+  if "Line" in a
+    out = list.Append(rect(x, y + lh, w, 1, a.Line), out)
+  end
+  lx = x + chipPad(a)
+  ic = chipIcon(a)
   if value.IsSome(a.Icon)
     if "Emoji" in a
       (* an emoji, as a letter in the icon's square *)
-      out = list.Append(words(lx + math.Div(14 - widthOf(a.Icon, 11, "body", u), 2), y + math.Div(lh - lineOf(11, u), 2), a.Icon, 11, ink), out)
+      es = if ic == 14 11 else math.Round(ic * 0.72) end
+      out = list.Append(words(lx + math.Div(ic - widthOf(a.Icon, es, "body", u), 2), y + math.Div(lh - lineOf(es, u), 2), a.Icon, es, ink), out)
     else
-      out = list.Append(iconItem(lx, y + math.Div(lh - 14, 2), a.Icon, 14, ink), out)
+      out = list.Append(iconItem(lx, y + math.Div(lh - ic, 2), a.Icon, ic, ink), out)
     end
-    lx += 18
+    lx += ic + 4
   end
   list.Append(words(lx, y, a.Label, s, ink, r.Font), out)
 end

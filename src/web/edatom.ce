@@ -123,19 +123,25 @@ defn atomsBy(blocks, was)
 end
 
 defn faceGiven(x, t)
-  (** What an app said of an atom, checked: {Label, Icon, Color, To}, or missing when x says no Label. The Label on one line, missing when it
+  (** What an app said of an atom, checked: {Label, Icon, Color, To, Fill, Line, Font, IconSize}, or missing when x says no Label. The Label on one line, missing when it
       is empty (the atom's own words then, ownWords); an Icon that is none (iconGiven) missing, that of the atom's kind. A Color
       that the theme t doesn't have is a bug of the app. A To that a link may not follow (hrefOk) leads nowhere. *)
   if not value.IsDict(x) or not value.IsText(dict.Get("Label", x))
     return missing
   end
-  c = dict.Get("Color", x)
-  if value.IsSome(c) and value.IsMissing(faceInk(c, t))
-    bug.Panic("The Color of an atom of web.Editor is 0xRRGGBB or a role of the theme, as \"Muted\" or \"Danger\", not $c.")
+  for k in ["Color", "Fill", "Line"]
+    c = dict.Get(k, x)
+    if value.IsSome(c) and value.IsMissing(faceInk(c, t)) and not (k == "Fill" and value.IsText(c) and c == "")
+      bug.Panic("The $k of an atom of web.Editor is 0xRRGGBB or a role of the theme, as \"Muted\" or \"Danger\", not $c.")
+    end
   end
+  font = dict.Get("Font", x)
+  size = dict.Get("IconSize", x)
+  fill = dict.Get("Fill", x)
   label = text.Trim(oneLine(x.Label))
   to = dict.Get("To", x)
-  {Label: if label == "" missing else label end, Icon: iconGiven(dict.Get("Icon", x)), Color: c, To: if value.IsText(to) and hrefOk(to) to else missing end}
+  {Label: if label == "" missing else label end, Icon: iconGiven(dict.Get("Icon", x)), Color: dict.Get("Color", x), To: if value.IsText(to) and hrefOk(to) to else missing end,
+    Fill: if value.IsText(fill) and fill == "" fill else faceInk(fill, t) end, Line: faceInk(dict.Get("Line", x), t), Font: if font in faces font else missing end, IconSize: if value.IsNumber(size) size else missing end}
 end
 
 defn iconGiven(i)
@@ -172,7 +178,7 @@ end
 (* ---- The chips where they are drawn: what leads somewhere (To), pressed, by the keys, for a screen reader *)
 
 defn chipsOf(sp)
-  (** The chips of the text spot sp of an editor, in order: [{Block, Offset, Label, To, Rects}], Offset the letters before it, Rects
+  (** The chips of the text spot sp of an editor, in order: [{Block, Offset, Label, To, Bare, Rects}], Offset the letters before it, Rects
       where it is drawn, [[x, y, w, h], ...], one for each line it is on, in the editor's box. *)
   out = []
   for l in sp.Lines
@@ -187,7 +193,7 @@ defn chipsOf(sp)
           one.Rects = list.Append(at, one.Rects)
           out = list.Append(one, list.Take(value.Len(out) - 1, out))
         else
-          out = list.Append({Block: sp.Id, Offset: k, Label: r.Atom.Whole, To: dict.Get("To", r.Atom), Rects: [at]}, out)
+          out = list.Append({Block: sp.Id, Offset: k, Label: r.Atom.Whole, To: dict.Get("To", r.Atom), Bare: isBare(r.Atom), Rects: [at]}, out)
         end
       end
       k += value.Len(p.Text)

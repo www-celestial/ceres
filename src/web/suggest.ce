@@ -2,8 +2,9 @@
    editor (its /, @ and [[) share. The owner of the popup, a text area or an editor, keeps its state, {Got, Active,
    Top, Shut}: Got what its suggest function gave, {From, To, Options}, Active the option active (from 1), Top the
    options scrolled past, Shut whether Escape closed it. The popup is a layer over the page under the caret's line, or
-   over it when there is no room under: 320 pixels wide, at most 8 options of 30 shown before it scrolls, each under
-   the title of its group (12, strong, faint), its icon, its label, its key at its right; a pane of 280 at its right
+   over it when there is no room under: 320 pixels wide (or the Width that its suggest function gives), at most 8 options of 30 (or
+   of the look's MenuRow, drawn as a menu's rows) shown before it scrolls, each under
+   the title of its group (12, strong, faint), its icon, its label, its note and its key at its right; a pane of 280 at its right
    says what the option active is (its about, a text or a widget), when an option has one. Down and Up move, Enter or
    Tab take the option active, Escape closes the popup until the text changes; the mouse over an option makes it
    active, a click takes it. For a screen reader the owner is a combobox that controls the popup's listbox, its option
@@ -31,7 +32,17 @@ defn suggestGot(x)
     return missing
   end
   opts = [o for o in dict.GetOr("Options", [], x) if value.IsDict(o) and value.IsText(dict.Get("Label", o))]
-  if value.IsEmpty(opts) missing else {From: x.From, To: x.To, Options: opts} end
+  if value.IsEmpty(opts) missing else {From: x.From, To: x.To, Options: opts, Width: dict.Get("Width", x)} end
+end
+
+defn offersOf(x)
+  (** What an editor's suggest function gave: {Options, Width}, from a list of options, or a dictionary of the two; no options for anything else. *)
+  if value.IsArray(x)
+    return {Options: x, Width: missing}
+  end
+  own = value.IsDict(x) and value.IsArray(dict.Get("Options", x))
+  w = if own dict.Get("Width", x) else missing end
+  {Options: if own x.Options else [] end, Width: if value.IsNumber(w) list.Max(160, w) else missing end}
 end
 
 sugShows(st) = value.IsDict(st) and value.IsSome(dict.Get("Got", st)) and not dict.GetOr("Shut", false, st)   (* Does the popup of state st show? *)
@@ -116,10 +127,12 @@ defn suggestLayer(st, w, aboutW, least, ui, under = false)
   size = t.Size
   small = size - 1
   lh = lineOf(size, ui)
-  (* an option 30 high, more when the text is larger; the titles of groups and the icons grow with the text *)
-  rowH = if grown(t) list.Max(sugRow, lh + 10) else sugRow end
+  (* an option 30 high, more when the text is larger; the titles of groups and the icons grow with the text; in a look that gives the
+     height of a menu's row, those rows, their ink and their icons *)
+  own = value.IsNumber(dict.Get("MenuRow", t))
+  rowH = if own menuRow(t, lh + 4) else if grown(t) list.Max(sugRow, lh + 10) else sugRow end
   gt = grownBy(12, t)
-  ic = grownBy(16, t)
+  over = if own 6 else 10 end
   r = dict.GetOr("Radius", 4, t)
   card = shape("RMenu", t, r)
   opts = st.Got.Options
@@ -133,31 +146,21 @@ defn suggestLayer(st, w, aboutW, least, ui, under = false)
   while i <= value.Len(opts) and shown1 < sugMost
     o = opts[i]
     g = dict.GetOr("Group", "", o)
+    if dict.GetOr("Apart", false, o) and shown1 > 0
+      out = list.Append(rect(1, y + 5, w - 2, 1, liftEdge(t)), out)
+      y += 11
+    end
     if g != "" and g != group0
-      (* the title of a group: 12, strong, faint, 10 over it and 4 under it, as the boards' lists *)
-      out = list.Append(words(sugIn + 8, y + 10, g, gt, role("Faint", t), "strong"), out)
-      y += 14 + lineOf(gt, ui)
+      (* the title of a group: 12, strong, faint, 10 over it (6 as a menu's rows) and 4 under it, as the boards' lists *)
+      out = list.Append(words(sugIn + 8, y + over, g, gt, role("Faint", t), "strong"), out)
+      y += over + 4 + lineOf(gt, ui)
     end
     group0 = g
     lit = i == st.Active
-    ink = if lit role("Link", t) else t.Ink end
     if lit
       out = list.Append(rect(sugIn, y, w - 2 * sugIn, rowH, pickFill(t), shape("RRow", t, r)), out)
     end
-    x = sugIn + 8
-    if value.IsText(dict.Get("Icon", o))
-      out = list.Append(iconItem(x, y + math.Div(rowH - ic, 2), o.Icon, ic, if lit ink else role("Faint", t) end), out)
-      x += ic + 8
-    end
-    right = w - sugIn - 8
-    if value.IsSome(dict.Get("Key", o))
-      kn = keyName(o.Key)
-      kw = widthOf(kn, small, "code", ui)
-      right -= kw
-      out = list.Append(words(right, y + math.Div(rowH - lineOf(small, ui), 2), kn, small, t.Muted, "code"), out)
-      right -= 10
-    end
-    out = list.Append(group(x, y, list.Max(0, right - x), rowH, true, [words(0, math.Div(rowH - lh, 2), o.Label, size, ink)]), out)
+    out = list.Concat(out, optionItems(o, sugIn + 8, w - sugIn - 8, y, rowH, lit, ui))
     spots = list.Append({Y: y, H: rowH, I: i}, spots)
     y += rowH
     shown1 += 1
@@ -195,6 +198,65 @@ defn suggestLayer(st, w, aboutW, least, ui, under = false)
   {Items: out, H: h, ListH: listH, Spots: spots}
 end
 
+defn optionItems(o, x, right, y, rowH, lit, ui)
+  (** What the row of an option shows between x and right, from y, rowH high: its icon, its label, then at the right its note and its key; lit,
+      in the link's colour, or as a menu's row in a look that gives their height (MenuRow). *)
+  t = ui.Theme
+  size = t.Size
+  small = size - 1
+  own = value.IsNumber(dict.Get("MenuRow", t))
+  ink = if lit and not own role("Link", t) else t.Ink end
+  out = []
+  mark = optionMark(dict.Get("Icon", o), if lit and not own ink else if own dict.GetOr("MenuIcon", role("Faint", t), t) else role("Faint", t) end, ui)
+  if value.IsSome(mark)
+    out = [group(x, y + math.Div(rowH - mark.H, 2), mark.W, mark.H, false, mark.Items)]
+    x += mark.W + (if own 10 else 8 end)
+  end
+  if value.IsSome(dict.Get("Key", o))
+    kn = keyName(o.Key)
+    right -= widthOf(kn, small, "code", ui)
+    out = list.Append(words(right, y + math.Div(rowH - lineOf(small, ui), 2), kn, small, t.Muted, "code"), out)
+    right -= 10
+  end
+  note = dict.Get("Note", o)
+  lh = lineOf(size, ui)
+  want = widthOf(o.Label, size, "body", ui)
+  if value.IsText(note) and note != ""
+    (* the note keeps at most what the label leaves, or half of the row when both are long *)
+    ns = grownBy(12.5, t)
+    most = list.Max(math.Div(right - x, 2) - 20, right - x - want - 20)
+    note = if widthOf(note, ns, "body", ui) > most cutText(note, most, ns, "body", ui) else note end
+    right -= widthOf(note, ns, "body", ui)
+    out = list.Append(words(right, y + math.Div(rowH - lineOf(ns, ui), 2), note, ns, role("Faint", t)), out)
+    right -= 20
+  end
+  room = list.Max(0, right - x)
+  label = if want > room cutText(o.Label, room, size, "body", ui) else o.Label end
+  list.Append(group(x, y, room, rowH, true, [words(0, math.Div(rowH - lh, 2), label, size, ink)]), out)
+end
+
+defn optionMark(icon, color, ui)
+  (** The icon of an option, {Items, W, H}: a name of web.Icons, a letter of the icons' font in color; a drawing, at its own size; an
+      emoji; a face (web.Avatar), its circle and its initials; or missing. *)
+  t = ui.Theme
+  ic = grownBy(16, t)
+  if value.IsText(icon) and icon != ""
+    if icon in Icons
+      return {Items: [iconItem(0, 0, icon, ic, color)], W: ic, H: ic}
+    end
+    w = widthOf(icon, ic, "body", ui)
+    return {Items: [words(math.Div(20 - w, 2), 0, icon, ic, t.Ink)], W: 20, H: lineOf(ic, ui)}
+  end
+  if not value.IsDict(icon)
+    return missing
+  end
+  if dict.Get("Kind", icon) == "vector"
+    s = if value.IsNumber(dict.Get("Width", icon)) icon.Width else ic end
+    return {Items: [iconItem(0, 0, icon, s, color)], W: s, H: s}
+  end
+  if dict.Get("Kind", icon) == "avatar" {Items: faceItems(icon.Name, icon.Color, icon.Size, ui), W: icon.Size, H: icon.Size} else missing end
+end
+
 defn laySuggest(id, maxW, ui)
   (** The popup of its owner over the page: its options at the left, the pane about the option active at their right
       (under them, as wide, in a window too narrow for both side by side, a phone's) when an option has one (a text
@@ -211,7 +273,8 @@ defn laySuggest(id, maxW, ui)
   panes = list.Any([value.IsSome(dict.Get("About", o)) for o in opts])
   (* a window too narrow for the pane beside the options (a phone's) has it under them, as wide *)
   under = panes and u.Width < 160 + sugPane + 16
-  w = if under list.Min(sugWide, u.Width - 8) else list.Min(sugWide, list.Max(160, u.Width - (if panes sugPane else 0 end) - 8)) end
+  wide = if value.IsNumber(dict.Get("Width", st.Got)) st.Got.Width else sugWide end
+  w = if under list.Min(wide, u.Width - 8) else list.Min(wide, list.Max(160, u.Width - (if panes sugPane else 0 end) - 8)) end
   aboutW = if not panes 0 else if under w else sugPane end
   active = opts[list.Max(1, list.Min(value.Len(opts), st.Active))]
   about = dict.Get("About", active)

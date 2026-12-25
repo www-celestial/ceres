@@ -47,7 +47,11 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       onSteps(steps) runs once for each group of steps applied, after d is set, the steps as doc.Apply logs them, to
       send to the others.
       suggest(trigger, query, at) gives the options of the popup after /, @ and [[, and the pages Ctrl+K offers for a
-      link (trigger "link", a page's address its to; one with none, or one the link would not keep, is not offered).
+      link (trigger "link", a page's address its to; one with none, or one the link would not keep, is not offered; with nothing
+      selected, one whose insert is runs puts them), each a web.Command: a list, or {Options, Width}, the popup's width. What is
+      typed after the trigger is on a soft fill while they show. The insert of an option is a text, runs, blocks or a kind of block;
+      or a function insert(put), for what takes time, as a page to make: the letters typed stay until put(runs) puts the runs in
+      their place, wherever they are by then (nowhere once they changed); call it from a fiber, then wake the page.
       onFiles(files, at) takes the files pasted or dropped. A selection of text shows the format bar over it: Turn into,
       bold, italic, underline, strikethrough, code, link, Colour (the roles of the theme's Palette, marks color and
       highlight) and, when comment is given, Comment, which runs comment({From, To}); Alt+F10 puts the keys on it. A
@@ -83,7 +87,9 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       Color}, or missing for what the atom keeps itself (its attr Label, the icon and the tone of its kind). Icon (optional)
       is a name of web.Icons, a drawing (web.Vector), an emoji, or "" for none, the one of its kind for anything else; an empty
       Label the atom's own words; Color (optional) a colour or a role of the
-      theme, its ink. The chip, the caret around it, a screen reader and what is copied as text and as HTML have those words;
+      theme, its ink. To draw it as a link in the text rather than as a chip: Fill, the colour behind it, "" for none (no
+      pad then, and what the mouse is over is on Hover when it leads somewhere), Line, the colour of a line under it, Font, a face, as
+      "medium", in a text in the plain one, and IconSize, the width of its icon, 14 by default. The chip, the caret around it, a screen reader and what is copied as text and as HTML have those words;
       the document, onSteps and the undo never do, so that a page linked by its number shows its title of now, and
       only to who may read it. A signal it reads that changes says them again. Each atom is asked apart: one for which atom
       raises an error, or gives a colour that the theme doesn't have, keeps its own words, the editor as it was. A
@@ -363,7 +369,7 @@ defn layEditor(id, maxW, ui)
     st.Asked = ask
   end
   picked = dict.GetOr("Picked", [], st)
-  under = list.Concat(pickedItems(st, c.Places, focused, u), selItems(st, spots, focused, u))
+  under = list.Flatten([hoveredChip(id, spots, u), pickedItems(st, c.Places, focused, u), selItems(st, spots, focused, u)])
   over = []
   if focused and not n.ReadOnly and value.IsSome(st.Head) and not st.Off and value.IsEmpty(picked)
     k = spotIndex(spots, st.Head.Block)
@@ -413,6 +419,9 @@ defn layEditor(id, maxW, ui)
     r = sugListOf(id, u)
     if r != 0 and not value.Equal(sg, was)
       u = touch(r, u)
+    end
+    if shows
+      under = list.Concat(under, typedItems(st, spots, u))
     end
   end
   (* its format bar over a selection, the popover of a link that Ctrl+K edits, the one of a link under the mouse *)
@@ -524,6 +533,39 @@ defn edCaretAt(spot, off, u)
   base = lineOf(spot.Size, u)
   box = caretBox(l, off - l.S, (spot.Line - base) / 2, base, spot.Size, u)
   {X: math.Round(x), Y: math.Round(spot.Y + l.Y + box[1]), H: box[2]}
+end
+
+defn typedItems(st, spots, u)
+  (** The fill behind the trigger and what was typed after it, while their completions show. *)
+  sg = dict.Get("Sug", st)
+  k = if sugShows(sg) and value.IsSome(st.Head) spotIndex(spots, st.Head.Block) else 0 end
+  if k == 0
+    return []
+  end
+  sp = spots[k]
+  out = []
+  for l in sp.Lines
+    lo = list.Max(sg.Got.From, l.S)
+    hi = list.Min(st.Head.Offset, l.S + value.Len(l.T))
+    if hi > lo
+      a0 = xIn(l, lo - l.S, sp.Size, u)
+      a1 = xIn(l, hi - l.S, sp.Size, u)
+      lh = lineOf(sp.Size, u)
+      out = list.Append(rect(if sp.Rtl sp.X + sp.W - a1 else sp.X + a0 end, math.Round(sp.Y + l.Y + dict.GetOr("Top", (l.H - lh) / 2, firstPart(l))), a1 - a0, lh, role("Hover", u.Theme), 2), out)
+    end
+  end
+  out
+end
+
+defn hoveredChip(id, spots, u)
+  (** The fill of the atom under the mouse that leads somewhere, one drawn without a fill of its own. *)
+  over = if u.Hover == id overChip(dict.Get("HoverPart", u)) else missing end
+  k = if value.IsSome(over) spotIndex(spots, over.Block) else 0 end
+  chip = if k > 0 list.FindFirst(c -> c.Offset == over.Offset, chipsOf(spots[k])) else missing end
+  if value.IsMissing(chip) or value.IsMissing(chip.To) or not chip.Bare
+    return []
+  end
+  [rect(q[1], q[2], q[3], q[4], role("Hover", u.Theme), 0) for q in chip.Rects]
 end
 
 defn selItems(st, spots, focused, u)
@@ -706,7 +748,7 @@ defn edHover(h, ui)
   end
   n = ui.Boxes[h.Id].Node
   chip = if value.IsFunction(n.Atom) or value.IsFunction(n.Card) chipAt(h.Id, h.X, h.Y, ui) else missing end
-  if value.IsSome(chip) and value.IsFunction(n.Card)
+  if value.IsSome(chip) and (value.IsFunction(n.Card) or value.IsSome(chip.To))
     (* then the atom it is on, for its card: "...|block|offset|line of it" *)
     part = "$(if value.IsMissing(part) "||||" else part end)||$(chip.Block)|$(chip.Offset)|$(chip.Part)"
   end
@@ -1285,8 +1327,8 @@ defn edSuggested(n, d, st, mine, was)
   if same and value.Equal(dict.Get("Seen", was), tr.Query)
     return was
   end
-  opts = n.Suggest(tr.Trigger, tr.Query, {Block: b.Id, Offset: tr.From})
-  got = suggestGot({From: tr.From, To: st.Head.Offset, Options: if value.IsArray(opts) opts else [] end})
+  opts = offersOf(n.Suggest(tr.Trigger, tr.Query, {Block: b.Id, Offset: tr.From}))
+  got = suggestGot(dict.Merge(opts, {From: tr.From, To: st.Head.Offset}))
   out = suggestFresh(got, if same was else missing end)
   out.Key = key
   out.Seen = tr.Query
@@ -1310,7 +1352,8 @@ end
 defn edTake(id, o, ui)
   (** The option o of the completions of the editor id taken: the trigger and what was typed after it out, then its
       insert put in: runs (a mention, a link to a page) or a text at their place, {Blocks} after the block, {Kind,
-      Attrs} the block turned that kind (its colours kept; a kind without text goes after a block that has some); or, without one, its on() run, as the palette's (the app
+      Attrs} the block turned that kind (its colours kept; a kind without text goes after a block that has some); a function gets put, what is typed
+      staying until it is called (putLater); or, without one, its on() run, as the palette's (the app
       has at, where the trigger was, from suggest). *)
   n = ui.Boxes[id].Node
   st = edOf(id, ui)
@@ -1328,6 +1371,12 @@ defn edTake(id, o, ui)
   at1 = {Block: b.Id, Offset: from}
   ins = dict.Get("Insert", o)
   u = ui
+  if value.IsFunction(ins)
+    sg.Shut = true
+    st.Sug = sg
+    ins(putLater(id, n, {Block: b.Id, From: from, Typed: text.Slice(from + 1, to, doc.TextOf(b))}))
+    return touch(id, withEd(id, st, u))
+  end
   steps = [doc.Replace(b.Id, from, to, [])]
   caret = at1
   if value.IsText(ins) or value.IsArray(ins)
@@ -1358,6 +1407,36 @@ defn edTake(id, o, ui)
     _ = o.On()
   end
   u
+end
+
+defn putLater(id, n, was)
+  (** What an option whose insert is a function gets: put(runs), which puts the runs in place of what was typed for it, was {Block, From,
+      Typed}, in the editor id of node n, at the next update of its page. *)
+  runs -> (defn ()
+    fiber.Send(u -> if id in u.Boxes and u.Boxes[id].Node.Kind == n.Kind and dict.Get("Doc", u.Boxes[id].Node) == n.Doc putNow(id, runs, was, u) else u end, hostAsks)
+    missing
+  end)()
+end
+
+defn putNow(id, runs, was, ui)
+  (** The runs in place of the letters typed for them, was, where they were or, the text having changed before them, where they are now in
+      their block; nothing once they are there no more. *)
+  n = ui.Boxes[id].Node
+  b = doc.Find(docOf(n), was.Block)
+  if n.ReadOnly or value.IsMissing(b)
+    return ui
+  end
+  s = doc.TextOf(b)
+  m = value.Len(was.Typed)
+  isThere = k -> k + m <= value.Len(s) and text.Slice(k + 1, k + m, s) == was.Typed
+  from = if isThere(was.From) was.From else list.FindFirst(isThere, 0..list.Max(0, value.Len(s) - m)) end
+  if value.IsMissing(from)
+    return ui
+  end
+  len = list.Sum([if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end for r in runs])
+  moved = pos -> if value.IsMissing(pos) or pos.Block != was.Block or pos.Offset <= from pos else {Block: pos.Block, Offset: from + len + list.Max(0, pos.Offset - from - m)} end
+  st = edOf(id, ui)
+  edApply(id, [doc.Replace(was.Block, from, from + m, runs)], "other", ui, sel = [moved(st.Anchor), moved(st.Head)])
 end
 
 defn renumbered(blocks, prefix, n = 0)
