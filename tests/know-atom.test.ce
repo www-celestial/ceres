@@ -494,3 +494,105 @@ defn isCardOfTheApp()
   q = carded(missing)
   not text.Contains("dialog", headless.Tree(rested(m[1], q)))
 end
+
+(* ---- What a browser copies, blocks whole, several atoms and several names *)
+
+area(p) = [n for n in nodes(web.Semantics(p)) if n.Role == "textarea"][1]   (* The field of the block of the caret. *)
+clipNow(p) = dict.GetOr("Clip", ["", "", ""], area(p))   (* What a copy of the browser takes, [text, HTML, the editor's own form]. *)
+names2 = {p7: "Parc", p8: "Budget", m7: "Ana"}   (* The words of the page 7, of the page 8 and of the person 7. *)
+named = a -> {Label: names2[text.Str(if a.Atom == "page" "p" else "m" end, a.Attrs.Page)]}   (* An app that says each by its kind and its number. *)
+
+defn isRenameCopiedByBrowser()
+  (** What the browser copies has the words of now: after a rename with the same selection, letters or a block whole. *)
+  for keys in [["home"], ["home", "escape"]]
+    names = web.Signal("Parc")
+    p = headless.Click(70, 20, page(linked(), atom = saying(names)))
+    p = headless.Press("home", p)
+    p = headless.Settle(if value.Len(keys) == 1 headless.Press("end", p, shift = true) else headless.Press("escape", p) end)
+    bug.Assert(text.Contains("Voir Parc puis", clipNow(p)[1]) and text.Contains("Voir Parc puis", clipNow(p)[2]), "$(clipNow(p))")
+    web.Set(names, "Jardin")
+    p = headless.Settle(p)
+    bug.Assert(text.Contains("Voir Jardin puis", clipNow(p)[1]) and text.Contains("Voir Jardin puis", clipNow(p)[2]) and not text.Contains("Parc", text.Join("", clipNow(p))) and not text.Contains("Jardin", clipNow(p)[3]), "$(clipNow(p))")
+  end
+  true
+end
+
+defn isBlocksCopied()
+  (** Blocks whole copied and cut, with those under them: the app's words in the text and the HTML, what the atoms name alone, all of it, in the editor's own form. *)
+  for key in ["c", "x"]
+    got = web.Signal(missing)
+    d = web.Signal(doc.New([doc.Block("l", "bullet", [doc.Atom("page", {Page: 7, More: "gardé"})], kids = [doc.Block("k", "bullet", [doc.Run("Sous "), doc.Atom("page", {Page: 8})])]), doc.Block("z", "paragraph")]))
+    p = page(d, atom = named, clip = {Put: r -> missing, Write: f -> web.Set(got, f), Read: () -> missing})
+    p = headless.Settle(headless.Press("escape", headless.Click(90, 20, p)))
+    own = clipNow(p)
+    p = headless.Press(key, p, ctrl = true)
+    f = web.Get(got)
+    for form in [[f.Text, f.Html, f.Doc], own]
+      bug.Assert(list.All([text.Contains("Parc", w) and text.Contains("Sous Budget", w) for w in list.Take(2, form)]), "$key $form")
+      bug.Assert(not text.Contains("Parc", form[3]) and not text.Contains("Budget", form[3]) and not text.Contains("Face", form[3]) and text.Contains("gardé", form[3]) and text.Contains("\"Page\":8", form[3]), "$key $form")
+    end
+    bug.Assert(value.Len(web.Get(d).Blocks) == (1 if key == "x" else 2))
+  end
+  true
+end
+
+defn isEachItsName()
+  (** Two pages have two names, and a person of the same number as a page hers. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [doc.Atom("page", {Page: 7}), doc.Atom("page", {Page: 8}), doc.Atom("mention", {Page: 7})])]))
+  p = page(d, atom = named)
+  value.Equal(list.Take(3, said(p)), ["Parc", "Budget", "Ana"]) and text.Contains("ParcBudgetAna", headless.Tree(p))
+end
+
+defn isAtomReadEverywhere()
+  (** An atom that is only in a cell, in an item or in a block under another is asked, drawn, and read by its label there. *)
+  one = (id, kind) -> doc.Block(id, kind, [doc.Atom("page", {Page: 7})])
+  under = doc.Block("b", "bullet", [doc.Run("Dessus")], kids = [one("k", "bullet")])
+  for b in [doc.Block("t", "table", kids = [doc.Block("r", "row", kids = [one("c1", "cell"), doc.Block("c2", "cell")])]), under, one("l", "bullet"), one("n", "number"), one("o", "todo"), one("g", "toggle"), one("h", "heading")]
+    p = page(web.Signal(doc.New([b])), atom = named)
+    bug.Assert(value.Equal([w for w in said(p) if w == "Parc"], ["Parc"]) and text.Contains("\"Parc\"", headless.Tree(p)), "$(b.Kind) $(headless.Tree(p))")
+  end
+  true
+end
+
+defn isBlockNamedByItsAtoms()
+  (** A block selected whole, lifted and moved by the keys is named by the app's words. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [doc.Run("Voir "), doc.Atom("page", {Page: 7})]), doc.Block("b2", "paragraph", [doc.Atom("page", {Page: 8})])]))
+  words1 = q -> [text.Str(s.Words) for s in headless.Said(q)]
+  p = headless.Settle(headless.Press("escape", headless.Click(70, 20, page(d, atom = named))))
+  bug.Assert(list.Any([text.Contains("Voir Parc", w) for w in words1(p)]), "$(words1(p))")
+  n = value.Len(words1(p))
+  p = headless.Settle(headless.Press("space", p))
+  bug.Assert(value.Len(words1(p)) > n and text.Contains("Voir Parc", list.Last(words1(p))), "$(words1(p))")
+  p = headless.Settle(headless.Press("space", headless.Settle(headless.Press("down", p))))
+  list.All([not text.Contains("?", w) and not text.Contains(doc.AtomSign, w) for w in words1(p)]) and web.Get(d).Blocks[1].Id == "b2"
+end
+
+defn isChipDrawnWhole()
+  (** The fill of a chip is in the app's colour, and an emoji of its own is in the chip, before its label. *)
+  fill = c -> list.Last([text.Split(" ", text.Trim(l))[4] for l in drawn(page(linked(), atom = a -> if a.Atom == "page" {Label: "Parc", Color: c} else {Label: "Ana", Color: c} end)) if text.EndsWith(" r3", l) and text.Contains("x24", l)])
+  bug.Assert(fill(0x2e7d4f) != fill(0xb03a5b) and fill("Danger") != fill("Link"))
+  l = drawn(page(linked(), atom = a -> {Label: "Parc", Icon: "🌳"}))
+  xOf = w -> text.Number(text.Split(",", text.Split(" ", text.Trim([x for x in l if text.Contains(w, x)][1]))[2])[1])
+  c = [text.Number(n) for n in text.Split(",", text.Split(" ", text.Trim([x for x in l if text.EndsWith(" r3", x)][1]))[2])]
+  xOf("\"🌳\"") >= c[1] and xOf("\"🌳\"") < c[1] + 18 and xOf("\"Parc\"") == c[1] + 22
+end
+
+defn isRenamedWhileWriting()
+  (** A rename while an IME composes, or with a selection, keeps both: the letters composed go in where they were, the selection covers the same. *)
+  names = web.Signal("Parc")
+  d = linked()
+  p = headless.Settle(headless.Press("home", headless.Click(70, 20, page(d, atom = saying(names)))))
+  was = area(p).Value
+  p = headless.Settle(web.Handle({Kind: "told", Message: ["compose", area(p).Id, text.Str("に", was), 1, 1, was]}, p))
+  bug.Assert(has("に", drawn(p)), headless.Draw(p))
+  web.Set(names, "Jardin")
+  p = headless.Settle(p)
+  bug.Assert(has("に", drawn(p)) and has("\"Jardin\"", drawn(p)))
+  p = headless.Settle(web.Handle({Kind: "told", Message: ["edit", area(p).Id, text.Str("日", was), 1, 1, was]}, p))
+  bug.Assert(words(d) == text.Str("日", was), words(d))
+  p = headless.Settle(headless.Press("end", headless.Press("home", p), shift = true))
+  sel = area(p).Sel
+  web.Set(names, "Parc")
+  p = headless.Settle(p)
+  value.Equal(area(p).Sel, sel) and sel[2] == value.Len(words(d))
+end
