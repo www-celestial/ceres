@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ceres media test</title>
+<style>html, body { margin: 0; } #page { width: 1100px; height: 860px; }</style>
+<div id="page"><canvas></canvas></div>
+<script>
+// an error of the page's scripts ends the test at once, said in its title: one thrown while the page is drawn too
+addEventListener('error', e => { document.title = 'done off: ' + e.message + ' (' + (window.step || '') + ')' })
+addEventListener('unhandledrejection', e => { document.title = 'done off: ' + (e.reason && e.reason.message || e.reason) + ' (' + (window.step || '') + ')' })
+// What the browser is asked of pictures, counted: the canvases made, the bitmaps alive, what is decoded at once.
+const seen = window.seen = { canvas: 0, alive: new Set(), files: [], now: 0, most: 0 }
+{
+  const make = window.createImageBitmap.bind(window), close = ImageBitmap.prototype.close
+  window.createImageBitmap = async (from, ...more) => {
+    const big = from instanceof Blob && from.pixels || 0
+    if (from instanceof Blob) seen.files.push(from)
+    seen.now += big; seen.most = Math.max(seen.most, seen.now)
+    try {
+      // a picture that only says it is large (pixels) is stood for by a small one, a moment later
+      const bm = big ? (await new Promise(r => setTimeout(r, 60)), await make(new ImageData(40, 40))) : await make(from, ...more)
+      seen.alive.add(bm)
+      return bm
+    } finally { seen.now -= big }
+  }
+  ImageBitmap.prototype.close = function () { seen.alive.delete(this); return close.call(this) }
+  window.OffscreenCanvas = class extends OffscreenCanvas { constructor(w, h) { seen.canvas = Math.max(seen.canvas, w * h); super(w, h) } }
+}
+// Files that a test puts in the place of others, by the end of their address: a Response, or a promise of one.
+const inPlace = window.inPlace = new Map(), fetched = window.fetch.bind(window)
+window.fetch = (url, how) => { const u = String(url && url.url || url); for (const [end, f] of inPlace) if (u.endsWith(end)) return Promise.resolve(f()); return fetched(url, how) }
+// What a copy puts on the clipboard, which a page without a person may not.
+window.copied = []
+navigator.clipboard.write = async items => { copied.push(await (await items[0].getType('text/plain')).text()) }
+navigator.clipboard.writeText = async s => { copied.push(s) }
+document.querySelector('canvas').dataset.path = location.hash.slice(1) || '/'
+</script>
+<script type="module" src="know.js"></script>
+<script type="module">
+// The media of a page in a browser (web/plus.js, web/media.js, web/pdf.js), on the gallery of tests/web/know.ce, opened with
+// ceres-check in its address; tools/webshot.ce serves it, with /go, which sends to guest.html as the site of the page.
+// tools/mediacheck.sh builds and plays it alone. Pictures: one the canvas refuses, enormous ones, ones that cost without
+// end, taken off while they load. Sites: none has the rights of the page, sent back to it or not. PDFs: a damaged page
+// among others. Files: sent, cut, resumed. Then a person: a corner of a cut, a text of a PDF chosen and copied, a page
+// typed. Writes in the title "done media", or "done off: " and what is off.
+import { Tree, Stats, more } from './ceres.js'
+import * as plus from './plus.js'
+import { Show } from './media.js'
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const until = async (f, ms = 6000) => { for (let t = 0; t < ms && !f(); t += 30) await wait(30); return f() }
+const bad = [], check = (what, ok, more) => { if (!ok) bad.push(what + (more === undefined ? '' : ' (' + JSON.stringify(more) + ')')) }
+const all = () => [...document.querySelectorAll('#page *')]
+const nameOf = e => e.getAttribute('aria-label') || (e.children.length ? '' : e.textContent)
+const named = (name, from = document) => [...from.querySelectorAll('*')].find(e => nameOf(e) === name)
+const words = () => document.getElementById('page').textContent
+await until(() => Tree())
+const told = [], tell = more.tell
+more.tell = m => { told.push(m); tell(m) }
+const go = async (route, sign) => { window.step = route; location.hash = route; check(route + ' never showed', await until(() => words().includes(sign))) ; await wait(150) }
+const answer = (body, type) => () => new Response(new Blob([body], { type }))
+// Loads body as the picture of no widget: what the page is told of it, "loaded" or "failed", and its size.
+let count = 900000
+async function load(body, type = 'image/svg+xml', w = 300, h = 200, drop = true) {
+  const n = ++count, url = '/tests/x' + n
+  inPlace.set(url, () => new Response(body instanceof Blob ? body : new Blob([body], { type })))
+  if (body.pixels) inPlace.set(url, () => ({ ok: true, blob: async () => body }))
+  plus.Load('nobody', n, url, w, h, 'cover')
+  const mine = () => told.find(m => (m[0] === 'loaded' || m[0] === 'failed') && m[2] === n)
+  await until(mine)
+  if (drop) plus.Drop(n)
+  const m = mine()
+  return m ? [m[0], m[3], m[4]] : ['nothing']
+}
+const svg = (inner, size = 'width="400" height="300"') => '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ' + size + ' viewBox="0 0 400 300">' + inner + '</svg>'
+const teal = '<rect width="400" height="300" fill="teal"/>'
+
+// What a person does, by the mouse and the keys.
+const canvas = document.querySelector('canvas')
+const mouse = (kind, x, y, more) => { const on = document.elementFromPoint(x, y) || canvas; on.dispatchEvent(new PointerEvent('pointer' + kind, { clientX: x, clientY: y, button: kind === 'move' ? -1 : 0, buttons: kind === 'up' ? 0 : 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true, ...more })) }
+const drag = async (a, b) => { mouse('move', ...a); mouse('down', ...a); await wait(60); for (let k = 1; k < 5; k++) { mouse('move', a[0] + (b[0] - a[0]) * k / 4, a[1] + (b[1] - a[1]) * k / 4); await wait(40) } mouse('up', ...b); await wait(200) }
+const middle = e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }
+const click = async e => { const p = middle(e); mouse('move', ...p); mouse('down', ...p); mouse('up', ...p); await wait(250) }
+const press = async (key, more) => { const on = document.activeElement || document.body; for (const k of ['keydown', 'keyup']) on.dispatchEvent(new KeyboardEvent(k, { key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, bubbles: true, cancelable: true, ...more })); await wait(150) }
+
+// ---- Pictures
+window.step = 'pictures'
+const html = svg(teal + '<foreignObject x="20" y="20" width="200" height="50"><div xmlns="http://www.w3.org/1999/xhtml">A label of a diagram</div></foreignObject>')
+let got = await load(html)
+check('a diagram with a text in HTML', got[0] === 'loaded' && got[1] === 400, got)
+got = await load(svg(teal, 'width="16000" height="16000"'))
+check('an SVG of 16000 by 16000 says its own size', got[0] === 'loaded' && got[1] === 16000 && got[2] === 16000, got)
+got = await load(svg(teal, 'width="1000000" height="10"'))
+check('an SVG of a million by 10', got[0] === 'loaded', got)
+check('no canvas over 4096 by 4096', seen.canvas <= 4096 * 4096, seen.canvas)
+// ten times ten times ten...: what a few lines ask to draw a billion times
+const laughs = (ref) => svg('<defs><g id="a0">' + teal + '</g>' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => '<g id="a' + k + '">' + ref('a' + (k - 1)).repeat(10) + '</g>').join('') + '</defs>' + ref('a9'))
+const at = performance.now()
+got = await load(laughs(id => '<use href="#' + id + '"/>'))
+check('an SVG that repeats itself a billion times is refused', got[0] === 'failed', got)
+got = await load(laughs(id => '<use xlink:href="#' + id + '"/>'))
+check('the same by xlink:href', got[0] === 'failed', got)
+got = await load(svg('<g id="a"><use href="#a"/></g>' + teal))
+check('an SVG that uses itself ends', got[0] !== 'nothing', got)
+check('they hold the page less than a second', performance.now() - at < 1000, Math.round(performance.now() - at))
+got = await load(svg('<defs><circle id="d" r="4" fill="gold"/><linearGradient id="g"><stop stop-color="teal"/></linearGradient></defs><rect width="400" height="300" fill="url(#g)"/>' + '<use href="#d" x="9" y="9"/>'.repeat(500)))
+check('an SVG that uses a shape 500 times is drawn', got[0] === 'loaded', got)
+// what costs without a count: filters over all of a large picture, which drawn whole would take minutes
+const slow = performance.now()
+got = await load(svg('<filter id="f" x="0" y="0" width="1" height="1">' + '<feGaussianBlur stdDeviation="90"/>'.repeat(200) + '</filter><rect width="400" height="300" filter="url(#f)" fill="teal"/>', 'width="4000" height="3000"'), 'image/svg+xml', 1000, 800)
+check('an SVG of 200 filters is drawn, softer, in a moment', got[0] === 'loaded' && performance.now() - slow < 4000, [got, Math.round(performance.now() - slow)])
+// a picture of 12000 by 12000 in 1 bit: a few kilobytes that take 576 MB once decoded
+async function png(w, h) {
+  const table = new Uint32Array(256).map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n })
+  const chunk = (kind, data) => { const b = new Uint8Array(12 + data.length), v = new DataView(b.buffer); v.setUint32(0, data.length); for (let i = 0; i < 4; i++) b[4 + i] = kind.charCodeAt(i); b.set(data, 8); let c = -1; for (let i = 4; i < 8 + data.length; i++) c = table[(c ^ b[i]) & 255] ^ (c >>> 8); v.setUint32(8 + data.length, ~c); return b }
+  const head = new Uint8Array(13), v = new DataView(head.buffer); v.setUint32(0, w); v.setUint32(4, h); head[8] = 1
+  const rows = new Blob([new Uint8Array(Math.ceil(w / 8 + 1) * h)]).stream().pipeThrough(new CompressionStream('deflate'))
+  return new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', new Uint8Array(await new Response(rows).arrayBuffer())), chunk('IEND', new Uint8Array(0))], { type: 'image/png' })
+}
+got = await load(await png(300, 200))
+check('a small PNG', got[0] === 'loaded' && got[1] === 300 && got[2] === 200, got)
+const huge = await png(12000, 12000)
+const before = seen.files.length
+got = await load(huge)
+check('a PNG of 144 million pixels is refused before it is decoded', got[0] === 'failed' && seen.files.length === before, [got, seen.files.length - before])
+// the head alone says the size, in each format
+const bytes = (...b) => new Uint8Array(b.flatMap(x => typeof x === 'string' ? [...x].map(c => c.charCodeAt(0)) : [x]))
+const heads = { gif: bytes('GIF89a', 0, 64, 0, 64), bmp: bytes('BM', ...Array(16).fill(0), 0, 64, 0, 0, 0, 64, 0, 0), jpeg: bytes(0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 1, 0xff, 0xc2, 0, 11, 8, 64, 0, 64, 0, 3), webp: bytes('RIFF', 0, 0, 0, 0, 'WEBPVP8X', 10, 0, 0, 0, 0, 0, 0, 0, 255, 63, 0, 255, 63, 0),
+  avif: bytes(0, 0, 0, 24, 'ftypavif', 0, 0, 0, 0, 'ispe', 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 64, 0) }
+for (const k in heads) { const n = seen.files.length; got = await load(new Blob([heads[k], new Uint8Array(200)], { type: 'image/' + k })); check('a ' + k + ' of 16384 by 16384 is refused before it is decoded', got[0] === 'failed' && seen.files.length === n, got) }
+// three of 64 million pixels at once are decoded one after the other
+const large = async () => { const b = new Blob([(await png(8, 8)).slice(0, 16), new Uint8Array([0, 0, 31, 64, 0, 0, 31, 64]), new Uint8Array(200)], { type: 'image/png' }); b.pixels = 64e6; return b }
+const three = await Promise.all([large(), large(), large()])
+got = await Promise.all(three.map(b => load(b)))
+check('large pictures wait for each other', got.every(g => g[0] === 'loaded') && seen.most <= 100e6, [got, seen.most])
+// taken off while they load: nothing is kept
+await wait(300)
+const alive = seen.alive.size
+for (let k = 0; k < 6; k++) {
+  const n = ++count, url = '/tests/x' + n, body = k % 2 ? new Blob([svg(teal)], { type: 'image/svg+xml' }) : await png(300, 200)
+  inPlace.set(url, async () => { await wait(80); return new Response(body) })
+  plus.Load('nobody', n, url, 300, 200, 'cover')
+  setTimeout(() => plus.Drop(n), k * 30)
+}
+await wait(700)
+check('pictures taken off while they load are let go', seen.alive.size === alive, [alive, seen.alive.size])
+// a picture that the painter can't take doesn't stop it
+inPlace.set('harbour.svg', answer(html, 'image/svg+xml'))
+await go('/figure', 'Read only: seen in full')
+await until(() => told.filter(m => m[0] === 'loaded').length > 3)
+const put = WebGL2RenderingContext.prototype.texImage2D
+WebGL2RenderingContext.prototype.texImage2D = function (...a) { if (a[5] instanceof ImageBitmap) throw new DOMException('refused', 'SecurityError'); return put.apply(this, a) }
+await go('/', 'Know gallery')
+await go('/figure', 'Read only: seen in full')
+await wait(500)
+const drawn = Stats().frames.length
+await go('/files', 'Drop pictures')
+check('the page goes on after a picture its painter refuses', Stats().frames.length > drawn, [drawn, Stats().frames.length])
+check('the picture refused says so', told.some(m => m[0] === 'failed' && String(m[1]) !== 'nobody'))
+WebGL2RenderingContext.prototype.texImage2D = put
+inPlace.delete('harbour.svg')
+
+// ---- Files: one sent, cut at half, resumed from what the app has
+window.step = 'files'
+{
+  const real = window.XMLHttpRequest, sent = []
+  let held = 0, tries = 0
+  window.XMLHttpRequest = class { constructor() { this.upload = {}; this.h = {} } open(m, u) { this.m = m; this.u = u } setRequestHeader(k, v) { this.h[k] = v } abort() { this.off = true } getResponseHeader(k) { return k === 'Upload-Offset' ? String(held) : null }
+    send(b) { setTimeout(() => { if (this.off) return
+      if (this.m === 'HEAD') { this.status = 200; this.onloadend(); return }
+      sent.push([this.h['Upload-Offset'], b.size, this.h['Idempotency-Key']])
+      if (++tries === 1) { held = 40; this.upload.onprogress({ loaded: 40 }); this.onerror(); return }
+      if (this.u.endsWith('big')) { this.status = 413; this.responseText = ''; this.onload(); return }
+      held += b.size; this.status = 201; this.responseText = '{}'; this.onload() }, 20) } }
+  const box = document.querySelector('canvas'), r = box.getBoundingClientRect()
+  const drop = async f => { const spot = named('Choose files').getBoundingClientRect(), dt = new DataTransfer(); dt.items.add(f)
+    for (const kind of ['dragover', 'drop']) box.dispatchEvent(new DragEvent(kind, { dataTransfer: dt, clientX: spot.x + 5, clientY: spot.y + 5, bubbles: true, cancelable: true })) }
+  await drop(new File(['x'.repeat(100)], 'notes.txt', { type: 'text/plain' }))
+  check('a file dropped is sent, cut and resumed', await until(() => words().includes('Sent') && sent.length === 2), [sent, words().slice(-300)])
+  check('from what the app has, under the same key', sent.length === 2 && sent[1][0] === '40' && sent[1][1] === 60 && sent[0][2] === sent[1][2], sent)
+  window.XMLHttpRequest = real
+}
+
+// ---- Sites
+window.step = 'sites'
+const said = [], other = location.origin.replace('127.0.0.1', 'localhost')
+addEventListener('message', e => { if (e.data && 'guest' in e.data) said.push(e.data) })
+const show = async (src, trusted) => { const el = document.createElement('div'); el.style.cssText = 'position:absolute;left:0;top:0;width:300px;height:200px'; document.body.append(el); const n = said.length
+  Show(el, { Kind: 'frame', Of: 0, Src: src, Title: 'A guest', Cut: [], ...(trusted ? { Trusted: trusted } : {}) }); await until(() => said.length > n, 1500); el.remove(); return said[n] }
+got = await show(other + '/tests/guest.html?plain')
+check('a site runs, without its own storage nor the page', got && got.origin === 'null' && !got.keeps && !got.reads, got)
+got = await show(other + '/go?plain')
+check('sent back to the page\'s site, it has no right of it', got && got.origin === 'null' && !got.reads, got)
+got = await show(other + '/tests/guest.html?trusted', [other])
+check('a site trusted keeps its own storage, not the page', got && got.origin === other && got.keeps && !got.reads, got)
+got = await show(other + '/go?trusted', [other])
+check('a site trusted and sent back to the page\'s site is not shown', !got, got)
+got = await show(location.origin + '/tests/guest.html?own', [location.origin])
+check('the page\'s own site is never trusted', !got || got.origin === 'null' && !got.reads, got)
+check('nothing of the page was read by a site', !window.stolen)
+
+// ---- PDFs
+const pdf = pages => { const objs = ['<</Type/Catalog/Pages 2 0 R>>', '', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>']
+  const kids = pages.map(p => { if (p === null) { objs.push('(not a page)'); return objs.length } const c = 'BT /F1 16 Tf 40 370 Td (' + p + ') Tj ET'; objs.push('<</Length ' + c.length + '>>stream\n' + c + '\nendstream')
+    objs.push('<</Type/Page/Parent 2 0 R/MediaBox[0 0 520 420]/Resources<</Font<</F1 3 0 R>>>>/Contents ' + objs.length + ' 0 R/Annots[<</Type/Annot/Subtype/Link/Rect[38 366 210 386]/A<</S/URI/URI(https://house.example/)>>>> <</Type/Annot/Subtype/Link/Rect[38 300 90 320]/A<</S/URI/URI(javascript:alert\\(1\\))>>>>]>>'); return objs.length })
+  objs[1] = '<</Type/Pages/Count ' + pages.length + '/Kids[' + kids.map(k => k + ' 0 R').join(' ') + ']>>'
+  let s = '%PDF-1.5\n'; const off = objs.map((o, i) => { const a = s.length; s += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; return a }), x = s.length
+  return s + 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + off.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer<</Size ' + (objs.length + 1) + '/Root 1 0 R>>\nstartxref\n' + x + '\n%%EOF' }
+const region = p => named('Page ' + p)
+for (const [what, pages] of [['second', ['The first', null, 'The third']], ['first', [null, 'The second', 'The third']]]) {
+  inPlace.set('sample.pdf', answer(pdf(pages), 'application/pdf'))
+  await go('/', 'Know gallery')
+  await go('/pdf', 'Plan of the kitchen')
+  const hurt = pages.indexOf(null) + 1, well = hurt === 1 ? 2 : 1
+  check('a PDF whose ' + what + ' page is damaged reads the others', await until(() => region(well) && region(well).textContent.includes(pages[well - 1])), words().slice(0, 200))
+  check('its ' + what + ' page says that it is damaged', await until(() => region(hurt) && region(hurt).textContent.includes("This page can't be shown"), 3000), region(hurt) && region(hurt).textContent)
+  for (let k = 0; k < 2; k++) await click(named('Next page'))
+  check('and the page after it', await until(() => region(3) && region(3).textContent.includes('The third')), words().slice(0, 200))
+}
+const links = [...document.querySelectorAll('a[href]')].filter(a => /house|script/.test(a.href))
+check('its links to the web alone, opened apart', links.length > 0 && links.every(a => a.href === 'https://house.example/' && a.target === '_blank' && a.rel.includes('noopener')), links.map(a => a.outerHTML))
+inPlace.delete('sample.pdf')
+
+// ---- A person
+await go('/', 'Know gallery')
+await go('/pdf', 'Plan of the kitchen')
+check('the words of the PDF come', await until(() => region(1) && region(1).textContent.includes('Kitchen, from above')))
+await wait(300)
+{
+  const r = region(1).getBoundingClientRect(), k = r.width / 520
+  await drag([r.x + 60 * k, r.y + 45 * k], [r.x + 330 * k, r.y + 45 * k])
+  check('a text of the PDF chosen shows the button that copies it', !!named('Copy'))
+  await press('c', { ctrlKey: true })
+  check('Ctrl+C copies what is chosen', await until(() => copied.some(s => s.includes('from above'))), copied)
+  const at1 = named('Go to page')
+  await click(at1)
+  const field = document.activeElement
+  if (field.tagName === 'INPUT') { field.value = '2'; field.dispatchEvent(new InputEvent('input', { data: '2', inputType: 'insertText', bubbles: true })) }
+  await wait(150); await press('Enter')
+  check('a page typed is gone to', await until(() => (named('Go to page').getAttribute('aria-description') || '').includes('2')), [field.tagName, named('Go to page').getAttribute('aria-description')])
+}
+await go('/figure', 'Read only: seen in full')
+await until(() => named('The harbour in the evening'))
+await wait(500)
+{
+  await click(named('The harbour in the evening'))
+  const crop = named('Crop')
+  check('the tools of a picture chosen', !!crop)
+  if (crop) {
+    await click(crop)
+    const corner = await until(() => named('Bottom right corner'))
+    check('the corners of a cut', !!corner)
+    if (corner) { const p = middle(corner), size = corner.getBoundingClientRect(); check('a corner is 24 pixels at least', size.width >= 24 && size.height >= 24, [size.width, size.height]); await drag(p, [p[0] - 90, p[1] - 60]); const q = middle(named('Bottom right corner')); check('a corner follows the mouse', Math.abs(p[0] - 90 - q[0]) < 16 && Math.abs(p[1] - 60 - q[1]) < 16, [p, q]) }
+  }
+}
+await go('/cards', 'Sites and links')
+{
+  const f = await until(() => document.querySelector('iframe'))
+  check('a site of the page is shut in its sandbox', f && f.sandbox.contains('allow-scripts') && !f.sandbox.contains('allow-same-origin') && !f.sandbox.contains('allow-top-navigation') && f.referrerPolicy === 'no-referrer', f && f.outerHTML)
+}
+await go('/media', 'Videos and sounds')
+await until(() => named('Play'))
+await wait(400)
+await click(named('Play'))
+check('a video in its place once played', await until(() => document.querySelector('video')))
+await go('/', 'Know gallery')
+await wait(300)
+check('nothing of the page left is kept', !document.querySelector('video, iframe') && seen.alive.size <= alive + 1, [seen.alive.size, alive])
+if (!document.title.startsWith('done')) document.title = 'done ' + (bad.length ? 'off: ' + bad.join('; ') : 'media')
+</script>

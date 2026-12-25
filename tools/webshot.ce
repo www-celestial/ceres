@@ -172,7 +172,7 @@ orderActs = list.Concat(quickIn(28, 22, [quick("Period", ">"), quick("Slash", "/
    (tests/web/larger.html), paragraphs written right to left and a long address (tests/web/bidi.ce), an editor typed in,
    cut and its blocks moved by the browser itself, on blocks selected whole (tests/web/editing.ce), an editor whose
    first block is a toggle typed in with its caret in blocks under others (tests/web/nesting.ce), the fields typed in faster than the page is drawn
-   (tests/web/order.ce); a page that waits
+   (tests/web/order.ce), the pictures, the files, the sites and the PDFs of a page (tests/web/media.html on tests/web/know.ce); a page that waits
    for keys says "ready" first. *)
 selfChecks = [["announce.html?ceres-check", "done announced"], ["feed.html?ceres-check", "done feed", ["Tab", "ArrowDown"]], ["zone.html?ceres-check", "done zones", ["F6", "F6", "Shift+F6"]],
   ["roving.html?ceres-check", "done roving", rovingActs],
@@ -184,6 +184,7 @@ selfChecks = [["announce.html?ceres-check", "done announced"], ["feed.html?ceres
   ["bidi.html?ceres-check", "done bidi", [], [], [1100, 860], "shots/bidi.png"],
   ["nesting.html?ceres-check", "done nesting", nestingActs],
   ["order.html?ceres-check", "done order", orderActs],
+  ["media.html?ceres-check", "done media"],
   ["editing.html?ceres-check", "done editing", ["Tab", "Escape", "x", "Backspace", "Escape", "Shift+ArrowDown", "Ctrl+x", {Key: "/", Code: "Slash", Vk: 191, Ctrl: true}, "Escape", "Shift+End", "Ctrl+k", "Escape", "Ctrl+z", "Escape", {Key: " ", Code: "Space", Vk: 32, Text: " "}, "ArrowUp", {Key: " ", Code: "Space", Vk: 32, Text: " "}]]]
 
 (* A page of tests/web that checks itself, at the server at, played as its entry says: [page, want], with the keys it is
@@ -214,7 +215,7 @@ defn main()
   (* the page of real paths for every path under /paths, as a server of a single-page app gives it *)
   paths = req -> http.FileResponse("tests/web/paths.html")
   (* the test pages again under /bare, without the fonts of the page look, as a page whose fonts never come *)
-  app = http.App() then live.Route("/live", server.Screen(store), actions = server.Actions(store)) then http.Get("/paths", paths) then http.Get("/paths/*", paths)
+  app = http.App() then live.Route("/live", server.Screen(store), actions = server.Actions(store)) then http.Get("/paths", paths) then http.Get("/paths/*", paths) then http.Get("/go", sentBack(l))
     then http.Static("/tests", "tests/web") then http.Get("/bare/fonts.js", req -> http.NotFound()) then http.Static("/bare", "tests/web")
     then http.Static("", "examples/invoices")
   fiber.Spawn(() -> http.Serve(app, listener = l))
@@ -241,11 +242,15 @@ defn main()
   result.Ok(list.Concat(list.Concat([page, dark, light, emojiDark, emojiLight, pickerDark, pickerLight, fonts, bare, routes, deep, real, realDeep, realOld], own), audits))
 end
 
+(* The answer to /go at the server that listens on l: to tests/web/guest.html, as the site of the page that plays, what a site
+   shown in it may do to come back to it (tests/web/media.html). *)
+sentBack(l) = req -> http.Redirect("http://127.0.0.1:$(net.Port(l))/tests/guest.html?$(req.Query)")
+
 defn onlyThose(exe, only)
   (** The pages of tests/web that check themselves whose address holds only, then the pages of the gallery whose route
       holds it: an Ok of their titles. *)
   l = net.Listen(0)?
-  fiber.Spawn(() -> http.Serve(http.App() then http.Static("/tests", "tests/web"), listener = l))
+  fiber.Spawn(() -> http.Serve(http.App() then http.Get("/go", sentBack(l)) then http.Static("/tests", "tests/web"), listener = l))
   own = []
   for one in selfChecks
     if text.Contains(only, one[1])
