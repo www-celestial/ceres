@@ -401,7 +401,7 @@ defn edMoved(id, k, ctrl, shift, ui)
       return caretSet(id, if k == "home" {Block: spots[1].Id, Offset: 0} else {Block: list.Last(spots).Id, Offset: value.Len(list.Last(spots).Text)} end, shift, ui)
     end
     l = sp.Lines[lineAt(sp.Lines, c)]
-    return caretSet(id, {Block: sp.Id, Offset: wholeAt(sp.Text, if k == "home" l.S else l.S + value.Len(l.T) end)}, shift, ui)
+    return caretSet(id, {Block: sp.Id, Offset: wholeAt(sp.Text, if k == "home" l.S else l.S + value.Len(l.T) - (1 if dict.GetOr("Cut", false, l) and l.T != "" else 0) end)}, shift, ui)
   end
   if k == "pageup" or k == "pagedown"
     return pageMoved(id, k == "pageup", shift, ui)
@@ -410,9 +410,12 @@ defn edMoved(id, k, ctrl, shift, ui)
   goal = if value.IsSome(st.Goal) st.Goal else edCaretAt(sp, c, ui).X end
   li = lineAt(sp.Lines, c)
   up = k == "up"
-  if up and li > 1 or not up and li < value.Len(sp.Lines)
-    l = sp.Lines[if up li - 1 else li + 1 end]
-    return caretSet(id, {Block: sp.Id, Offset: caretNear(l, intoOf(sp, goal), sp.Text, sp.Size, ui)}, shift, ui, goal = goal)
+  while up and li > 1 or not up and li < value.Len(sp.Lines)
+    li = if up li - 1 else li + 1 end
+    off = lineSpot(sp.Lines[li], intoOf(sp, goal), sp.Text, sp.Size, ui)
+    if value.IsSome(off)
+      return caretSet(id, {Block: sp.Id, Offset: off}, shift, ui, goal = goal)
+    end
   end
   j = if up i - 1 else i + 1 end
   if j < 1 or j > value.Len(spots)
@@ -420,7 +423,7 @@ defn edMoved(id, k, ctrl, shift, ui)
   end
   to = spots[j]
   l = if up list.Last(to.Lines) else to.Lines[1] end
-  caretSet(id, {Block: to.Id, Offset: caretNear(l, intoOf(to, goal), to.Text, to.Size, ui)}, shift, ui, goal = goal)
+  caretSet(id, {Block: to.Id, Offset: lineSpot(l, intoOf(to, goal), to.Text, to.Size, ui)}, shift, ui, goal = goal)
 end
 
 intoOf(sp, x) = if sp.Rtl sp.X + sp.W - x else x - sp.X end   (* How far x is into the lines of spot. *)
@@ -649,14 +652,14 @@ defn pageMoved(id, up, shift, ui)
   to = spots[1]
   ln = spots[1].Lines[1]
   for q in spots
-    for one in q.Lines
+    for one in [x for x in q.Lines if x.T != "" or not dict.GetOr("Cut", false, x)]
       if q.Y + one.Y <= want and q.Y + one.Y > to.Y + ln.Y
         to = q
         ln = one
       end
     end
   end
-  caretSet(id, {Block: to.Id, Offset: caretNear(ln, intoOf(to, goal), to.Text, to.Size, ui)}, shift, ui, goal = goal)
+  caretSet(id, {Block: to.Id, Offset: lineSpot(ln, intoOf(to, goal), to.Text, to.Size, ui)}, shift, ui, goal = goal)
 end
 
 defn caretShown(id, ui)

@@ -294,7 +294,8 @@ defn runParaLines(pr, start, maxW, size, lead, u)
   (** The lines of a paragraph given in the runs pr, its first letter the start-th of the text (from 0), as paraLines
       breaks a plain one: [{S, T, P}]. Its words are measured once each, in their faces (runWords); a break between
       words takes the space there, and a word too long for a line breaks between clusters, as many as fit. A line is
-      made of bits, [run, text], the pieces of its words and the spaces between them. *)
+      made of bits, [run, text], the pieces of its words and the spaces between them. A word wider than maxW that holds a
+      chip of an editor goes over the lines by its units (chipUnits). *)
   if value.IsEmpty(pr)
     return [{S: start, T: "", P: [], H: lead.Step}]
   end
@@ -306,33 +307,41 @@ defn runParaLines(pr, start, maxW, size, lead, u)
   used = 0
   for j in 1..value.Len(ws)
     w = ws[j]
-    if j == 1
-      used = w.W
-    else if used + spaces[spaceKey(pr[w.Gap])] + w.W > maxW
-      line = areaLine(s, bits, pr, size, lead, u)
-      out = list.Append(line, out)
-      s += value.Len(line.T) + 1
-      bits = []
-      used = w.W
+    if w.W > maxW and list.Any([isChip(pr[p.Run]) for p in w.Pieces])
+      got = chipLines({Out: out, S: s, Bits: bits, Used: used}, w, if j > 1 spaces[spaceKey(pr[w.Gap])] else missing end, pr, size, maxW, lead, u)
+      out = got.Out
+      s = got.S
+      bits = got.Bits
+      used = got.Used
     else
-      bits = list.Append([w.Gap, " "], bits)
-      used += spaces[spaceKey(pr[w.Gap])] + w.W
-    end
-    for p in w.Pieces
-      bits = list.Append([p.Run, p.Text, p.First, p.Last], bits)
-    end
-    while used > maxW and list.Sum([value.Len(b[2]) for b in bits]) > 1
-      (* a word longer than the line, alone on it: as many of its letters as fit, in their faces *)
-      word = text.Join("", [b[2] for b in bits])
-      k = wholeCut(word, fitting(bits, maxW, pr, size, u))
-      if k >= value.Len(word)
-        break   (* one emoji wider than the line: on a line of its own *)
+      if j == 1
+        used = w.W
+      else if used + spaces[spaceKey(pr[w.Gap])] + w.W > maxW
+        line = areaLine(s, bits, pr, size, lead, u)
+        out = list.Append(line, out)
+        s += value.Len(line.T) + 1
+        bits = []
+        used = w.W
+      else
+        bits = list.Append([w.Gap, " "], bits)
+        used += spaces[spaceKey(pr[w.Gap])] + w.W
       end
-      cut = cutBits(bits, k)
-      out = list.Append(areaLine(s, cut[1], pr, size, lead, u), out)
-      s += k
-      bits = cut[2]
-      used = list.Sum([widthOf(b[2], runSize(pr[b[1]], size), pr[b[1]].Font, u) for b in bits])
+      for p in w.Pieces
+        bits = list.Append([p.Run, p.Text, p.First, p.Last], bits)
+      end
+      while used > maxW and list.Sum([value.Len(b[2]) for b in bits]) > 1
+        (* a word longer than the line, alone on it: as many of its letters as fit, in their faces *)
+        word = text.Join("", [b[2] for b in bits])
+        k = wholeCut(word, fitting(bits, maxW, pr, size, u))
+        if k >= value.Len(word)
+          break   (* one emoji wider than the line: on a line of its own *)
+        end
+        cut = cutBits(bits, k)
+        out = list.Append(areaLine(s, cut[1], pr, size, lead, u), out)
+        s += k
+        bits = cut[2]
+        used = list.Sum([widthOf(b[2], runSize(pr[b[1]], size), pr[b[1]].Font, u) for b in bits])
+      end
     end
   end
   list.Append(areaLine(s, bits, pr, size, lead, u), out)
@@ -346,7 +355,141 @@ defn areaLine(s, bits, pr, size, lead, u)
   fits = rowFits(parts, pr, size, lead.Step, lead.Dy, "body", lead.N, u)
   ps = [{Text: p.Text, X: p.X, W: p.W, Run: pr[p.Run], Font: pr[p.Run].Font, Color: pr[p.Run].Color, Strike: pr[p.Run].Strike, Lead: p.Lead, Trail: p.Trail,
     Top: fits.Tops[p.Run]} for p in parts]
-  {S: s, T: text.Join("", [b[2] for b in bits]), P: ps, H: fits.H}
+  out = {S: s, T: text.Join("", [b[2] for b in bits]), P: ps, H: fits.H}
+  if list.Any([value.Len(b) > 4 for b in bits])
+    for k in 1..value.Len(ps)
+      out.P[k].Run = dict.GetOr("Chip", ps[k].Run, parts[k])
+    end
+    if value.Len(list.Last(bits)) > 4 and not list.Last(bits)[5].End
+      out.Cut = true   (* the line ends inside a chip, which goes on on the next *)
+    end
+  end
+  out
+end
+
+(* ---- A chip over several lines: an atom of an editor, one letter of the text whatever its label, which is longer than a
+   line. Its label breaks between words as a text does, the icon with its first word; the letter is on its first line,
+   and the lines it goes on have a part of no letter, before which the caret is never. *)
+
+defn chipLines(on, w, space, pr, size, maxW, lead, u)
+  (** The lines of on, {Out, S, Bits, Used}, those done, where the last one starts, its bits and its width, with the word w after a
+      space (its width, or missing for none): the units of w (chipUnits), as many as fit on each line. *)
+  out = on.Out
+  s = on.S
+  bits = on.Bits
+  used = on.Used
+  units = chipUnits(w, pr, size, maxW, u)
+  if value.IsSome(space) and used + space + units[1].W > maxW
+    line = areaLine(s, bits, pr, size, lead, u)
+    out = list.Append(line, out)
+    s += value.Len(line.T) + 1
+    bits = []
+    used = 0
+  else if value.IsSome(space)
+    bits = list.Append([w.Gap, " "], bits)
+    used += space
+  end
+  now = missing   (* what the line has of the chip so far, {Run, Label, Icon, W} *)
+  for x in units
+    part = dict.Get("Part", x)
+    on1 = value.IsSome(part) and value.IsSome(now) and now.Run == x.Run
+    label = if on1 text.Str(now.Label, part.Gap, part.Label) else "" end
+    more = if on1 chipWidth(pr[x.Run], label, now.Icon, size, u) - now.W else x.W end
+    if used + more + dict.GetOr("After", 0, x) > maxW and not value.IsEmpty(bits)
+      line = areaLine(s, bits, pr, size, lead, u)
+      out = list.Append(line, out)
+      s += value.Len(line.T)
+      bits = []
+      used = 0
+      on1 = false
+      more = x.W
+    end
+    bits = list.Append(if value.IsSome(part) [x.Run, x.Text, x.First, x.Last, part] else [x.Run, x.Text, x.First, x.Last] end, bits)
+    used += more
+    now = if value.IsMissing(part) missing else if on1 {Run: x.Run, Label: label, Icon: now.Icon, W: now.W + more} else {Run: x.Run, Label: part.Label, Icon: part.Icon, W: x.W} end
+  end
+  {Out: out, S: s, Bits: bits, Used: used}
+end
+
+isChip(r) = "Atom" in r and "Whole" in r.Atom   (* Is the run r a chip that may go over several lines? *)
+
+defn chipPart(r, label, icon)
+  (** The run r of a chip with a part of its label, and its icon or not. *)
+  out = r
+  out.Atom.Label = label
+  if not icon
+    out.Atom.Icon = missing
+  end
+  out
+end
+
+chipWidth(r, label, icon, size, u) = atomWidth(chipPart(r, label, icon), size, u)   (* How wide a part of a chip is. *)
+
+defn chipUnits(w, pr, size, maxW, u)
+  (** What a word w wider than maxW, with a chip in it, may be broken into, in order: [{Run, Text, First, Last, W}], a piece of
+      text or a whole chip, and for a chip wider than maxW each word of its label, with Part, {Label, Gap, Icon, End}: the word, the
+      space before it, whether the icon goes with it, whether it is the last. After is the width of a short text that the
+      last one keeps with it, the point after a title. *)
+  out = []
+  n = value.Len(w.Pieces)
+  for i in 1..n
+    p = w.Pieces[i]
+    r = pr[p.Run]
+    if p.W <= maxW
+      out = list.Append({Run: p.Run, Text: p.Text, First: p.First, Last: p.Last, W: p.W}, out)
+    else if not isChip(r)
+      parts = piecesOf(p.Text, maxW, r, size, u)
+      for k in 1..value.Len(parts)
+        out = list.Append({Run: p.Run, Text: parts[k], First: p.First and k == 1, Last: p.Last and k == value.Len(parts), W: widthOf(parts[k], runSize(r, size), r.Font, u)}, out)
+      end
+    else
+      (* the icon left out where not even a letter would fit beside it *)
+      icon = value.IsSome(r.Atom.Icon) and chipWidth(r, head(r.Atom.Whole, clusterEnd(r.Atom.Whole, 0)), true, size, u) <= maxW
+      room = maxW - chipWidth(r, "", icon, size, u)
+      units = []
+      for one in [x for x in text.Split(" ", r.Atom.Whole) if x != ""]
+        cuts = if widthOf(one, runSize(r, size), r.Font, u) <= room [one] else piecesOf(one, room, r, size, u) end
+        for k in 1..value.Len(cuts)
+          first = value.IsEmpty(units)
+          units = list.Append({Run: p.Run, Text: if first p.Text else "" end, First: true, Last: true, W: chipWidth(r, cuts[k], icon and first, size, u),
+            Part: {Label: cuts[k], Gap: if k == 1 and not first " " else "" end, Icon: icon and first, End: false}}, units)
+        end
+      end
+      last = value.Len(units)
+      units[last].Part.End = true
+      after = if i < n and not isChip(pr[w.Pieces[i + 1].Run]) w.Pieces[i + 1].W else 0 end
+      if after > 0 and after <= maxW / 4 and units[last].W + after <= maxW
+        units[last].After = after
+      end
+      out = list.Concat(out, units)
+    end
+  end
+  out
+end
+
+defn piecesOf(s, room, r, size, u)
+  (** The text s of the run r cut between its clusters into parts that fit in room, a cluster at least in each. *)
+  out = []
+  left = s
+  while value.Len(left) > 1 and widthOf(left, runSize(r, size), r.Font, u) > room
+    lo = 1
+    hi = value.Len(left) - 1
+    while lo < hi
+      mid = math.Div(lo + hi + 1, 2)
+      if widthOf(head(left, mid), runSize(r, size), r.Font, u) <= room
+        lo = mid
+      else
+        hi = mid - 1
+      end
+    end
+    lo = wholeCut(left, lo)
+    if lo >= value.Len(left)
+      break
+    end
+    out = list.Append(head(left, lo), out)
+    left = tail(left, lo + 1)
+  end
+  list.Append(left, out)
 end
 
 defn fitting(bits, maxW, pr, size, u)
@@ -426,6 +569,9 @@ defn partInto(p, k, size, ui)
       after its pad where it holds its run's first; inside a chip (an Atom), a share of its width, as it is one
       block. *)
   m = value.Len(p.Text)
+  if m == 0
+    return p.W   (* a chip going on from the line before: the caret is after it *)
+  end
   if k == 0 or k == m
     return 0 if k == 0 else p.W
   end
@@ -450,6 +596,16 @@ defn offsetAt(line, x, size, ui)
     end
   end
   if lo < m and x - xIn(line, lo, size, ui) > xIn(line, lo + 1, size, ui) - x lo + 1 + line.S else lo + line.S end
+end
+
+defn lineSpot(line, x, s, size, ui)
+  (** caretNear's place on a line, for a key that goes to that line: before the chip that goes on after it, whose end is on another
+      line; missing on a line that holds nothing but the middle of a chip. *)
+  k = caretNear(line, x, s, size, ui)
+  if not dict.GetOr("Cut", false, line) or k < line.S + value.Len(line.T)
+    return k
+  end
+  if line.T == "" missing else k - 1 end
 end
 
 defn caretNear(line, x, s, size, ui)

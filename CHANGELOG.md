@@ -14,6 +14,8 @@
 
 ### Added
 
+- The chip of an atom of `web.Editor` whose words are longer than a line goes over the next ones, within its text's width, its
+  icon with its first word: it covered the next cell of a table; one letter still for the caret (`tests/know-atom.test.ce`).
 - `web.Editor(…, atom)`: the app says the words of an atom, `{Label, Icon, Color}`, drawn, read and copied with them while the
   document keeps only what it names; a signal it reads that changes says them again, and an atom for which it fails keeps its
   own words, nothing else of the editor touched. The icon of a chip may be an emoji

@@ -85,7 +85,8 @@ text.Contains("\"Budget 2027\"", headless.Draw(headless.Settle(page))) --> true
 ```
 
 `Icon` is a name of `web.Icons`, a drawing (`web.Vector`), an emoji, or `""` for none; `Color` a colour or a role of the
-theme. A screen reader and what is copied as text have the same words; the document and `onSteps` never do.
+theme. A screen reader and what is copied as text have the same words; the document and `onSteps` never do. A name longer
+than its line, in a paragraph or in a cell, goes over the next ones as the text does; it is one letter for the caret all the same.
 
 A page may have no title here: thrown away, not loaded yet, or not this person's to read. `atom` then says what to show
 instead, as `dict.GetOr` does above. Each atom is asked apart: one for which `atom` raises an error, or gives a colour

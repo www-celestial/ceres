@@ -149,3 +149,101 @@ defn isWrongValueKeptToItsAtom()
   end
   true
 end
+
+(* ---- A name longer than a line *)
+
+long = "Compte rendu de la réunion du vingt et un décembre avec toute l'équipe de Rive Droite"
+
+defn wide(blocks, width = 300, atom = a -> {Label: long})
+  (** An editor of blocks whose text is width wide, at x 60. *)
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Editor(web.Signal(doc.New(blocks)), "Page", "me", width = width, atom = atom)]))], theme = look.Light), width = 1000, height = 700)
+end
+
+defn chips(p)
+  (** The boxes of the chips drawn, [x, y, w, h], in order: the fills of radius 3 as high as a line of letters. *)
+  boxes = []
+  for l in drawn(p)
+    w = text.Split(" ", text.Trim(l))
+    if w[1] == "rect" and list.Last(w) == "r3"
+      at = [text.Number(n) for n in text.Split(",", w[2])]
+      size = [text.Number(n) for n in text.Split("x", w[3])]
+      if size[2] > 16
+        boxes = list.Append(list.Concat(at, size), boxes)
+      end
+    end
+  end
+  boxes
+end
+
+said(p) = [text.Split("\"", l)[2] for l in drawn(p) if text.StartsWith("text ", text.Trim(l))]   (* The texts drawn, in order. *)
+
+defn caretAt(p)
+  (** Where the caret is drawn, [x, y]. *)
+  l = [text.Trim(l) for l in drawn(p) if text.Contains(" 1.5x", l)][1]
+  [text.Number(n) for n in text.Split(",", text.Split(" ", l)[2])]
+end
+
+defn isLongNameWrapped()
+  (** A name longer than a line goes over lines as a text does, within the text's width, its icon with its first word, the point after it with its last; one
+      with a word longer than a line, or without a space, is cut in it; the same for an atom whose words are the document's. *)
+  p = wide([doc.Block("b1", "paragraph", [doc.Run("Voir "), doc.Atom("page", {Page: 7}), doc.Run(". Fin de la ligne")])])
+  bug.Assert(value.Equal(list.Take(5, said(p)), ["Voir ", "Compte rendu de la réunion du", "vingt et un décembre avec toute", "l'équipe de Rive Droite", ". Fin de la"]), headless.Draw(p))
+  icons = [l for l in drawn(p) if text.StartsWith("icon ", text.Trim(l))]
+  bug.Assert(value.Len(icons) == 1 and text.Contains("icon 104,", icons[1]) and value.Len(chips(p)) == 3 and list.All([c[1] >= 60 and c[1] + c[3] <= 360 for c in chips(p)]), headless.Draw(p))
+  bare = r -> wide([doc.Block("b1", "paragraph", [doc.Run("Voir "), r])], atom = missing)
+  for l in [long, text.Join("", ["abcdefghij" for k in 1..12]), "Une $(text.Join("", ["anticonstitutionnellement" for k in 1..4])) fin"]
+    got = bare(doc.Atom("page", {Page: 7, Label: l}))
+    bug.Assert(value.Len(chips(got)) > 1 and list.All([c[1] + c[3] <= 360 for c in chips(got)]) and text.Join("", [text.Replace(" ", "", s) for s in said(got)]) != "", headless.Draw(got))
+    bug.Assert(text.Contains(text.Replace(" ", "", l), text.Join("", [text.Replace(" ", "", s) for s in said(got)])), headless.Draw(got))
+  end
+  true
+end
+
+defn isLongNameInCell()
+  (** In a cell it covers nothing of the next one, in an item of a list and in a column two words wide too. *)
+  row = cells -> doc.Block("t", "table", kids = [doc.Block("r", "row", kids = cells)])
+  cell = (id, runs) -> doc.Block(id, "cell", runs)
+  p = wide([row([cell("c1", [doc.Atom("page", {Page: 7})]), cell("c2", [doc.Run("Voisin")])])], width = 600)
+  at = text.Number(text.Split(",", text.Split(" ", text.Trim([l for l in drawn(p) if text.Contains("\"Voisin\"", l)][1]))[2])[1])
+  bug.Assert(value.Len(chips(p)) > 1 and list.All([c[1] + c[3] < at for c in chips(p)]), headless.Draw(p))
+  p = wide([doc.Block("l", "bullet", [doc.Atom("page", {Page: 7})])], width = 200)
+  bug.Assert(value.Len(chips(p)) > 3 and list.All([c[1] >= 82 and c[1] + c[3] <= 260 for c in chips(p)]), headless.Draw(p))
+  p = wide([row([cell("k$k", [doc.Atom("page", {Page: 7}), doc.Atom("page", {Page: 8})]) for k in 1..8])], width = 480)
+  list.All([c[3] <= 60 - 16 for c in chips(p)])
+end
+
+defn isCaretAroundLongName()
+  (** The caret goes from one side of the chip to the other in one key, each where it is drawn; Up and Down cross its lines; a click on either half goes to
+      that side, and a selection covers all its lines. *)
+  p = wide([doc.Block("b1", "paragraph", [doc.Run("Voir "), doc.Atom("page", {Page: 7}), doc.Run(". Fin de la ligne")])])
+  key = (k, q, shift = false) -> headless.Settle(headless.Press(k, q, shift = shift))
+  c = chips(p)
+  p = key("home", headless.Click(70, 20, p))
+  for k in 1..5
+    p = key("right", p)
+  end
+  bug.Assert(caretAt(p)[1] == c[1][1] and caretAt(p)[2] == c[1][2], "$(caretAt(p)) $c")
+  after = key("right", p)
+  bug.Assert(caretAt(after)[1] == c[3][1] + c[3][3] and caretAt(after)[2] == c[3][2], "$(caretAt(after)) $c")
+  bug.Assert(value.Equal(caretAt(key("left", after)), caretAt(p)) and value.Equal(caretAt(key("up", after)), caretAt(p)) and value.Equal(caretAt(key("end", p)), caretAt(p)), "$(caretAt(key("up", after)))")
+  bug.Assert(caretAt(key("down", p))[2] == c[3][2] and caretAt(key("down", key("down", p)))[2] > c[3][2], "$(caretAt(key("down", p)))")
+  bug.Assert(value.Equal(caretAt(headless.Settle(headless.Click(c[1][1] + 5, c[1][2] + 8, p))), caretAt(p)) and value.Equal(caretAt(headless.Settle(headless.Click(c[3][1] + 5, c[3][2] + 8, p))), caretAt(after)))
+  got = [text.Split(" ", text.Trim(l))[3] for l in drawn(key("right", p, shift = true)) if text.EndsWith(" a110", l)]
+  bug.Assert(value.Len(got) == 3 and list.All([text.StartsWith("$(c[k][3])x", got[k]) for k in 1..3]), "$got $c")
+  true
+end
+
+defn isLongNameRightToLeft()
+  (** In a text written right to left it goes over lines from the right, the caret after it at its left. *)
+  p = wide([doc.Block("b1", "paragraph", [doc.Run("مرحبا بك "), doc.Atom("page", {Page: 7}), doc.Run(" شكرا")])], atom = a -> {Label: "تقرير الاجتماع الذي عقد يوم الاثنين مع جميع أعضاء الفريق في المدينة الكبيرة"})
+  c = chips(p)
+  bug.Assert(value.Len(c) > 1 and list.All([b[1] >= 60 and b[1] + b[3] <= 360 for b in c]) and c[2][1] + c[2][3] == 360, headless.Draw(p))
+  p = headless.Settle(headless.Press("home", headless.Click(355, 20, p)))
+  for k in 1..9
+    p = headless.Settle(headless.Press("right", p))
+  end
+  before = caretAt(p)
+  p = headless.Settle(headless.Press("right", p))
+  e = list.Last(c)
+  before[1] == c[1][1] + c[1][3] and before[2] == c[1][2] and caretAt(p)[1] == e[1] and caretAt(p)[2] == e[2]
+end
