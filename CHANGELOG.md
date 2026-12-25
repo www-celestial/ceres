@@ -18,7 +18,7 @@
   arrows from a cell to the next (`tests/know-cells.test.ce`).
 - `web.Hovered(item, over)` sets a signal while the mouse or the focus is in a widget, and `opacity` of `web.Stack` and `web.Row`
   may be a function: the tools of a picture show as one comes to it (`tests/know-cells.test.ce`).
-- `web.MenuItem(…, switch = true)` draws what it checks as a switch, and `web.Popover(…, align)` puts its card at the end of the button
+- `web.MenuItem(…, switch = true)` draws what it checks as a switch, and `web.Popover(…, align, first)` puts its card at the end of the button
   or of its row (`tests/know-cells.test.ce`).
 - The chip of an atom of `web.Editor` whose words are longer than a line goes over the next ones, within its text's width, its
   icon with its first word: it covered the next cell of a table; one letter still for the caret (`tests/know-atom.test.ce`).
