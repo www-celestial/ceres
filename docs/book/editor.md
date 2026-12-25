@@ -152,6 +152,9 @@ doc.TextOf(web.Get(d3).Blocks[1]) == "See $(doc.AtomSign)" --> true
 `apart = true` draws a line over the option, for the one that makes a thing under those there are. `suggest` may give
 `{Options, Width}`, the popup's width in pixels.
 
+`suggest` is asked again as the letters change, and as a signal that it read does (`web.Get`): a page renamed or gone is so in the
+popup already open.
+
 What takes time, as a page to make, is an `insert` that is a function: it gets `put`, and calls it with the runs once they
 are known. What was typed stays in the text until then; if it changed meanwhile, nothing is put.
 

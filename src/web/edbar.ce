@@ -485,11 +485,16 @@ isAddress(s) = text.Contains("://", s) or text.StartsWith("www.", s) or text.Sta
 
 defn linkFresh(n, lk)
   (** The popover lk with the pages the editor n's suggest("link", query, at) offers for what is typed, those whose to
-      is an address doc.Href keeps (no row that leads nowhere), the first active, or the address typed when it is one. *)
+      is an address doc.Href keeps (no row that leads nowhere), the first active, or the address typed when it is one;
+      with Reads, the signals that suggest read, and New, that the popover is still to follow (layLinkPop). *)
   out = lk
   got = []
+  out.New = true
+  out.Reads = []
   if value.IsFunction(n.Suggest) and not isAddress(lk.Text)
-    given = offersOf(n.Suggest("link", lk.Text, lk.Lo))
+    asked1 = track(() -> offersOf(n.Suggest("link", lk.Text, lk.Lo)))
+    given = asked1.Value
+    out.Reads = asked1.Reads
     out.Width = given.Width
     got = list.Take(linkMost, [o for o in given.Options if value.IsDict(o) and value.IsText(dict.Get("Label", o)) and value.IsText(dict.Get("To", o)) and value.IsSome(doc.Href(o.To))])
   end
@@ -584,6 +589,7 @@ defn edLinkKey(e, ui)
   else if ctrl and k == "v"
     return fromClip(id, ui)
   end
+  lk.New = true
   st.Link = lk
   touch(id, withEd(id, st, ui))
 end
@@ -640,10 +646,29 @@ defn linkSet(id, ui, row = missing)
   edApply(id, [doc.AddMark(p.Block, p.From, p.To, mark) for p in selParts(spots, sel)], "other", u, sel = [lk.Lo, lk.Hi])
 end
 
+defn linkAgain(a, id, ui)
+  (** The popover id of a link of the editor a about to be laid out: it follows the signals that suggest read, and one of them having changed
+      (nothing New was told to it), suggest is asked again, the page active kept while it is there. *)
+  st = edOf(a, ui)
+  lk = st.Link
+  if not dict.GetOr("New", true, lk)
+    label = if lk.Active > 0 lk.Got[lk.Active].Label else missing end
+    lk = linkFresh(ui.Boxes[a].Node, lk)
+    i = list.FindFirst(k -> lk.Got[k].Label == label, 1..value.Len(lk.Got))
+    lk.Active = if value.IsSome(i) i else lk.Active end
+  end
+  lk.New = false
+  st.Link = lk
+  u = withEd(a, st, ui)
+  reads1 = dict.GetOr("Reads", [], lk)
+  if value.IsEmpty(reads1) unfollow(id, u) else follow(id, "box", reads1, u) end
+end
+
 defn layLinkPop(id, maxW, ui)
   (** The popover of a link: its field (what is typed, its caret; a hint while empty), then its rows, the address typed
       and the pages offered, the active one lit. *)
   a = ui.Boxes[id].Node.Owner
+  ui = if a in ui.Boxes and value.IsSome(dict.Get("Link", edOf(a, ui))) linkAgain(a, id, ui) else ui end
   lk = if a in ui.Boxes dict.Get("Link", edOf(a, ui)) else missing end
   if value.IsMissing(lk)
     return cached(id, 0, 0, [], {Rows: [], Label: "", Text: "", Names: dict.Dict(), Active: 0}, ui)

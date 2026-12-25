@@ -7,7 +7,9 @@ use src/web
 use src/headless
 use std/bug
 use std/dict
+use std/fiber
 use std/list
+use std/result
 use std/text
 use std/value
 
@@ -78,6 +80,77 @@ defn isInsertedLater()
   put([doc.Atom("page", {Page: 12})])
   _ = headless.Settle(headless.Move(900, 600, p))
   words(d) == "Pour [[fou"
+end
+
+defn isInsertedOnceLeft()
+  (** The runs come once the editor shows another document, or is there no more: they go in the document they were asked in, and
+      onSteps has their steps, once; another editor shows it by then, its caret stays after the same letters. *)
+  for back in [false, true]
+    later = web.Signal(missing)
+    told = web.Signal(0)
+    offers = (trigger, query, at) -> [web.Command("Créer", insert = put -> web.Set(later, put))]
+    first = one([doc.Run("Pour ")])
+    second = one([doc.Run("Ailleurs")])
+    ed = (d, id) -> web.Editor(d, "Page", id, width = 708, suggest = offers, onSteps = steps -> web.Set(told, web.Get(told) + 1))
+    p = headless.Open(web.App([web.Route("/", _ -> web.Stack([ed(first, "me")])), web.Route("/b", _ -> web.Stack([ed(second, "me")])), web.Route("/c", _ -> web.Text("Rien")), web.Route("/d", _ -> web.Row([ed(first, "her")]))], theme = menus), width = 1000, height = 700)
+    p = headless.Settle(headless.Press("enter", headless.Settle(headless.Type("[[four", headless.Press("end", headless.Click(70, 12, p))))))
+    n = web.Get(told)
+    for to in if back ["/c", "/d"] else ["/b"] end
+      web.Go(to, p)
+      p = headless.Settle(p)
+    end
+    put = web.Get(later)
+    put([doc.Atom("page", {Page: 12})])
+    p = headless.Settle(headless.Move(900, 600, p))
+    bug.Assert(words(first) == "Pour $(doc.AtomSign)" and words(second) == "Ailleurs" and web.Get(told) == n + 1, "$back « $(words(first)) » « $(words(second)) » $n $(web.Get(told))")
+  end
+  true
+end
+
+defn times(c)
+  (** How many things were sent on the channel c, which is then empty. *)
+  n = 0
+  while result.IsOk(fiber.Receive(c, timeout = 0))
+    n += 1
+  end
+  n
+end
+
+defn isOffersFollowed()
+  (** The popup of [[ left open, and the pages of Ctrl+K: they change as the signals that suggest read do, the option active staying so; none
+      left, the popup of [[ closes. A key asks nothing again. *)
+  names = web.Signal(["Budget", "Cuisine", "Salon"])
+  asked = fiber.Channel()
+  offers = defn (trigger, query, at)
+    fiber.Send(true, asked)
+    [web.Command(x, to = "/p/$x", insert = x) for x in web.Get(names)]
+  end
+  options = q -> [text.Split("\"", l)[2] for l in text.Lines(headless.Tree(q)) if text.Contains("option \"", l)]
+  lit = q -> [text.Split("\"", l)[2] for l in text.Lines(headless.Tree(q)) if text.Contains("option \"", l) and text.Contains("selected", l)]
+  told = (q, xs) -> (defn ()
+    web.Set(names, xs)
+    headless.Settle(headless.Pass(0.1, headless.Settle(q)))
+  end)()
+  d = one([doc.Run("Pour ")])
+  p = headless.Settle(headless.Press("down", headless.Settle(headless.Press("down", typed(d, "[[", suggest = offers)))))
+  _ = times(asked)
+  p = headless.Settle(headless.Press("up", headless.Settle(headless.Press("up", p))))
+  bug.Assert(times(asked) == 0, "a key asked again")
+  p = headless.Settle(headless.Press("up", p))
+  bug.Assert(value.Equal(options(p), ["Budget", "Cuisine", "Salon"]) and value.Equal(lit(p), ["Salon"]), headless.Tree(p))
+  p = told(p, ["Cuisine", "Salon"])
+  n = times(asked)
+  bug.Assert(value.Equal(options(p), ["Cuisine", "Salon"]) and value.Equal(lit(p), ["Salon"]) and n == 1, "$n\n$(headless.Tree(p))")
+  _ = headless.Settle(headless.Press("enter", p))
+  bug.Assert(words(d) == "Pour Salon", words(d))
+  web.Set(names, ["Budget"])
+  p = told(typed(one([doc.Run("Pour ")]), "[[", suggest = offers), [])
+  bug.Assert(not text.Contains("Budget", headless.Draw(p)) and not text.Contains("listbox", headless.Tree(p)), headless.Tree(p))
+  web.Set(names, ["Budget", "Cuisine"])
+  p = headless.Settle(headless.Press("k", headless.Press("home", headless.Press("end", headless.Click(70, 12, page(one([doc.Run("mesures")]), suggest = offers))), shift = true), ctrl = true))
+  bug.Assert(text.Contains("\"Budget\"", headless.Draw(p)), headless.Draw(p))
+  p = told(p, ["Cuisine"])
+  not text.Contains("Budget", headless.Draw(p)) and text.Contains("\"Cuisine\"", headless.Draw(p))
 end
 
 defn isPagesOfCtrlK()
