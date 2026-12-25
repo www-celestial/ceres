@@ -24,6 +24,7 @@
   their height: `web.Command` takes a drawing, an emoji or a face as its icon, a `note` at the right and `apart`, a line over
   it; `suggest` may give the popup's `Width`; what is typed after the trigger is on a soft fill; an `insert` that is a function
   puts its runs once they are known, as the link to a page being made (`tests/know-links.test.ce`).
+- `web.Button(…, expanded = open)` says that a button folds what is under it, and whether that is open (`tests/controls.test.ce`).
 - An atom of `web.Editor` is drawn as a link in its text when `atom` gives it `Fill = ""`, with `Line`, `Font` and `IconSize`
   (`tests/know-links.test.ce`).
 - The chip of an atom of `web.Editor` whose words are longer than a line goes over the next ones, within its text's width, its
