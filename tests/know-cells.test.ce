@@ -1,0 +1,122 @@
+(** What a page's face is chosen with: web.Cells, a grid of things to pick; web.Hovered, what shows under the mouse; an item of
+    a menu with a switch; and a popover at the end of its row. *)
+use examples/notes/look
+use src/headless
+use src/web
+use std/bug
+use std/dict
+use std/list
+use std/text
+use std/value
+
+shown(body, width = 700, height = 500) = headless.Open(web.App([web.Route("/", _ -> body)], theme = look.Light), width = width, height = height)   (* A page of its own. *)
+
+defn nodes(n)
+  (** Every node under n. *)
+  list.FlatMap(k -> list.Prepend(k, nodes(k)), n.Kids)
+end
+
+named(name, p) = list.FindFirst(n -> n.Name == name, nodes(web.Semantics(p)))   (* The node of a name, or missing. *)
+focused(p) = [n.Name for n in nodes(web.Semantics(p)) if n.Focused]
+options(p) = [n for n in nodes(web.Semantics(p)) if n.Role == "option"]
+drawn(words, p) = text.Contains(words, headless.Draw(p))
+letters = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
+
+defn isCellsWalked()
+  (** Cells of widgets, three a row, from edge to edge: one stop of Tab at the one chosen, the arrows across and down, Enter
+      and a click pick; the one chosen is selected and ringed. *)
+  got = web.Signal("e")
+  items = [{Key: c, Label: "Lettre $c", Face: web.Text(c)} for c in letters]
+  p = shown(web.Stack([web.Cells([{Items: items}], k -> web.Set(got, k), label = "Lettres", columns = 3, cell = [40, 30], chosen = got)], width = 300))
+  ns = options(p)
+  bug.Assert(value.Len(ns) == 10 and value.Equal([n.X for n in list.Take(3, ns)], [12, 142, 272]) and ns[4].Y == 42 and ns[1].W == 40, "$ns")
+  bug.Assert(dict.Get("Selected", named("Lettre e", p)) == true and drawn("frame 141,41 42x32", p), headless.Draw(p))
+  p = headless.Settle(headless.Press("tab", p))
+  bug.Assert(value.Equal(focused(p), ["Lettre e"]), headless.Tree(p))
+  for x in [["right", "f"], ["down", "i"], ["down", "j"], ["up", "g"], ["home", "a"], ["end", "j"], ["left", "i"]]
+    p = headless.Settle(headless.Press(x[1], p))
+    bug.Assert(value.Equal(focused(p), ["Lettre $(x[2])"]), "$x $(focused(p))")
+  end
+  p = headless.Settle(headless.Press("enter", p))
+  bug.Assert(web.Get(got) == "i" and dict.Get("Selected", named("Lettre i", p)) == true)
+  p = headless.Settle(headless.Click(160, 27, p))
+  web.Get(got) == "b" and value.Equal([n.Name for n in options(p) if dict.Get("Selected", n) == true], ["Lettre b"])
+end
+
+defn isCellsScrolled()
+  (** Texts for faces, in titled groups, more than the height shows: those in sight alone are drawn and read, the arrows and the
+      wheel bring the others; a function of groups is read again, and no item says so. *)
+  many = [{Title: "Un", Items: [{Key: k, Label: "n$k", Face: "$k"} for k in 1..40]}, {Title: "Deux", Items: [{Key: k, Label: "n$k", Face: "$k"} for k in 41..400]}]
+  few = web.Signal(false)
+  got = web.Signal(missing)
+  p = shown(web.Stack([web.Cells(() -> if web.Get(few) [] else many end, k -> web.Set(got, k), label = "Nombres", cell = [38, 36], height = 200, none = "Rien")], width = 328))
+  bug.Assert(value.Len(options(p)) <= 48 and drawn("\"Un\"", p) and not drawn("\"Deux\"", p) and options(p)[1].Count == 400)
+  p = headless.Settle(headless.Press("tab", p))
+  for k in 1..6
+    p = headless.Settle(headless.Press("down", p))
+  end
+  bug.Assert(value.Equal(focused(p), ["n49"]) and drawn("\"Deux\"", p), "$(focused(p))")
+  p = headless.Settle(headless.Press("home", p))
+  bug.Assert(drawn("\"Un\"", p))
+  p = headless.Settle(headless.Press("end", p))
+  bug.Assert(value.Equal(focused(p), ["n400"]) and drawn("\"400\"", p))
+  p = headless.Settle(headless.Press("enter", p))
+  bug.Assert(web.Get(got) == 400)
+  p = headless.Settle(headless.Wheel(100, 100, 500, p))
+  bug.Assert(drawn("\"Un\"", p), headless.Draw(p))
+  web.Set(few, true)
+  drawn("\"Rien\"", headless.Settle(p))
+end
+
+defn isCellsFilled()
+  (** A width of 0 shares the room, and a group has its own columns; ring = false leaves the choice to the faces. *)
+  one = k -> {Key: k, Label: "c$k", Face: web.Stack([], fill = 0x112233, height = 52)}
+  p = shown(web.Stack([web.Cells([{Items: [one(0)], Columns: 1}, {Items: [one(k) for k in 1..8]}], k -> missing, columns = 4, cell = [0, 52], gap = [12, 10], chosen = () -> 0, ring = false)], width = 344))
+  ns = options(p)
+  ns[1].W == 344 and ns[2].Y == 74 and value.Equal([n.X for n in list.Take(5, list.Skip(1, ns))], [12, 101, 190, 279, 12]) and ns[2].W == 77 and not drawn("frame", p)
+end
+
+defn isShownUnderMouse()
+  (** What reads over shows while the mouse is in the widget or the focus comes into it, and stays a stop of Tab. *)
+  over = web.Signal(false)
+  tools = web.Stack([web.Button("Changer", () -> missing)], opacity = () -> if web.Get(over) 1 else 0 end)
+  p = shown(web.Stack([web.Hovered(web.Stack([tools], height = 100, width = 300), over), web.Button("Autre", () -> missing)]), width = 900)
+  bug.Assert(not web.Get(over) and value.IsSome(named("Changer", p)))
+  p = headless.Settle(headless.Move(200, 80, p))
+  bug.Assert(web.Get(over))
+  p = headless.Settle(headless.Move(200, 300, p))
+  bug.Assert(not web.Get(over))
+  p = headless.Settle(headless.Press("tab", p))
+  bug.Assert(web.Get(over) and value.Equal(focused(p), ["Changer"]))
+  p = headless.Settle(headless.Press("tab", p))
+  not web.Get(over)
+end
+
+defn isMenuSwitched()
+  (** An item with a switch has it at its right, no mark's room before the others, and is a box to check for a screen reader. *)
+  wide = web.Signal(false)
+  p = shown(web.Menu("Plus", [web.MenuItem("Copier", () -> missing), web.MenuItem("Large", () -> web.Set(wide, not web.Get(wide)), checked = wide, switch = true)], width = 272))
+  p = headless.Settle(headless.ClickOn("Plus", p))
+  x = n -> n.X
+  bug.Assert(named("Large", p).Role == "menuitemcheckbox" and named("Large", p).Checked == false)
+  knob = p -> [l for l in text.Split("\n", headless.Draw(p)) if text.Contains(" 14x14 ", l)][1]
+  was = knob(p)
+  p = headless.Settle(headless.ClickOn("Large", p))
+  bug.Assert(web.Get(wide))
+  p = headless.Settle(headless.ClickOn("Plus", p))
+  named("Large", p).Checked == true and knob(p) != was
+end
+
+defn isPopoverAtRowEnd()
+  (** align "end" puts the card's right end under the button's, "row" under that of its row. *)
+  at = how -> (defn ()
+    row = web.Row([web.Button("Avant", () -> missing), web.Popover("Changer", web.Text("Carte"), width = 200, align = how), web.Button("Retirer", () -> missing)], width = 500)
+    p = headless.Settle(headless.ClickOn("Changer", shown(row)))
+    card = [n for n in nodes(web.Semantics(p)) if n.Role == "dialog"][1]
+    b = [n for n in nodes(web.Semantics(p)) if n.Role == "button" and n.Name == "Changer"][1]
+    [card.X + card.W, b.X + b.W]
+  end)()
+  ends = at("end")
+  bug.Assert(ends[1] == list.Max(204, ends[2]), "$ends")
+  at("row")[1] == 512
+end

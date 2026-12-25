@@ -47,6 +47,37 @@ defn lateCame(came, ui)
   u
 end
 
+defn Hovered(item, over)
+  (** item, over, a signal, set true while the mouse is in it, or the focus, or what a button in it opened is open, and while the last pointer was a finger, which
+      has no hover; false else. What shows only then, the tools of a picture, is a web.Stack whose opacity reads over: it
+      stays a stop of Tab, and shows as the keyboard comes to it.
+
+        Hovered(Text("A picture"), Signal(false)).Is --> "hovered" *)
+  {Kind: "area", Is: "hovered", Over: over, Kids: [kid(item)], Pack: "plus", Kit: plus, Fns: hoveredFns}
+end
+
+hoveredFns() = {Lay: layHovered, Turn: hoveredRead}   (* The functions of a web.Hovered. *)
+
+defn layHovered(id, maxW, ui)
+  (** Its widget, as wide as the room it is given; the page then looks at it at each turn (Watch). *)
+  c = ui.Boxes[id].Kids[1]
+  u = layout(c, maxW, ui.Boxes[id].Fit, ui)
+  u = place(c, 0, 0, u)
+  u.Plus.Watch = dict.Put(id, true, dict.GetOr("Watch", dict.Dict(), u.Plus))
+  boxed(id, u.Boxes[c].W, u.Boxes[c].H, kidGroups(u.Boxes[id], u), missing, u)
+end
+
+defn hoveredRead(id, ui)
+  (** over set as the mouse and the focus are now. *)
+  m = dict.Get("Mouse", ui.Plus)
+  over = dict.GetOr("Phone", false, ui.Theme) or dict.GetOr("Touched", false, ui) or within(ui.Focus, id, ui) or toolOpen(id, ui) or value.IsSome(m) and within(deepest(m[1], m[2], ui), id, ui)
+  s = ui.Boxes[id].Node.Over
+  if nowOf(s) != over
+    Set(s, over)
+  end
+  ui
+end
+
 defn ContextMenu(item, items, width = missing, foot = missing)
   (** item, with a menu of items (web.MenuItem, web.Submenu, web.Divider) that opens where the right button is pressed
       in it, or under the widget in focus in it with the key Menu or Shift+F10. width and foot are the menu's, as
@@ -384,17 +415,18 @@ defn Menu(label, items, icon = missing, style = missing, bare = false, face = mi
   out
 end
 
-defn MenuItem(label, onPick, key = missing, icon = missing, disabled = missing, checked = missing, tone = missing)
+defn MenuItem(label, onPick, key = missing, icon = missing, disabled = missing, checked = missing, tone = missing, switch = false)
   (** An item of a menu: onPick() runs when it is chosen, after the menu closes. key, as "C-s" for web.Button, shows at
       its right and chooses it from anywhere in the page while its menu is in it; icon stands before its label;
       disabled, true or a signal of it, greys it out; checked, a signal or a function of true or false, shows a mark
       before it (a screen reader reads a box to check): onPick then turns what it stands for. tone, a role of the theme
       as "Danger", is the color of its label and its icon, for an item that throws away or deletes; its label says it
-      too, the color never alone.
+      too, the color never alone. switch = true draws checked as a switch at its right, on or off, for a setting that
+      takes effect at once, in place of the mark before it.
 
         MenuItem("Bold", () -> missing, key = "C-b").Key --> "C-b"
         MenuItem("Delete", () -> missing, icon = "trash", tone = "Danger").Tone --> "Danger" *)
-  {Is: "item", Label: label, On: onPick, Key: key, Icon: icon, Disabled: disabled, Checked: checked, Tone: tone}
+  {Is: "item", Label: label, On: onPick, Key: key, Icon: icon, Disabled: disabled, Checked: checked, Tone: tone, Switch: switch}
 end
 
 defn Submenu(label, items, icon = missing, disabled = missing)
@@ -408,6 +440,14 @@ menuFns() = {Lay: layMenu, Sem: semMenu, Down: menuDown, Up: menuUp, Key: menuBu
   Place: placeMenu, Move: menuMoved, Wheel: (id, by, ui) -> ui.Boxes[id].Node.Kind == "layer", Act: menuAct, Open: openContext}   (* The functions of a menu, its button and its layers. *)
 
 menuLayer(items, owner, level, width = missing, foot = missing, shows = missing) = {Kind: "layer", Is: "menu", Items: if value.IsFunction(items) items() else items end, Width: width, Foot: foot, Shows: shows, Owner: owner, Level: level, Active: Signal(0), Kids: [], Pack: "plus", Kit: plus, Fns: menuFns}   (* The root of a menu's layer. *)
+
+switched(one) = dict.GetOr("Switch", false, one)   (* Is an item of a menu drawn with a switch? *)
+
+defn switchItems(x, y, on, off, t)
+  (** The switch of an item of a menu, 30 by 18 at x, y. *)
+  track = if off role("Disabled", t) else if on tok("Select", t, "Accent") else tok("DropdownLine", t, "Muted") end
+  [rect(x, y, 30, 18, track, 9), rect(x + (14 if on else 2), y + 2, 14, 14, tok("SelectInk", t, "Paper"), 7)]
+end
 
 isRule(one) = dict.Get("Kind", one) == "divider"   (* Is an item of a menu a line between groups? *)
 isSub(one) = dict.Get("Is", one) == "sub"   (* Is an item of a menu a submenu? A line between groups has no Is. *)
@@ -463,11 +503,11 @@ defn layMenu(id, maxW, ui)
   rh = if own menuRow(t, lineOf(size, ui) + 4) else list.Max(26, rowOf(t) + 2) end
   x0 = if own 14 else 10 end
   side = if own 6 else 4 end
-  marks = list.Any([value.IsSome(dict.Get("Checked", one)) for one in n.Items])
+  marks = list.Any([value.IsSome(dict.Get("Checked", one)) and not switched(one) for one in n.Items])
   icons = list.Any([value.IsSome(dict.Get("Icon", one)) for one in n.Items])
   lx = x0 + (20 if marks else 0) + ((26 if own else 22) if icons else 0)
   lw = list.Max(list.Concat([0], [widthOf(r.Label, size, "body", u) for r in rows]))
-  kw = list.Max(list.Concat([0], [if value.IsSome(dict.Get("Key", one)) widthOf(keyName(one.Key), size - 1, "code", u) + 24 else if isSub(one) 24 else 0 end for one in n.Items]))
+  kw = list.Max(list.Concat([0], [if value.IsSome(dict.Get("Key", one)) widthOf(keyName(one.Key), size - 1, "code", u) + 24 else if isSub(one) 24 else if switched(one) 42 else 0 end for one in n.Items]))
   w = if value.IsNumber(dict.Get("Width", n)) list.Min(maxW - 8, n.Width) else list.Max(160, list.Min(maxW - 8, lx + lw + kw + 12)) end
   r = dict.GetOr("Radius", 4, t)
   card = shape("RMenu", t, r)
@@ -493,7 +533,9 @@ defn layMenu(id, maxW, ui)
         color = tone(one.Tone, t)
       end
       ty = y + math.Div(rh - lineOf(size, u), 2)
-      if row.On == true
+      if switched(one)
+        out = list.Concat(out, switchItems(w - side - 38, y + math.Div(rh - 18, 2), row.On == true, row.Off, t))
+      else if row.On == true
         out = list.Append(tick(x0, y + math.Div(rh - 14, 2), 14, color), out)
       end
       if value.IsSome(dict.Get("Icon", one))

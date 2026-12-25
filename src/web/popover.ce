@@ -7,7 +7,7 @@ use std/list
 use std/text
 use std/value
 
-defn Popover(label, body, icon = missing, style = missing, bare = false, face = missing, width = 300, pad = 12, open = missing)
+defn Popover(label, body, icon = missing, style = missing, bare = false, face = missing, width = 300, pad = 12, open = missing, align = "start")
   (** A button that opens body, a widget or a function that gives one, on a card under it, over the page. label, icon,
       style, bare and face are the button's, as web.Menu's; label names the card too for a screen reader, a dialog.
       The card is width pixels wide, at most the window's, with pad pixels around body, and as tall as body: one taller
@@ -16,11 +16,13 @@ defn Popover(label, body, icon = missing, style = missing, bare = false, face = 
       A press on the button, Enter or Space opens it, the focus in body's first widget that takes it, else on the card;
       Tab and Shift+Tab go round its widgets. Escape closes it and gives the focus back to the button; so does the
       button pressed again; a press outside closes it, and goes no further. open, a signal of true or false, is
-      whether it shows (one of its own by default): Set(open, false) closes it from a button of body.
+      whether it shows (one of its own by default): Set(open, false) closes it from a button of body. align is where the
+      card stands across: "start", at the button's left, "end", its right end under the button's, or "row", under that of
+      the web.Row the button is in, as the last of several buttons.
 
         Popover("On this page", Text("Ana")).Is --> "popover"
         Popover("Filters", Text("..."), width = 320).Width --> 320 *)
-  out = {Kind: "control", Is: "popover", Label: label, Body: body, Icon: icon, Style: style, Key: missing, Width: width, Pad: pad,
+  out = {Kind: "control", Is: "popover", Label: label, Body: body, Icon: icon, Style: style, Key: missing, Width: width, Pad: pad, Align: align,
     Open: if value.IsMissing(open) Signal(false) else open end, Pack: "plus", Kit: plus, Fns: popoverFns}
   if value.IsSome(face)
     out.Face = kid(face)
@@ -34,7 +36,22 @@ end
 popoverFns() = {Lay: layPopover, Sem: semPopover, Down: popoverDown, Key: popoverKey, Hover: popoverHover, Act: (id, ui, part = missing) -> popoverTurned(id, ui), Open: openPopover}   (* The functions of a popover's button. *)
 
 popcardFns() = {Lay: layPopcard, Sem: (b, x, y, ui, inner) -> [dict.Put("Kids", inner, ownPopcard(b, x, y, ui))], Own: ownPopcard, Holds: true, Modal: popoverModal,
-  Place: (l, ui) -> anchorBelow(l.Root, l.Anchor, missing, ui)}   (* Those of its card, a layer over the page. *)
+  Place: placePopcard}   (* Those of its card, a layer over the page. *)
+
+defn placePopcard(l, ui)
+  (** The card under its button, or over it, and across as its Align says. *)
+  u = anchorBelow(l.Root, l.Anchor, missing, ui)
+  how = u.Boxes[l.Root].Node.Align
+  if how == "start" or not (l.Anchor in u.Boxes)
+    return u
+  end
+  a = l.Anchor
+  while how == "row" and u.Boxes[a].Node.Kind != "row" and u.Boxes[a].Parent != 0
+    a = u.Boxes[a].Parent
+  end
+  b = u.Boxes[l.Root]
+  place(l.Root, list.Max(4, list.Min(at(a, u).X + u.Boxes[a].W, u.Width - 4) - b.W), b.Y, u)
+end
 
 defn layPopover(id, maxW, ui)
   (** The button, drawn as a menu's, its card wanted while its signal is true. *)
@@ -58,7 +75,7 @@ defn openPopover(a, ui)
   (** The card of the popover a opened, the focus on its first widget, else on the card. *)
   n = ui.Boxes[a].Node
   body = if value.IsFunction(n.Body) Stack([n.Body], gap = 0) else n.Body end
-  u = layer("d$a", "popover", a, {Kind: "layer", Is: "popcard", Label: n.Label, Open: n.Open, Width: n.Width, Pad: n.Pad, Kids: [kid(body)], Pack: "plus",
+  u = layer("d$a", "popover", a, {Kind: "layer", Is: "popcard", Label: n.Label, Open: n.Open, Width: n.Width, Pad: n.Pad, Align: n.Align, Kids: [kid(body)], Pack: "plus",
     Kit: plus, Fns: popcardFns}, false, ui)
   l = layerOf("d$a", u)
   all = focusables(l.Root, u)
