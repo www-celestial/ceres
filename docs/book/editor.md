@@ -91,6 +91,21 @@ field; the document and `onSteps` never do. `atom` is asked again only for an at
 for that atom changes: typing asks nothing. A name longer
 than its line, in a paragraph or in a cell, goes over the next ones as the text does; it is one letter for the caret all the same.
 
+An atom that leads somewhere says it with `To`, a route of the app or an address of the web:
+
+```cesia
+opens = a -> {Label: "Budget", To: "/page/$(a.Attrs.Page)"}
+d2 = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Atom("page", {Page: 7})])]))
+app = web.App([web.Route("/", _ -> web.Editor(d2, "Notes", "me", atom = opens)), web.Route("/page/:id", p -> web.Text("Page $(p.Params.id)"))])
+page = headless.ClickOn("Budget", headless.Open(app, width = 800, height = 500))
+web.Path(page) --> "/page/7"
+```
+
+A click or a tap opens it in place once the button comes up; a drag selects, as over text. Ctrl or the middle button opens
+it in a new tab, Alt+Enter beside it opens it from the keyboard, and Enter alone where the editor is read only. A screen reader
+has a link for each. Without `To`, or with an address that a link may not follow (`javascript:`), the atom is only
+words.
+
 A page may have no title here: thrown away, not loaded yet, or not this person's to read. `atom` then says what to show
 instead, as `dict.GetOr` does above. Each atom is asked apart: one for which `atom` raises an error, or gives a colour
 that the theme doesn't have, keeps its own words, and the error is written once to the console; the others, the text, the

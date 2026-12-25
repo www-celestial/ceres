@@ -1,10 +1,12 @@
 (* The atoms of web.Editor as an app says them (atom): the words, the icon and the colour of what each names, asked one by one
    and kept while neither the atom nor a signal that it reads changes, so that one that fails keeps its own words and leaves
    the editor, its caret, its undo, as they are. *)
+use src/doc
 use std/bug
 use std/dict
 use std/json
 use std/list
+use std/math
 use std/text
 use std/value
 
@@ -14,7 +16,7 @@ atomKey(r) = json.Text([r.Atom, r.Attrs])   (* What tells an atom from another: 
 
 defn facesRead(id, own, ui)
   (** What the editor id reads, own(), and what its app says of the atoms of its document, each kind and name asked once, all
-      their signals followed: {Value, Faces, Ui}, Faces a dictionary by atomKey of {Label, Icon, Color}, without the atoms of
+      their signals followed: {Value, Faces, Ui}, Faces a dictionary by atomKey of {Label, Icon, Color, To}, without the atoms of
       which the app says nothing. ui.Plus.Asked keeps, by editor and by atom, the signals read: an atom there is as it was, one
       that isn't (new, or a signal of its own changed: askedHeard) is asked. *)
   got = trackBox(id, own)
@@ -104,9 +106,9 @@ defn atomsOf(blocks)
 end
 
 defn faceGiven(x, t)
-  (** What an app said of an atom, checked: {Label, Icon, Color}, or missing when x says no Label. The Label on one line, missing when it
+  (** What an app said of an atom, checked: {Label, Icon, Color, To}, or missing when x says no Label. The Label on one line, missing when it
       is empty (the atom's own words then, ownWords); an Icon that is none (iconGiven) missing, that of the atom's kind. A Color
-      that the theme t doesn't have is a bug of the app. *)
+      that the theme t doesn't have is a bug of the app. A To that a link may not follow (hrefOk) leads nowhere. *)
   if not value.IsDict(x) or not value.IsText(dict.Get("Label", x))
     return missing
   end
@@ -115,7 +117,8 @@ defn faceGiven(x, t)
     bug.Panic("The Color of an atom of web.Editor is 0xRRGGBB or a role of the theme, as \"Muted\" or \"Danger\", not $c.")
   end
   label = text.Trim(oneLine(x.Label))
-  {Label: if label == "" missing else label end, Icon: iconGiven(dict.Get("Icon", x)), Color: c}
+  to = dict.Get("To", x)
+  {Label: if label == "" missing else label end, Icon: iconGiven(dict.Get("Icon", x)), Color: c, To: if value.IsText(to) and hrefOk(to) to else missing end}
 end
 
 defn iconGiven(i)
@@ -147,6 +150,89 @@ defn faceInk(c, t)
   toned = value.IsDict(dict.Get("Tokens", t)) and c in ["Ok", "Warn", "Danger", "Err", "Info", "Link", "Accent", "Violet", "Muted"]
   got = if toned toneColor(c, t) else role(c, t) end
   if value.IsNumber(got) got else missing end
+end
+
+(* ---- The chips where they are drawn: what leads somewhere (To), pressed, by the keys, for a screen reader *)
+
+defn chipsOf(sp)
+  (** The chips of the text spot sp of an editor, in order: [{Block, Offset, Label, To, Rects}], Offset the letters before it, Rects
+      where it is drawn, [[x, y, w, h], ...], one for each line it is on, in the editor's box. *)
+  out = []
+  for l in sp.Lines
+    k = l.S
+    for p in l.P
+      if isChip(p.Run)
+        r = p.Run
+        at = [if sp.Rtl sp.X + sp.W - p.X - p.W else sp.X + p.X end, math.Round(sp.Y + l.Y + p.Top), p.W, p.H]
+        if p.Text == ""
+          (* it goes on from the line before *)
+          one = list.Last(out)
+          one.Rects = list.Append(at, one.Rects)
+          out = list.Append(one, list.Take(value.Len(out) - 1, out))
+        else
+          out = list.Append({Block: sp.Id, Offset: k, Label: r.Atom.Whole, To: dict.Get("To", r.Atom), Rects: [at]}, out)
+        end
+      end
+      k += value.Len(p.Text)
+    end
+  end
+  out
+end
+
+defn chipAt(id, x, y, ui)
+  (** The chip under x, y of the box of the editor id, one of chipsOf with Part, which of its Rects is under it; or missing. *)
+  for sp in edSpots(id, ui)
+    if x >= sp.X and x < sp.X + sp.W and y >= sp.Y - 2 and y < sp.Y + sp.H + 2 and text.Contains(doc.AtomSign, sp.Text)
+      for c in chipsOf(sp)
+        k = list.FindFirst(j -> x >= c.Rects[j][1] and x < c.Rects[j][1] + c.Rects[j][3] and y >= c.Rects[j][2] and y < c.Rects[j][2] + c.Rects[j][4], list.Range(1, value.Len(c.Rects)))
+        if value.IsSome(k)
+          return dict.Put("Part", k, c)
+        end
+      end
+    end
+  end
+  missing
+end
+
+defn chipBeside(id, pos, ui)
+  (** The chip that the place pos of the editor id touches, the one before it first; or missing. *)
+  spots = edSpots(id, ui)
+  k = spotIndex(spots, pos.Block)
+  if k == 0 or not text.Contains(doc.AtomSign, spots[k].Text)
+    return missing
+  end
+  list.FindFirst(c -> pos.Offset == c.Offset or pos.Offset == c.Offset + 1, chipsOf(spots[k]))
+end
+
+isSameChip(a, b) = value.IsSome(a) and value.IsSome(b) and a.Block == b.Block and a.Offset == b.Offset   (* Are a and b the same chip? *)
+
+defn chipUp(id, press, e, ui)
+  (** The button that went down on a chip, press, comes up without a drag: on the same one, the page goes where it leads. *)
+  p = at(id, ui)
+  c = chipAt(id, e.X - p.X, e.Y - p.Y, ui)
+  if isSameChip(c, press) and value.IsSome(c.To) followed(c.To, ui) else ui end
+end
+
+defn chipNodes(b, n0, c)
+  (** The chips of the block b that lead somewhere for a screen reader, a link node each, named by its label, where it is drawn (its
+      later lines its Parts, as a link's of web.Text); their ids go on from those of the block's links, n0 of them. *)
+  k = spotIndex(c.Spots, b.Id)
+  if value.IsEmpty(c.Faces) or k == 0
+    return []
+  end
+  out = []
+  for x in chipsOf(c.Spots[k])
+    if value.IsSome(x.To)
+      r = x.Rects[1]
+      one = dict.Merge(semAt(c, "h", b.Id, "link", x.Label, extra = {Href: x.To}), {X: math.Round(c.X + r[1]), Y: math.Round(c.Y + r[2]), W: math.Round(r[3]), H: math.Round(r[4])})
+      if value.Len(x.Rects) > 1
+        one.Parts = [[math.Round(q[1] - r[1]), math.Round(q[2] - r[2]), math.Round(q[3]), math.Round(q[4])] for q in x.Rects[2..value.Len(x.Rects)]]
+      end
+      one.Id = text.Str(one.Id, "x", n0 + value.Len(out) + 1)
+      out = list.Append(one, out)
+    end
+  end
+  out
 end
 
 (* ---- The document as the app says it *)

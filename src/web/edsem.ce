@@ -75,7 +75,7 @@ defn semEditor(b, x, y, ui, inner)
   end
   places = dict.Dict([{Key: p.Id, Value: p} for p in dict.GetOr("Places", [], b.Cache) if p.Id != ""])
   c = {B: b, X: x, Y: y, U: ui, Area: area, Caret: if k > 0 spots[k].Id else missing end, Places: places, Index: treeOf(d).Index,
-    Apps: dict.GetOr("Apps", dict.Dict(), b), Faces: facesIn(b.Id, ui)}
+    Apps: dict.GetOr("Apps", dict.Dict(), b), Faces: facesIn(b.Id, ui), Spots: spots}
   kids = semBlocks(d.Blocks, 1, c)
   if k == 0 or not (spots[k].Id in places)
     kids = list.Prepend(area, kids)
@@ -183,7 +183,8 @@ end
 
 defn linkNodes(b, c)
   (** The links of the text of the block b for a screen reader, after its text as web.Text gives them: a link node
-      for each, named by its letters, its address its Href (the hidden DOM's <a href>). *)
+      for each, named by its letters, its address its Href (the hidden DOM's <a href>); then its atoms that lead
+      somewhere (chipNodes). *)
   out = []
   last = missing
   for r in b.Runs
@@ -202,7 +203,7 @@ defn linkNodes(b, c)
     out = list.Append(last, out)
   end
   (* each its own id: the block's number, then its place among them *)
-  [dict.Put("Id", text.Str(out[j].Id, "x", j), out[j]) for j in 1..value.Len(out)]
+  list.Concat([dict.Put("Id", text.Str(out[j].Id, "x", j), out[j]) for j in 1..value.Len(out)], chipNodes(b, value.Len(out), c))
 end
 
 defn semRow(r, j, c)
@@ -214,6 +215,7 @@ defn semRow(r, j, c)
     if cell.Id == c.Caret
       one.Kids = [c.Area]
     end
+    one.Kids = list.Concat(one.Kids, chipNodes(cell, 0, c))
     cells = list.Append(one, cells)
   end
   semAt(c, "r", r.Id, "row", "", extra = {Index: j, Kids: cells})

@@ -9,6 +9,7 @@ use std/dict
 use std/fiber
 use std/json
 use std/list
+use std/math
 use std/result
 use std/text
 use std/value
@@ -312,4 +313,89 @@ defn isAskedOnce()
   web.Set(d, doc.New(list.Append(doc.Block("b2", "paragraph", [doc.Atom("page", {Page: 9})]), web.Get(d).Blocks)))
   p = headless.Settle(p)
   value.Equal(taken(asked), [9]) and has("\"Neuf\"", drawn(p))
+end
+
+(* ---- An atom that leads somewhere *)
+
+leads = a -> {Label: "Parc", To: if a.Attrs.Page == 7 "/page/7" else if a.Attrs.Page == 8 "https://example.org/8" else "javascript:alert(1)" end}   (* Two atoms that lead somewhere, a third whose address a link may not follow. *)
+
+defn leading(blocks, atom = leads, readOnly = false, width = 700)
+  (** An editor of blocks at "/", in an app with other pages. *)
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Editor(web.Signal(doc.New(blocks)), "Page", "me", width = width, atom = atom, readOnly = readOnly)])), web.Route("/page/:id", _ -> web.Text("Une page"))],
+    theme = look.Light), width = 1000, height = 700)
+end
+
+atoms3 = [doc.Block("b1", "paragraph", [doc.Run("Voir "), doc.Atom("page", {Page: 7}), doc.Run(" et "), doc.Atom("page", {Page: 8}), doc.Run(" ou "), doc.Atom("page", {Page: 9})])]
+mid(c) = [c[1] + math.Div(c[3], 2), c[2] + math.Div(c[4], 2)]   (* The middle of a chip's box. *)
+mouse(action, at, p, more = {}) = web.Handle(dict.Merge({Kind: "mouse", Action: action, X: at[1], Y: at[2], Button: if action == "move" 0 else 1 end, Amount: 0}, more), p)
+
+defn after(f, atom = leads, readOnly = false)
+  (** Where the app is once f(p, m) did what it does on a page made anew with the three atoms, m the middles of their chips. *)
+  p = leading(atoms3, atom = atom, readOnly = readOnly)
+  web.Path(f(p, [mid(c) for c in chips(p)]))
+end
+
+defn isAtomFollowed()
+  (** A click on an atom with a To opens it in the app, once the button comes up, a tap too; one without, or whose To a link may not follow, does nothing. *)
+  finger = {Touch: true}
+  bug.Assert(after((p, m) -> mouse("down", m[1], p)) == "/" and after((p, m) -> headless.Click(m[1][1], m[1][2], p)) == "/page/7")
+  bug.Assert(after((p, m) -> mouse("up", m[1], mouse("down", m[1], p, more = finger), more = finger)) == "/page/7")
+  bug.Assert(after((p, m) -> headless.Click(m[3][1], m[3][2], p)) == "/" and after((p, m) -> headless.Click(m[1][1], m[1][2], p), atom = a -> {Label: "Parc"}) == "/")
+  p = leading(atoms3)
+  m = [mid(c) for c in chips(p)]
+  bug.Assert(value.IsEmpty(headless.Opened(headless.Click(m[3][1], m[3][2], p))))
+  value.Equal(headless.Opened(headless.Click(m[2][1], m[2][2], p)), ["https://example.org/8"])
+end
+
+defn isAtomNotFollowedByDrag()
+  (** A drag from an atom selects and goes nowhere, even when it ends on it; a hand that shakes still opens it; Shift and a click selects to it; what comes up on
+      another one goes nowhere. *)
+  by = (q, dx, dy) -> [q[1] + dx, q[2] + dy]
+  away = (p, m) -> mouse("move", by(m[1], 60, 0), mouse("down", m[1], p))
+  bug.Assert(after((p, m) -> mouse("up", m[1], mouse("move", m[1], away(p, m)))) == "/" and after((p, m) -> mouse("up", by(m[1], 60, 0), away(p, m))) == "/")
+  bug.Assert(after((p, m) -> mouse("up", m[2], mouse("down", m[1], p))) == "/")
+  bug.Assert(after((p, m) -> mouse("up", by(m[1], 2, 1), mouse("move", by(m[1], 2, 1), mouse("down", m[1], p)))) == "/page/7")
+  p = leading(atoms3)
+  m = mid(chips(p)[1])
+  p = headless.Settle(headless.Press("home", headless.Click(62, 20, p)))
+  p = mouse("up", m, mouse("down", m, p, more = {Shift: true}))
+  web.Path(p) == "/" and value.Len([l for l in drawn(p) if text.EndsWith(" a110", l)]) == 1
+end
+
+defn isAtomInNewTab()
+  (** Ctrl or the middle button opens it in a new tab, the page staying; Alt+Enter beside it, and Enter in a text read only, open it in place. *)
+  for more in [{Ctrl: true}, {Button: 2}]
+    tabs = web.Signal([])
+    at1 = after(defn (p, m)
+      q = p
+      q.OpenTab = href -> web.Set(tabs, list.Append(href, web.Get(tabs)))
+      mouse("up", m[1], mouse("down", m[1], q, more = more), more = more)
+    end)
+    bug.Assert(value.Equal(web.Get(tabs), ["/page/7"]) and at1 == "/", "$more $(web.Get(tabs)) $at1")
+  end
+  right = (p, n) -> list.Reduce((q, k) -> headless.Press("right", q), headless.Press("home", headless.Settle(headless.Click(62, 20, p))), if n == 0 [] else list.Range(1, n) end)
+  enter = (n, alt, readOnly) -> after((p, m) -> headless.Press("enter", right(p, n), alt = alt), readOnly = readOnly)
+  bug.Assert(enter(0, true, false) == "/" and enter(5, true, false) == "/page/7" and enter(6, true, false) == "/page/7")
+  enter(5, false, false) == "/" and enter(5, false, true) == "/page/7" and enter(0, false, true) == "/"
+end
+
+defn isAtomALink()
+  (** For a screen reader and the browser, one link for each atom that leads somewhere, where it is drawn, its later lines its Parts, in a paragraph, the caret's or
+      not, in an item and in a cell; the hand over it, the I-beam beside. *)
+  row = doc.Block("t", "table", kids = [doc.Block("r", "row", kids = [doc.Block("c1", "cell", [doc.Atom("page", {Page: 7})]), doc.Block("c2", "cell")])])
+  more = [doc.Block("l1", "bullet", [doc.Atom("page", {Page: 7})]), row]
+  links = q -> [n for n in nodes(web.Semantics(q)) if n.Role == "link"]
+  p = leading(list.Concat(atoms3, more))
+  for q in [p, headless.Settle(headless.Click(62, 20, p))]
+    got = links(q)
+    bug.Assert(value.Equal([n.Href for n in got], ["/page/7", "https://example.org/8", "/page/7", "/page/7"]) and value.Len(dict.Keys(dict.Dict([{Key: n.Id, Value: true} for n in got]))) == 4, "$got")
+    bug.Assert(value.Equal([[n.X, n.Y, n.W, n.H] for n in got], [chips(p)[k] for k in [1, 2, 4, 5]]) and got[1].Name == "Parc", "$got $(chips(p))")
+  end
+  cursor = (at, q) -> mouse("move", at, q).Cursor
+  bug.Assert(cursor(mid(chips(p)[1]), p) == "pointer" and cursor(mid(chips(p)[3]), p) == "text" and cursor([70, 20], p) == "text")
+  w = leading(atoms3, atom = a -> {Label: long, To: "/page/7"}, width = 300)
+  one = links(w)[1]
+  c = chips(w)
+  at = mid(c[2])
+  value.Equal(one.Parts, [[c[k][1] - c[1][1], c[k][2] - c[1][2], c[k][3], c[k][4]] for k in [2, 3]]) and web.Path(headless.Click(at[1], at[2], w)) == "/page/7"
 end

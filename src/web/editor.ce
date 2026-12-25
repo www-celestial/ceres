@@ -86,7 +86,8 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       theme, its ink. The chip, the caret around it, a screen reader and what is copied as text and as HTML have those words;
       the document, onSteps and the undo never do, so that a page linked by its number shows its title of now, and
       only to who may read it. A signal it reads that changes says them again. Each atom is asked apart: one for which atom
-      raises an error, or gives a colour that the theme doesn't have, keeps its own words, the editor as it was. A name longer than its line goes over the next ones, as the text does.
+      raises an error, or gives a colour that the theme doesn't have, keeps its own words, the editor as it was. A name longer than its line goes over the next ones, as the text does. To, a route or an address of the web, makes it a link: a click opens it in place,
+      Ctrl or the middle button in a new tab, Alt+Enter beside it too (Enter when read only); a drag from it selects.
       focus, a signal: each change of it gives the editor the focus, its caret at the start of its first text, in
       sight (Enter in a page's title, its keys' enter, goes to the text so); it takes none as it first shows.
       The part of the page that holds the editor may be made again, on the same signal d: the caret, the selection,
@@ -129,7 +130,7 @@ defn edOf(id, ui)
       before the page is laid out again. *)
   e = dict.Get(id, dict.GetOr("Editors", dict.Dict(), ui.Plus))
   if value.IsMissing(e)
-    e = {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, SeenAt: missing, Comp: missing, Stored: {}, StoredAt: missing, Off: false, Drop: missing, Picked: [], Grip: missing, Sweep: missing, Bar: missing, BarMenu: false, Link: missing, Hov: missing}
+    e = {Anchor: missing, Head: missing, Goal: missing, History: doc.History(), Seen: missing, SeenAt: missing, Comp: missing, Stored: {}, StoredAt: missing, Off: false, Drop: missing, Picked: [], Grip: missing, Sweep: missing, Bar: missing, BarMenu: false, Link: missing, Hov: missing, Press: missing}
   end
   return e if not (id in ui.Boxes)
   n = ui.Boxes[id].Node
@@ -579,7 +580,8 @@ end
 defn edDown(h, e, ui)
   (** A press puts the caret there (Shift keeps the other end of the selection); a second selects the word, a third
       the block. On a to-do's box it checks or unchecks it, on a toggle's arrow it opens or closes it; with Ctrl (Cmd)
-      or the middle button, a link opens in a new tab. *)
+      or the middle button, a link, or an atom that leads somewhere, opens in a new tab; a press that comes up on such
+      an atom without a drag (edUp) opens it in place. *)
   id = h.Id
   n = ui.Boxes[id].Node
   (* the handles of a block; the margin at the left of the blocks, where a drag selects blocks whole *)
@@ -593,6 +595,7 @@ defn edDown(h, e, ui)
   st0.Picked = []
   st0.Grip = missing
   st0.Sweep = missing
+  st0.Press = missing
   ui1 = withEd(id, st0, ui)
   cache = ui.Boxes[id].Cache
   if (h.X < cache.Left or h.X >= cache.Left + cache.W) and not n.ReadOnly and not dict.GetOr("Shift", false, e)
@@ -607,8 +610,10 @@ defn edDown(h, e, ui)
   end
   spots = edSpots(id, ui)
   sp = spots[spotIndex(spots, pos.Block)]
+  over = if value.IsFunction(n.Atom) chipAt(id, h.X, h.Y, ui) else missing end
   if dict.GetOr("Ctrl", false, e) or dict.GetOr("Button", 1, e) == 2
     to = linkAt(sp, h.X, h.Y, ui)
+    to = if value.IsMissing(to) and value.IsSome(over) over.To else to end
     if value.IsSome(to)
       return inNewTab(to, ui)
     end
@@ -634,6 +639,9 @@ defn edDown(h, e, ui)
       st.Anchor = pos
     end
     st.Head = pos
+    if value.IsSome(over) and value.IsSome(over.To) and dict.GetOr("Button", 1, e) == 1 and not dict.GetOr("Shift", false, e)
+      st.Press = {Block: over.Block, Offset: over.Offset, X: e.X, Y: e.Y}
+    end
   end
   st.Goal = missing
   st.Comp = missing
@@ -661,6 +669,10 @@ defn edDrag(d, e, ui)
   else if value.IsSome(dict.Get("Sweep", s0))
     return edSweepDrag(d, e, ui)
   end
+  press = dict.Get("Press", s0)
+  if value.IsSome(press) and math.Abs(e.X - press.X) <= 4 and math.Abs(e.Y - press.Y) <= 4
+    return ui   (* a press on an atom that leads somewhere: the hand that shakes selects nothing *)
+  end
   p = at(d.Box, ui)
   pos = hitAt(d.Box, e.X - p.X, e.Y - p.Y, ui)
   if value.IsMissing(pos)
@@ -668,13 +680,14 @@ defn edDrag(d, e, ui)
   end
   st = edOf(d.Box, ui)
   st.Head = pos
+  st.Press = missing
   st.Goal = missing
   touch(d.Box, withEd(d.Box, st, ui))
 end
 
 defn edHover(h, ui)
   (** The mouse over an editor: a text's I-beam, a pointer over a to-do's box and a toggle's arrow, the handles of the block under
-      it shown, a pointer over them; a link under it told, for its popover. *)
+      it shown, a pointer over them, and over an atom that leads somewhere; a link under it told, for its popover. *)
   (* what it is over, "handle|block|from|to|peer": a handle ("plus", "grip") of a block, a link of that block from
      to, the number of a peer whose caret it is *)
   part = edHoverPart(h.Id, h.X, h.Y, ui)
@@ -693,7 +706,8 @@ defn edHover(h, ui)
       return {Id: h.Id, Part: part, Cursor: "pointer"}
     end
   end
-  {Id: h.Id, Part: part, Cursor: "text"}
+  chip = if value.IsFunction(ui.Boxes[h.Id].Node.Atom) chipAt(h.Id, h.X, h.Y, ui) else missing end
+  {Id: h.Id, Part: part, Cursor: if value.IsSome(chip) and value.IsSome(chip.To) "pointer" else "text" end}
 end
 
 (* ---- The hidden textarea *)
@@ -1381,7 +1395,7 @@ end
 
 defn edUp(d, e, ui)
   (** The button comes up: a block lifted by its handle goes where it shows, or its menu opens; a drag from the margin
-      ends, its blocks selected. *)
+      ends, its blocks selected; a press on an atom that leads somewhere opens it (chipUp). *)
   st = edOf(d.Box, ui)
   if value.IsSome(dict.Get("Grip", st))
     return edLiftUp(d, e, ui)
@@ -1395,6 +1409,10 @@ defn edUp(d, e, ui)
       st.Goal = missing
     end
     return touch(d.Box, withEd(d.Box, st, ui))
+  else if value.IsSome(dict.Get("Press", st))
+    press = st.Press
+    st.Press = missing
+    return chipUp(d.Box, press, e, touch(d.Box, withEd(d.Box, st, ui)))
   end
   ui
 end
