@@ -115,7 +115,8 @@ text.Contains("No page has these words.", headless.Draw(page)) --> true
 ```
 
 When `search` gives a signal, the hits before stay in sight until the reply comes. If the signal changes later, the hit one
-went to stays the active one, wherever it goes in the list. Enter pressed meanwhile opens the
+went to stays the active one, wherever it goes in the list: it is found by its `Path`, else by its title and its kind, so
+give a `Path` to hits that may have one title. When it is gone, the hit at its number is active. Enter pressed meanwhile opens the
 first hit of that reply once it came, never one of the text before.
 
 In a small dialog where one picks a place or a person, `inline = "menu"` draws the box as a menu: the field in its frame,

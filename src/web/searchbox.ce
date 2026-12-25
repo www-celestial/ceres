@@ -52,8 +52,8 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
 
       The page of hits that search or start gives may say more: {Rows, Says}, Says a sentence over the hits, as that nothing was found while one of
       them offers to make it. A hit whose Skip is true is not the first active, as the page one is on: Enter opens the next; the keys go to it as to the others.
-      The hit one went to stays the active one as a reply that is a signal changes, wherever it goes in it: the same by what it has besides what is
-      drawn (its Path, or the names of the app's own), else by its title and its kind.
+      The hit one went to stays the active one as a reply that is a signal changes, wherever it goes in it: found by its Path, else by its title and its kind; two
+      of one title are told apart by their Path. Gone from the reply, the hit at its number is active.
       Enter pressed while the reply to the text is still to come opens the first hit of that reply once it came, never one of the text before.
 
       inline = "menu" draws it as a menu instead, for a small dialog in which one picks a place, a person or a page:
@@ -394,19 +394,12 @@ end
 defn activeOf(a, st, ui)
   (** The hit active in the search box a of state st: the one the keys or the mouse made so; else, for a list in the
       page (SearchBox's inline) in a page theme on a desk, the first once hits came, as the palette's board, that
-      Enter opens; else 0. One made active stays so in a reply that changes under it, wherever it is then (isSameHit), as long as it
-      is there. Read where it is drawn, said and moved from, never written while laying out. *)
+      Enter opens; else 0. One made active stays so in a reply that changes under it, wherever it is then (hitAgain). Read where it is drawn, said and moved from, never written while laying out. *)
   f = foundOf(st)
   if st.Active > 0
     hit = dict.Get("Lit", st)
     rows = list.Take(ui.Boxes[a].Node.Most, f.Rows)
-    if value.IsMissing(hit) or st.Active <= value.Len(rows) and isSameHit(rows[st.Active], hit)
-      return st.Active
-    end
-    i = indexWhere(h -> isSameHit(h, hit), rows)
-    if value.IsSome(i)
-      return i
-    end
+    return if value.IsMissing(hit) st.Active else hitAgain(hit, st.Active, rows) end
   end
   if not dict.GetOr("Inline", false, ui.Boxes[a].Node) or not paged(ui.Theme) or dict.GetOr("Phone", false, ui.Theme)
     return 0
@@ -428,18 +421,25 @@ end
 
 drawnOfHit = ["Title", "Snippet", "Label", "Icon", "Note", "Near", "Key", "Skip"]   (* What is drawn of a hit; the rest is the app's own. *)
 
-defn isSameHit(a, b)
-  (** Are a and b one hit in two replies? By what the app gave each besides what is drawn, as its Path; without any, by their title and
-      their kind. *)
-  if not value.IsDict(a) or not value.IsDict(b)
-    return value.Equal(a, b)
-  end
-  own = h -> dict.Dict([{Key: k, Value: h[k]} for k in dict.Keys(h) if not (k in drawnOfHit)])
-  if not value.IsEmpty(own(a)) or not value.IsEmpty(own(b))
-    return value.Equal(own(a), own(b))
-  end
+defn hitAgain(hit, at, rows)
+  (** The place among rows, the hits of a reply that changed, of the hit of before, at its number then: the one with all that the app put in it, its functions
+      aside, and its title and its kind; else with its Path; else with its title and its kind; of several, the one at that number, else the first. None:
+      that number, the hit at it whatever it is. *)
   title = h -> (t -> if value.IsDict(t) dict.Get("Text", t) else t end)(dict.Get("Title", h))
-  title(a) == title(b) and value.Equal(dict.Get("Label", a), dict.Get("Label", b))
+  own = h -> dict.Dict([{Key: k, Value: h[k]} for k in dict.Keys(h) if not (k in drawnOfHit) and not value.IsFunction(h[k])])
+  path = h -> if value.IsDict(h) dict.Get("Path", h) else missing end
+  named = h -> if value.IsDict(h) and value.IsDict(hit) title(h) == title(hit) and value.Equal(dict.Get("Label", h), dict.Get("Label", hit)) else value.Equal(h, hit) end
+  whole = h -> named(h) and (not value.IsDict(h) or value.Equal(own(h), own(hit)))
+  for same in [whole, h -> value.IsSome(path(hit)) and value.Equal(path(h), path(hit)) and named(h), h -> value.IsSome(path(hit)) and value.Equal(path(h), path(hit)), named]
+    if at <= value.Len(rows) and same(rows[at])
+      return at
+    end
+    i = indexWhere(same, rows)
+    if value.IsSome(i)
+      return i
+    end
+  end
+  at
 end
 
 defn hitPicked(a, i, ui)

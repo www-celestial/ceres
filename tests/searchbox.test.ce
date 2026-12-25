@@ -590,7 +590,7 @@ end
 
 defn isChosenHitKept()
   (** A reply that changes under the hit one went to, others come before it: that hit stays the active one, by what the app gave it (its Go
-      here) or by its title and its kind, and Enter opens it; gone from the reply, the first is active. *)
+      here) or by its title and its kind, and Enter opens it; gone from the reply, the one at its number is. *)
   chosen = web.Signal(missing)
   reply = web.Signal([{Title: "Kitchen", Go: "/p/1"}, {Title: "Untitled", Go: "/p/2"}, {Title: "Untitled", Go: "/p/3"}, {Title: "Sign out"}])
   box = web.SearchBox(q -> reply, label = "Search", inline = true, wait = 0, choose = h -> web.Set(chosen, h))
@@ -609,5 +609,30 @@ defn isChosenHitKept()
   bug.Assert(value.Equal(lit(p), [true, false]), headless.Tree(p))
   p = headless.Settle(headless.Press("down", p))
   web.Set(reply, [{Title: "Journal", Go: "/p/4"}, {Title: "Sign out"}])
-  value.Equal(lit(headless.Settle(headless.Pass(0.1, p))), [true, false])
+  value.Equal(lit(headless.Settle(headless.Pass(0.1, p))), [false, true])
+end
+
+defn isChosenHitKeptRemade()
+  (** The same hits made again in a reply: a function made anew, a number of the app's that changes, or a hit the reply has no more leave the one active
+      as it was, by its number, in a list that floats and in one in the page; two of one title are told apart by their Path, wherever they go. *)
+  lit = q -> [text.Contains("selected", l) for l in text.Lines(headless.Tree(q)) if text.Contains("option \"", l)]
+  after = (first, next, inline) -> (defn ()
+    reply = web.Signal(first)
+    p = headless.Open(web.App([web.Route("/", _ -> web.SearchBox(q -> reply, label = "Search", inline = inline, wait = 0))]), width = 800, height = 500)
+    p = headless.Settle(headless.Type("a", headless.Settle(headless.Press("tab", headless.Settle(p)))))
+    p = headless.Settle(headless.Press("down", headless.Settle(headless.Press("down", p))))
+    bug.Assert(value.Equal(lit(p), [false, true, false]), headless.Tree(p))
+    web.Set(reply, next)
+    lit(headless.Settle(headless.Pass(0.1, p)))
+  end)()
+  runs = () -> [{Title: t, Run: () -> t} for t in ["A", "B", "C"]]
+  scored = n -> [{Title: t, Path: "/$t", Score: n} for t in ["A", "B", "C"]]
+  two = [{Title: "Untitled", Path: "/1", Score: 1}, {Title: "Untitled", Path: "/2", Score: 1}, {Title: "C", Path: "/3"}]
+  for inline in [false, true]
+    bug.Assert(value.Equal(after(runs(), runs(), inline), [false, true, false]), "functions")
+    bug.Assert(value.Equal(after(scored(1), scored(2), inline), [false, true, false]), "scores")
+    bug.Assert(value.Equal(after(scored(1), [{Title: "X", Path: "/x"}, {Title: "Y", Path: "/y"}, {Title: "Z", Path: "/z"}], inline), [false, true, false]), "none left")
+    bug.Assert(value.Equal(after(two, [{Title: "C", Path: "/3"}, {Title: "Untitled", Path: "/1", Score: 2}, {Title: "Untitled", Path: "/2", Score: 2}], inline), [false, false, true]), "homonyms")
+  end
+  true
 end
