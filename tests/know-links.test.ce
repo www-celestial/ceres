@@ -116,12 +116,67 @@ defn times(c)
   n
 end
 
+defn isSuggestAskedOnce()
+  (** A suggest that starts a request at each call and reads its answer in a signal is asked once for each letter, the popup open, whatever the answers; the
+      function it may give reads them as they come, and it is asked no more for that. *)
+  for own in [false, true]
+    got = web.Signal([])
+    asked = fiber.Channel()
+    count = web.Signal(0)
+    offers = defn (trigger, query, at)
+      fiber.Send(true, asked)
+      fiber.Spawn(defn ()
+        _ = fiber.Receive(fiber.Channel(), timeout = 0.02)
+        web.Set(count, web.Get(count) + 1)
+        web.Set(got, [web.Command("answer $(web.Get(count))", insert = "y")])
+      end)
+      all = () -> list.Concat([web.Command("fixed", insert = "x")], web.Get(got))
+      if own all else all() end
+    end
+    p = headless.Settle(typed(one([doc.Run("Pour ")]), "[[", suggest = offers), timeout = 0.6, until = q -> false)
+    n = times(asked)
+    bug.Assert(n <= 3, "$n times")
+    bug.Assert(not own or text.Contains("option \"answer", headless.Tree(p)), headless.Tree(p))
+  end
+  true
+end
+
+defn isHomonymKept()
+  (** Two pages of one title, the second chosen: the list made again, others before it, keeps that one, by its to or by its insert, after [[, @ and in Ctrl+K's;
+      so does a letter typed. *)
+  atom = id -> [doc.Atom("page", {Page: id})]
+  for byTo in [true, false]
+    names = web.Signal([[1, "Sans titre"], [2, "Sans titre"]])
+    offers = (trigger, query, at) -> () -> [web.Command(x[2], to = if byTo or trigger == "link" "/p/$(x[1])" else missing end, insert = if byTo and trigger != "link" (put -> put(atom(x[1]))) else atom(x[1]) end) for x in web.Get(names)]
+    for t in ["[[", "@"]
+      web.Set(names, [[1, "Sans titre"], [2, "Sans titre"]])
+      d = one([doc.Run("Pour ")])
+      p = headless.Settle(headless.Press("down", typed(d, t, suggest = offers)))
+      web.Set(names, [[3, "Sans titre"], [1, "Sans titre"], [4, "Autre"], [2, "Sans titre"]])
+      p = headless.Settle(headless.Pass(0.1, headless.Settle(p)))
+      p = headless.Settle(headless.Type("s", p))
+      p = headless.Settle(headless.Pass(0.1, headless.Settle(headless.Press("enter", p))))
+      ids = [r.Attrs.Page for r in web.Get(d).Blocks[1].Runs if "Atom" in r]
+      bug.Assert(value.Equal(ids, [2]), "$t $byTo $ids")
+    end
+  end
+  web.Set(names, [[1, "Sans titre"], [2, "Sans titre"]])
+  d = one([doc.Run("mesures")])
+  p = headless.Settle(headless.Press("k", headless.Press("home", headless.Press("end", headless.Click(70, 12, page(d, suggest = offers))), shift = true), ctrl = true))
+  p = headless.Settle(headless.Press("down", p))
+  web.Set(names, [[3, "Sans titre"], [1, "Sans titre"], [2, "Sans titre"]])
+  p = headless.Settle(headless.Pass(0.1, headless.Settle(p)))
+  _ = headless.Settle(headless.Press("enter", p))
+  bug.Assert(text.Contains("/p/2", "$(web.Get(d).Blocks[1].Runs)"), "$(web.Get(d).Blocks[1].Runs)")
+  true
+end
+
 defn isOffersFollowed()
-  (** The popup of [[ left open, and the pages of Ctrl+K: they change as the signals that suggest read do, the option active staying so; none
+  (** The popup of [[ left open, and the pages of Ctrl+K: given by a function, they change as the signals that it reads do, the option active staying so; none
       left, the popup of [[ closes. A key asks nothing again. *)
   names = web.Signal(["Budget", "Cuisine", "Salon"])
   asked = fiber.Channel()
-  offers = defn (trigger, query, at)
+  offers = (trigger, query, at) -> defn ()
     fiber.Send(true, asked)
     [web.Command(x, to = "/p/$x", insert = x) for x in web.Get(names)]
   end

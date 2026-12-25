@@ -49,7 +49,8 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       suggest(trigger, query, at) gives the options of the popup after /, @ and [[, and the pages Ctrl+K offers for a
       link (trigger "link", a page's address its to; one with none, or one the link would not keep, is not offered; with nothing
       selected, one whose insert is runs puts them), each a web.Command: a list, or {Options, Width}, the popup's width. It is asked
-      again as the query changes, and as a signal that it read does: what is offered is true as long as it shows. What is
+      once for each query; what may change while it shows, as pages renamed, it gives as a function of no argument that gives the list (or {Options, Width}): that
+      one runs again as a signal it read changes, the option chosen staying so, found by its to or its insert; a request starts in suggest, not in there. What is
       typed after the trigger is on a soft fill while they show. The insert of an option is a text, runs, blocks or a kind of block;
       or a function insert(put), for what takes time, as a page to make: the letters typed stay until put(runs) puts the runs in
       their place, wherever they are by then (nowhere once they changed); call it from a fiber, then wake the page.
@@ -1330,7 +1331,7 @@ defn edSuggested(n, d, st, mine, was)
   if same and value.Equal(dict.Get("Seen", was), tr.Query)
     return was
   end
-  out = edOffers(n, key, tr.Query, if same was else missing end)
+  out = edOffers(offersRead(n.Suggest(tr.Trigger, tr.Query, {Block: b.Id, Offset: tr.From})), key, tr.Query, if same was else missing end)
   got = out.Got
   if same and dict.GetOr("Shut", false, was) or value.IsMissing(got) and text.Contains(" ", tr.Query)
     out.Shut = true
@@ -1338,24 +1339,23 @@ defn edSuggested(n, d, st, mine, was)
   out
 end
 
-defn edOffers(n, key, query, was)
-  (** What the editor n offers for a trigger, key its [block, offset, trigger], and the query after it: the state of its completions, the option
-      active of was kept, with Reads, the signals that suggest read, and New, that its popup is still to follow (edSugAgain). *)
-  got = track(() -> offersOf(n.Suggest(key[3], query, {Block: key[1], Offset: key[2]})))
-  out = suggestFresh(suggestGot(dict.Merge(got.Value, {From: key[2], To: key[2] + value.Len(key[3]) + value.Len(query)})), was)
-  dict.Merge(out, {Key: key, Seen: query, Reads: got.Reads, New: true})
+defn edOffers(got, key, query, was)
+  (** What suggest gave (got, offersRead's) for a trigger, key its [block, offset, trigger], and the query after it, as the state of the completions, the option
+      active of was kept; with Live and Reads, the function it gave and the signals that one read, and New, that the popup is still to follow them (edSugAgain). *)
+  out = suggestFresh(suggestGot(dict.Merge(got.Offers, {From: key[2], To: key[2] + value.Len(key[3]) + value.Len(query)})), was)
+  dict.Merge(out, {Key: key, Seen: query, Live: got.Live, Reads: got.Reads, New: true})
 end
 
 defn edSugAgain(id, r, ui)
-  (** The popup r of the completions of the editor id about to be laid out: it follows the signals that suggest read, and one of them having changed
-      (nothing New was told to it), suggest is asked again; with no option left, the editor closes it. *)
+  (** The popup r of the completions of the editor id about to be laid out: it follows the signals read by the function that suggest gave, if it
+      gave one, and one of them having changed (nothing New was told to it), that function runs again; with no option left, the editor closes it. *)
   st = edOf(id, ui)
   sg = st.Sug
   if value.IsEmpty(dict.GetOr("Reads", [], sg))
     return unfollow(r, ui)
   end
   if not sg.New
-    sg = edOffers(ui.Boxes[id].Node, sg.Key, sg.Seen, sg)
+    sg = edOffers(offersRead(sg.Live), sg.Key, sg.Seen, sg)
   end
   sg.New = false
   st.Sug = sg

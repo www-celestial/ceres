@@ -483,18 +483,21 @@ linkFns() = {Lay: layLinkPop, Sem: semLink, Place: (l, ui) -> placedNear(l, ui, 
 
 isAddress(s) = text.Contains("://", s) or text.StartsWith("www.", s) or text.StartsWith("mailto:", s) or text.StartsWith("/", s) or text.StartsWith("#", s)   (* Is what was typed an address rather than words to find a page by? *)
 
-defn linkFresh(n, lk)
+defn linkFresh(n, lk, live = missing)
   (** The popover lk with the pages the editor n's suggest("link", query, at) offers for what is typed, those whose to
       is an address doc.Href keeps (no row that leads nowhere), the first active, or the address typed when it is one;
-      with Reads, the signals that suggest read, and New, that the popover is still to follow (layLinkPop). *)
+      with Live and Reads, the function that suggest gave, if it gave one, and the signals that one read, and New, that the popover is still to follow
+      them (linkAgain). live, that function to run again, suggest not asked. *)
   out = lk
   got = []
   out.New = true
   out.Reads = []
+  out.Live = missing
   if value.IsFunction(n.Suggest) and not isAddress(lk.Text)
-    asked1 = track(() -> offersOf(n.Suggest("link", lk.Text, lk.Lo)))
-    given = asked1.Value
+    asked1 = offersRead(if value.IsSome(live) live else n.Suggest("link", lk.Text, lk.Lo) end)
+    given = asked1.Offers
     out.Reads = asked1.Reads
+    out.Live = asked1.Live
     out.Width = given.Width
     got = list.Take(linkMost, [o for o in given.Options if value.IsDict(o) and value.IsText(dict.Get("Label", o)) and value.IsText(dict.Get("To", o)) and value.IsSome(doc.Href(o.To))])
   end
@@ -647,14 +650,14 @@ defn linkSet(id, ui, row = missing)
 end
 
 defn linkAgain(a, id, ui)
-  (** The popover id of a link of the editor a about to be laid out: it follows the signals that suggest read, and one of them having changed
-      (nothing New was told to it), suggest is asked again, the page active kept while it is there. *)
+  (** The popover id of a link of the editor a about to be laid out: it follows the signals read by the function that suggest gave, and one
+      of them having changed (nothing New was told to it), that function runs again, the page active kept while it is there. *)
   st = edOf(a, ui)
   lk = st.Link
   if not dict.GetOr("New", true, lk)
-    label = if lk.Active > 0 lk.Got[lk.Active].Label else missing end
-    lk = linkFresh(ui.Boxes[a].Node, lk)
-    i = list.FindFirst(k -> lk.Got[k].Label == label, 1..value.Len(lk.Got))
+    was = if lk.Active > 0 lk.Got[lk.Active] else missing end
+    lk = linkFresh(ui.Boxes[a].Node, lk, live = lk.Live)
+    i = if value.IsSome(was) optionAgain(was, lk.Got) else missing end
     lk.Active = if value.IsSome(i) i else lk.Active end
   end
   lk.New = false

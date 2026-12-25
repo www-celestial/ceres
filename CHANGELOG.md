@@ -11,6 +11,11 @@
   people set has the last one still on; text typed in a line that a colleague moves stays in it, whichever of the two
   comes first at the server; `doc.Undo` and `doc.Redo` give one step at most, and `Dropped`; `doc.Rebase` and
   `doc.Received` may give a step that changes nothing on the page, to send with the others.
+- `web.SearchBox`: when the reply is a signal that changes, the hit one went to by the arrows or the mouse stays active where it is now in the list, found by
+  its `Path`, else by its title and its kind; before, the hit at its number was active, as it still is when that hit isn't in the reply any more
+  (`tests/searchbox.test.ce`).
+- The options after `/`, `@` and `[[` in `web.Editor`, and those of `web.TextArea`: as one goes on typing, the option chosen is found again by its `to` or its
+  `insert` before its label, so that the second of two options of one label stays the second; it went back to the first (`tests/know-links.test.ce`).
 
 ### Added
 
@@ -23,12 +28,12 @@
 - The options of `web.Editor` after `/`, `@` and `[[`, and the pages of its Ctrl+K, are the rows of a menu in a look that gives
   their height: `web.Command` takes a drawing, an emoji or a face as its icon, a `note` at the right and `apart`, a line over
   it; `suggest` may give the popup's `Width`; what is typed after the trigger is on a soft fill; an `insert` that is a function
-  puts its runs once they are known, as the link to a page being made, whatever page is shown by then; `suggest` is asked again as a signal that
-  it read changes, the popup open (`tests/know-links.test.ce`).
+  puts its runs once they are known, as the link to a page being made, whatever page is shown by then; `suggest`, asked
+  once for each query as before, may give a function of its options, which runs again as a signal it read changes, the popup open
+  (`tests/know-links.test.ce`).
 - The palette of `web.SearchBox` (inline) in a look that gives `MenuRow`: a head of 56, rows of 34, a hit with its text in two lines; a hit
   takes `Near`, a short text after its title, and `Skip`, not the first active; `search` may answer `{Rows, Says}`, a sentence over what
-  is offered; Enter pressed while a reply waits opens the first hit of that reply, no longer one of the text before; the hit one went to
-  stays the active one as the reply changes under it (`tests/searchbox.test.ce`).
+  is offered; Enter pressed while a reply waits opens the first hit of that reply, no longer one of the text before (`tests/searchbox.test.ce`).
 - `web.Editor(…, linkKey = true)`: Ctrl+K on chosen words is for their link though a button of the page has it as its key, which it
   presses else, as before (`tests/know-links.test.ce`).
 - `web.Dialog(…, top = 72)` puts a dialog at so many pixels of the top, and the tokens `Veil` and `VeilAt` of a look give the color under

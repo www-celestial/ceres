@@ -46,6 +46,16 @@ defn offersOf(x)
   {Options: if own x.Options else [] end, Width: if value.IsNumber(w) list.Max(160, w) else missing end}
 end
 
+defn offersRead(x)
+  (** What an editor's suggest gave, x, read: {Offers, Reads, Live}, Offers as offersOf has them. x may be a function of them: it is Live then, and
+      Reads the signals it read, a change of which has it run again (edSugAgain, linkAgain); suggest itself is not asked for that. *)
+  if not value.IsFunction(x)
+    return {Offers: offersOf(x), Reads: [], Live: missing}
+  end
+  got = track(() -> offersOf(x()))
+  {Offers: got.Value, Reads: got.Reads, Live: x}
+end
+
 sugShows(st) = value.IsDict(st) and value.IsSome(dict.Get("Got", st)) and not dict.GetOr("Shut", false, st)   (* Does the popup of state st show? *)
 
 defn suggestKey(name, st)
@@ -80,16 +90,30 @@ defn sugTopFor(st)
   top
 end
 
+defn optionAgain(o, options)
+  (** The place among options of the option o of before, or missing: by what it leads to or puts (its To, its Insert when it is no function) and its label, as two
+      pages may have one title; else by one of these alone, renamed meanwhile; else by its label. *)
+  own = (k, x) -> (v -> if value.IsFunction(v) missing else v end)(dict.Get(k, x))
+  is = k -> x -> value.IsSome(own(k, o)) and value.Equal(own(k, x), own(k, o))
+  named = x -> x.Label == o.Label
+  for same in [x -> is("To")(x) and is("Insert")(x) and named(x), x -> is("To")(x) and named(x), x -> is("Insert")(x) and named(x), is("To"), is("Insert"), named]
+    i = indexWhere(same, options)
+    if value.IsSome(i)
+      return i
+    end
+  end
+  missing
+end
+
 defn suggestFresh(got, was)
   (** The state of a popup that got options again, after its text or its caret moved: the first option active, the
-      same one when it is still there (by its label), shut no more. *)
+      same one when it is still there (optionAgain), shut no more. *)
   if value.IsMissing(got)
     return {Got: missing, Active: 1, Top: 0, Shut: false}
   end
   active = 1
   if sugShows(was) and was.Active <= value.Len(was.Got.Options)
-    label = was.Got.Options[was.Active].Label
-    found = indexWhere(o -> o.Label == label, got.Options)
+    found = optionAgain(was.Got.Options[was.Active], got.Options)
     if value.IsSome(found)
       active = found
     end

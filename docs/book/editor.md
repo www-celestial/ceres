@@ -152,8 +152,19 @@ doc.TextOf(web.Get(d3).Blocks[1]) == "See $(doc.AtomSign)" --> true
 `apart = true` draws a line over the option, for the one that makes a thing under those there are. `suggest` may give
 `{Options, Width}`, the popup's width in pixels.
 
-`suggest` is asked again as the letters change, and as a signal that it read does (`web.Get`): a page renamed or gone is so in the
-popup already open.
+`suggest` is asked once each time the letters change, and not again for a signal that it read: it may start a request. For a
+popup that follows what changes while it is open, as a page renamed or gone, give a function that gives the options: it runs
+again as a signal it read (`web.Get`) changes, and the option chosen stays the same, found by its `to` or its `insert`. Start no
+request in that function.
+
+```cesia
+names = web.Signal(["Budget", "Building"])
+follows = (trigger, query, at) -> () -> [web.Command(x, insert = x) for x in web.Get(names)]
+page = headless.Press("end", headless.Settle(headless.Press("tab", one(web.Editor(web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("See ")])])), "Notes", "me", suggest = follows)))))
+page = headless.Settle(headless.Type("[[bu", page))
+web.Set(names, ["Budget 2027"])
+text.Contains("option \"Budget 2027\"", headless.Tree(headless.Settle(page))) --> true
+```
 
 What takes time, as a page to make, is an `insert` that is a function: it gets `put`, and calls it with the runs once they
 are known. What was typed stays in the text until then; if it changed meanwhile, nothing is put.
