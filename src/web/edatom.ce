@@ -104,8 +104,9 @@ defn atomsOf(blocks)
 end
 
 defn faceGiven(x, t)
-  (** What an app said of an atom, checked: {Label, Icon, Color}, or missing when x says no Label. A Color that the theme t
-      doesn't have is a bug of the app. *)
+  (** What an app said of an atom, checked: {Label, Icon, Color}, or missing when x says no Label. The Label on one line, missing when it
+      is empty (the atom's own words then, ownWords); an Icon that is none (iconGiven) missing, that of the atom's kind. A Color
+      that the theme t doesn't have is a bug of the app. *)
   if not value.IsDict(x) or not value.IsText(dict.Get("Label", x))
     return missing
   end
@@ -113,7 +114,23 @@ defn faceGiven(x, t)
   if value.IsSome(c) and value.IsMissing(faceInk(c, t))
     bug.Panic("The Color of an atom of web.Editor is 0xRRGGBB or a role of the theme, as \"Muted\" or \"Danger\", not $c.")
   end
-  {Label: x.Label, Icon: dict.Get("Icon", x), Color: c}
+  label = text.Trim(oneLine(x.Label))
+  {Label: if label == "" missing else label end, Icon: iconGiven(dict.Get("Icon", x)), Color: c}
+end
+
+defn iconGiven(i)
+  (** The icon of an atom: a name of web.Icons, a drawing (web.Vector), one letter or one emoji, "" for none; missing for anything
+      else, as a name that isn't there. *)
+  if value.IsText(i)
+    return if i == "" or i in Icons or clusterEnd(i, 0) == value.Len(i) i else missing end
+  end
+  if value.IsDict(i) and dict.Get("Kind", i) == "vector" i else missing end
+end
+
+defn ownWords(r)
+  (** The words that an atom keeps itself, its Label, or "?" when it has none. *)
+  label = dict.Get("Label", r.Attrs)
+  if value.IsText(label) and text.Trim(label) != "" label else "?" end
 end
 
 defn faceInk(c, t)
@@ -141,7 +158,7 @@ defn saidRuns(runs, faces)
     return runs
   end
   face = r -> if value.IsSome(dict.Get("Atom", r)) dict.Get(atomKey(r), faces) else missing end
-  [(f -> if value.IsMissing(f) r else {Atom: r.Atom, Attrs: dict.Put("Label", f.Label, r.Attrs), Face: f} end)(face(r)) for r in runs]
+  [(f -> if value.IsMissing(f) r else {Atom: r.Atom, Attrs: dict.Put("Label", if value.IsMissing(f.Label) ownWords(r) else f.Label end, r.Attrs), Face: f} end)(face(r)) for r in runs]
 end
 
 defn saidBlocks(blocks, faces)

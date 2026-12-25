@@ -6,8 +6,10 @@ use src/web
 use src/headless
 use std/bug
 use std/dict
+use std/fiber
 use std/json
 use std/list
+use std/result
 use std/text
 use std/value
 
@@ -246,4 +248,68 @@ defn isLongNameRightToLeft()
   p = headless.Settle(headless.Press("right", p))
   e = list.Last(c)
   before[1] == c[1][1] + c[1][3] and before[2] == c[1][2] and caretAt(p)[1] == e[1] and caretAt(p)[2] == e[2]
+end
+
+nodes(n) = list.Prepend(n, list.FlatMap(nodes, n.Kids))   (* A node of the semantics tree and all those under it. *)
+
+defn isBlockOfCaretRead()
+  (** The block that holds the caret is read with the app's words, beside the field whose letters are the browser's; a rename changes them. *)
+  names = web.Signal("Parc")
+  p = headless.Settle(headless.Press("home", headless.Click(70, 20, page(linked(), atom = saying(names)))))
+  field = q -> [n for n in nodes(web.Semantics(q)) if n.Role == "textarea"][1]
+  bug.Assert(field(p).Value == "Voir ￼ puis ￼" and text.StartsWith("Voir Parc puis ", dict.GetOr("Desc", "", field(p))), "$(field(p))")
+  web.Set(names, "Jardin")
+  bug.Assert(text.StartsWith("Voir Jardin puis ", field(headless.Settle(p)).Desc))
+  bare = headless.Press("home", headless.Click(70, 20, page(linked())))
+  value.IsMissing(dict.Get("Desc", field(bare)))
+end
+
+defn isOddLabelOrIconMended()
+  (** An empty Label gives the atom's own words, "?" without any, for the eyes, a reader and a copy; a line break is a space; an icon that isn't
+      there is the one of the atom's kind. *)
+  of = (x, d) -> kept(d, a -> if a.Attrs.Page == 8 x else {Label: "Parc"} end)
+  bare = drawn(of(missing, two()))
+  for l in ["", "  ", "\n"]
+    bug.Assert(value.Equal(drawn(of({Label: l}, two())), bare), l)
+    got = kept(web.Signal(doc.New([doc.Block("b1", "paragraph", [doc.Run("Voir "), doc.Atom("page", {Page: 9})])])), a -> {Label: l, Icon: "house"})
+    bug.Assert(has("\"?\"", drawn(got)) and has("\"house\"", drawn(got)) and text.Contains("Voir ?", headless.Tree(got)), headless.Tree(got))
+  end
+  p = of({Label: " Budget\n 2027\r\n"}, two())
+  bug.Assert(has("\"Budget 2027\"", drawn(p)) and text.Contains("et Budget 2027\"", headless.Tree(p)), headless.Draw(p))
+  for i in ["houssse", "file text", 12, [], {Kind: "text"}]
+    bug.Assert(value.Equal(drawn(of({Label: "Huit", Icon: i}, two())), bare), "$i")
+  end
+  true
+end
+
+defn taken(ch)
+  (** What waits in a channel, taken out of it. *)
+  out = []
+  got = fiber.Receive(ch, timeout = 0)
+  while result.IsOk(got)
+    out = list.Append(got.Value, out)
+    got = fiber.Receive(ch, timeout = 0)
+  end
+  out
+end
+
+defn isAskedOnce()
+  (** f runs once for an atom, whatever the caret, the keys and the frames; again for the one whose signal changed, and for one that is new. *)
+  asked = fiber.Channel(size = 100)
+  names = {p7: web.Signal("Parc"), p8: web.Signal("Budget"), p9: web.Signal("Neuf")}
+  d = two()
+  p = page(d, atom = defn (a)
+    fiber.Send(a.Attrs.Page, asked)
+    {Label: web.Get(names["p$(a.Attrs.Page)"])}
+  end)
+  bug.Assert(value.Equal(taken(asked), [7, 8]))
+  p = headless.Settle(headless.Type("ab", headless.Press("left", headless.Press("end", headless.Click(70, 20, p)))))
+  p = headless.Settle(headless.Press("z", headless.Settle(headless.Press("enter", p)), ctrl = true))
+  bug.Assert(value.IsEmpty(taken(asked)))
+  web.Set(names.p8, "Budget 2027")
+  p = headless.Settle(p)
+  bug.Assert(value.Equal(taken(asked), [8]) and has("\"Budget 2027\"", drawn(p)))
+  web.Set(d, doc.New(list.Append(doc.Block("b2", "paragraph", [doc.Atom("page", {Page: 9})]), web.Get(d).Blocks)))
+  p = headless.Settle(p)
+  value.Equal(taken(asked), [9]) and has("\"Neuf\"", drawn(p))
 end

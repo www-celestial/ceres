@@ -84,8 +84,11 @@ web.Set(titles, {p7: "Budget 2027"})
 text.Contains("\"Budget 2027\"", headless.Draw(headless.Settle(page))) --> true
 ```
 
-`Icon` is a name of `web.Icons`, a drawing (`web.Vector`), an emoji, or `""` for none; `Color` a colour or a role of the
-theme. A screen reader and what is copied as text have the same words; the document and `onSteps` never do. A name longer
+`Icon` is a name of `web.Icons`, a drawing (`web.Vector`), an emoji, or `""` for none; a name that isn't there gives the
+icon of the atom's kind. `Color` is a colour or a role of the theme. An empty `Label` leaves the atom its own words. A screen
+reader and what is copied as text have the same words, in the block being written too, where they are the description of the
+field; the document and `onSteps` never do. `atom` is asked again only for an atom that is new, or when a signal that it read
+for that atom changes: typing asks nothing. A name longer
 than its line, in a paragraph or in a cell, goes over the next ones as the text does; it is one letter for the caret all the same.
 
 A page may have no title here: thrown away, not loaded yet, or not this person's to read. `atom` then says what to show
