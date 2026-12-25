@@ -70,6 +70,10 @@ function put(el, e, o, host) {
   if (role === 'status' && (e[2] || o[2])) { el.removeAttribute('aria-label'); if (el.textContent !== (e[2] || '')) el.textContent = e[2] || '' }
   if (el.tagName === 'TEXTAREA') area(el, e, host)
   if (field(e, 'Grab') !== field(o, 'Grab')) grabbing(el, field(e, 'Grab'), host)
+  // a link of a PDF (web/pdf.js): to another site it opens apart; one to a page of its document has no address, so
+  // it is made a link that takes the focus here, and a screen reader's click on it is the page's
+  if (field(e, 'Away') !== field(o, 'Away')) { if (field(e, 'Away')) { el.target = '_blank'; el.rel = 'noopener noreferrer' } else { el.removeAttribute('target'); el.removeAttribute('rel') } }
+  if (field(e, 'Jump') && !el._acts) { el._acts = true; el.setAttribute('role', 'link'); el.tabIndex = -1; el.addEventListener('click', ev => { if (ev.isTrusted && ev.detail === 0 && !el.target) tell('act', el._id) }) }
   // what the browser alone shows, a video's pictures or another site's frame, is in its node (web/media.js)
   const show = field(e, 'Show')
   if (show !== field(o, 'Show')) withMedia(m => m.Show(el, show ? JSON.parse(show) : null))
@@ -470,7 +474,7 @@ export function Link() {
   more.op = draw
   TAGS.textarea = 'textarea'
   for (const f in ARIA) if (!EXTRAS.includes(f)) EXTRAS.push(f)
-  EXTRAS.push('Sel', 'Font', 'Runs', 'Area', 'Grab')
+  EXTRAS.push('Sel', 'Font', 'Runs', 'Area', 'Grab', 'Away', 'Jump')
   const canvas = document.querySelector('canvas')
   if (canvas) drops(canvas)
 }

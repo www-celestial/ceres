@@ -4,9 +4,11 @@
    it, so that a book costs what one sees of it. The keys are those that readers of PDFs share: Page Up and Page Down,
    Home, End, Ctrl + and Ctrl -. *)
 use std/dict
+use std/fiber
 use std/json
 use std/list
 use std/math
+use std/text
 use std/value
 
 defn Pdf(src, page = missing, zoom = missing, height = 600, label = "", name = missing, size = missing, download = missing, items = missing)
@@ -21,7 +23,13 @@ defn Pdf(src, page = missing, zoom = missing, height = 600, label = "", name = m
       at most, and a press on how near it is seen comes back to that.
 
       With the focus on its pages, Page Up and Page Down go to the page before and after, Home and End to the ends, the
-      arrows move, + and -, or Ctrl + and Ctrl -, come nearer and go away, 0 to the width. A drag moves the page.
+      arrows move, + and -, or Ctrl + and Ctrl -, come nearer and go away, 0 to the width. The number of the page is a field:
+      another one typed there, and Enter, goes to it.
+
+      A drag over its text chooses it, two presses a word, three a line, a finger held still a word; Shift and Left, Right,
+      Home or End stretch the choice, Ctrl+A is all of it, Escape none, and Ctrl+C or the bar's button copies it. A drag
+      elsewhere moves the page. Its links are stops of Tab: one to an address of the web (http or https) opens apart, one to
+      a page of the document goes there; no other is followed, and no script of a PDF runs.
 
       One that needs a password is a web.FileCard that says so, and asks for it when it is pressed; one that can't be
       read is its card alone, with why. A window without a browser shows the card.
@@ -66,16 +74,17 @@ defn pdfReader(o, say, wide)
   (** The bar of a PDF and its pages; wide, over the whole window. *)
   info = Signal({N: 0, W: 794, H: 1123, Other: {}})
   near = Signal(1)
-  pages = Scroll({Kind: "control", Is: "pdf", Letters: true, Src: o.Src, Label: o.Label, State: o.State, Pass: o.Pass, Page: o.Page, Zoom: o.Zoom, Info: info, Near: near, Kids: [], Pack: "plus", Kit: plus, Fns: pdfFns}, height = list.Max(60, o.Height - bandTop))
+  chosen = Signal(missing)   (* the box of the pages while some of their text is chosen *)
+  pages = Scroll({Kind: "control", Is: "pdf", Letters: true, Src: o.Src, Label: o.Label, State: o.State, Pass: o.Pass, Page: o.Page, Zoom: o.Zoom, Info: info, Near: near, Chosen: chosen, Kids: [], Pack: "plus", Kit: plus, Fns: pdfFns}, height = list.Max(60, o.Height - bandTop))
   go = by -> () -> Set(o.Page, list.Max(1, list.Min(list.Max(1, nowOf(info).N), nowOf(o.Page) + by)))
   zoomBy = by -> () -> Set(o.Zoom, zoomStep(nowOf(near), by))
   save = () -> if value.IsFunction(o.Download) o.Download() else Download(o.Download, o.Name) end
   line = () -> Row([Stack([], width = 1, height = 16, fill = "Line")], pad = [0, 4])
-  cell = (words, icon, on, off) -> barCell(say(words), mediaIcon(icon), on, disabled = off)
-  tools = [cell("Previous page", "prev", go(-1), () -> Get(o.Page) <= 1), Text(() -> "$(Get(o.Page)) / $(if Get(info).N > 0 Get(info).N else "–" end)", size = 13.5, figures = "tabular"),
+  cell = (words, icon, on, off) -> barCell(say(words), if icon == "copy" icon else mediaIcon(icon) end, on, disabled = off)
+  tools = [cell("Previous page", "prev", go(-1), () -> Get(o.Page) <= 1), pageField(o, info, say), Text(() -> " / $(if Get(info).N > 0 Get(info).N else "–" end)", size = 13.5, figures = "tabular"),
     cell("Next page", "next", go(1), () -> Get(o.Page) >= Get(info).N), line(), cell("Zoom out", "zoomout", zoomBy(-1), missing),
     barCell(say("Fit the width"), missing, () -> Set(o.Zoom, missing), words = () -> "$(math.Div(math.Round(100 * Get(near)), 1)) %"), cell("Zoom in", "zoomin", zoomBy(1), missing)]
-  acts = [cell("Download", "download", save, missing), if wide barCell(say("Close"), "x", () -> Set(o.Wide, false), tip = false) else cell("Full view", "full", () -> Set(o.Wide, true), missing) end]
+  acts = [() -> if value.IsSome(Get(chosen)) cell("Copy", "copy", () -> fiber.Send(ui -> pdfCopied(nowOf(chosen), pdfFocused(ui)), hostAsks), missing) else missing end, cell("Download", "download", save, missing), if wide barCell(say("Close"), "x", () -> Set(o.Wide, false), tip = false) else cell("Full view", "full", () -> Set(o.Wide, true), missing) end]
   if value.IsSome(o.Items) and not wide
     acts = list.Append(moreMenu(say, o.Items), acts)
   end
@@ -84,6 +93,72 @@ defn pdfReader(o, say, wide)
     names = list.Append(Text(FileSize(o.Size, say = say), size = 13, color = "Faint", lines = 1), names)
   end
   {Kind: "area", Is: "pdfbox", Wide: wide, Kids: kids([Row(names, gap = 8, align = "center"), Row(tools, gap = 2, align = "center"), Row(acts, gap = 2, align = "center"), pages]), Pack: "plus", Kit: plus, Fns: pdfBoxFns}
+end
+
+(* ---- The number of the page, a field *)
+
+defn pageField(o, info, say)
+  (** The number of the page read, in a field: the one typed there, and Enter, goes to it, and the focus to the pages; one
+      that is no number of a page goes to the nearest, and what is no number is forgotten, as by Escape or when one leaves. *)
+  v = Signal("")
+  go = defn ()
+    n = text.Number(text.Trim(nowOf(v)))
+    Set(v, "")
+    if value.IsInt(n)
+      Set(o.Page, list.Max(1, list.Min(list.Max(1, nowOf(info).N), n)))
+    end
+    fiber.Send(pdfFocused, hostAsks)
+  end
+  {Kind: "area", Is: "pagefield", Page: o.Page, Value: v, Kids: kids([Input(v, label = say("Go to page"), width = 44, onEnter = go)]), Pack: "plus", Kit: plus, Fns: pageFieldFns}
+end
+
+pageFieldFns() = {Lay: layPageField, Sem: semPageField, Field: pageFieldKey, Turn: pageFieldLeft}   (* The functions of the field of the page. *)
+
+defn layPageField(id, maxW, ui)
+  (** The field, and in it, while nothing is typed, the page read, paler once the field has the focus. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> [Get(n.Page), Get(n.Value)], ui)
+  u = got.Ui
+  t = u.Theme
+  k = u.Boxes[id].Kids[1]
+  u.Plus.Watch = dict.Put(id, true, dict.GetOr("Watch", dict.Dict(), u.Plus))
+  u = layout(k, maxW, true, u)
+  u = place(k, 0, 0, u)
+  b = u.Boxes[k]
+  now = "$(got.Value[1])"
+  over = if got.Value[2] != "" [] else [words(math.Div(b.W - math.Ceil(widthOf(now, 13.5, "body", u)), 2), math.Div(b.H - lineOf(13.5, u), 2), now, 13.5, if u.Focus == k role("Faint", t) else t.Ink end)] end
+  boxed(id, b.W, b.H, list.Concat(kidGroups(u.Boxes[id], u), over), {Text: now, On: u.Focus == k}, u, over = value.Len(over))
+end
+
+defn semPageField(b, x, y, ui, inner)
+  (** The field as it is, described by the page read. *)
+  [dict.Put("Desc", "$(said(dict.Get("Say", ui), "Page")) $(b.Cache.Text)", one) for one in inner]
+end
+
+defn pageFieldKey(a, e, ui)
+  (** Escape in the field forgets what was typed there and goes back to the pages. *)
+  if e.Key != "escape"
+    return missing
+  end
+  Set(ui.Boxes[a].Node.Value, "")
+  pdfFocused(ui)
+end
+
+defn pageFieldLeft(id, ui)
+  (** What was typed is forgotten once the focus is elsewhere; the page in the field paler or not as the focus comes and goes. *)
+  b = ui.Boxes[id]
+  on = ui.Focus == b.Kids[1]
+  if not on and nowOf(b.Node.Value) != ""
+    Set(b.Node.Value, "")
+  end
+  if value.IsDict(b.Cache) and b.Cache.On != on touch(id, ui) else ui end
+end
+
+defn pdfFocused(ui)
+  (** The page with the focus on the pages of the PDF whose bar has it. *)
+  a = upTo(ui.Focus, "area", "pdfbox", ui)
+  all = if a == 0 [] else [k for k in focusables(a, ui) if dict.Get("Is", ui.Boxes[k].Node) == "pdf"] end
+  if value.IsEmpty(all) ui else focus(all[1], ui) end
 end
 
 bandTop = 43   (* The height of the bar of a PDF, its line under it included. *)
@@ -102,11 +177,12 @@ defn layPdfBox(id, maxW, ui)
   two = maxW < tools.W + acts.W + 150
   u = layout(ks[1], list.Max(20, maxW - acts.W - 26 - (0 if two else tools.W + 18)), true, u)
   row = bandTop - 1
-  top = if two 2 * row - 8 else row end
+  under = if two list.Max(row - 8, tools.H + 6) else row end   (* the height of the line of the page and the zoom *)
+  top = if two row + under else row end
   u = place(ks[1], 10, math.Div(row - u.Boxes[ks[1]].H, 2), u)
   ax = maxW - 6 - acts.W
   u = place(ks[3], ax, math.Div(row - acts.H, 2), u)
-  u = place(ks[2], if two 4 else ax - 11 - tools.W end, top - row + math.Div(row - tools.H, 2), u)
+  u = place(ks[2], if two 4 else ax - 11 - tools.W end, top - under + math.Div(under - tools.H, 2) - (if two 2 else 0 end), u)
   if u.Boxes[id].Node.Wide
     h = list.Max(60, seenHeight(u) - top - 1)
     if u.Boxes[ks[4]].Node.Height != h
@@ -129,14 +205,15 @@ end
 
 (* ---- Its pages *)
 
-pdfFns() = {Lay: layPdf, Sem: semPdf, Key: pdfKey, Typed: pdfTyped, Letter: (id, words1, ui) -> pdfTyped(words1, ui), Down: pdfDown, Drag: pdfDrag, Up: (d, e, ui) -> ui, Hover: pdfHover, From: pdfFrom}   (* The functions of the pages of a PDF. *)
+pdfFns() = {Lay: layPdf, Sem: semPdf, Key: pdfKey, Typed: pdfTyped, Liftable: (h, ui) -> value.IsSome(letterOn(h.Id, h.X, h.Y, ui)), Letter: (id, words1, ui) -> pdfTyped(words1, ui), Down: pdfDown, Drag: pdfDrag, Up: (d, e, ui) -> ui, Hover: pdfHover, From: pdfFrom}   (* The functions of the pages of a PDF. *)
 
 defn pdfOf(id, ui)
-  (** What the page keeps of the PDF of the box id: {Open, Shown, Asked, Texts, Said, Left, Near}: whether the browser has
-      it, the pictures of its pages, {N, W} by page, those on their way, their words, the page it
-      last said, how far it is moved to the side, and how near it was. *)
+  (** What the page keeps of the PDF of the box id: {Open, Shown, Asked, Texts, Said, Left, Near, Runs, Links, Spots, Sel}: whether the browser has it, the pictures of its pages, {N, W} by page, those on their way, their words, the
+      page it last said, how far it is moved to the side, how near it was; of the pages painted, their runs of letters
+      and their links as web/pdf.js gives them, and the boxes of these; the text chosen, {From, To}, two places [page,
+      run, letters before it]. *)
   got = dict.Get(id, dict.GetOr("Pdfs", dict.Dict(), ui.Plus))
-  if value.IsSome(got) got else {Open: false, Shown: dict.Dict(), Asked: dict.Dict(), Texts: dict.Dict(), Said: 0, Left: 0, Near: 0} end
+  if value.IsSome(got) got else {Open: false, Shown: dict.Dict(), Asked: dict.Dict(), Texts: dict.Dict(), Said: 0, Left: 0, Near: 0, Runs: dict.Dict(), Links: dict.Dict(), Spots: dict.Dict(), Sel: missing} end
 end
 
 defn withPdf(id, m, ui)
@@ -189,7 +266,9 @@ defn layPdf(id, maxW, ui)
     y += h + 12
   end
   all = y - 2
-  cached(id, maxW, all, out, {Tops: tops, Near: k, Left: left, Most: most, Count: info.N, Text: shown(n.Label)}, u)
+  out = list.Concat(out, litRuns(m, tops, k, t))
+  u = linksPlaced(id, m, tops, k, u)
+  cached(id, maxW, all, list.Concat(out, kidGroups(u.Boxes[id], u)), {Tops: tops, Near: k, Left: left, Most: most, Count: info.N, Text: shown(n.Label)}, u)
 end
 
 defn semPdf(b, x, y, ui, inner)
@@ -204,7 +283,7 @@ defn semPdf(b, x, y, ui, inner)
       s = b.Cache.Tops[p]
       words1 = dict.GetOr("$p", "", m.Texts)
       out = list.Append({Id: "$(b.Id)p$p", Role: "region", Name: "$(said(say, "Page")) $p", Value: missing, X: x + s[1], Y: y + s[2], W: s[3], H: s[4], Focused: false,
-        Kids: if words1 == "" [] else [{Id: "$(b.Id)w$p", Role: "text", Name: words1, Value: missing, X: x + s[1], Y: y + s[2], W: s[3], H: s[4], Focused: false, Kids: []}] end}, out)
+        Kids: list.Concat(if words1 == "" [] else [{Id: "$(b.Id)w$p", Role: "text", Name: words1, Value: missing, X: x + s[1], Y: y + s[2], W: s[3], H: s[4], Focused: false, Kids: []}] end, [one for one in inner if one.Of == p])}, out)
     end
   end
   one.Kids = out
@@ -307,11 +386,13 @@ defn pdfDue(id, m, ui)
       if (value.IsMissing(has) or has.W != s[3]) and (value.IsMissing(waits) or waits.W != s[3])
         u.Plus.Seq += 1
         m.Asked[key1] = {N: u.Plus.Seq, W: s[3]}
-        u = askPage("Pdf", [id, "paint", json.Text([p, u.Plus.Seq, s[3]])], u)
+        u = askPage("Pdf", [id, "paint", json.Text([p, u.Plus.Seq, s[3], 0 if key1 in m.Runs else 1])], u)
       end
     else if value.IsSome(has) and (not near or far > 3 * v.H)
       u = touch(id, askPage("Drop", [has.N], u))
       m.Shown = dict.Drop(key1, m.Shown)
+      m.Runs = dict.Drop(key1, m.Runs)
+      m.Links = dict.Drop(key1, m.Links)
     end
   end
   withPdf(id, m, u)
@@ -357,6 +438,12 @@ defn pdfFrom(m, ui)
     Set(n.State, "failed")
   else if what == "text"
     d.Texts["$(m[4])"] = m[5]
+    if value.Len(m) >= 6
+      d.Runs["$(m[4])"] = m[6]
+    end
+    return touch(id, withPdf(id, d, ui))
+  else if what == "links"
+    d.Links["$(m[4])"] = m[5]
     return touch(id, withPdf(id, d, ui))
   else if what == "painted" or what == "unpainted"
     key1 = "$(m[4])"
@@ -398,6 +485,18 @@ defn pdfKey(e, ui)
   offset = ui.Boxes[v.Box].Node.Offset
   to = p -> Set(n.Page, list.Max(1, list.Min(list.Max(1, c.Count), p)))
   move = by -> Set(offset, list.Max(0, list.Min(list.Max(0, ui.Boxes[id].H - v.H), v.Top + by)))
+  ctrl = dict.GetOr("Ctrl", false, e)
+  m = pdfOf(id, ui)
+  if ctrl and k == "c"
+    return pdfCopied(id, ui)
+  else if ctrl and k == "a" and c.Count > 0
+    return withChoice(id, [1, 1, 0], [c.Count, lastRun, 0], ui)
+  else if k == "escape" and value.IsSome(m.Sel)
+    return withChoice(id, missing, missing, ui)
+  else if dict.GetOr("Shift", false, e) and k in ["left", "right", "home", "end"] and value.IsSome(m.Sel)
+    to1 = m.Sel.To
+    return withChoice(id, m.Sel.From, stretchedTo(to1, dict.GetOr("$(to1[1])", [], m.Runs), k), ui)
+  end
   if k == "pagedown" or k == "pageup"
     to(nowOf(n.Page) + (1 if k == "pagedown" else -1))
   else if k == "home"
@@ -430,22 +529,331 @@ defn movedAside(id, left, ui)
 end
 
 defn pdfHover(h, ui)
-  (** A hand over the pages, which a drag moves. *)
-  {Id: h.Id, Part: missing, Cursor: "grab"}
+  (** Over a text, its cursor; elsewhere a hand, for a drag moves the pages. *)
+  {Id: h.Id, Part: missing, Cursor: if value.IsSome(letterOn(h.Id, h.X, h.Y, ui)) "text" else "grab" end}
 end
 
 defn pdfDown(h, e, ui)
-  (** A press takes the focus and holds the pages. *)
-  u = pressed(h.Id, e, ui)
-  u.Drag = dict.Merge(u.Drag, {Left: u.Boxes[h.Id].Cache.Left, Top: viewOf(h.Id, u).Top})
-  u
+  (** A press takes the focus. On a text it starts a choice there, or stretches the one there with Shift; two take a
+      word, a finger held still too, three the line; elsewhere it holds the pages. *)
+  id = h.Id
+  u = pressed(id, e, ui)
+  spot = letterOn(id, h.X, h.Y, u)
+  u.Drag = dict.Merge(u.Drag, {Left: u.Boxes[id].Cache.Left, Top: viewOf(id, u).Top, Text: value.IsSome(spot), Lifted: value.IsSome(spot) and dict.GetOr("Hold", false, e)})
+  m = pdfOf(id, u)
+  if value.IsMissing(spot)
+    return if value.IsSome(m.Sel) withChoice(id, missing, missing, u) else u end
+  end
+  if dict.GetOr("Shift", false, e) and value.IsSome(m.Sel)
+    return withChoice(id, m.Sel.From, spot, u)
+  end
+  runs = m.Runs["$(spot[1])"]
+  if u.Drag.Clicks == 2 or dict.GetOr("Hold", false, e)
+    w = wordAt(spot, runs)
+    u.Drag.Word = w
+    return withChoice(id, w[1], w[2], u)
+  else if u.Drag.Clicks > 2
+    ends = lineOfRun(runs, spot[2])
+    return withChoice(id, [spot[1], ends[1], 0], [spot[1], ends[2], value.Len(runs[ends[2]][1])], u)
+  end
+  withChoice(id, spot, spot, u)
 end
 
 defn pdfDrag(d, e, ui)
-  (** The pages follow the mouse. *)
-  v = viewOf(d.Box, ui)
-  Set(ui.Boxes[v.Box].Node.Offset, list.Max(0, list.Min(list.Max(0, ui.Boxes[d.Box].H - v.H), d.Top + d.Y - e.Y)))
-  if ui.Boxes[d.Box].Cache.Most > 0 movedAside(d.Box, d.Left + e.X - d.X, ui) else ui end
+  (** The choice runs to the letter nearest the mouse, the pages moving once it is past what shows; or the pages follow it. *)
+  id = d.Box
+  v = viewOf(id, ui)
+  offset = ui.Boxes[v.Box].Node.Offset
+  most = list.Max(0, ui.Boxes[id].H - v.H)
+  if not d.Text
+    Set(offset, list.Max(0, list.Min(most, d.Top + d.Y - e.Y)))
+    return if ui.Boxes[id].Cache.Most > 0 movedAside(id, d.Left + e.X - d.X, ui) else ui end
+  end
+  m = pdfOf(id, ui)
+  word = dict.Get("Word", d)
+  if d.Clicks > 1 and value.IsMissing(word) or value.IsMissing(m.Sel)
+    return ui
+  end
+  top = at(v.Box, ui).Y
+  past = if e.Y < top e.Y - top else if e.Y > top + v.H e.Y - top - v.H else 0 end
+  if past != 0
+    Set(offset, list.Max(0, list.Min(most, v.Top + list.Max(-40, list.Min(40, past)))))
+  end
+  p = at(id, ui)
+  spot = letterNear(id, e.X - p.X, e.Y - p.Y, ui)
+  if value.IsMissing(spot)
+    return ui
+  end
+  (* from a word taken whole, the choice goes on by words, that one always in it *)
+  ends = if value.IsMissing(word) [m.Sel.From, spot] else if placeBefore(spot, word[1]) [word[2], wordAt(spot, m.Runs["$(spot[1])"])[1]]
+    else if placeBefore(word[2], spot) [word[1], wordAt(spot, m.Runs["$(spot[1])"])[2]] else word end
+  if value.Equal(ends, [m.Sel.From, m.Sel.To]) ui else withChoice(id, ends[1], ends[2], ui) end
+end
+
+defn wordAt(spot, runs)
+  (** The two ends of the word around the place spot. *)
+  w = wordAround({Text: runs[spot[2]][1]}, spot[3])
+  [[spot[1], spot[2], w[1]], [spot[1], spot[2], w[2]]]
+end
+
+(* ---- Its text, chosen *)
+
+lastRun = 1000000   (* The last run of a page whose runs aren't known: Ctrl+A chooses to there. *)
+
+(* A run of letters of a page, as web/pdf.js gives it: [text, x, y, width, height, turn, cuts, 1 at the end of a line]. *)
+
+defn placeBefore(a, b)
+  (** Is the place a, [page, run, letters before it], before the place b? *)
+  a[1] < b[1] or a[1] == b[1] and (a[2] < b[2] or a[2] == b[2] and a[3] < b[3])
+end
+
+chosenEnds(sel) = if placeBefore(sel.To, sel.From) [sel.To, sel.From] else [sel.From, sel.To] end   (* The two ends of a choice, the first first. *)
+
+defn withChoice(id, from, to, ui)
+  (** The page with the text of the PDF id chosen between two places, or none, from missing; the bar told. *)
+  m = pdfOf(id, ui)
+  m.Sel = if value.IsMissing(from) missing else {From: from, To: to} end
+  some = if value.IsSome(m.Sel) and not value.Equal(from, to) id else missing end
+  s = ui.Boxes[id].Node.Chosen
+  if not value.Equal(nowOf(s), some)
+    Set(s, some)
+  end
+  touch(id, withPdf(id, m, ui))
+end
+
+defn letterOn(id, x, y, ui)
+  (** The place in the text under x, y of the pages of id, or missing where there is none. *)
+  letterAtPlace(id, x, y, false, ui)
+end
+
+letterNear(id, x, y, ui) = letterAtPlace(id, x, y, true, ui)   (* The place in the text nearest x, y, on its line first. *)
+
+defn letterAtPlace(id, x, y, near, ui)
+  (** The place [page, run, letters before it] under x, y, or near it. *)
+  c = ui.Boxes[id].Cache
+  if not value.IsDict(c) or c.Count == 0
+    return missing
+  end
+  p = indexWhere(s -> y < s[2] + s[4] + 6, c.Tops)
+  p = if value.IsMissing(p) value.Len(c.Tops) else p end
+  runs = dict.Get("$p", pdfOf(id, ui).Runs)
+  if value.IsMissing(runs) or value.IsEmpty(runs)
+    return missing
+  end
+  px = (x - c.Tops[p][1]) / c.Near
+  py = (y - c.Tops[p][2]) / c.Near
+  best = 0
+  far = if near 1000000000 else 1 end
+  i = 0
+  for r in runs
+    i += 1
+    dy = if py < r[3] r[3] - py else if py > r[3] + r[5] py - r[3] - r[5] else 0 end
+    if dy * 1000 < far
+      dx = if px < r[2] r[2] - px else if px > r[2] + r[4] px - r[2] - r[4] else 0 end
+      if dy * 1000 + dx < far
+        far = dy * 1000 + dx
+        best = i
+      end
+    end
+  end
+  if best == 0
+    return missing
+  end
+  r = runs[best]
+  along = if r[6] == 0 (px - r[2]) / list.Max(0.01, r[4]) else if r[6] == 1 (py - r[3]) / list.Max(0.01, r[5]) else if r[6] == 2 (r[2] + r[4] - px) / list.Max(0.01, r[4]) else (r[3] + r[5] - py) / list.Max(0.01, r[5]) end
+  cuts = cutsOf(r)
+  k = 0
+  for j in 2..value.Len(cuts)
+    if along * 1000 > (cuts[j - 1] + cuts[j]) / 2
+      k = j - 1
+    end
+  end
+  [p, best, k]
+end
+
+defn cutsOf(r)
+  (** Where the letters of the run r start and end, in thousandths of its length: 0, each cut, 1000. *)
+  mid = if r[7] == "" [] else [text.Number(w) for w in text.Split(" ", r[7])] end
+  if value.Len(r[1]) == 0 [0] else list.Append(1000, list.Prepend(0, mid)) end
+end
+
+defn lineOfRun(runs, i)
+  (** The runs of the line of the run i: the first and the last. *)
+  a = i
+  while a > 1 and runs[a - 1][8] != 1
+    a -= 1
+  end
+  b = i
+  while b < value.Len(runs) and runs[b][8] != 1
+    b += 1
+  end
+  [a, b]
+end
+
+defn stretchedTo(to, runs, key)
+  (** The end of a choice moved by a key: a letter to the left or the right, from a run to the next one of its page; to the
+      ends of its line for Home and End. *)
+  i = to[2]
+  if i < 1 or i > value.Len(runs)
+    return to
+  end
+  n = value.Len(runs[i][1])
+  if key == "right"
+    return if to[3] < n [to[1], i, to[3] + 1] else if i < value.Len(runs) [to[1], i + 1, list.Min(1, value.Len(runs[i + 1][1]))] else to end
+  else if key == "left"
+    return if to[3] > 0 [to[1], i, to[3] - 1] else if i > 1 [to[1], i - 1, list.Max(0, value.Len(runs[i - 1][1]) - 1)] else to end
+  end
+  ends = lineOfRun(runs, i)
+  if key == "home" [to[1], ends[1], 0] else [to[1], ends[2], value.Len(runs[ends[2]][1])] end
+end
+
+defn litRuns(m, tops, k, t)
+  (** The text chosen, lit on the pages that show, in the color of a choice; runs side by side on a line as one. *)
+  if value.IsMissing(m.Sel) or value.Equal(m.Sel.From, m.Sel.To)
+    return []
+  end
+  ends = chosenEnds(m.Sel)
+  a = ends[1]
+  b = ends[2]
+  out = []
+  color = systemOr("Highlight", role("Accent", t), t)
+  for key1 in dict.Keys(m.Runs)
+    p = text.Number(key1)
+    if p >= a[1] and p <= b[1] and p <= value.Len(tops) and key1 in m.Shown
+      runs = m.Runs[key1]
+      first = if p == a[1] a[2] else 1 end
+      last = if p == b[1] list.Min(b[2], value.Len(runs)) else value.Len(runs) end
+      was = missing
+      for i in first..last
+        r = runs[i]
+        n = value.Len(r[1])
+        k0 = if p == a[1] and i == a[2] a[3] else 0 end
+        k1 = if p == b[1] and i == b[2] b[3] else n end
+        if k1 > k0
+          cuts = if k0 == 0 and k1 == n [0, 1000] else (all -> [all[k0 + 1], all[k1 + 1]])(cutsOf(r)) end
+          c0 = cuts[1] / 1000
+          c1 = cuts[2] / 1000
+          one = if r[6] == 0 [r[2] + r[4] * c0, r[3], r[4] * (c1 - c0), r[5]] else if r[6] == 1 [r[2], r[3] + r[5] * c0, r[4], r[5] * (c1 - c0)]
+            else if r[6] == 2 [r[2] + r[4] * (1 - c1), r[3], r[4] * (c1 - c0), r[5]] else [r[2], r[3] + r[5] * (1 - c1), r[4], r[5] * (c1 - c0)] end
+          if value.IsSome(was) and math.Abs(was[2] - one[2]) < 0.5 and math.Abs(was[4] - one[4]) < 0.5 and math.Abs(was[1] + was[3] - one[1]) < 1.5
+            was = [was[1], was[2], one[1] + one[3] - was[1], was[4]]
+          else
+            out = if value.IsSome(was) list.Append(litItem(was, tops[p], k, color), out) else out end
+            was = one
+          end
+        end
+      end
+      out = if value.IsSome(was) list.Append(litItem(was, tops[p], k, color), out) else out end
+    end
+  end
+  out
+end
+
+litItem(one, top, k, color) = {Kind: "rect", X: top[1] + one[1] * k, Y: top[2] + one[2] * k, W: one[3] * k, H: one[4] * k, Color: color, Radius: 0, Alpha: 80}   (* A box of a page, lit. *)
+
+defn pdfCopied(id, ui)
+  (** The text chosen on the clipboard: web/pdf.js reads it, on the pages that don't show too. *)
+  if value.IsMissing(id) or not (id in ui.Boxes)
+    return ui
+  end
+  sel = pdfOf(id, ui).Sel
+  if value.IsMissing(sel) or value.Equal(sel.From, sel.To)
+    return ui
+  end
+  _ = Announce(ui, said(dict.Get("Say", ui), "Copied"))
+  askPage("Pdf", [id, "copy", json.Text(list.Concat(chosenEnds(sel)[1], chosenEnds(sel)[2]))], ui)
+end
+
+(* ---- Its links *)
+
+isWeb(url) = text.StartsWith("https://", text.Lower(url)) or text.StartsWith("http://", text.Lower(url))   (* Is url an address of the web, the one kind that a link of a PDF may lead to? *)
+
+defn linksPlaced(id, m, tops, k, ui)
+  (** The links of the pages painted, each a widget where it is on its page; those of the pages let go, gone. *)
+  u = ui
+  spots = m.Spots
+  for key1 in dict.Keys(spots)
+    if not (key1 in m.Links) or not value.Equal(spots[key1].Links, m.Links[key1])
+      for one in spots[key1].Boxes
+        u = unmount(one, u)
+      end
+      gone = spots[key1].Boxes
+      u.Boxes[id].Kids = [one for one in u.Boxes[id].Kids if not (one in gone)]
+      spots = dict.Drop(key1, spots)
+    end
+  end
+  for key1 in dict.Keys(m.Links)
+    p = text.Number(key1)
+    if not (key1 in spots)
+      boxes = []
+      for one in m.Links[key1]
+        if isWeb(one[5]) or one[5] == "" and one[6] >= 1
+          name = linkName(one, dict.GetOr(key1, [], m.Runs))
+          where = if one[5] != "" one[5] else "$(said(dict.Get("Say", u), "Page")) $(one[6])" end
+          got = mount(Tooltip({Kind: "control", Is: "pdflink", Pdf: id, Label: if name == "" where else name end, Url: one[5], Page: one[6], At: one, On: p, W: 0, H: 0, Pack: "plus", Kit: plus, Fns: pdfLinkFns}, where), id, u)
+          u = got.Ui
+          boxes = list.Append(got.Id, boxes)
+        end
+      end
+      spots = dict.Put(key1, {Links: m.Links[key1], Boxes: boxes}, spots)
+      u.Boxes[id].Kids = list.Concat(u.Boxes[id].Kids, boxes)
+    end
+    for tip in spots[key1].Boxes
+      one = u.Boxes[u.Boxes[tip].Kids[1]].Node
+      w = list.Max(1, math.Div(math.Round(one.At[3] * k), 1))
+      h = list.Max(1, math.Div(math.Round(one.At[4] * k), 1))
+      if one.W != w or one.H != h
+        u.Boxes[u.Boxes[tip].Kids[1]].Node.W = w
+        u.Boxes[u.Boxes[tip].Kids[1]].Node.H = h
+        u.Boxes[u.Boxes[tip].Kids[1]].Dirty = true
+        u.Boxes[tip].Dirty = true
+      end
+      u = layout(tip, w, true, u)
+      u = place(tip, tops[p][1] + math.Div(math.Round(one.At[1] * k), 1), tops[p][2] + math.Div(math.Round(one.At[2] * k), 1), u)
+    end
+  end
+  m1 = pdfOf(id, u)
+  m1.Spots = spots
+  withPdf(id, m1, u)
+end
+
+defn linkName(one, runs)
+  (** The words of a page in the box of a link, its name. *)
+  text.Trim(text.Join("", [r[1] for r in runs if (r[2] + r[4] / 2 >= one[1] and r[2] + r[4] / 2 <= one[1] + one[3] or r[2] <= one[1] and r[2] + r[4] >= one[1] + one[3]) and r[3] + r[5] / 2 >= one[2] and r[3] + r[5] / 2 <= one[2] + one[4]]))
+end
+
+pdfLinkFns() = {Lay: layPdfLink, Sem: semPdfLink, Down: (h, e, ui) -> pressed(h.Id, e, ui), Drag: (d, e, ui) -> ui, Up: (d, e, ui) -> if isOver(d.Box, e, ui) pdfLinkOn(d.Box, ui) else ui end,
+  Key: (e, ui) -> if e.Key == "enter" pdfLinkOn(ui.Focus, ui) else ui end, Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "pointer"}, Act: (id, ui, part = missing) -> pdfLinkOn(id, ui)}   (* The functions of a link of a PDF. *)
+
+defn layPdfLink(id, maxW, ui)
+  (** Its place, which the PDF draws; a tint under the mouse, the ring of the focus. *)
+  n = ui.Boxes[id].Node
+  t = ui.Theme
+  lit = if ui.Hover == id [{Kind: "rect", X: 0, Y: 0, W: n.W, H: n.H, Color: role("Accent", t), Radius: 2, Alpha: 36}] else [] end
+  cached(id, n.W, n.H, if ui.Focus == id and ui.Ring list.Concat(lit, ringItems(n.W, n.H, t, r = 2)) else lit end, {Text: n.Label}, ui)
+end
+
+defn semPdfLink(b, x, y, ui, inner)
+  (** A link named by its words, that a screen reader and Ctrl follow apart; one to a page goes there. *)
+  one = node("link", b.Node.Label, b, x, y, ui)
+  one.Of = b.Node.On
+  if b.Node.Url != ""
+    one.Href = b.Node.Url
+    one.Away = true
+  else
+    one.Jump = true
+  end
+  [one]
+end
+
+defn pdfLinkOn(id, ui)
+  (** What a link of a PDF does: its page of the document read, or its address of the web opened apart. *)
+  n = ui.Boxes[id].Node
+  if n.Url == ""
+    Set(ui.Boxes[n.Pdf].Node.Page, n.Page)
+    return ui
+  end
+  if isWeb(n.Url) askPage("Pdf", [n.Pdf, "away", n.Url], ui) else ui end
 end
 
 (* ---- Over the whole window *)
@@ -488,11 +896,13 @@ defn ownPdfWide(b, x, y, ui)
 end
 
 defn pdfWideModal(l, e, ui)
-  (** Escape closes it; the other keys go to the part in focus, and stay in it. *)
+  (** Escape closes it, once no text is chosen in it nor a page typed; the other keys go to the part in focus, and stay in it. *)
   if e.Kind != "key"
     return missing
   end
-  if e.Key == "escape"
+  k = ui.Focus
+  held1 = k in ui.Boxes and (dict.Get("Is", ui.Boxes[k].Node) == "pdf" and value.IsSome(pdfOf(k, ui).Sel) or ui.Boxes[k].Node.Kind == "input")
+  if e.Key == "escape" and not held1
     Set(ui.Boxes[l.Root].Node.Of.Wide, false)
     return ui
   end

@@ -470,12 +470,15 @@ opened(p, n = 3) = tell(["pdf", reader(p), "open", n, 600, 800], p)
 asked(what, p) = [g[2] for g in dict.GetOr("Glue", [], p.Plus) if g[1] == "Pdf" and g[2][2] == what]
 plan() = web.Pdf("/files/plan.pdf", size = 1200000, height = 400)
 
+(* The page read among all, as the bar says it: the field, described by its page, and the text after it. *)
+pageShown(p) = "$(text.Replace("Page ", "", named("Go to page", p).Desc))$(list.FindFirst(n -> text.StartsWith(" / ", n.Name), all(p)).Name)"
+
 defn isToolbarDrawn()
   (** The bar: the name, the size, the page among all, how near, and what is asked of the browser. *)
   p = shown(web.Pdf("/files/plan.pdf", size = 1200000, height = 400, items = [web.MenuItem("Remove", () -> missing)]), width = 900)
   bug.Assert(value.Equal(asked("open", p)[1][3], "[\"/files/plan.pdf\",\"\"]"), "$(asked("open", p))")
   p = opened(p)
-  bug.Assert(drawn("\"plan.pdf\"", p) and drawn("\"1.2 MB\"", p) and value.IsSome(named("1 / 3", p)) and drawn("\"100 %\"", p), headless.Draw(p))
+  bug.Assert(drawn("\"plan.pdf\"", p) and drawn("\"1.2 MB\"", p) and pageShown(p) == "1 / 3" and drawn("\"100 %\"", p), headless.Draw(p))
   bug.Assert(list.All([value.IsSome(named(n, p)) for n in ["Previous page", "Next page", "Zoom out", "Zoom in", "Download", "Full view", "More actions"]]))
   (* the first page is on its way, not the last *)
   bug.Assert(value.Len(asked("paint", p)) == 1, "$(asked("paint", p))")
@@ -491,7 +494,7 @@ defn isPageNav()
   p = tell(["pdf", reader(p), "painted", 1, 2], tell(["pdf", reader(p), "painted", 1, 1], p))
   bug.Assert(not value.IsEmpty([l for l in text.Split("\n", headless.Draw(p)) if text.StartsWith("image", text.Trim(l))]), "$one $(headless.Draw(p))")
   p = click("Next page", p)
-  bug.Assert(web.Get(at) == 2 and value.IsSome(named("2 / 12", p)), headless.Draw(p))
+  bug.Assert(web.Get(at) == 2 and pageShown(p) == "2 / 12", headless.Draw(p))
   p = web.Handle({Kind: "focus", Id: reader(p)}, p)
   p = key("pagedown", headless.Settle(p))
   bug.Assert(web.Get(at) == 3, "$(web.Get(at))")
@@ -542,7 +545,138 @@ defn isPdfWide()
   p = click("Full view", click("Next page", p))
   bug.Assert(value.IsSome(ofRole("dialog", p)) and value.Len(asked("open", p)) == 2, "$(asked("open", p))")
   p = key("escape", p)
-  value.IsMissing(ofRole("dialog", p)) and value.IsSome(named("2 / 3", p)) and value.Len(asked("drop", p)) == 1
+  value.IsMissing(ofRole("dialog", p)) and pageShown(p) == "2 / 3" and value.Len(asked("drop", p)) == 1
+end
+
+(* Two lines of the first page, the first of two runs, as web/pdf.js gives them; and a line of the second page. *)
+runs1 = [["Rooms ", 50, 40, 60, 20, 0, "167 333 500 667 833", 0], ["by area", 110, 40, 70, 20, 0, "143 286 429 571 714 857", 1], ["See the site", 50, 80, 120, 20, 0, "83 167 250 333 417 500 583 667 750 833 917", 1]]
+runs2 = [["Second", 50, 40, 60, 20, 0, "167 333 500 667 833", 1]]
+
+defn withWords(n = 3, item = plan())
+  (** A PDF open at 100 %, its first two pages painted and their words known. *)
+  p = shown(item, width = 900)
+  p = tell(["pdf", reader(p), "open", n, 600, 300], p)
+  p = tell(["pdf", reader(p), "painted", 1, 1], p)
+  p = tell(["pdf", reader(p), "text", 1, "Rooms by area\nSee the site", runs1], p)
+  headless.Settle(tell(["pdf", reader(p), "text", 2, "Second", runs2], p))
+end
+
+defn pageAt(k, p)
+  (** Where the page k of the PDF is in the window: [x, y]. *)
+  one = named("Page $k", p)
+  [one.X, one.Y]
+end
+
+defn mouse(action, x, y, p, more = {})
+  headless.Settle(web.Handle(dict.Merge({Kind: "mouse", Action: action, X: x, Y: y, Button: 1, Amount: 0}, more), p))
+end
+chosen(p) = p.Plus.Pdfs[reader(p)].Sel
+copied(p) = [c[3] for c in asked("copy", p)]
+ctrl(k, p) = headless.Settle(web.Handle({Kind: "key", Key: k, Ctrl: true}, p))
+
+defn isPdfTextChosen()
+  (** A drag on the text chooses it, lit, across lines and pages; Ctrl+C asks for it, Escape and a press elsewhere let it go. *)
+  p = withWords(item = web.Pdf("/files/plan.pdf", height = 455))
+  o = pageAt(1, p)
+  before = value.Len(lines("rect", p))
+  p = mouse("move", o[1] + 90, o[2] + 85, mouse("down", o[1] + 71, o[2] + 50, p))
+  p = mouse("up", o[1] + 90, o[2] + 85, p)
+  bug.Assert(value.Equal(chosen(p), {From: [1, 1, 2], To: [1, 3, 4]}), "$(chosen(p))")
+  bug.Assert(value.Len(lines("rect", p)) > before, headless.Draw(p))
+  p = ctrl("c", p)
+  bug.Assert(value.Equal(copied(p), ["[1,1,2,1,3,4]"]), "$(copied(p))")
+  p = click("Copy", p)
+  bug.Assert(value.Len(copied(p)) == 2 and p.Focus == reader(p), "$(focused(p))")
+  p = key("escape", p)
+  bug.Assert(value.IsMissing(chosen(p)) and value.IsMissing(named("Copy", p)), "$(chosen(p))")
+  (* backwards, and to the next page *)
+  q = pageAt(2, p)
+  p = mouse("move", o[1] + 51, o[2] + 85, mouse("down", q[1] + 109, q[2] + 45, p))
+  p = ctrl("c", mouse("up", o[1] + 51, o[2] + 85, p))
+  bug.Assert(list.Last(copied(p)) == "[1,3,0,2,1,6]", "$(copied(p))")
+  p = mouse("up", o[1] + 400, o[2] + 200, mouse("down", o[1] + 400, o[2] + 200, p))
+  value.IsMissing(chosen(p))
+end
+
+defn isPdfWordAndLine()
+  (** Two presses take a word, three the line, across its runs; Shift with a press or a key stretches; Ctrl+A is all. *)
+  p = withWords()
+  o = pageAt(1, p)
+  press = p -> mouse("up", o[1] + 71, o[2] + 50, mouse("down", o[1] + 71, o[2] + 50, p))
+  p = press(press(p))
+  bug.Assert(value.Equal(chosen(p), {From: [1, 1, 0], To: [1, 1, 5]}), "$(chosen(p))")
+  p = press(p)
+  bug.Assert(value.Equal(chosen(p), {From: [1, 1, 0], To: [1, 2, 7]}), "$(chosen(p))")
+  p = headless.Settle(web.Handle({Kind: "key", Key: "left", Shift: true}, p))
+  bug.Assert(value.Equal(chosen(p).To, [1, 2, 6]), "$(chosen(p))")
+  p = headless.Settle(web.Handle({Kind: "key", Key: "home", Shift: true}, p))
+  bug.Assert(value.Equal(chosen(p).To, [1, 1, 0]), "$(chosen(p))")
+  p = mouse("up", o[1] + 90, o[2] + 85, mouse("down", o[1] + 90, o[2] + 85, p, more = {Shift: true}), more = {Shift: true})
+  bug.Assert(value.Equal(chosen(p), {From: [1, 1, 0], To: [1, 3, 4]}), "$(chosen(p))")
+  p = ctrl("c", ctrl("a", p))
+  value.Equal(copied(p), ["[1,1,0,3,1000000,0]"])
+end
+
+defn isPdfFingerHeld()
+  (** A finger held still on a word takes it, and chooses on by words as it moves; held elsewhere it takes nothing. *)
+  p = withWords()
+  o = pageAt(1, p)
+  p = mouse("down", o[1] + 71, o[2] + 50, p, more = {Touch: true, Hold: true})
+  bug.Assert(value.Equal(chosen(p), {From: [1, 1, 0], To: [1, 1, 5]}) and value.IsSome(named("Copy", p)), "$(chosen(p))")
+  p = mouse("move", o[1] + 71, o[2] + 50, p, more = {Touch: true})
+  bug.Assert(value.Equal(chosen(p), {From: [1, 1, 0], To: [1, 1, 5]}), "$(chosen(p))")
+  p = mouse("up", o[1] + 90, o[2] + 85, mouse("move", o[1] + 90, o[2] + 85, p, more = {Touch: true}), more = {Touch: true})
+  bug.Assert(value.Equal(chosen(p), {From: [1, 1, 0], To: [1, 3, 7]}), "$(chosen(p))")
+  p = withWords()
+  p = mouse("down", o[1] + 400, o[2] + 200, p, more = {Touch: true, Hold: true})
+  value.IsMissing(chosen(p)) and value.IsMissing(p.Drag)
+end
+
+defn isPdfDragPlace()
+  (** Off the text a drag moves the pages and chooses nothing. *)
+  p = withWords()
+  o = pageAt(1, p)
+  p = mouse("move", o[1] + 400, o[2] + 100, mouse("down", o[1] + 400, o[2] + 200, p))
+  bug.Assert(pageAt(1, p)[2] == o[2] - 100, "$(pageAt(1, p)) $o")
+  value.IsMissing(chosen(p))
+end
+
+defn isPdfLinks()
+  (** The links of a page are its own, named by their words: http and https open apart, a page is gone to, nothing else is a link. *)
+  at = web.Signal(1)
+  p = withWords(item = web.Pdf("/files/plan.pdf", height = 400, page = at))
+  p = headless.Settle(tell(["pdf", reader(p), "links", 1, [[50, 80, 120, 20, "https://house.example/", 0], [50, 40, 60, 20, "", 3], [10, 200, 50, 20, "javascript:alert(1)", 0],
+    [10, 230, 50, 20, "file:///etc/passwd", 0], [10, 260, 50, 20, "", 0]]], p))
+  found = [n for n in all(p) if n.Role == "link"]
+  bug.Assert(value.Equal([n.Name for n in found], ["See the site", "Rooms"]), "$found")
+  o = pageAt(1, p)
+  bug.Assert(found[1].Href == "https://house.example/" and found[1].X == o[1] + 50 and found[1].Y == o[2] + 80 and found[1].W == 120, "$found")
+  p = headless.Settle(web.Handle({Kind: "focus", Id: found[1].Id}, p))
+  p = key("enter", p)
+  bug.Assert(value.Equal([a[3] for a in asked("away", p)], ["https://house.example/"]), "$(asked("away", p))")
+  p = click("Rooms", p)
+  bug.Assert(web.Get(at) == 3, "$(web.Get(at))")
+  (* a page let go takes its links *)
+  p = tell(["pdf", reader(p), "links", 1, []], p)
+  value.IsEmpty([n for n in all(p) if n.Role == "link"])
+end
+
+defn isPageTyped()
+  (** The number of a page typed goes to it, the nearest one when there is none; what is no number changes nothing. *)
+  at = web.Signal(1)
+  p = opened(shown(web.Pdf("/files/plan.pdf", height = 400, page = at), width = 900), n = 12)
+  typed = (s, p) -> key("enter", headless.Settle(headless.Type(s, headless.ClickOn("Go to page", p))))
+  p = typed("7", p)
+  bug.Assert(web.Get(at) == 7 and pageShown(p) == "7 / 12", "$(web.Get(at)) $(pageShown(p))")
+  bug.Assert(p.Focus == reader(p), "$(focused(p))")
+  p = typed("90", p)
+  bug.Assert(web.Get(at) == 12, "$(web.Get(at))")
+  p = typed("x", p)
+  bug.Assert(web.Get(at) == 12 and named("Go to page", p).Value == "", "$(named("Go to page", p))")
+  p = typed("0", p)
+  bug.Assert(web.Get(at) == 1, "$(web.Get(at))")
+  p = key("escape", headless.Settle(headless.Type("4", headless.ClickOn("Go to page", p))))
+  web.Get(at) == 1 and named("Go to page", p).Value == "" and p.Focus == reader(p)
 end
 
 (* ---- Sites and links *)
