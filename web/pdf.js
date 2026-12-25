@@ -28,11 +28,12 @@ let reader = null // the one worker, for all the files
 const docs = new Map() // the widget's node -> {task, pdf, painting: Map(page -> its render)}
 
 // Does what the page asks of the PDF of the node id: "open" [src, password], "paint" [page, number of the
-// picture, width in css pixels, 1 for its words too], "copy" [page, run, letter, page,
+// picture, width in css pixels, 1 for its words too], "words" (all of the document's), "copy" [page, run, letter, page,
 // run, letter] (what is between the two, on the clipboard), "away" address (opened apart), "drop". Tells ['pdf', id,
 // what, ...]: "open" how many pages and the size of the first in css pixels, "sizes" [page, width, height] of those of
 // another size, "locked" 1 when a password was wrong, "painted" page, number, "text" page, words, runs (runsOf),
-// "links" page, [[x, y, width, height, address, page]...], and "failed".
+// "links" page, [[x, y, width, height, address, page]...], "words" [the text of each page], 1 when they are all there,
+// and "failed".
 export function Act(id, what, x, y, page) {
   const say = (...m) => page.tell('pdf', id, ...m)
   if (what === 'open') { open(id, ...JSON.parse(x), page, say); return }
@@ -40,6 +41,7 @@ export function Act(id, what, x, y, page) {
   const d = docs.get(id)
   if (!d) return
   if (what === 'paint') { const [p, n, w, words] = JSON.parse(x); paint(id, d, p, n, w, words, page, say) }
+  else if (what === 'words') words(id, d, say)
   else if (what === 'copy') copy(id, d, JSON.parse(x))
   else if (what === 'drop') { docs.delete(id); d.task && d.task.destroy() }
 }
@@ -165,7 +167,36 @@ async function linksOf(pdf, one, v) {
 // Opens an address of the web apart, which knows nothing of this page.
 function away(url) { const u = web(url); if (u) window.open(u, '_blank', 'noopener,noreferrer') }
 
-const MOST = 2000000 // letters copied at once, at most
+// ---- All the words of a document, a page at a time: the browser draws and answers between two, and a long text is
+// not held twice.
+const MOST = 2000000 // bytes of UTF-8
+const rest = () => new Promise(r => window.requestIdleCallback ? requestIdleCallback(r, { timeout: 100 }) : setTimeout(r, 0))
+const bytes = s => { let n = 0; for (const c of s) { const k = c.codePointAt(0); n += k < 0x80 ? 1 : k < 0x800 ? 2 : k < 0x10000 ? 3 : 4 } return n }
+// The start of s of most bytes at most, no letter cut.
+function start(s, most) { let n = 0, i = 0; for (const c of s) { n += bytes(c); if (n > most) break; i += c.length } return s.slice(0, i) }
+async function words(id, d, say) {
+  const pages = []
+  let left = MOST, whole = 1
+  try {
+    for (let p = 1; p <= d.pdf.numPages && whole; p++) {
+      await rest()
+      if (docs.get(id) !== d) return
+      const one = await d.pdf.getPage(p), parts = []
+      let room = left
+      await texts(one, t => {
+        const s = t.str.replace(/\0/g, '') + (t.hasEOL ? '\n' : ''), n = bytes(s)
+        if (n > room) { parts.push(start(s, room)); whole = 0; return true }
+        parts.push(s); room -= n
+        return false
+      })
+      const s = tidy(parts.join(''))
+      left -= bytes(s)
+      pages.push(s.toWellFormed ? s.toWellFormed() : s)
+      if (!d.painting.has(p)) one.cleanup()
+    }
+  } catch (e) { whole = 0 }
+  if (docs.get(id) === d) say('words', pages, whole)
+}
 // The letters between two places, on the clipboard: given at once as a promise, while the key that asked still counts.
 function copy(id, d, [p1, r1, c1, p2, r2, c2]) {
   const read = async () => {

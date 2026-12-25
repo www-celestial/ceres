@@ -11,7 +11,7 @@ use std/math
 use std/text
 use std/value
 
-defn Pdf(src, page = missing, zoom = missing, height = 600, label = "", name = missing, size = missing, download = missing, items = missing)
+defn Pdf(src, page = missing, zoom = missing, height = 600, label = "", name = missing, size = missing, download = missing, items = missing, onWords = missing)
   (** A PDF, src an address or a file that the page was given ("file:12"): height in all, its bar and, under it, its
       pages, that one scrolls. The bar has its name (that of the address by default), its size in bytes, the page read
       among all with a button to each side, how near it is seen, a button that downloads it (download, an address or a function,
@@ -31,12 +31,16 @@ defn Pdf(src, page = missing, zoom = missing, height = 600, label = "", name = m
       elsewhere moves the page. Its links are stops of Tab: one to an address of the web (http or https) opens apart, one to
       a page of the document goes there; no other is followed, and no script of a PDF runs.
 
+      onWords(words) is given the text of the document once it is read, {Pages, Whole}: the text of each page, 2 MB in
+      all at most, Whole false when there was more. It is read a page at a time, the PDF on the screen or not. A signal
+      of such a function, missing until the app wants the text, asks for it when it is set.
+
       One that needs a password is a web.FileCard that says so, and asks for it when it is pressed; one that can't be
       read is its card alone, with why. A window without a browser shows the card.
 
         Pdf("/files/plan.pdf").Is --> "made" *)
   named1 = if value.IsSome(name) name else nameOfUrl(src) end
-  o = {Src: src, Name: named1, Size: size, Height: height, Label: if label == "" named1 else label end, Download: if value.IsSome(download) download else src end, Items: items,
+  o = {Src: src, Name: named1, Size: size, Height: height, Label: if label == "" named1 else label end, Download: if value.IsSome(download) download else src end, Items: items, Words: onWords,
     Page: if isSignal(page) page else Signal(if value.IsNumber(page) page else 1 end) end, Zoom: if isSignal(zoom) zoom else Signal(zoom) end,
     State: Signal("waiting"), Pass: Signal(""), Asked: Signal(false), Wide: Signal(false)}
   made(defn (say)
@@ -52,7 +56,7 @@ defn pdfShown(s, o, say)
   else if s == "locked" or s == "wrong"
     return pdfLocked(o, say, s == "wrong")
   end
-  Stack([pdfReader(o, say, false), {Kind: "view", Is: "pdfwide", Of: o, Pack: "plus", Kit: plus, Fns: pdfWideFns}], gap = 0)
+  Stack([pdfReader(o, say, false), {Kind: "view", Is: "pdfwide", Of: dict.Put("Words", missing, o), Pack: "plus", Kit: plus, Fns: pdfWideFns}], gap = 0)
 end
 
 defn pdfLocked(o, say, wrong)
@@ -75,7 +79,7 @@ defn pdfReader(o, say, wide)
   info = Signal({N: 0, W: 794, H: 1123, Other: {}})
   near = Signal(1)
   chosen = Signal(missing)   (* the box of the pages while some of their text is chosen *)
-  pages = Scroll({Kind: "control", Is: "pdf", Letters: true, Src: o.Src, Label: o.Label, State: o.State, Pass: o.Pass, Page: o.Page, Zoom: o.Zoom, Info: info, Near: near, Chosen: chosen, Kids: [], Pack: "plus", Kit: plus, Fns: pdfFns}, height = list.Max(60, o.Height - bandTop))
+  pages = Scroll({Kind: "control", Is: "pdf", Letters: true, Src: o.Src, Label: o.Label, State: o.State, Pass: o.Pass, Page: o.Page, Zoom: o.Zoom, Info: info, Near: near, Words: o.Words, Chosen: chosen, Kids: [], Pack: "plus", Kit: plus, Fns: pdfFns}, height = list.Max(60, o.Height - bandTop))
   go = by -> () -> Set(o.Page, list.Max(1, list.Min(list.Max(1, nowOf(info).N), nowOf(o.Page) + by)))
   zoomBy = by -> () -> Set(o.Zoom, zoomStep(nowOf(near), by))
   save = () -> if value.IsFunction(o.Download) o.Download() else Download(o.Download, o.Name) end
@@ -208,12 +212,13 @@ end
 pdfFns() = {Lay: layPdf, Sem: semPdf, Key: pdfKey, Typed: pdfTyped, Liftable: (h, ui) -> value.IsSome(letterOn(h.Id, h.X, h.Y, ui)), Letter: (id, words1, ui) -> pdfTyped(words1, ui), Down: pdfDown, Drag: pdfDrag, Up: (d, e, ui) -> ui, Hover: pdfHover, From: pdfFrom}   (* The functions of the pages of a PDF. *)
 
 defn pdfOf(id, ui)
-  (** What the page keeps of the PDF of the box id: {Open, Shown, Asked, Texts, Said, Left, Near, Runs, Links, Spots, Sel}: whether the browser has it, the pictures of its pages, {N, W} by page, those on their way, their words, the
+  (** What the page keeps of the PDF of the box id: {Open, Shown, Asked, Texts, Said, Left, Near, Runs, Links, Spots, Sel,
+      Read}: whether the browser has it, the pictures of its pages, {N, W} by page, those on their way, their words, the
       page it last said, how far it is moved to the side, how near it was; of the pages painted, their runs of letters
       and their links as web/pdf.js gives them, and the boxes of these; the text chosen, {From, To}, two places [page,
-      run, letters before it]. *)
+      run, letters before it]; and whether all its words were asked for. *)
   got = dict.Get(id, dict.GetOr("Pdfs", dict.Dict(), ui.Plus))
-  if value.IsSome(got) got else {Open: false, Shown: dict.Dict(), Asked: dict.Dict(), Texts: dict.Dict(), Said: 0, Left: 0, Near: 0, Runs: dict.Dict(), Links: dict.Dict(), Spots: dict.Dict(), Sel: missing} end
+  if value.IsSome(got) got else {Open: false, Shown: dict.Dict(), Asked: dict.Dict(), Texts: dict.Dict(), Said: 0, Left: 0, Near: 0, Runs: dict.Dict(), Links: dict.Dict(), Spots: dict.Dict(), Sel: missing, Read: false} end
 end
 
 defn withPdf(id, m, ui)
@@ -231,7 +236,7 @@ defn layPdf(id, maxW, ui)
   (** Its pages one under the other, 12 apart, each a sheet with its shadow, its picture on it once painted. Cache.Tops
       says where each is, [x, y, w, h]. *)
   n = ui.Boxes[id].Node
-  got = watched(id, () -> [Get(n.Info), Get(n.Zoom), Get(n.State)], ui)
+  got = watched(id, () -> [Get(n.Info), Get(n.Zoom), Get(n.State), if isSignal(n.Words) value.IsSome(Get(n.Words)) else false end], ui)
   u = got.Ui
   t = u.Theme
   info = got.Value[1]
@@ -338,7 +343,11 @@ defn pdfDue(id, m, ui)
   v = viewOf(id, u)
   a = at(v.Box, u)
   near = a.Y + v.H > -u.Height and a.Y < 2 * u.Height
-  if not m.Open and near
+  asker = if isSignal(n.Words) nowOf(n.Words) else n.Words end   (* what the app gave to have the words *)
+  if value.IsMissing(asker)
+    m.Read = false
+  end
+  if not m.Open and (near or value.IsSome(asker))
     if unplayable(u)
       Set(n.State, "failed")
       return u
@@ -360,6 +369,10 @@ defn pdfDue(id, m, ui)
   end
   if b.Cache.Count == 0
     return withPdf(id, m, u)
+  end
+  if value.IsSome(asker) and not m.Read
+    m.Read = true
+    u = askPage("Pdf", [id, "words", ""], u)
   end
   want = list.Max(1, list.Min(b.Cache.Count, if value.IsNumber(nowOf(n.Page)) nowOf(n.Page) else 1 end))
   if want != m.Said
@@ -445,6 +458,11 @@ defn pdfFrom(m, ui)
   else if what == "links"
     d.Links["$(m[4])"] = m[5]
     return touch(id, withPdf(id, d, ui))
+  else if what == "words"
+    f = if isSignal(n.Words) nowOf(n.Words) else n.Words end
+    if value.IsFunction(f)
+      f({Pages: m[4], Whole: m[5] == 1})
+    end
   else if what == "painted" or what == "unpainted"
     key1 = "$(m[4])"
     waits = dict.Get(key1, d.Asked)

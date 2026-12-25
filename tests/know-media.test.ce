@@ -679,6 +679,25 @@ defn isPageTyped()
   web.Get(at) == 1 and named("Go to page", p).Value == "" and p.Focus == reader(p)
 end
 
+defn isPdfWordsGiven()
+  (** The words of the whole document go to the app that asks for them, once, or when it sets its signal; not to one that doesn't. *)
+  got = web.Signal([])
+  take = w -> web.Set(got, list.Append(w, web.Get(got)))
+  bug.Assert(value.IsEmpty(asked("words", withWords())))
+  p = withWords(item = web.Pdf("/files/plan.pdf", height = 400, onWords = take))
+  bug.Assert(value.Len(asked("words", p)) == 1, "$(asked("words", p))")
+  p = tell(["pdf", reader(p), "words", ["One", "Two", ""], 1], p)
+  bug.Assert(value.Equal(web.Get(got), [{Pages: ["One", "Two", ""], Whole: true}]), "$(web.Get(got))")
+  later = web.Signal(missing)
+  q = withWords(item = web.Pdf("/files/plan.pdf", height = 400, onWords = later))
+  bug.Assert(value.IsEmpty(asked("words", q)))
+  web.Set(later, take)
+  q = headless.Settle(q)
+  bug.Assert(value.Len(asked("words", q)) == 1, "$(asked("words", q))")
+  _ = tell(["pdf", reader(q), "words", ["One"], 0], q)
+  web.Get(got)[2].Whole == false
+end
+
 (* ---- Sites and links *)
 
 defn isEmbedCardHeadless()
