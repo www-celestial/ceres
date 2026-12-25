@@ -40,6 +40,21 @@ page = headless.Settle(headless.ClickOn("Close the list", headless.Settle(headle
 web.Get(open) --> false
 ```
 
+## Where the card stands
+
+`align` says where the card stands across: `"start"`, at the button's left, `"end"`, its right end under the button's,
+or `"row"`, its right end under that of the `web.Row` the button is in, as the last of several buttons over a picture.
+`gap` is the room between the button and the card. `first = "field"` gives the focus to the first field of `body` as it
+opens, rather than to its first widget: a search under a row of tabs is ready to be typed in.
+
+```cesia
+q = web.Signal("")
+body = web.Stack([web.Button("Icons", () -> missing), web.Input(q, label = "Search an icon")])
+page = one(web.Row([web.Spacer(), web.Popover("Icon", body, align = "end", gap = 6, first = "field")]))
+page = headless.Type("sun", headless.Settle(headless.ClickOn("Icon", page)))
+web.Get(q) --> "sun"
+```
+
 ## Which one to take
 
 | What opens | Widget |

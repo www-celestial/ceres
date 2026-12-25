@@ -94,6 +94,29 @@ combobox whose list autocompletes:
 The focus stays in the field while Down and Up move among the hits, so one can go on typing. The mouse over a hit makes
 it active, a click opens it, and a press out of the list closes it.
 
+## Hits that say more
+
+A hit may take more than its title and its line: `Icon`, `Note`, a few words at its right, `Near`, a few faint ones just
+after its title, as the folder it is in, and `Skip`: the page one is on already is listed, but Enter opens the next one.
+
+`search` may answer `{Rows, Says}`, `Says` a sentence over the hits: nothing was found, and the one hit offers to make it.
+
+```cesia
+use std/value
+
+defn findPage(q)
+  found = [x for x in ["Kitchen", "Meeting of Monday"] if text.Contains(text.Lower(q), text.Lower(x))]
+  if value.IsEmpty(found) {Rows: [{Title: "Make the page « $q »", Icon: "plus"}], Says: "No page has these words."} else found end
+end
+
+page = headless.Press("tab", one(web.SearchBox(findPage, inline = true, wait = 0)))
+page = headless.Settle(headless.Type("oven", page))
+text.Contains("No page has these words.", headless.Draw(page)) --> true
+```
+
+When `search` gives a signal, the hits before stay in sight until the reply comes. Enter pressed meanwhile opens the
+first hit of that reply once it came, never one of the text before.
+
 In a small dialog where one picks a place or a person, `inline = "menu"` draws the box as a menu: the field in its frame,
 34 high, and the hits under it as the rows of a menu, with the same keys. The dialog gives the room around it:
 

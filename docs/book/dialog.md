@@ -33,6 +33,17 @@ The field took the focus as the dialog opened, its caret at the end of its text;
 
 ![The dialog Rename the file over the dimmed page: its title, a close button at its top right, the field New name holding invoice-1017.pdf in focus, and the buttons Cancel and Rename at its foot.](images/elements-dialog-dark.png)
 
+## Where it stands
+
+A dialog stands a little above the middle of the window. `top = true` puts it near the top, where it stays as its body
+grows, as a palette whose hits come under its field; `top = 72` puts it at so many pixels. `bare = true` draws the body
+alone, from edge to edge. The color that dims the page under it is the look's: `Veil` and `VeilAt`, in
+[a look of your own](look.md).
+
+```cesia
+web.Dialog(web.Signal(true), "Go to", web.Text("…"), top = 72, bare = true).Top --> 72
+```
+
 ## Keys
 
 | Key | What it does |

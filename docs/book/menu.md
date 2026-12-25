@@ -76,6 +76,20 @@ web.Get(thrown) --> true
 
 ![The menu Actions open: Rename with a pencil, a line, Move to the trash with its icon, both in red, then a line and under it, in small muted letters, Last changed by Ana, today at 10:12.](images/elements-menu-foot-dark.png)
 
+## A setting turned on and off
+
+`web.MenuItem(…, checked = on, switch = true)` draws `checked` as a switch at the right of the item, in place of the
+mark before it: for a setting that takes effect at once, as the width of a page.
+
+```cesia
+wide = web.Signal(false)
+page = one(web.Menu("Page", [web.MenuItem("Full width", () -> web.Set(wide, not web.Get(wide)), checked = wide, switch = true)]))
+page = headless.Press("enter", headless.ClickOn("Page", page))
+web.Get(wide) --> true
+```
+
+![The menu Page open: Rename, then a line, then Full width with its switch on at the right.](images/elements-menu-switch-light.png)
+
 A list of people, a form, anything that isn't a list of actions goes in a [popover](popover.md) instead.
 
 ## Keys

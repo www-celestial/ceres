@@ -15,6 +15,7 @@ page, with a page that uses it, the keys it takes and what a screen reader hears
 | a dialog | `web.Dialog` | [Dialog](dialog.md) |
 | a menu, a context menu | `web.Menu`, `web.ContextMenu` | [Menu and ContextMenu](menu.md) |
 | widgets on a card under a button | `web.Popover` | [Popover](popover.md) |
+| small things to choose among | `web.Cells` | [Cells](cells.md) |
 | a word of what just happened | `web.Toast`, `web.Toasts` | [Toast](toast.md) |
 | a tip | `web.Tooltip` | [Tooltip](tooltip.md) |
 | a data grid | `web.Grid` | [Grid](grid.md) |
@@ -113,6 +114,7 @@ Each element in Chrome, dark and light, as `tools/docshots.sh` takes them, on th
 | Dialog | ![The dialog Rename the file over the dimmed page: its title, a close button at its top right, the field New name holding invoice-1017.pdf in focus, and the buttons Cancel and Rename at its foot.](images/elements-dialog-dark.png) | ![The same dialog in the light theme.](images/elements-dialog-light.png) |
 | Menu | ![The menu File open under its button: Open with its icon and its key Ctrl O, Bold checked, Export with an arrow, its submenu open at its right with PDF and CSV, a line, then Delete greyed out.](images/elements-menu-dark.png) | ![The same menu in the light theme.](images/elements-menu-light.png) |
 | Popover | ![The button Filters, and under it a card with the box Unpaid only checked and the button Clear.](images/elements-popover-dark.png) | ![The same card in the light theme.](images/elements-popover-light.png) |
+| Cells | ![Under Color, six squares of color, the third ringed; under Emoji, a row of eight emoji.](images/elements-cells-dark.png) | ![The same cells in the light theme.](images/elements-cells-light.png) |
 | Toast | ![At the foot of the page, Quotes moved to the trash and the button Undo, bold.](images/elements-toast-dark.png) | ![The same toast in the light theme.](images/elements-toast-light.png) |
 | Tree, a row that moves | ![The row Notes held over the tree Team, the line where it would go, and the words Everybody will see it.](images/elements-tree-move-dark.png) | ![The same move in the light theme.](images/elements-tree-move-light.png) |
 | Tooltip | ![The button Save, and under it its tip Save the file (Ctrl+S) on the color of a menu.](images/elements-tooltip-dark.png) | ![The same tip in the light theme.](images/elements-tooltip-light.png) |

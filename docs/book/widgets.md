@@ -104,6 +104,37 @@ page = headless.Press("enter", headless.Press("tab", page))
 web.Get(asked) --> 1
 ```
 
+`expanded = open`, a signal or a function of true or false, says that the button folds what is under it, and whether
+that is open: a screen reader says *expanded* or *collapsed* after its name.
+
+### A key without its button
+
+An act may keep its key while its button isn't on the page, as the search of a column that is folded away:
+`web.Shortcut(item, key, label, run)` draws `item` as it is, and `key` does `run()` from anywhere while `item` is there.
+
+```cesia
+found = web.Signal(0)
+opener = web.Button("Open the column", () -> missing)
+page = one(web.Shortcut(opener, "C-k", "Search", () -> web.Set(found, web.Get(found) + 1)))
+page = headless.Press("k", page, ctrl = true)
+web.Get(found) --> 1
+```
+
+### What shows under the mouse
+
+`web.Hovered(item, over)` sets the signal `over` while the mouse or the focus is in `item`; `opacity` of a `web.Stack` or
+a `web.Row` may be a function. Together they show the tools of a picture only as one comes to it. The tools stay a stop
+of Tab all along, and with a finger, which can't hover, they always show.
+
+```cesia
+over = web.Signal(false)
+tools = web.Stack([web.Button("Change", () -> missing)], opacity = () -> if web.Get(over) 1 else 0 end)
+page = one(web.Hovered(web.Stack([web.Text("A picture"), tools]), over))
+web.Get(over) --> false
+page = headless.Settle(headless.Move(20, 20, page))
+web.Get(over) --> true
+```
+
 ## Input
 
 A field of one line, bound to a signal of a text: typing changes the signal, and a change of the signal shows. Its text

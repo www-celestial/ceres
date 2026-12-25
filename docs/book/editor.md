@@ -126,3 +126,41 @@ A page may have no title here: thrown away, not loaded yet, or not this person's
 instead, as `dict.GetOr` does above. Each atom is asked apart: one for which `atom` raises an error, or gives a colour
 that the theme doesn't have, keeps its own words, and the error is written once to the console; the others, the text, the
 caret and the undo are as they were.
+
+An atom is a chip on a soft ground. `Fill: ""` draws it as a link in the text instead: no ground, `Line` the color of the
+line under it, `Font` its face, `IconSize` its icon's pixels.
+
+## What /, @ and [[ offer
+
+`suggest(trigger, query, at)` gives the options of the popup that opens after `/`, `@` or `[[`, and the pages that Ctrl+K
+offers for a link (`trigger` is then `"link"`). Each is a `web.Command`; `insert` is what it puts in the text: a text,
+runs, blocks.
+
+```cesia
+offers = (trigger, query, at) -> [web.Command("Budget", insert = [doc.Atom("page", {Page: 7})], note = "in Projects", icon = "file-text")]
+d3 = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("See ")])]))
+page = headless.Press("end", headless.Settle(headless.Press("tab", one(web.Editor(d3, "Notes", "me", suggest = offers, atom = says)))))
+page = headless.Settle(headless.Type("[[bud", page))
+text.Contains("option \"Budget", headless.Tree(page)) --> true
+page = headless.Settle(headless.Press("enter", page))
+doc.TextOf(web.Get(d3).Blocks[1]) == "See $(doc.AtomSign)" --> true
+```
+
+![A line that holds [[bu, and under it the popup of its options: Budget, in Projects at its right, Building, then under a line Make the page bu.](images/elements-editor-links-light.png)
+
+`icon` is a name of `web.Icons`, a drawing, an emoji or a face; `note` stands faint at the right, as where a page is;
+`apart = true` draws a line over the option, for the one that makes a thing under those there are. `suggest` may give
+`{Options, Width}`, the popup's width in pixels.
+
+What takes time, as a page to make, is an `insert` that is a function: it gets `put`, and calls it with the runs once they
+are known. What was typed stays in the text until then; if it changed meanwhile, nothing is put.
+
+```cesia
+use std/fiber
+
+make = put -> fiber.Spawn(() -> put([doc.Atom("page", {Page: 8})]))
+web.Command("Make the page", insert = make, apart = true).Apart --> true
+```
+
+Ctrl+K on chosen words makes them a link, even when a button of the page has Ctrl+K for its key; with no word chosen, the
+button gets it.
