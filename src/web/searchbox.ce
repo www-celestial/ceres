@@ -52,6 +52,8 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
 
       The page of hits that search or start gives may say more: {Rows, Says}, Says a sentence over the hits, as that nothing was found while one of
       them offers to make it. A hit whose Skip is true is not the first active, as the page one is on: Enter opens the next; the keys go to it as to the others.
+      The hit one went to stays the active one as a reply that is a signal changes, wherever it goes in it: the same by what it has besides what is
+      drawn (its Path, or the names of the app's own), else by its title and its kind.
       Enter pressed while the reply to the text is still to come opens the first hit of that reply once it came, never one of the text before.
 
       inline = "menu" draws it as a menu instead, for a small dialog in which one picks a place, a person or a page:
@@ -106,7 +108,8 @@ searchListFns() = {Lay: laySearchList, Sem: semSearchList, Place: (l, ui) -> anc
 searchRowsFns() = {Lay: laySearchRows, Sem: semSearchList, Down: searchListDown, Up: searchListUp, Hover: searchRowsHover, Act: searchListAct}   (* Those of its list in the page. *)
 
 (* ---- What a search box keeps: ui.Plus.Search[id] = {Typed, Asked, Reply, Open, Active}, the text typed, the text
-   asked, what search gave for it (a value or a signal), whether its list shows, and the hit active (0 for none); Last,
+   asked, what search gave for it (a value or a signal), whether its list shows, and the hit active (0 for none), which was the
+   hit Lit as it was made so (activeOf finds it again in a reply that changes); Last,
    the hits its list showed when the text was asked (foundOf's; none if it was closed), shown while its reply waits;
    Start, the hits of the empty field (SearchBox's start); Had, whether the field had the focus;
    and, for a list in the page, Over, the hit the mouse was last seen over. *)
@@ -378,12 +381,12 @@ defn searchKey(a, e, ui)
   end
   if not st.Open
     st.Open = true
-    st.Active = if m == 0 or dict.GetOr("Alt", false, e) 0 else if k == "down" 1 else m end
+    st = wentTo(st, if m == 0 or dict.GetOr("Alt", false, e) 0 else if k == "down" 1 else m end)
     return kept1(a, st, ui)
   end
   if m > 0
     cur = activeOf(a, st, ui)
-    st.Active = if k == "down" math.Mod(cur, m) + 1 else if cur <= 1 m else cur - 1 end
+    st = wentTo(st, if k == "down" math.Mod(cur, m) + 1 else if cur <= 1 m else cur - 1 end)
   end
   kept1(a, st, ui)
 end
@@ -391,16 +394,52 @@ end
 defn activeOf(a, st, ui)
   (** The hit active in the search box a of state st: the one the keys or the mouse made so; else, for a list in the
       page (SearchBox's inline) in a page theme on a desk, the first once hits came, as the palette's board, that
-      Enter opens; else 0. Read where it is drawn, said and moved from, never written while laying out. *)
-  if st.Active > 0 or not dict.GetOr("Inline", false, ui.Boxes[a].Node) or not paged(ui.Theme) or dict.GetOr("Phone", false, ui.Theme)
-    return st.Active
-  end
+      Enter opens; else 0. One made active stays so in a reply that changes under it, wherever it is then (isSameHit), as long as it
+      is there. Read where it is drawn, said and moved from, never written while laying out. *)
   f = foundOf(st)
+  if st.Active > 0
+    hit = dict.Get("Lit", st)
+    rows = list.Take(ui.Boxes[a].Node.Most, f.Rows)
+    if value.IsMissing(hit) or st.Active <= value.Len(rows) and isSameHit(rows[st.Active], hit)
+      return st.Active
+    end
+    i = indexWhere(h -> isSameHit(h, hit), rows)
+    if value.IsSome(i)
+      return i
+    end
+  end
+  if not dict.GetOr("Inline", false, ui.Boxes[a].Node) or not paged(ui.Theme) or dict.GetOr("Phone", false, ui.Theme)
+    return 0
+  end
   if f.Kind != "hits" or value.IsEmpty(f.Rows)
     return 0
   end
   i = indexWhere(h -> not (value.IsDict(h) and dict.GetOr("Skip", false, h)), list.Take(ui.Boxes[a].Node.Most, f.Rows))
   if value.IsSome(i) i else 1 end
+end
+
+defn wentTo(st, i)
+  (** The state st of a search box with its hit i made active, 0 for none. *)
+  f = foundOf(st)
+  st.Active = i
+  st.Lit = if i > 0 and i <= value.Len(f.Rows) f.Rows[i] else missing end
+  st
+end
+
+drawnOfHit = ["Title", "Snippet", "Label", "Icon", "Note", "Near", "Key", "Skip"]   (* What is drawn of a hit; the rest is the app's own. *)
+
+defn isSameHit(a, b)
+  (** Are a and b one hit in two replies? By what the app gave each besides what is drawn, as its Path; without any, by their title and
+      their kind. *)
+  if not value.IsDict(a) or not value.IsDict(b)
+    return value.Equal(a, b)
+  end
+  own = h -> dict.Dict([{Key: k, Value: h[k]} for k in dict.Keys(h) if not (k in drawnOfHit)])
+  if not value.IsEmpty(own(a)) or not value.IsEmpty(own(b))
+    return value.Equal(own(a), own(b))
+  end
+  title = h -> (t -> if value.IsDict(t) dict.Get("Text", t) else t end)(dict.Get("Title", h))
+  title(a) == title(b) and value.Equal(dict.Get("Label", a), dict.Get("Label", b))
 end
 
 defn hitPicked(a, i, ui)
@@ -788,10 +827,10 @@ defn searchListMove(l, e, ui)
     return ui
   end
   st = stateOf(a, ui)
-  if st.Active == i
+  if activeOf(a, st, ui) == i and st.Active > 0
     return ui
   end
-  st.Active = i
+  st = wentTo(st, i)
   kept1(a, st, ui)
 end
 
@@ -817,8 +856,7 @@ defn hitOver(id, i, ui)
   (** The page with the hit i of the list id in the page made active, as the mouse comes over it: run by the event
       of the mouse (the Then of searchRowsHover), never while the list is laid out. *)
   a = ui.Boxes[id].Parent
-  st = stateOf(a, ui)
-  st.Active = i
+  st = wentTo(stateOf(a, ui), i)
   u = ui
   all = u.Plus.Search
   all[a] = st

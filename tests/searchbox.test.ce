@@ -587,3 +587,27 @@ defn isEnterOfWhatIsAsked()
   served1 = headless.Tree(a)
   text.Contains("Late", served1) and value.Equal(web.Get(chosen), ["New one"])
 end
+
+defn isChosenHitKept()
+  (** A reply that changes under the hit one went to, others come before it: that hit stays the active one, by what the app gave it (its Go
+      here) or by its title and its kind, and Enter opens it; gone from the reply, the first is active. *)
+  chosen = web.Signal(missing)
+  reply = web.Signal([{Title: "Kitchen", Go: "/p/1"}, {Title: "Untitled", Go: "/p/2"}, {Title: "Untitled", Go: "/p/3"}, {Title: "Sign out"}])
+  box = web.SearchBox(q -> reply, label = "Search", inline = true, wait = 0, choose = h -> web.Set(chosen, h))
+  opened = () -> headless.Settle(headless.Type("a", headless.Settle(headless.Press("tab", headless.Settle(headless.Open(web.App([web.Route("/", _ -> box)], theme = web.PageLight), width = 800, height = 500))))))
+  lit = q -> [text.Contains("selected", l) for l in text.Lines(headless.Tree(q)) if text.Contains("option \"", l)]
+  p = headless.Settle(headless.Press("down", headless.Press("down", opened())))
+  bug.Assert(value.Equal(lit(p), [false, false, true, false]), headless.Tree(p))
+  web.Set(reply, [{Title: "Untitled", Go: "/p/9"}, {Title: "Kitchen", Go: "/p/1"}, {Title: "Untitled", Go: "/p/2"}, {Title: {Text: "Untitled", Marks: [[0, 1]]}, Note: "new", Go: "/p/3"}, {Title: "Sign out"}])
+  p = headless.Settle(headless.Pass(0.1, p))
+  bug.Assert(value.Equal(lit(p), [false, false, false, true, false]), headless.Tree(p))
+  q = headless.Settle(headless.Press("enter", p))
+  bug.Assert(web.Get(chosen).Go == "/p/3", "$(web.Get(chosen))\n$(headless.Tree(q))")
+  p = headless.Settle(headless.Press("up", opened()))   (* the last, which has a title alone *)
+  web.Set(reply, [{Title: "Sign out"}, {Title: "Kitchen", Go: "/p/1"}])
+  p = headless.Settle(headless.Pass(0.1, p))
+  bug.Assert(value.Equal(lit(p), [true, false]), headless.Tree(p))
+  p = headless.Settle(headless.Press("down", p))
+  web.Set(reply, [{Title: "Journal", Go: "/p/4"}, {Title: "Sign out"}])
+  value.Equal(lit(headless.Settle(headless.Pass(0.1, p))), [true, false])
+end

@@ -114,7 +114,8 @@ page = headless.Settle(headless.Type("oven", page))
 text.Contains("No page has these words.", headless.Draw(page)) --> true
 ```
 
-When `search` gives a signal, the hits before stay in sight until the reply comes. Enter pressed meanwhile opens the
+When `search` gives a signal, the hits before stay in sight until the reply comes. If the signal changes later, the hit one
+went to stays the active one, wherever it goes in the list. Enter pressed meanwhile opens the
 first hit of that reply once it came, never one of the text before.
 
 In a small dialog where one picks a place or a person, `inline = "menu"` draws the box as a menu: the field in its frame,
