@@ -176,25 +176,26 @@ const bytes = s => { let n = 0; for (const c of s) { const k = c.codePointAt(0);
 function start(s, most) { let n = 0, i = 0; for (const c of s) { n += bytes(c); if (n > most) break; i += c.length } return s.slice(0, i) }
 async function words(id, d, say) {
   const pages = []
-  let left = MOST, whole = 1
-  try {
-    for (let p = 1; p <= d.pdf.numPages && whole; p++) {
-      await rest()
-      if (docs.get(id) !== d) return
-      const one = await d.pdf.getPage(p), parts = []
+  let left = MOST, whole = 1, more = true
+  for (let p = 1; p <= d.pdf.numPages && more; p++) {
+    await rest()
+    if (docs.get(id) !== d) return
+    const parts = []
+    try { // a page that can't be read is left out, not those after it
+      const one = await d.pdf.getPage(p)
       let room = left
       await texts(one, t => {
         const s = t.str.replace(/\0/g, '') + (t.hasEOL ? '\n' : ''), n = bytes(s)
-        if (n > room) { parts.push(start(s, room)); whole = 0; return true }
+        if (n > room) { parts.push(start(s, room)); whole = 0; more = false; return true }
         parts.push(s); room -= n
         return false
       })
-      const s = tidy(parts.join(''))
-      left -= bytes(s)
-      pages.push(s.toWellFormed ? s.toWellFormed() : s)
       if (!d.painting.has(p)) one.cleanup()
-    }
-  } catch (e) { whole = 0 }
+    } catch (e) { whole = 0 }
+    const s = tidy(parts.join(''))
+    left -= bytes(s)
+    pages.push(s.toWellFormed ? s.toWellFormed() : s)
+  }
   if (docs.get(id) === d) say('words', pages, whole)
 }
 // The letters between two places, on the clipboard: given at once as a promise, while the key that asked still counts.
