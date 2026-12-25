@@ -596,3 +596,56 @@ defn isRenamedWhileWriting()
   p = headless.Settle(p)
   value.Equal(area(p).Sel, sel) and sel[2] == value.Len(words(d))
 end
+
+(* ---- What the second review found *)
+
+defn isStrangeRouteRefused()
+  (** An address that a browser reads as another site once it took out its tabs and its lines' ends is no link, for an atom's To
+      as for a link of web.Text; a route of the app is one still. *)
+  leads = to -> (defn ()
+    p = page(web.Signal(doc.New([doc.Block("b1", "paragraph", [doc.Atom("page", {Page: 7})])])), atom = _ -> {Label: "Parc", To: to})
+    q = headless.Open(web.App([web.Route("/", _ -> web.Text(["Voir ", {Text: "ici", Href: to}]))], theme = look.Light), width = 400, height = 200)
+    [list.Any([n.Role == "link" for n in nodes(web.Semantics(x))]) for x in [p, q]]
+  end)()
+  for to in ["/\t/evil.org", "/\n/evil.org", "/\r\n\\evil.org", "/\t\\evil.org", "//evil.org", "/\\evil.org"]
+    bug.Assert(value.Equal(leads(to), [false, false]), json.Text(to))
+  end
+  value.Equal(leads("/page/7"), [true, true]) and value.Equal(leads("/"), [true, true])
+end
+
+defn isFocusKeptAfterCard()
+  (** The part around the editor made again while its card has the focus: the card goes, and the text has the focus again, where one types. *)
+  s = web.Signal(0)
+  d = web.Signal(doc.New(atoms3))
+  one = () -> web.Stack([web.Text("Fois $(web.Get(s))"), web.Editor(d, "Page", "me", width = 708, atom = a -> {Label: "Parc $(a.Attrs.Page)"}, atomCard = _ -> web.Button("Ouvrir", () -> missing))])
+  p = headless.Open(web.App([web.Route("/", _ -> one)], theme = look.Light), width = 1000, height = 700)
+  p = headless.Settle(headless.Press("home", headless.Click(62, 50, p)))
+  p = list.Reduce((q, k) -> headless.Press("right", q), p, list.Range(1, 5))
+  focus = x -> [n.Name for n in nodes(web.Semantics(x)) if n.Focused]
+  p = headless.Settle(headless.Press("down", p, alt = true))
+  bug.Assert(value.Equal(focus(p), ["Ouvrir"]), "$(focus(p))")
+  web.Set(s, 1)
+  p = headless.Pass(1, headless.Settle(p))
+  bug.Assert(not shows("Ouvrir", p) and value.Equal(focus(p), ["Page"]), "$(focus(p))")
+  shows("\"Voir x\"", headless.Type("x", p))
+end
+
+defn isAtomAddedAsked()
+  (** An atom put in a block that has one already is asked too. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [doc.Atom("page", {Page: 7}), doc.Run(" et ")])]))
+  p = page(d, atom = named)
+  bug.Assert(value.Equal([w for w in said(p) if w in ["Parc", "Budget"]], ["Parc"]))
+  web.Set(d, doc.Apply(web.Get(d), doc.Replace("b1", 5, 5, [doc.Atom("page", {Page: 8})])).Value)
+  value.Equal([w for w in said(headless.Settle(p)) if w in ["Parc", "Budget"]], ["Parc", "Budget"])
+end
+
+defn isAskedForgotten()
+  (** An editor taken away takes with it what its atoms were asked: nothing of it stays in the page. *)
+  on = web.Signal(true)
+  d = linked()
+  p = headless.Open(web.App([web.Route("/", _ -> () -> if web.Get(on) web.Editor(d, "Page", "me", atom = saying(web.Signal("Parc"))) else web.Text("Rien") end)], theme = look.Light), width = 1000, height = 700)
+  bug.Assert(value.Len(dict.Keys(p.Plus.Asked)) == 1)
+  web.Set(on, false)
+  p = headless.Settle(p)
+  shows("Rien", p) and value.IsEmpty(dict.Keys(p.Plus.Asked))
+end
