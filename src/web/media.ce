@@ -1,0 +1,495 @@
+(* web.Video and web.Audio: a video and a sound in a page, the browser's own player under buttons, a bar and keys that
+   Ceres draws; without a browser, their poster and their name alone. The keys are YouTube's, which most people know (K, J,
+   L, M, F, the arrows); the roles are those of the Slider and the Button of the ARIA Authoring Practices (W3C), the bar's
+   words those of its « media seek slider » example. Here too is what a widget shown by the browser itself, over the canvas,
+   needs of the page: what covers it (coversOf). *)
+use std/dict
+use std/json
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn Video(src, poster = missing, width = missing, height = missing, label = "", name = missing, size = missing, download = missing, items = missing)
+  (** A video, src an address: as wide as the room it has, or width, at its own proportions once the browser knows them
+      (16:9 until then, or height), a bar of 36 under its pictures: a button that plays and pauses, the time, a bar
+      that a press or a drag moves in, how long it lasts, and the whole screen, where the browser's own buttons take
+      over. poster, a picture as web.Image takes it, shows until it plays. label is what it shows, for a screen reader.
+
+      Space and K play and pause, Left and Right go five seconds back and forth, J and L ten, Home and End to its ends, Up and Down
+      change the sound, M cuts it, < and > the speed, from 0.5 to 2, and F fills the screen. Playing one pauses the
+      page's others.
+
+      The browser reads what it needs of it as one comes near. What it can't play is a web.FileCard of name (by
+      default that of the address), size and items, that downloads download (by default src).
+
+        Video("/visit.webm", label = "The visit").Is --> "made" *)
+  playerOf("video", src, {Poster: poster, Width: width, Height: height, Label: label, Name: name, Size: size, Download: download, Items: items, Peaks: missing})
+end
+
+defn Audio(src, title = "", label = missing, peaks = missing, size = missing, download = missing, items = missing)
+  (** A sound on one line: a button that plays and pauses, its title, its shape as bars, those played in the ink of the
+      bar of modules, which a press or a drag moves in, where it is and how long it lasts, its speed, that a press raises,
+      and a menu « … » of items. peaks, a list of loudnesses from 0 to 1, gives its shape; without one the browser
+      reads it from a file of 4 MB and ten minutes at most, and a longer one has a plain bar. label, for a screen
+      reader, is title by default; the keys, size, download and what can't be played are web.Video's.
+
+        Audio("/call.ogg", "The call with the mason").Is --> "made" *)
+  playerOf("audio", src, {Poster: missing, Width: missing, Height: missing, Label: if value.IsSome(label) label else title end, Name: if title == "" missing else title end, Size: size, Download: download, Items: items, Peaks: peaks})
+end
+
+defn playerOf(kind, src, o)
+  (** A player, or once the browser said that it can't play it, its file on a card. *)
+  state = Signal("waiting")
+  name = if value.IsSome(o.Name) o.Name else nameOfUrl(src) end
+  made(defn (say)
+    failed = Memo(() -> Get(state) == "failed")
+    menu = if value.IsSome(o.Items) and kind == "audio" [moreMenu(say, o.Items)] else [] end
+    () -> if Get(failed) FileCard(name, size = o.Size, kind = kind, reason = say("doesn't play here"), download = if value.IsSome(o.Download) o.Download else src end, items = o.Items)
+      else {Kind: "control", Is: "player", Letters: true, Media: kind, Src: src, Name: name, Label: o.Label, Width: o.Width, Height: o.Height, Shape: o.Peaks, State: state,
+        Now: Signal({Time: 0, Long: 0, Loaded: 0, W: 0, H: 0, On: false, Wait: false, Begun: false, Rate: 1, Volume: 1, Muted: false, Peaks: if value.IsArray(o.Peaks) o.Peaks else [] end}),
+        Kids: if value.IsSome(o.Poster) and kind == "video" [Image(o.Poster, "", fit = "contain")] else menu end, Pack: "plus", Kit: plus, Fns: playerFns} end
+  end)
+end
+
+playerFns() = {Lay: layPlayer, Sem: semPlayer, Down: playerDown, Drag: playerDrag, Up: playerUp, Key: playerKey, Typed: playerTyped, Hover: playerHover, From: playerFrom, Act: playerAct, Letter: (id, words1, ui) -> playerTyped(words1, ui)}   (* The functions of a player. *)
+
+defn Clock(seconds)
+  (** A length of time as a player writes it.
+
+        Clock(42) --> "0:42"
+        Clock(190) --> "3:10"
+        Clock(3725) --> "1:02:05" *)
+  s = math.Div(math.Floor(list.Max(0, seconds)), 1)
+  two = n -> if n < 10 "0$n" else "$n" end
+  h = math.Div(s, 3600)
+  m = math.Mod(math.Div(s, 60), 60)
+  if h > 0 "$h:$(two(m)):$(two(math.Mod(s, 60)))" else "$m:$(two(math.Mod(s, 60)))" end
+end
+
+defn layPlayer(id, maxW, ui)
+  (** A video: its pictures, or its poster, then its bar. A sound: its line. Cache.Spots says where its parts are, [x, y,
+      w, h] by their names. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> Get(n.Now), ui)
+  u = got.Ui
+  all = dict.GetOr("Media", dict.Dict(), u.Plus)
+  if not (id in all)
+    all[id] = {Open: false, Cut: "", Peaks: false}
+    u.Plus.Media = all
+  end
+  if n.Media == "video" layVideo(id, maxW, got.Value, u) else layAudio(id, maxW, got.Value, u) end
+end
+
+bandH = 36   (* The height of the bar of a video. *)
+
+defn layVideo(id, maxW, s, ui)
+  (** A video of its state s. *)
+  u = ui
+  n = u.Boxes[id].Node
+  t = u.Theme
+  w = if value.IsNumber(n.Width) list.Min(maxW, n.Width) else maxW end
+  h = if value.IsNumber(n.Height) list.Max(40, n.Height - bandH) else if s.W > 0 and s.H > 0 math.Div(math.Round(w * s.H / s.W), 1) else math.Div(w * 9, 16) end
+  ground = role("Chrome", t)
+  out = [rect(0, 0, w, h + bandH, ground, 3)]
+  if not value.IsEmpty(u.Boxes[id].Kids)
+    k = u.Boxes[id].Kids[1]
+    if s.Begun
+      u = layout(k, 0, false, u)
+      u = place(k, 0, 0, u)
+    else
+      u.Boxes[k].Node.Height = h
+      u.Boxes[k].Node.Width = w
+      u = layout(k, w, false, u)
+      u = place(k, 0, 0, u)
+    end
+  end
+  ink = systemOr("CanvasText", role("Panel", t), t)
+  quiet = role("ChromeInk", t)
+  size = grownBy(12.5, t)
+  ty = h + math.Div(bandH - lineOf(size, u), 2)
+  iy = h + 10
+  hot = u.Hover == id
+  lit = p -> if hot and u.HoverPart == p [rect(if p == "play" 6 else w - 34 end, h + 4, 28, 28, role("ChromeRaised", t), 3)] else [] end
+  now1 = Clock(s.Time)
+  long = Clock(s.Long)
+  lw = math.Ceil(widthOf(if s.Long >= 3600 "0:00:00" else if s.Long >= 600 "00:00" else "0:00" end, size, "body", u))
+  x0 = 42 + lw + 10
+  x1 = w - 42 - lw - 10
+  over = list.Concat(lit("play"), [iconItem(12, iy, mediaIcon(if s.On "pause" else "play" end), 16, ink), words(42, ty, now1, size, ink)])
+  over = list.Concat(over, seekItems(x0, h + 17, x1 - x0, 3, s, role("ChromeRaised", t), quiet, ink, hot or u.Focus == id))
+  over = list.Concat(over, list.Concat([words(x1 + 10, ty, long, size, quiet)], list.Concat(lit("full"), [iconItem(w - 28, iy, mediaIcon("full"), 16, ink)])))
+  if u.Focus == id and u.Ring
+    over = list.Concat(over, ringItems(w, h + bandH, t, r = 3))
+  end
+  spots = {play: [6, h + 4, 28, 28], seek: [x0, h, x1 - x0, bandH], full: [w - 34, h + 4, 28, 28], picture: [0, 0, w, h]}
+  boxed(id, w, h + bandH, list.Concat(out, list.Concat(kidGroups(u.Boxes[id], u), over)), {Text: shown(n.Label), Spots: spots, S: s, Bar: [x0, x1 - x0]}, u, over = value.Len(over))
+end
+
+defn seekItems(x, y, w, h, s, ground, ahead, ink, knob)
+  (** The bar of where a player is: all of it, what is loaded, what was played, and a knob while one may move it. *)
+  part = v -> if s.Long > 0 math.Div(math.Round(w * list.Max(0, list.Min(1, v / s.Long))), 1) else 0 end
+  out = [rect(x, y, w, h, ground, 1), {Kind: "rect", X: x, Y: y, W: part(s.Loaded), H: h, Color: ahead, Radius: 1, Alpha: 90}, rect(x, y, part(s.Time), h, ink, 1)]
+  if knob list.Append(rect(x + part(s.Time) - 5, y + math.Div(h, 2) - 5, 11, 11, ink, 6), out) else out end
+end
+
+defn layAudio(id, maxW, s, ui)
+  (** A sound of its state s, on one line of 56, or two on a narrow one. *)
+  u = ui
+  n = u.Boxes[id].Node
+  t = u.Theme
+  size = grownBy(12.5, t)
+  title = grownBy(14, t)
+  lh = lineOf(title, u)
+  small = lineOf(size, u)
+  narrow = maxW < 420
+  h = if narrow 14 + lh + 6 + 28 + 14 else list.Max(56, lh + 20) end
+  out = [rect(0, 0, maxW, h, role("Panel", t), 4), frame(0, 0, maxW, h, role("Edge", t), 4)]
+  py = if narrow 14 + lh + 6 else math.Div(h - 28, 2) end
+  hot = u.Hover == id
+  out = list.Concat(out, [rect(10, py, 36, 28, role(if hot and u.HoverPart == "play" "ChromeRaised" else "Chrome" end, t), 3), iconItem(20, py + 6, mediaIcon(if s.On "pause" else "play" end), 16, systemOr("CanvasText", role("Panel", t), t))])
+  if value.IsSome(systemOr("CanvasText", missing, t))
+    out = list.Append(frame(10, py, 36, 28, t.Ink, 3), out)   (* the system's own colors: its edge says that it is a button *)
+  end
+  right = maxW - 8
+  if not value.IsEmpty(u.Boxes[id].Kids)
+    k = u.Boxes[id].Kids[1]
+    u = layout(k, 60, true, u)
+    right -= u.Boxes[k].W
+    u = place(k, right, (if narrow 14 + math.Div(lh - u.Boxes[k].H, 2) else math.Div(h - u.Boxes[k].H, 2) end), u)
+  end
+  rate = "$(rateText(s.Rate, dict.Get("Say", u)))×"
+  rw = math.Ceil(widthOf(rate, size, "medium", u)) + 12
+  rx = if narrow maxW - 10 - rw else right - rw - 2 end
+  ry = py + math.Div(28 - small, 2)
+  if hot and u.HoverPart == "rate"
+    out = list.Append(rect(rx, py, rw, 28, role("Hover", t), 3), out)
+  end
+  out = list.Append(words(rx + 6, ry, rate, size, t.Muted, "medium"), out)
+  time = "$(Clock(s.Time)) / $(Clock(s.Long))"
+  tw = math.Ceil(widthOf("$(Clock(s.Long)) / $(Clock(s.Long))", size, "body", u))
+  tx = rx - 8 - tw
+  out = list.Append(words(tx, ry, time, size, role("Faint", t)), out)
+  titleW = if narrow right - 14 else list.Min(math.Ceil(widthOf(n.Name, title, "medium", u)), math.Div(tx - 60, 2)) end
+  out = list.Append(words(if narrow 12 else 58 end, if narrow 14 else math.Div(h - lh, 2) end, cutText(n.Name, titleW, title, "medium", u), title, t.Ink, "medium"), out)
+  bx = if narrow 58 else 58 + titleW + 14 end
+  bw = list.Max(20, tx - 14 - bx)
+  count = list.Max(4, math.Div(bw, 5))
+  if value.IsEmpty(s.Peaks)
+    out = list.Concat(out, seekItems(bx, py + 12, bw, 4, s, role("Edge", t), t.Muted, systemOr("Highlight", role("Chrome", t), t), hot or u.Focus == id))
+  else
+    played = if s.Long > 0 s.Time / s.Long else 0 end
+    m = value.Len(s.Peaks)
+    for i in 0..count - 1
+      p = s.Peaks[math.Div(i * m, count) + 1]
+      ph = list.Max(3, math.Div(math.Round(24 * list.Max(0, list.Min(1, p))), 1))
+      out = list.Append(rect(bx + i * 5, py + 14 - math.Div(ph, 2), 3, ph, if (i + 0.5) / count <= played systemOr("Highlight", role("Chrome", t), t) else role("Line", t) end, 1), out)
+    end
+  end
+  over = if u.Focus == id and u.Ring ringItems(maxW, h, t, r = 4) else [] end
+  spots = {play: [10, py, 36, 28], seek: [bx, py - 4, bw, 36], rate: [rx, py, rw, 28]}
+  boxed(id, maxW, h, list.Concat(out, list.Concat(kidGroups(u.Boxes[id], u), over)), {Text: shown(n.Label), Spots: spots, S: s, Bar: [bx, bw]}, u, over = value.Len(over))
+end
+
+(* A speed as it is written: 1, 1.5, with the page's decimal mark. *)
+rateText(r, say) = if r == math.Round(r) "$(math.Div(math.Round(r), 1))" else text.Replace(".", text.Slice(2, 2, said(say, "0.5")), value.Text(r)) end
+
+defn semPlayer(b, x, y, ui, inner)
+  (** A group named by what it plays: its button, which has the focus, a slider of where it is, and its other buttons; the
+      browser's own pictures in a node of theirs. *)
+  n = b.Node
+  c = b.Cache
+  s = c.S
+  say = dict.Get("Say", ui)
+  part = (k, role1, name) -> {Id: "$(b.Id)p$(partNumber(k))", Role: role1, Name: name, Value: missing, X: x + c.Spots[k][1], Y: y + c.Spots[k][2], W: c.Spots[k][3], H: c.Spots[k][4], Focused: false, Kids: []}
+  play = part("play", "button", said(say, if s.On "Pause" else "Play" end))
+  play.Focused = ui.Focus == b.Id
+  play.Keys = "Space K"
+  if unplayable(ui)
+    play.Disabled = true
+    play.Desc = said(say, "Not available here")
+  end
+  seek = part("seek", "slider", said(say, "Position"))
+  seek.Now = math.Div(math.Floor(s.Time), 1)
+  seek.Min = 0
+  seek.Max = math.Div(math.Floor(s.Long), 1)
+  seek.Says = "$(Clock(s.Time)) $(said(say, "of")) $(Clock(s.Long))"
+  kids1 = [play, seek]
+  if n.Media == "video"
+    full = part("full", "button", said(say, "Full screen"))
+    full.Keys = "F"
+    kids1 = list.Append(full, kids1)
+    cut = dict.GetOr(b.Id, {Cut: ""}, dict.GetOr("Media", dict.Dict(), ui.Plus)).Cut
+    if s.W > 0
+      screen = part("picture", "none", "")
+      screen.Show = "{\"Kind\":\"video\",\"Of\":$(b.Id),\"Cut\":$(if cut == "" "[]" else cut end)}"
+      if s.Begun
+        kids1 = list.Prepend(screen, kids1)
+      end
+    end
+  else
+    rate = part("rate", "button", "$(said(say, "Speed")) $(rateText(s.Rate, say))")
+    kids1 = list.Append(rate, kids1)
+    kids1 = list.Concat(kids1, inner)
+  end
+  one = node("group", "$(said(say, if n.Media == "video" "Video" else "Sound" end)) $(c.Text)", b, x, y, ui)
+  one.Focused = false
+  one.Kids = kids1
+  [one]
+end
+
+playerParts = ["play", "seek", "full", "rate", "picture"]   (* The parts of a player, by their numbers. *)
+
+defn partNumber(k)
+  (** The number of a part of a player. *)
+  indexWhere(p -> p == k, playerParts)
+end
+
+defn playerPart(c, x, y)
+  (** The part of a player at x, y of its box, or missing. *)
+  for k in dict.Keys(c.Spots)
+    s = c.Spots[k]
+    return k if x >= s[1] and x < s[1] + s[3] and y >= s[2] and y < s[2] + s[4]
+  end
+  missing
+end
+
+defn playerHover(h, ui)
+  (** The part under the mouse is lit; the pictures play and pause too. *)
+  p = playerPart(ui.Boxes[h.Id].Cache, h.X, h.Y)
+  {Id: h.Id, Part: p, Cursor: if value.IsSome(p) "pointer" else "default" end}
+end
+
+defn toPlayer(id, what, x, ui, y = "")
+  (** What the page asks of the browser's player of the box id. *)
+  if inBrowser(ui)
+    _ = callJs("Media", [id, what, x, y])
+    return ui
+  end
+  u = ui
+  u.Plus.Glue = list.Append(["Media", [id, what, x]], dict.GetOr("Glue", [], u.Plus))
+  u
+end
+
+defn playerNow(id, change, ui)
+  (** The state of a player with what change holds. *)
+  s = ui.Boxes[id].Node.Now
+  Set(s, dict.Merge(nowOf(s), change))
+  ui
+end
+
+unplayable(ui) = dict.Get("Host", ui) == "window"   (* Is the page in a window without a browser, which plays none? *)
+
+defn played(id, ui)
+  (** Plays the player id, or pauses it. *)
+  if unplayable(ui)
+    return ui
+  end
+  s = nowOf(ui.Boxes[id].Node.Now)
+  toPlayer(id, if s.On "pause" else "play" end, "", playerNow(id, {On: not s.On, Begun: true}, ui))
+end
+
+defn soughtTo(id, t, ui)
+  (** The player id at t seconds. *)
+  s = nowOf(ui.Boxes[id].Node.Now)
+  to = list.Max(0, if s.Long > 0 list.Min(s.Long, t) else t end)
+  toPlayer(id, "seek", to, playerNow(id, {Time: to, Begun: true}, ui))
+end
+
+defn soughtAt(id, x, ui)
+  (** The player id where x of the window is on its bar. *)
+  c = ui.Boxes[id].Cache
+  s = nowOf(ui.Boxes[id].Node.Now)
+  soughtTo(id, s.Long * list.Max(0, list.Min(1, (x - at(id, ui).X - c.Bar[1]) / list.Max(1, c.Bar[2]))), ui)
+end
+
+rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]   (* The speeds. *)
+
+defn ratedBy(id, by, ui, round = false)
+  (** The player id a speed faster (by 1) or slower (-1); round goes from the fastest to the slowest. *)
+  s = nowOf(ui.Boxes[id].Node.Now)
+  k = indexWhere(r -> r == s.Rate, rates)
+  k = if value.IsMissing(k) 3 else k end + by
+  k = if round and k > value.Len(rates) 1 else list.Max(1, list.Min(value.Len(rates), k)) end
+  say = dict.Get("Say", ui)
+  _ = Announce(ui, "$(said(say, "Speed")) $(rateText(rates[k], say))")
+  toPlayer(id, "rate", rates[k], playerNow(id, {Rate: rates[k]}, ui))
+end
+
+defn playerDown(h, e, ui)
+  (** A press on a part does what it does; on the bar it starts to move in it. *)
+  p = playerPart(ui.Boxes[h.Id].Cache, h.X, h.Y)
+  u = pressed(h.Id, e, ui, part = p)
+  if p == "seek" soughtAt(h.Id, e.X, u) else u end
+end
+
+playerDrag(d, e, ui) = if d.Part == "seek" soughtAt(d.Box, e.X, ui) else ui end   (* The bar dragged. *)
+
+defn playerUp(d, e, ui)
+  (** The part released does what it says. *)
+  id = d.Box
+  p = playerPart(ui.Boxes[id].Cache, e.X - at(id, ui).X, e.Y - at(id, ui).Y)
+  if value.IsMissing(d.Part) or p != d.Part
+    return ui
+  end
+  playerDoes(id, d.Part, ui)
+end
+
+defn playerDoes(id, part, ui)
+  (** What a part of a player does as it is pressed. *)
+  if part == "play" or part == "picture"
+    return played(id, ui)
+  else if part == "full"
+    return toPlayer(id, "full", "", playerNow(id, {Begun: true}, ui))
+  else if part == "rate"
+    return ratedBy(id, 1, ui, round = true)
+  end
+  ui
+end
+
+defn playerAct(id, ui, part = missing)
+  (** A screen reader's click on a part. *)
+  k = if value.IsNumber(part) part else if value.IsSome(part) text.Number(text.Replace("p", "", value.Text(part))) else 1 end
+  if value.IsNumber(k) and k >= 1 and k <= value.Len(playerParts) playerDoes(id, playerParts[k], ui) else ui end
+end
+
+defn playerKey(e, ui)
+  (** The keys of a player. *)
+  id = ui.Focus
+  if dict.GetOr("Ctrl", false, e) or dict.GetOr("Alt", false, e)
+    return ui
+  end
+  s = nowOf(ui.Boxes[id].Node.Now)
+  k = e.Key
+  if k == "space" or k == "enter" or k == "k"
+    return played(id, ui)
+  else if k == "left" or k == "right"
+    return soughtTo(id, s.Time + (5 if k == "right" else -5), ui)
+  else if k == "j" or k == "l"
+    return soughtTo(id, s.Time + (10 if k == "l" else -10), ui)
+  else if k == "home" or k == "end"
+    return soughtTo(id, if k == "end" s.Long else 0 end, ui)
+  else if k == "up" or k == "down"
+    v = list.Max(0, list.Min(1, math.Round(10 * (s.Volume + (0.1 if k == "up" else -0.1))) / 10))
+    _ = Announce(ui, "$(said(dict.Get("Say", ui), "Volume")) $(math.Div(math.Round(100 * v), 1)) %")
+    return toPlayer(id, "volume", v, playerNow(id, {Volume: v}, ui))
+  else if k == "m"
+    _ = Announce(ui, said(dict.Get("Say", ui), if s.Muted "Sound on" else "Sound off" end))
+    return toPlayer(id, "muted", 0 if s.Muted else 1, playerNow(id, {Muted: not s.Muted}, ui))
+  else if k == "f" and ui.Boxes[id].Node.Media == "video"
+    return playerDoes(id, "full", ui)
+  else if k == ">" or k == "<"
+    return ratedBy(id, if k == ">" 1 else -1 end, ui)
+  end
+  ui
+end
+
+playerTyped(words1, ui) = if words1 == " " ui else playerKey({Kind: "key", Key: text.Lower(words1)}, ui) end   (* A letter typed on a player: its key. *)
+
+defn playerFrom(m, ui)
+  (** What web/media.js tells of the player: ["media", id, what, ...]. *)
+  id = boxOfNode(m[2])[1]
+  n = ui.Boxes[id].Node
+  what = m[3]
+  s = nowOf(n.Now)
+  if what == "size"
+    return playerNow(id, {W: m[4], H: m[5], Long: m[6]}, ui)
+  else if what == "time"
+    (* while the bar is dragged, where the mouse is *)
+    held = value.IsSome(ui.Drag) and dict.Get("Box", ui.Drag) == id
+    return playerNow(id, if held {Loaded: m[5]} else {Time: m[4], Loaded: m[5]} end, ui)
+  else if what == "play" or what == "pause" or what == "ended"
+    return playerNow(id, {On: what == "play", Begun: s.Begun or what == "play"}, ui)
+  else if what == "wait"
+    return playerNow(id, {Wait: m[4] == 1}, ui)
+  else if what == "peaks"
+    return playerNow(id, {Peaks: m[4]}, ui)
+  else if what == "failed"
+    Set(n.State, "failed")
+  end
+  ui
+end
+
+(* ---- What the browser shows over the canvas *)
+
+defn coversOf(id, spot, ui)
+  (** What covers the part spot, [x, y, w, h], of the box id, drawn over it by the page: the layers (a menu, a tip), its
+      toast and what is under the page's last line, as the JSON of a list of [x, y, w, h] from the spot's corner; "" for
+      nothing; "\"all\"" when a dialog has the page. *)
+  p = at(id, ui)
+  x = p.X + spot[1]
+  y = p.Y + spot[2]
+  out = []
+  mine = layerRoot(id, ui)
+  above = mine == 0   (* a layer covers what is in the page, and what is in the layers under it *)
+  for l in ui.Plus.Layers
+    if l.Root in ui.Boxes
+      if above
+        if l.Modal
+          return "\"all\""
+        end
+        q = at(l.Root, ui)
+        out = list.Append([q.X, q.Y, ui.Boxes[l.Root].W, ui.Boxes[l.Root].H], out)
+      end
+      above = above or l.Root == mine
+    end
+  end
+  for k in dict.Keys(ui.Boxes)
+    if dict.Get("Is", ui.Boxes[k].Node) == "toast" and ui.Boxes[k].H > 0
+      q = at(k, ui)
+      out = list.Append([q.X, q.Y, ui.Boxes[k].W, ui.Boxes[k].H], out)
+    end
+  end
+  low = seenHeight(ui)
+  if y + spot[4] > low
+    out = list.Append([x, low, spot[3], y + spot[4] - low], out)
+  end
+  near = [[a[1] - x, a[2] - y, a[3], a[4]] for a in out if a[1] < x + spot[3] and a[1] + a[3] > x and a[2] < y + spot[4] and a[2] + a[4] > y]
+  if value.IsEmpty(near) "" else json.Text(near) end
+end
+
+defn layerRoot(id, ui)
+  (** The root of the layer that the box id is in, 0 in the page. *)
+  for l in ui.Plus.Layers
+    return l.Root if within(id, l.Root, ui)
+  end
+  0
+end
+
+defn mediaDue(ui)
+  (** The players and the frames of the page as it is now: opened once near the window (a window's height above or under
+      it), cut where something came over them, forgotten once out of the page. *)
+  u = ui
+  for id in dict.Keys(u.Plus.Media)
+    m = u.Plus.Media[id]
+    if not (id in u.Boxes)
+      if m.Open and dict.GetOr("Player", true, m)
+        u = toPlayer(id, "drop", "", u)
+      end
+      u.Plus.Media = dict.Drop(id, u.Plus.Media)
+    else
+      b = u.Boxes[id]
+      a = at(id, u)
+      if not m.Open and a.Y + b.H > -u.Height and a.Y < 2 * u.Height
+        m.Open = true
+        if b.Node.Is == "player" and inBrowser(u)
+          u = toPlayer(id, "open", b.Node.Media, u, y = b.Node.Src)
+        else if b.Node.Is != "player"
+          u = touch(id, u)
+        end
+      end
+      if b.Node.Is == "player" and b.Node.Media == "audio" and not m.Peaks and value.IsDict(b.Cache) and b.Cache.S.Long > 0 and value.IsMissing(b.Node.Shape)
+        m.Peaks = true
+        u = toPlayer(id, "peaks", 160, u)
+      end
+      spot = if value.IsDict(b.Cache) dict.Get("picture", dict.GetOr("Spots", dict.Dict(), b.Cache)) else missing end
+      cut = if value.IsSome(spot) coversOf(id, spot, u) else "" end
+      if cut != m.Cut
+        m.Cut = cut
+        u = touch(id, u)
+      end
+      u.Plus.Media[id] = m
+    end
+  end
+  u
+end

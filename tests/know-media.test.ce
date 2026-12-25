@@ -153,7 +153,7 @@ defn isLightboxKeys()
   one = wide(p)
   p = key("+", p)
   bug.Assert(wide(p) != one, one)
-  p = key("0", p)
+  p = headless.Settle(web.Handle({Kind: "text", Text: "0", Loose: true}, p))
   bug.Assert(wide(p) == one)
   p = key("left", key("left", p))
   bug.Assert(web.Get(at) == 1)
@@ -309,4 +309,84 @@ defn isCoverDropped()
   web.Set(going, web.Send(to, file("wall.jpg", size = 3800000, n = 9)))
   p = tell(["progress", 0, 9, 1900000, 3800000], headless.Settle(p))
   ofRole("progressbar", p).Says == "1.9 of 3.8 MB"
+end
+
+(* ---- Videos and sounds *)
+
+letter(words, p) = headless.Settle(web.Handle({Kind: "text", Text: words, Loose: true}, p))   (* A letter as a browser sends it while no field has the focus. *)
+player(p) = list.FindFirst(id -> dict.GetOr("Is", "", p.Boxes[id].Node) == "player", dict.Keys(p.Boxes))
+glue(p) = list.Last(dict.GetOr("Glue", [missing], p.Plus))
+said1(m, p) = tell(list.Concat(["media", player(p)], m), p)
+
+defn isDurationShown()
+  (** How long a video lasts shows once the browser knows it, and its place in it. *)
+  p = said1(["size", 1280, 720, 190], shown(web.Video("/visit.webm", label = "The visit")))
+  p = said1(["time", 42, 60], p)
+  bug.Assert(drawn("\"0:42\"", p) and drawn("\"3:10\"", p), headless.Draw(p))
+  s = ofRole("slider", p)
+  s.Says == "0:42 of 3:10" and s.Now == 42 and s.Max == 190 and value.IsSome(named("Video The visit", p))
+end
+
+defn isKeysPlay()
+  (** The keys play, seek, cut the sound, change the speed. *)
+  p = said1(["size", 1280, 720, 190], shown(web.Video("/visit.webm", label = "The visit")))
+  p = key("tab", p)
+  bug.Assert(value.Equal(focused(p), ["Play"]), "$(focused(p))")
+  p = key("space", p)
+  bug.Assert(glue(p)[2][2] == "play" and value.IsSome(named("Pause", p)), "$(glue(p))")
+  p = key("right", key("right", p))
+  p = letter("l", p)
+  p = key("left", p)
+  bug.Assert(value.Equal(glue(p)[2], [player(p), "seek", 15]), "$(glue(p))")
+  p = key("end", p)
+  bug.Assert(glue(p)[2][3] == 190)
+  p = letter("m", p)
+  bug.Assert(value.Equal(glue(p)[2], [player(p), "muted", 1]))
+  p = letter(">", p)
+  bug.Assert(glue(p)[2][3] == 1.25)
+  p = key("down", p)
+  bug.Assert(value.Equal(glue(p)[2], [player(p), "volume", 0.9]), "$(glue(p))")
+  p = letter("k", p)
+  glue(p)[2][2] == "pause"
+end
+
+defn isSeekSlider()
+  (** A press on the bar, then a drag, moves in it; a press on the pictures plays. *)
+  p = said1(["size", 1280, 720, 100], shown(web.Video("/visit.webm", width = 640)))
+  s = ofRole("slider", p)
+  p = headless.Settle(headless.Drag(s.X + math.Div(s.W, 4), s.Y + 18, s.X + math.Div(s.W, 2), s.Y + 18, p))
+  bug.Assert(math.Abs(glue(p)[2][3] - 50) < 1, "$(glue(p))")
+  p = headless.Settle(headless.Click(300, 100, p))
+  glue(p)[2][2] == "play"
+end
+
+defn isUnsupportedFormat()
+  (** What the browser can't play is its file on a card, with why. *)
+  p = said1(["failed"], shown(web.Video("/files/Visit.mov", size = 64000000)))
+  drawn("\"Video · 64 MB · doesn't play here\"", p) and value.IsSome(named("Download Visit.mov", p))
+end
+
+defn isAudioLine()
+  (** A sound on its line: its title, its shape, its speed, its menu. *)
+  p = shown(web.Audio("/call.ogg", "The call", peaks = [0.1, 1, 0.5], items = [web.MenuItem("Remove", () -> missing)]), width = 900)
+  p = said1(["size", 0, 0, 108], p)
+  p = said1(["time", 12, 108], p)
+  bug.Assert(drawn("\"0:12 / 1:48\"", p) and drawn("\"1×\"", p) and value.IsSome(named("More actions", p)), headless.Draw(p))
+  p = click("Speed 1", p)
+  bug.Assert(glue(p)[2][3] == 1.25 and drawn("\"1.25×\"", p), headless.Draw(p))
+  value.IsSome(named("Sound The call", p))
+end
+
+defn isVideoCut()
+  (** Where a menu is over a video, the browser's pictures are cut; under a dialog they hide. *)
+  open = web.Signal(false)
+  p = shown(web.Stack([web.Row([web.Menu("Menu", [web.MenuItem("One", () -> missing), web.MenuItem("Two", () -> missing)])]), web.Video("/v.webm"), web.Dialog(open, "Sure?", web.Text("Yes"))]))
+  p = click("Play", said1(["size", 1280, 720, 100], p))
+  show = q -> list.FindFirst(n -> value.IsSome(dict.Get("Show", n)), all(q)).Show
+  bug.Assert(text.Contains("\"Cut\":[]", show(p)), show(p))
+  q = click("Menu", p)
+  bug.Assert(text.Contains("\"Cut\":[[", show(q)), show(q))
+  web.Set(open, true)
+  q = headless.Settle(key("escape", q))
+  text.Contains("\"Cut\":\"all\"", show(q))
 end

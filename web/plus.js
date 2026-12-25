@@ -69,7 +69,14 @@ function put(el, e, o, host) {
   if (role === 'combobox' && el.tagName === 'INPUT' && role !== o[1]) el.setAttribute('autocomplete', 'off')
   if (role === 'status' && (e[2] || o[2])) { el.removeAttribute('aria-label'); if (el.textContent !== (e[2] || '')) el.textContent = e[2] || '' }
   if (el.tagName === 'TEXTAREA') area(el, e, host)
+  // what the browser alone shows, a video's pictures or another site's frame, is in its node (web/media.js)
+  const show = field(e, 'Show')
+  if (show !== field(o, 'Show')) withMedia(m => m.Show(el, show ? JSON.parse(show) : null))
 }
+// ---- Videos, sounds and frames: web/media.js, imported the first time the page has one.
+let media = null
+const withMedia = f => { media = media || import('./media.js'); media.then(f, () => { media = null }) }
+export function Media(id, what, x, y) { const w = textOf(what), a = typeof x === 'number' ? x : textOf(x || ''), b = textOf(y || ''); withMedia(m => m.Act(id, w, a, b, tell)) }
 
 // A text area: the whole text and its selection are the page's, kept here so that a screen reader reads them and the
 // browser's IME writes at the right place; what the browser types or pastes goes back to the page whole, with the

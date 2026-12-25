@@ -1,0 +1,110 @@
+// The videos, the sounds and the frames of other sites of a page of Ceres (src/web/media.ce, embed.ce): imported by
+// web/plus.js the first time a page shows one. The page draws all that is theirs, their buttons, their bars; what the
+// browser alone can show, the pictures of a video, a frame, is a real element in the hidden DOM's node of the widget, over
+// the canvas, cut where something of the page is over it. A sound's element is in no page.
+
+const text = v => typeof v === 'string' ? v : v === null || v === undefined ? '' : String(v)
+const players = new Map() // the widget's node -> its <video> or <audio>
+const homes = new Map() // the widget's node -> the hidden DOM's element that shows it
+
+// Does what the page asks of the player id: "open" [kind, src], "play", "pause", "seek" seconds, "volume" 0 to 1,
+// "muted" 1 or 0, "rate", "full", "peaks" how many, "drop". Tells ['media', id, what, ...]: "size" width, height and
+// seconds, "time" seconds and how far it is loaded, "play", "pause", "ended", "wait" 1 or 0, "peaks" a list, "failed".
+export function Act(id, what, x, y, tell) {
+  if (what === 'open') { open(id, text(x), text(y), tell); return }
+  const p = players.get(id)
+  if (!p) return
+  if (what === 'play') { for (const o of players.values()) if (o !== p && !o.paused) o.pause(); p.play().catch(e => { if (e.name !== 'AbortError') tell('media', id, 'pause') }) }
+  else if (what === 'pause') p.pause()
+  else if (what === 'seek') { const t = Math.max(0, x); if (p.readyState > 0) p.currentTime = Math.min(t, p.duration || t); else p._at = t }
+  else if (what === 'volume') p.volume = Math.max(0, Math.min(1, x))
+  else if (what === 'muted') p.muted = !!x
+  else if (what === 'rate') p.playbackRate = p.defaultPlaybackRate = x
+  else if (what === 'full') { if (p.requestFullscreen) p.requestFullscreen().catch(() => { }); else if (p.webkitEnterFullscreen) p.webkitEnterFullscreen() }
+  else if (what === 'peaks') peaks(id, p, x, tell)
+  else if (what === 'drop') { players.delete(id); homes.delete(id); p.pause(); p.removeAttribute('src'); p.load(); p.remove() }
+}
+function open(id, kind, src, tell) {
+  const p = document.createElement(kind === 'video' ? 'video' : 'audio')
+  p.preload = 'metadata'
+  p.playsInline = true
+  p.tabIndex = -1
+  p.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;pointer-events:none'
+  const say = (what, ...more) => { if (players.get(id) === p) tell('media', id, what, ...more) }
+  const loaded = () => p.buffered.length ? p.buffered.end(p.buffered.length - 1) : 0
+  const long = () => Number.isFinite(p.duration) ? p.duration : 0
+  p.addEventListener('loadedmetadata', () => { if (p._at) p.currentTime = p._at; say('size', p.videoWidth || 0, p.videoHeight || 0, long()) })
+  p.addEventListener('durationchange', () => say('size', p.videoWidth || 0, p.videoHeight || 0, long()))
+  for (const ev of ['timeupdate', 'seeked', 'progress']) p.addEventListener(ev, () => say('time', p.currentTime, loaded()))
+  p.addEventListener('play', () => say('play'))
+  p.addEventListener('pause', () => say('pause'))
+  p.addEventListener('ended', () => say('ended'))
+  p.addEventListener('waiting', () => say('wait', 1))
+  p.addEventListener('playing', () => say('wait', 0))
+  p.addEventListener('error', () => say('failed'))
+  // in full screen the browser's own buttons, since the page's are under it
+  p.addEventListener('fullscreenchange', () => { const on = document.fullscreenElement === p; p.controls = on; p.style.pointerEvents = on ? 'auto' : 'none' })
+  players.set(id, p)
+  p.src = src
+  home(id)
+}
+function home(id) { const p = players.get(id), el = homes.get(id); if (p && el && p.parentNode !== el) el.appendChild(p) }
+
+// The loudest of a sound in each of n parts of it, from 0 to 1: read whole at 8 kHz, for one of 4 MB and ten minutes at
+// most, which another site's file mostly refuses; an empty list when it can't be.
+async function peaks(id, p, n, tell) {
+  let out = []
+  try {
+    if (p.duration > 600) throw 0
+    const r = await fetch(p.currentSrc || p.src, { credentials: 'same-origin' }), size = Number(r.headers.get('Content-Length'))
+    if (!r.ok || !size || size > 4e6) { if (r.body) r.body.cancel(); throw 0 }
+    const sound = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await r.arrayBuffer()), d = sound.getChannelData(0), each = Math.max(1, Math.floor(d.length / n))
+    let top = 0
+    for (let i = 0; i < n; i++) { let m = 0; for (let j = i * each; j < Math.min(d.length, (i + 1) * each); j++) m = Math.max(m, Math.abs(d[j])); out.push(m); top = Math.max(top, m) }
+    out = out.map(v => top > 0 ? Math.round(100 * v / top) / 100 : 0)
+  } catch (e) { out = [] }
+  if (players.get(id) === p) tell('media', id, 'peaks', out)
+}
+
+// What the node's element el shows: spec, {Of, Kind, Src, Title, Cut}, "video" the pictures of the player Of, "frame" the
+// page Src of another site; Cut, the parts of its box that something of the page covers, [x, y, w, h] each, or "all".
+export function Show(el, spec) {
+  if (!spec) { if (el._frame) { el._frame.remove(); el._frame = null } return }
+  if (spec.Kind === 'video') { homes.set(spec.Of, el); home(spec.Of) }
+  else if (!el._frame || el._frame._src !== spec.Src) {
+    if (el._frame) el._frame.remove()
+    const f = document.createElement('iframe')
+    // the site runs apart: in a frame of its own origin that can't change the address of the page nor download
+    f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-forms allow-presentation')
+    f.setAttribute('allow', 'fullscreen; picture-in-picture')
+    f.referrerPolicy = 'no-referrer'
+    f.loading = 'lazy'
+    f.title = spec.Title
+    f.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;border:0;pointer-events:auto;background:#fff;color-scheme:light'
+    f._src = spec.Src
+    f.src = spec.Src
+    el._frame = f
+    el.appendChild(f)
+  }
+  cut(el, spec.Cut)
+}
+// The element el seen only out of the boxes that cover it: what is left of its own box, in rectangles apart.
+function cut(el, holes) {
+  if (holes === 'all') { el.style.visibility = 'hidden'; return }
+  el.style.visibility = ''
+  if (!holes || !holes.length) { el.style.clipPath = ''; return }
+  let left = [[0, 0, el.offsetWidth || 1e4, el.offsetHeight || 1e4]]
+  for (const [x, y, w, h] of holes) {
+    const next = []
+    for (const [a, b, c, d] of left) {
+      const x0 = Math.max(a, x), y0 = Math.max(b, y), x1 = Math.min(a + c, x + w), y1 = Math.min(b + d, y + h)
+      if (x1 <= x0 || y1 <= y0) { next.push([a, b, c, d]); continue }
+      if (y0 > b) next.push([a, b, c, y0 - b])
+      if (y1 < b + d) next.push([a, y1, c, b + d - y1])
+      if (x0 > a) next.push([a, y0, x0 - a, y1 - y0])
+      if (x1 < a + c) next.push([x1, y0, a + c - x1, y1 - y0])
+    }
+    left = next
+  }
+  el.style.clipPath = left.length ? 'path("' + left.map(([a, b, c, d]) => 'M' + a + ' ' + b + 'h' + c + 'v' + d + 'h' + -c + 'z').join('') + '")' : 'inset(50%)'
+}

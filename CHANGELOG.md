@@ -816,6 +816,8 @@
   `web.Send`, `web.SendCard` and `web.SendPicture` send them and show how it goes, cut and resumed too (`tests/know-media.test.ce`).
 - `web.Cover(src, at, …)`: the wide picture over a page, moved in its band by a drag or the arrows, changed, taken off, dropped
   (`tests/know-media.test.ce`).
+- `web.Video(src, …)` and `web.Audio(src, title, …)`: the browser's player under Ceres's own bar and keys, a sound with its shape;
+  what it can't play is its file on a card. `web/media.js` comes with the first one shown (`tests/know-media.test.ce`).
 - `web.Image(…, crop, at, state)` draws a part of a picture, says how it covers its box and whether it came; it shows an SVG, and
   `"file:N"`, a file of the page not yet sent. `web.MenuItem(…, note)`, a quiet text at its right.
 - Fix: `web.Image` never asked the browser for its picture, one in a `web.Scroll` was drawn in the wrong place, one in a faded stack
