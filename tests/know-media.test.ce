@@ -271,3 +271,42 @@ defn isSendStopped()
   p = click("Stop sending Plan.pdf", p)
   web.SendState(one).Kind == "stopped" and list.Last(p.Plus.Glue)[1] == "Forget"
 end
+
+(* ---- A cover *)
+
+defn isCoverMoved()
+  (** The part of the cover that shows is moved by a drag and by the arrows, kept by Enter, given up by Escape. *)
+  at = web.Signal([0.5, 0.5])
+  p = came(shown(web.Cover("/wall.jpg", at = at, onFiles = files -> missing, onRemove = () -> missing), width = 900))
+  bug.Assert(value.IsMissing(named("Reposition", p)))
+  p = headless.Settle(headless.Move(300, 100, p))
+  p = click("Reposition", p)
+  bug.Assert(value.Equal(focused(p), ["Position of the cover"]) and drawn("Drag the image, or arrows", p), headless.Tree(p))
+  p = headless.Settle(headless.Drag(300, 100, 300, 131, p))
+  p = click("Keep", p)
+  y = web.Get(at)[2]
+  bug.Assert(y > 0.38 and y < 0.42 and web.Get(at)[1] == 0.5, "$(web.Get(at))")
+  p = click("Reposition", headless.Settle(headless.Move(300, 100, p)))
+  p = key("down", p)
+  p = key("escape", p)
+  bug.Assert(web.Get(at)[2] == y)
+  p = click("Reposition", headless.Settle(headless.Move(300, 100, p)))
+  p = key("down", p)
+  p = key("enter", p)
+  web.Get(at)[2] < y
+end
+
+defn isCoverDropped()
+  (** A picture dropped on the cover is the app's to send, what is none says so; the next one's progress veils it. *)
+  took = web.Signal(missing)
+  going = web.Signal(missing)
+  to = web.Sends("/api/files")
+  p = shown(web.Cover("/wall.jpg", at = web.Signal(missing), onFiles = files -> web.Set(took, files[1].Name), sending = going))
+  p = tell(["dropped", 0, 100, 60, [[2, "Quote.xlsx", 2000, "application/x"]]], p)
+  bug.Assert(value.IsSome(ofRole("alert", p)) and value.IsSome(named("« Quote.xlsx » isn't an image.", p)), headless.Tree(p))
+  p = tell(["dropped", 0, 100, 60, [[1, "wall.jpg", 1000, "image/jpeg"]]], p)
+  bug.Assert(web.Get(took) == "wall.jpg" and value.IsMissing(ofRole("alert", p)))
+  web.Set(going, web.Send(to, file("wall.jpg", size = 3800000, n = 9)))
+  p = tell(["progress", 0, 9, 1900000, 3800000], headless.Settle(p))
+  ofRole("progressbar", p).Says == "1.9 of 3.8 MB"
+end

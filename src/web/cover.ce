@@ -1,0 +1,190 @@
+(* web.Cover: the wide picture over a page, whose part that shows is moved by a drag or the arrows, changed, taken off, or
+   dropped on it. The picture's file is never changed: where it is held is a signal of the app's, as CSS's
+   object-position, so that the same part shows at every width. *)
+use std/dict
+use std/fiber
+use std/list
+use std/math
+use std/value
+
+defn Cover(src, at = missing, height = 200, alt = "", onFiles = missing, onChange = missing, onRemove = missing, sending = missing, items = missing, readOnly = false)
+  (** The picture src, as web.Image takes it or a signal of one, across the width given, height high, its overflow cut.
+      at, a signal of [x, y], each from 0 to 1, says which part of what overflows shows ([0.5, 0.5], the middle, when it
+      is missing or unset). Over it, while the mouse or the focus is in it: to change it, onChange(), or without one the
+      system's dialog, whose picture goes to onFiles(files) (web.Files'); to move it, when at is a signal: a drag or
+      the arrows, Enter or its button keeps the place, Escape gives it up; to take it off, onRemove(); and a menu of
+      items. A picture dropped on it goes to onFiles, anything else says that it is no picture. sending, a signal of a
+      web.Send or missing, veils it with what was sent of the next one. src missing draws nothing but the place where
+      one is dropped, when height keeps it.
+
+        Cover("/wall.jpg", at = Signal([0.5, 0.3])).Is --> "made" *)
+  over = Signal(false)
+  moving = Signal(false)
+  draft = Signal([0.5, 0.5])
+  wrong = Signal("")
+  now = () -> (v -> if value.IsArray(v) and value.Len(v) == 2 v else [0.5, 0.5] end)(valueOf(at))
+  held = Memo(() -> if Get(moving) Get(draft) else now() end)
+  movable = isSignal(at) and not readOnly
+  took = files -> both(() -> Set(wrong, ""), () -> onFiles(files))
+  bad = files -> Set(wrong, files[1].Name)
+  choose = () -> if value.IsFunction(onChange) onChange() else ChooseFiles(took, accept = "image/*", refused = bad) end
+  made(defn (say)
+    leave = () -> both(() -> Set(moving, false), () -> fiber.Send(coverLeft, hostAsks))
+    move = defn ()
+      Set(draft, now())
+      Set(moving, true)
+    end
+    keep = defn ()
+      Set(at, nowOf(draft))
+      leave()
+    end
+    base = defn ()
+      s = valueOf(src)
+      if value.IsMissing(s) or s == "" Stack([], height = height) else Image(src, alt, width = 100000, height = height, at = held) end
+    end
+    mover = () -> if Get(moving) {Kind: "control", Is: "coverer", At: draft, High: height, Keep: keep, Stop: leave, Hint: say("Drag the image, or arrows ↑ ↓"), Kids: [], Pack: "plus", Kit: plus, Fns: covererFns} else missing end
+    tools = defn ()
+      if Get(moving)
+        return Row([Stack([Button(say("Cancel"), leave)], fill = "Panel", radius = 4), Button(say("Keep"), keep, style = "primary")], gap = 6)
+      end
+      going = value.IsSome(sending) and value.IsSome(valueOf(sending)) and not (Get(valueOf(sending).State).Kind in ["sent", "stopped"])
+      if readOnly or going or not Get(over)
+        return missing
+      end
+      cells = [if value.IsFunction(onFiles) or value.IsFunction(onChange) barCell(say("Change"), mediaIcon("image"), choose, words = say("Change")) else missing end,
+        if movable barCell(say("Reposition"), mediaIcon("updown"), move, words = say("Reposition")) else missing end,
+        if value.IsFunction(onRemove) barCell(say("Remove"), "trash", onRemove, words = say("Remove")) else missing end,
+        if value.IsSome(items) moreMenu(say, items) else missing end]
+      cells = [c for c in cells if value.IsSome(c)]
+      if value.IsEmpty(cells) missing else mediaBar(cells) end
+    end
+    veil = () -> (one -> if value.IsMissing(one) or Get(one.State).Kind in ["sent", "stopped"] missing else made(say -> coverSending(one, say), extra = {Fills: true}) end)(if value.IsSome(sending) valueOf(sending) else missing end)
+    said1 = () -> if Get(wrong) == "" missing else made(say -> Row([Icon(mediaIcon("warn"), size = 16, color = "Danger"), Grow(Text("« $(Get(wrong)) » $(say("isn't an image."))", size = 13, lines = 1)),
+      Button(say("Choose"), choose), barCell(say("Close"), "x", () -> Set(wrong, ""), tip = false)], gap = 8, pad = [2, 4, 2, 12], align = "center", fill = "Panel"), extra = {Alert: "alert", Lit: "Panel", Tone: "Danger"}) end
+    whole = Hovered(Over(base, [At(mover, left = 0, right = 0, top = 0), At(veil, left = 0, right = 0, top = 0, bottom = 0), At(said1, left = 10, right = 10, top = 10), At(tools, right = 24, bottom = 14)]), over)
+    if value.IsFunction(onFiles) and not readOnly Files(whole, took, accept = "image/*", refused = bad, words = "Make it the cover", icon = "image") else whole end
+  end)
+end
+
+defn coverLeft(ui)
+  (** The page once a cover's place is kept or given up: the focus on its tools, or in the page. *)
+  a = upTo(ui.Focus, "area", "hovered", ui)
+  if a == 0
+    return ui
+  end
+  u = flush(ui)
+  all = focusables(a, u)
+  if value.IsEmpty(all) u else focus(all[1], u, ring = u.Ring) end
+end
+
+defn coverSending(one, say)
+  (** What veils a cover while the next one is on its way: what was sent of it, and a button to stop it. *)
+  {Kind: "area", Is: "coverveil", Fills: true, Kids: [() -> if Get(one.State).Kind in ["waiting", "sending", "resumed"]
+    Row([Grow(Stack([Text(() -> sentOf(Get(one.State).Sent, one.Size, say), size = 12.5, figures = "tabular", color = "Muted"), progressBar(one)], gap = 5)), barCell("$(say("Stop sending")) $(one.Name)", "x", () -> SendStop(one), tip = false)],
+      gap = 6, pad = [8, 6, 9, 12], width = 196, fill = "Panel", border = "Line", radius = 4, shadow = "menu", align = "center")
+    else Stack([SendCard(one)], width = 340) end], Pack: "plus", Kit: plus, Fns: coverveilFns}
+end
+
+coverveilFns() = {Lay: layCoverveil}   (* The functions of what veils a cover. *)
+
+defn layCoverveil(id, maxW, ui)
+  (** The veil over the whole cover, what it says in its middle. *)
+  b = ui.Boxes[id]
+  h = if value.IsSome(b.Gh) b.Gh else 60 end
+  k = b.Kids[1]
+  u = layout(k, list.Max(20, maxW - 16), true, ui)
+  u = place(k, math.Div(maxW - u.Boxes[k].W, 2), math.Div(h - u.Boxes[k].H, 2), u)
+  boxed(id, maxW, h, list.Concat([{Kind: "rect", X: 0, Y: 0, W: maxW, H: h, Color: role("Panel", ui.Theme), Radius: 0, Alpha: 140}], kidGroups(u.Boxes[id], u)), missing, u)
+end
+
+covererFns() = {Lay: layCoverer, Sem: semCoverer, Down: covererDown, Drag: covererDrag, Up: (d, e, ui) -> ui, Key: covererKey, Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "grab"}, Turn: cropTurn, Act: (id, ui, part = missing) -> ui}   (* The functions of a cover being moved. *)
+
+defn layCoverer(id, maxW, ui)
+  (** What a drag of the cover starts on, over all of it, and over its top what moves it, in words. *)
+  n = ui.Boxes[id].Node
+  u = ui
+  if value.IsMissing(u.Boxes[id].Cache)
+    u.Plus.Watch = dict.Put(id, true, dict.GetOr("Watch", dict.Dict(), u.Plus))
+  end
+  t = u.Theme
+  dark = darkOf(t)
+  size = grownBy(13, t)
+  w = math.Ceil(widthOf(n.Hint, size, "medium", u)) + 20
+  h = lineOf(size, u) + 10
+  x = math.Div(maxW - w, 2)
+  over = [rect(x, 14, w, h, dark.Back, 4), words(x + 10, 19, n.Hint, size, dark.Ink, "medium")]
+  if u.Focus == id and u.Ring
+    over = list.Concat(over, [moved1(one, 4, 4) for one in ringItems(maxW - 8, n.High - 8, t, r = 0)])
+  end
+  cached(id, maxW, n.High, over, {Text: n.Hint}, u)
+end
+
+coverSays(p, say) = "$(math.Div(math.Round(100 * p[2]), 1)) % $(said(say, "from the top"))"   (* Where a cover is held, in words. *)
+
+defn semCoverer(b, x, y, ui, inner)
+  (** A slider, up and down, that says where the picture is held. *)
+  say = dict.Get("Say", ui)
+  one = node("slider", said(say, "Position of the cover"), b, x, y, ui)
+  p = nowOf(b.Node.At)
+  one.Now = math.Div(math.Round(100 * p[2]), 1)
+  one.Min = 0
+  one.Max = 100
+  one.Orient = "vertical"
+  one.Says = coverSays(p, say)
+  one.Desc = said(say, "Arrows move it, Enter keeps it, Escape gives up.")
+  [one]
+end
+
+defn coverRoom(id, ui)
+  (** What overflows of the picture of a cover being moved, across and down, in pixels. *)
+  b = ui.Boxes[id]
+  k = ui.Boxes[upTo(id, "over", missing, ui)].Kids[1]
+  while not value.IsEmpty(ui.Boxes[k].Kids)
+    k = ui.Boxes[k].Kids[1]
+  end
+  own = if dict.Get("Is", ui.Boxes[k].Node) == "image" ui.Boxes[k].Cache.Own else [4, 3] end
+  k = list.Max(b.W / own[1], b.H / own[2])
+  [own[1] * k - b.W, own[2] * k - b.H]
+end
+
+defn covererDown(h, e, ui)
+  (** A press takes the picture. *)
+  u = pressed(h.Id, e, ui)
+  u.Drag.At = nowOf(u.Boxes[h.Id].Node.At)
+  u
+end
+
+defn covererDrag(d, e, ui)
+  (** The picture follows the mouse, as far as it overflows. *)
+  coverTo(d.Box, d.At, d.X - e.X, d.Y - e.Y, ui)
+end
+
+defn coverTo(id, from, dx, dy, ui)
+  (** The picture of a cover held dx and dy pixels further than from. *)
+  room = coverRoom(id, ui)
+  at1 = (v, d, r) -> if r < 1 v else list.Max(0, list.Min(1, v + d / r)) end
+  Set(ui.Boxes[id].Node.At, [at1(from[1], dx, room[1]), at1(from[2], dy, room[2])])
+  ui
+end
+
+defn covererKey(e, ui)
+  (** The arrows move the picture by 8 pixels, by 40 with Shift; Enter keeps the place, Escape gives it up. *)
+  id = ui.Focus
+  n = ui.Boxes[id].Node
+  if e.Key == "enter"
+    n.Keep()
+    return ui
+  else if e.Key == "escape"
+    n.Stop()
+    return ui
+  end
+  by = if dict.GetOr("Shift", false, e) 40 else 8 end
+  dx = if e.Key == "left" by else if e.Key == "right" 0 - by else 0 end
+  dy = if e.Key == "up" by else if e.Key == "down" 0 - by else 0 end
+  if dx != 0 or dy != 0
+    u = coverTo(id, nowOf(n.At), dx, dy, ui)
+    _ = Announce(u, coverSays(nowOf(n.At), dict.Get("Say", u)))
+    return u
+  end
+  ui
+end

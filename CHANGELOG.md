@@ -814,6 +814,8 @@
 - `web.FileCard(name, …)`: a file on one line, opened or downloaded; `web.FileSize`, `web.FileKind`, `web.Download` (`tests/know-media.test.ce`).
 - `web.Files(item, onFiles, …)` takes files dropped or pasted, `web.ChooseFiles` opens the system's dialog from any button; `web.Sends`,
   `web.Send`, `web.SendCard` and `web.SendPicture` send them and show how it goes, cut and resumed too (`tests/know-media.test.ce`).
+- `web.Cover(src, at, …)`: the wide picture over a page, moved in its band by a drag or the arrows, changed, taken off, dropped
+  (`tests/know-media.test.ce`).
 - `web.Image(…, crop, at, state)` draws a part of a picture, says how it covers its box and whether it came; it shows an SVG, and
   `"file:N"`, a file of the page not yet sent. `web.MenuItem(…, note)`, a quiet text at its right.
 - Fix: `web.Image` never asked the browser for its picture, one in a `web.Scroll` was drawn in the wrong place, one in a faded stack
