@@ -816,6 +816,8 @@
   `web.Send`, `web.SendCard` and `web.SendPicture` send them and show how it goes, cut and resumed too (`tests/know-media.test.ce`).
 - `web.Cover(src, at, …)`: the wide picture over a page, moved in its band by a drag or the arrows, changed, taken off, dropped
   (`tests/know-media.test.ce`).
+- `web.Embed(src, title, height)`: a site in https shown in the page, shut in a sandboxed frame, under what the page draws over it;
+  `web.Bookmark(url, title, …)`: a link on a card with its picture, or on a line while it is read (`tests/know-media.test.ce`).
 - `web.Pdf(src, …)`: a PDF read in the page, its pages, its zoom, its password, the whole window. pdf.js 6.5.438 (`tools/pdfjs.sh`)
   and its data come only once a page shows one, a page's picture only near the window (`tests/know-media.test.ce`).
 - `web.Video(src, …)` and `web.Audio(src, title, …)`: the browser's player under Ceres's own bar and keys, a sound with its shape;

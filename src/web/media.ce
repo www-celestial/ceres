@@ -116,7 +116,7 @@ defn layVideo(id, maxW, s, ui)
   lw = math.Ceil(widthOf(if s.Long >= 3600 "0:00:00" else if s.Long >= 600 "00:00" else "0:00" end, size, "body", u))
   x0 = 42 + lw + 10
   x1 = w - 42 - lw - 10
-  over = list.Concat(lit("play"), [iconItem(12, iy, mediaIcon(if s.On "pause" else "play" end), 16, ink), words(42, ty, now1, size, ink)])
+  over = list.Concat(lit("play"), [iconItem(12, iy, playIcon(s.On), 16, ink), words(42, ty, now1, size, ink)])
   over = list.Concat(over, seekItems(x0, h + 17, x1 - x0, 3, s, role("ChromeRaised", t), quiet, ink, hot or u.Focus == id))
   over = list.Concat(over, list.Concat([words(x1 + 10, ty, long, size, quiet)], list.Concat(lit("full"), [iconItem(w - 28, iy, mediaIcon("full"), 16, ink)])))
   if u.Focus == id and u.Ring
@@ -125,6 +125,8 @@ defn layVideo(id, maxW, s, ui)
   spots = {play: [6, h + 4, 28, 28], seek: [x0, h, x1 - x0, bandH], full: [w - 34, h + 4, 28, 28], picture: [0, 0, w, h]}
   boxed(id, w, h + bandH, list.Concat(out, list.Concat(kidGroups(u.Boxes[id], u), over)), {Text: shown(n.Label), Spots: spots, S: s, Bar: [x0, x1 - x0]}, u, over = value.Len(over))
 end
+
+playIcon(on) = Vector([Shape(if on "M4 3h3v10H4zM9 3h3v10H9z" else "M5 3v10l8-5z" end, fill = "Ink")], 16, 16)   (* The full icon of a player: two bars while it plays. *)
 
 defn seekItems(x, y, w, h, s, ground, ahead, ink, knob)
   (** The bar of where a player is: all of it, what is loaded, what was played, and a knob while one may move it. *)
@@ -143,11 +145,11 @@ defn layAudio(id, maxW, s, ui)
   lh = lineOf(title, u)
   small = lineOf(size, u)
   narrow = maxW < 420
-  h = if narrow 14 + lh + 6 + 28 + 14 else list.Max(56, lh + 20) end
+  h = if narrow 14 + lh + 6 + 28 + 14 else list.Max(56, lh + 35) end
   out = [rect(0, 0, maxW, h, role("Panel", t), 4), frame(0, 0, maxW, h, role("Edge", t), 4)]
   py = if narrow 14 + lh + 6 else math.Div(h - 28, 2) end
   hot = u.Hover == id
-  out = list.Concat(out, [rect(10, py, 36, 28, role(if hot and u.HoverPart == "play" "ChromeRaised" else "Chrome" end, t), 3), iconItem(20, py + 6, mediaIcon(if s.On "pause" else "play" end), 16, systemOr("CanvasText", role("Panel", t), t))])
+  out = list.Concat(out, [rect(10, py, 36, 28, role(if hot and u.HoverPart == "play" "ChromeRaised" else "Chrome" end, t), 3), iconItem(20, py + 6, playIcon(s.On), 16, systemOr("CanvasText", role("Panel", t), t))])
   if value.IsSome(systemOr("CanvasText", missing, t))
     out = list.Append(frame(10, py, 36, 28, t.Ink, 3), out)   (* the system's own colors: its edge says that it is a button *)
   end
@@ -170,24 +172,24 @@ defn layAudio(id, maxW, s, ui)
   tw = math.Ceil(widthOf("$(Clock(s.Long)) / $(Clock(s.Long))", size, "body", u))
   tx = rx - 8 - tw
   out = list.Append(words(tx, ry, time, size, role("Faint", t)), out)
-  titleW = if narrow right - 14 else list.Min(math.Ceil(widthOf(n.Name, title, "medium", u)), math.Div(tx - 60, 2)) end
-  out = list.Append(words(if narrow 12 else 58 end, if narrow 14 else math.Div(h - lh, 2) end, cutText(n.Name, titleW, title, "medium", u), title, t.Ink, "medium"), out)
-  bx = if narrow 58 else 58 + titleW + 14 end
-  bw = list.Max(20, tx - 14 - bx)
+  out = list.Append(words(if narrow 12 else 58 end, if narrow 14 else 4 end, cutText(n.Name, if narrow right - 14 else tx - 72 end, title, "medium", u), title, t.Ink, "medium"), out)
+  bx = 58
+  by = if narrow py else h - 32 end   (* the middle of the bars 14 under it *)
+  bw = list.Max(20, tx - (14 if narrow else 32) - bx)
   count = list.Max(4, math.Div(bw, 5))
   if value.IsEmpty(s.Peaks)
-    out = list.Concat(out, seekItems(bx, py + 12, bw, 4, s, role("Edge", t), t.Muted, systemOr("Highlight", role("Chrome", t), t), hot or u.Focus == id))
+    out = list.Concat(out, seekItems(bx, by + 12, bw, 4, s, role("Edge", t), t.Muted, systemOr("Highlight", role("Chrome", t), t), hot or u.Focus == id))
   else
     played = if s.Long > 0 s.Time / s.Long else 0 end
     m = value.Len(s.Peaks)
     for i in 0..count - 1
       p = s.Peaks[math.Div(i * m, count) + 1]
       ph = list.Max(3, math.Div(math.Round(24 * list.Max(0, list.Min(1, p))), 1))
-      out = list.Append(rect(bx + i * 5, py + 14 - math.Div(ph, 2), 3, ph, if (i + 0.5) / count <= played systemOr("Highlight", role("Chrome", t), t) else role("Line", t) end, 1), out)
+      out = list.Append(rect(bx + i * 5, by + 14 - math.Div(ph, 2), 3, ph, if (i + 0.5) / count <= played systemOr("Highlight", role("Chrome", t), t) else role("Line", t) end, 1), out)
     end
   end
   over = if u.Focus == id and u.Ring ringItems(maxW, h, t, r = 4) else [] end
-  spots = {play: [10, py, 36, 28], seek: [bx, py - 4, bw, 36], rate: [rx, py, rw, 28]}
+  spots = {play: [10, py, 36, 28], seek: [bx, by - 4, bw, 36], rate: [rx, py, rw, 28]}
   boxed(id, maxW, h, list.Concat(out, list.Concat(kidGroups(u.Boxes[id], u), over)), {Text: shown(n.Label), Spots: spots, S: s, Bar: [bx, bw]}, u, over = value.Len(over))
 end
 

@@ -1,0 +1,225 @@
+(* web.Embed and web.Bookmark: a page of another site shown in a page, and a link shown as a card, with its title, what it is about and
+   its picture. The site runs in a frame of the browser, HTML's <iframe>, over the canvas (web/media.js), shut in its
+   sandbox: it can't read the page, move it, nor download a file. *)
+use std/dict
+use std/json
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn Embed(src, title, height = 400)
+  (** The page src of another site, in a page: a map, a video of a site of videos; as wide as the room it has, height
+      high. title says what it is, for a screen reader. Its address begins with "https://": any other, and a window
+      without a browser, shows a web.Bookmark of it, and so does an app for a site that refuses to be shown (its
+      X-Frame-Options or its frame-ancestors, which the app's server reads: a browser doesn't say it to a page).
+
+      It comes once it is near the window. With the focus on it, Enter goes in it, and Tab passes it. What the page
+      draws over it, a menu, a dialog, a tip, is seen over it. The site doesn't know the address of the page.
+
+        Embed("https://maps.example/embed?at=47.5", "Where it is").Is --> "embed"
+        Embed("http://maps.example/", "Where it is").Is --> "bookmark" *)
+  if not text.StartsWith("https://", text.Lower(src))
+    return Bookmark(src, title = title)
+  end
+  {Kind: "control", Is: "embed", Src: src, Title: title, Height: list.Max(40, height), Kids: [], Pack: "plus", Kit: plus, Fns: embedFns}
+end
+
+embedFns() = {Lay: layEmbed, Sem: semEmbed, Key: embedKey, Act: embedIn}   (* The functions of a frame of another site. *)
+
+defn layEmbed(id, maxW, ui)
+  (** The place of the frame, on a card that says what comes until it does; without a browser, the bookmark. *)
+  u = ui
+  n = u.Boxes[id].Node
+  if not inBrowser(u)
+    if value.IsEmpty(u.Boxes[id].Kids)
+      got = mount(Bookmark(n.Src, title = n.Title), id, u)
+      u = got.Ui
+      u.Boxes[id].Kids = [got.Id]
+    end
+    k = u.Boxes[id].Kids[1]
+    u = layout(k, maxW, false, u)
+    u = place(k, 0, 0, u)
+    return cached(id, maxW, u.Boxes[k].H, kidGroups(u.Boxes[id], u), missing, u)
+  end
+  all = dict.GetOr("Media", dict.Dict(), u.Plus)
+  if not (id in all)
+    all[id] = {Open: false, Cut: "", Peaks: true, Player: false}
+    u.Plus.Media = all
+  end
+  t = u.Theme
+  h = n.Height
+  size = grownBy(13, t)
+  said1 = cutText(shown(n.Title), maxW - 60, size, "body", u)
+  tw = widthOf(said1, size, "body", u)
+  x = math.Div(maxW - tw - 22, 2)
+  y = math.Div(h - lineOf(size, u), 2)
+  out = [rect(0, 0, maxW, h, role("Well", t), 4), iconItem(x, y + 2, mediaIcon("link"), 14, role("Faint", t)), words(x + 22, y, said1, size, role("Faint", t)), frame(0, 0, maxW, h, role("Edge", t), 4)]
+  if u.Focus == id and u.Ring
+    out = list.Concat(out, ringItems(maxW, h, t, r = 4))
+  end
+  cached(id, maxW, h, out, {Text: shown(n.Title), Spots: {picture: [1, 1, maxW - 2, h - 2]}}, u)
+end
+
+defn semEmbed(b, x, y, ui, inner)
+  (** A region named by what it shows, that holds the frame. *)
+  if not value.IsDict(b.Cache)
+    return inner
+  end
+  one = node("region", b.Cache.Text, b, x, y, ui)
+  one.Keys = "Enter"
+  m = dict.GetOr(b.Id, {Open: false, Cut: ""}, dict.GetOr("Media", dict.Dict(), ui.Plus))
+  if m.Open
+    one.Kids = [{Id: "$(b.Id)p5", Role: "none", Name: "", Value: missing, X: x + 1, Y: y + 1, W: b.W - 2, H: b.H - 2, Focused: false, Kids: [],
+      Show: "{\"Kind\":\"frame\",\"Of\":$(b.Id),\"Src\":$(json.Text(b.Node.Src)),\"Title\":$(json.Text(b.Cache.Text)),\"Cut\":$(if m.Cut == "" "[]" else m.Cut end)}"}]
+  end
+  [one]
+end
+
+embedKey(e, ui) = if e.Key == "enter" embedIn(ui.Focus, ui) else ui end   (* Enter goes in the frame. *)
+
+embedIn(id, ui, part = missing) = askPage("Media", [id, "enter", "", ""], ui)   (* The focus given to the frame. *)
+
+defn Bookmark(url, title = missing, about = missing, image = missing, site = missing, note = missing, items = missing)
+  (** A link on a card: its title on one line, about, two lines at most, then site, the name of its site (by default
+      what the address says), and its picture at the right, image, as web.Image takes it, or a drawing (web.Icon). A click
+      or Enter follows it, as a link of a text: in a browser Ctrl or the middle button opens it in a new tab. An
+      address that isn't one of the web, of mail or of the app leads nowhere.
+
+      Without a title it is one line: the address, and under it note, what is known of it ("Reading the page…", "No
+      title nor picture found"). items, web.MenuItem's, are those of a menu « … » on it. title, about, image and note
+      may each be a signal: a card that is prepared fills as they come.
+
+        Bookmark("https://wood.example/prices", title = "Prices of rosewood").Is --> "bookmark"
+        SiteOf("https://www.wood.example/prices?of=oak") --> "wood.example" *)
+  {Kind: "control", Is: "bookmark", Url: url, Title: title, About: about, Image: image, Site: site, Note: note, Items: items,
+    Kids: kids([() -> bookmarkImage(image), if value.IsSome(items) made(say -> moreMenu(say, items)) else Stack([]) end]), Pack: "plus", Kit: plus, Fns: bookmarkFns}
+end
+
+bookmarkImage(image) = (one -> if value.IsMissing(one) or value.IsText(one) and one == "" Stack([]) else if value.IsDict(one) and value.IsSome(dict.Get("Kind", one)) one else Image(one, "", width = 150, height = 104, radius = 3) end)(valueOf(image))   (* The picture of a bookmark, 150 wide. *)
+
+defn SiteOf(url)
+  (** The name of the site of an address, without its "www.".
+
+        SiteOf("https://quincaillerie.example/hinges") --> "quincaillerie.example"
+        SiteOf("mailto:anna@wood.example") --> "anna@wood.example" *)
+  rest = if text.Contains("://", url) text.Split("://", url)[2] else text.Replace("mailto:", "", url) end
+  for c in ["/", "?", "#"]
+    rest = text.Split(c, rest)[1]
+  end
+  if text.StartsWith("www.", rest) text.Slice(5, value.Len(rest), rest) else rest end
+end
+
+bookmarkFns() = {Lay: layBookmark, Sem: semBookmark, Down: bookmarkDown, Up: bookmarkUp, Key: bookmarkKey, Act: bookmarkGo, Hover: bookmarkHover}   (* The functions of a bookmark. *)
+
+bareUrl(url) = (s -> if text.EndsWith("/", s) text.Slice(1, value.Len(s) - 1, s) else s end)(if text.Contains("://", url) text.Join("://", list.Skip(1, text.Split("://", url))) else url end)   (* An address without its scheme, as a person reads it. *)
+
+defn layBookmark(id, maxW, ui)
+  (** The card of a link: with a title, 106 high, its words at the left and its picture at the right; without one, a line. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> [textOf(valueOf(n.Title)), textOf(valueOf(n.About)), textOf(valueOf(n.Note)), textOf(valueOf(n.Site))], ui)
+  u = got.Ui
+  t = u.Theme
+  said1 = got.Value
+  ks = u.Boxes[id].Kids
+  u = layout(ks[2], 60, true, u)
+  mw = u.Boxes[ks[2]].W
+  small = grownBy(12.5, t)
+  sl = lineOf(small, u)
+  faint = role("Faint", t)
+  lit = within(u.Hover, id, u) and not dict.GetOr("Touched", false, u) and hrefOk(n.Url)
+  ground = role(if lit "Well" else "Panel" end, t)
+  out = []
+  h = 0
+  room = 0
+  pic = 0
+  site = if said1[4] == "" SiteOf(n.Url) else said1[4] end
+  if said1[1] == ""
+    size = grownBy(14, t)
+    l = lineOf(size, u)
+    h = list.Max(48, 10 + l + (0 if said1[3] == "" else sl))
+    room = maxW - 48 - (12 if mw == 0 else mw + 14)
+    y = math.Div(h - l - (0 if said1[3] == "" else sl), 2)
+    out = [rect(10, math.Div(h - 28, 2), 28, 28, role("Well", t), 3), iconItem(17, math.Div(h - 14, 2), mediaIcon("link"), 14, t.Ink), words(48, y, cutText(bareUrl(n.Url), room, size, "body", u), size, t.Ink)]
+    if said1[3] != ""
+      out = list.Append(words(48, y + l, cutText(said1[3], room, small, "body", u), small, faint), out)
+    end
+    u = layout(ks[1], 0, false, u)
+    u = place(ks[1], 0, 0, u)
+    u = place(ks[2], maxW - 8 - mw, math.Div(h - u.Boxes[ks[2]].H, 2), u)
+  else
+    size = grownBy(14, t)
+    l = lineOf(size, u)
+    about = grownBy(13, t)
+    al = lineOf(about, u)
+    h = list.Max(106, math.Div(math.Ceil(22 + l + 2 * al + 6 + sl), 1))
+    u = layout(ks[1], 150, true, u)
+    if u.Boxes[ks[1]].W > 0
+      pic = list.Min(150, math.Div(maxW * 3, 10))
+      c = pictured(ks[1], u)
+      if c != 0 and (u.Boxes[c].Node.Height != h - 2 or u.Boxes[c].Node.Width != pic)
+        u.Boxes[c].Node.Height = h - 2
+        u.Boxes[c].Node.Width = pic
+        u = touch(c, u)
+        u = layout(ks[1], pic, true, u)
+      end
+      out = [rect(maxW - 1 - pic, 1, pic, h - 2, role("Hover", t), 3), rect(maxW - 1 - pic, 1, 8, h - 2, role("Hover", t))]
+    end
+    b = u.Boxes[ks[1]]
+    u = place(ks[1], maxW - 1 - pic + math.Div(pic - b.W, 2), 1 + math.Div(h - 2 - b.H, 2), u)
+    room = maxW - 28 - pic
+    out = list.Append(words(14, 11, cutText(said1[1], room - (0 if mw == 0 else mw + 4), size, "strong", u), size, t.Ink, "strong"), out)
+    if said1[2] != ""
+      y = 11 + l + 1
+      for w in clipped(wrapped(said1[2], room, about, "body", u, most = 2), 2, room, about, "body", u)
+        out = list.Append(words(14, y, w, about, t.Muted), out)
+        y += al
+      end
+    end
+    y = h - 11 - sl
+    out = list.Concat(out, [iconItem(14, y + math.Div(sl - 13, 2), mediaIcon("link"), 13, faint), words(33, y, cutText(site, room - 19, small, "body", u), small, faint)])
+    u = place(ks[2], maxW - 6 - pic - mw, 7, u)
+  end
+  over = [frame(0, 0, maxW, h, role("Edge", t), 4)]
+  if u.Focus == id and u.Ring
+    over = list.Concat(over, ringItems(maxW, h, t, r = 4))
+  end
+  boxed(id, maxW, h, list.Concat([rect(0, 0, maxW, h, ground, 4)], list.Concat(out, list.Concat(kidGroups(u.Boxes[id], u), over))),
+    {Text: if said1[1] == "" bareUrl(n.Url) else said1[1] end, More: text.Join(" · ", [w for w in [said1[2], said1[3], if said1[1] == "" "" else site end] if w != ""])}, u, over = value.Len(over))
+end
+
+defn pictured(id, ui)
+  (** The picture in the live part id, or 0 for a drawing. *)
+  k = if value.IsEmpty(ui.Boxes[id].Kids) 0 else ui.Boxes[id].Kids[1] end
+  if k != 0 and dict.Get("Is", ui.Boxes[k].Node) == "image" k else 0 end
+end
+
+defn semBookmark(b, x, y, ui, inner)
+  (** One link named by its title, what it is about its description, its menu after it. *)
+  one = node("link", b.Cache.Text, b, x, y, ui)
+  one.Href = b.Node.Url
+  if b.Cache.More != ""
+    one.Desc = b.Cache.More
+  end
+  list.Prepend(one, [k for k in inner if k.Role != "img"])
+end
+
+bookmarkDown(h, e, ui) = pressed(h.Id, e, ui)   (* A press holds the link until it comes up. *)
+
+defn bookmarkUp(d, e, ui)
+  (** Released on it, it goes (Ctrl and the middle button are the browser's, on the link of the hidden DOM). *)
+  if not isOver(d.Box, e, ui)
+    return ui
+  end
+  bookmarkGo(d.Box, ui)
+end
+
+defn bookmarkGo(id, ui, part = missing)
+  (** Follows the address of the bookmark id. *)
+  to = ui.Boxes[id].Node.Url
+  if hrefOk(to) followed(to, ui) else ui end
+end
+
+bookmarkKey(e, ui) = if e.Key == "enter" (if dict.GetOr("Ctrl", false, e) and hrefOk(ui.Boxes[ui.Focus].Node.Url) inNewTab(ui.Boxes[ui.Focus].Node.Url, ui) else bookmarkGo(ui.Focus, ui) end) else ui end   (* Enter follows it, with Ctrl in a new tab. *)
+
+bookmarkHover(h, ui) = {Id: h.Id, Part: missing, Cursor: if hrefOk(ui.Boxes[h.Id].Node.Url) "pointer" else "default" end}   (* A hand on a link that goes somewhere. *)

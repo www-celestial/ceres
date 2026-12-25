@@ -8,10 +8,12 @@ const players = new Map() // the widget's node -> its <video> or <audio>
 const homes = new Map() // the widget's node -> the hidden DOM's element that shows it
 
 // Does what the page asks of the player id: "open" [kind, src], "play", "pause", "seek" seconds, "volume" 0 to 1,
-// "muted" 1 or 0, "rate", "full", "peaks" how many, "drop". Tells ['media', id, what, ...]: "size" width, height and
+// "muted" 1 or 0, "rate", "full", "peaks" how many, "drop";
+// or of the frame of the widget id, "enter": the focus goes in it. Tells ['media', id, what, ...]: "size" width, height and
 // seconds, "time" seconds and how far it is loaded, "play", "pause", "ended", "wait" 1 or 0, "peaks" a list, "failed".
 export function Act(id, what, x, y, tell) {
   if (what === 'open') { open(id, text(x), text(y), tell); return }
+  if (what === 'enter') { const f = document.querySelector('iframe[data-of="' + Number(id) + '"]'); if (f) f.focus(); return }
   const p = players.get(id)
   if (!p) return
   if (what === 'play') { for (const o of players.values()) if (o !== p && !o.paused) o.pause(); p.play().catch(e => { if (e.name !== 'AbortError') tell('media', id, 'pause') }) }
@@ -67,7 +69,7 @@ async function peaks(id, p, n, tell) {
 }
 
 // What the node's element el shows: spec, {Of, Kind, Src, Title, Cut}, "video" the pictures of the player Of, "frame" the
-// page Src of another site; Cut, the parts of its box that something of the page covers, [x, y, w, h] each, or "all".
+// page Src of another site, for the widget Of; Cut, the parts of its box that something of the page covers, [x, y, w, h] each, or "all".
 export function Show(el, spec) {
   if (!spec) { if (el._frame) { el._frame.remove(); el._frame = null } return }
   if (spec.Kind === 'video') { homes.set(spec.Of, el); home(spec.Of) }
@@ -75,12 +77,16 @@ export function Show(el, spec) {
     if (el._frame) el._frame.remove()
     const f = document.createElement('iframe')
     // the site runs apart: in a frame of its own origin that can't change the address of the page nor download
-    f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-forms allow-presentation')
+    // (one of the page's own site has no origin there: a file of the page never runs as the page)
+    let own = true
+    try { own = new URL(spec.Src).origin === location.origin } catch (e) { }
+    f.setAttribute('sandbox', 'allow-scripts allow-popups allow-forms allow-presentation' + (own ? '' : ' allow-same-origin'))
+    f.dataset.of = spec.Of
     f.setAttribute('allow', 'fullscreen; picture-in-picture')
     f.referrerPolicy = 'no-referrer'
     f.loading = 'lazy'
     f.title = spec.Title
-    f.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;border:0;pointer-events:auto;background:#fff;color-scheme:light'
+    f.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;border:0;border-radius:3px;pointer-events:auto;background:#fff;color-scheme:light'
     f._src = spec.Src
     f.src = spec.Src
     el._frame = f
@@ -88,6 +94,11 @@ export function Show(el, spec) {
   }
   cut(el, spec.Cut)
 }
+// While the mouse is held on the page, a frame lets it through: a drag that goes over it isn't lost in it.
+const through = on => { for (const f of document.querySelectorAll('iframe[data-of]')) f.style.pointerEvents = on ? 'none' : 'auto' }
+addEventListener('pointerdown', () => through(true), true)
+for (const ev of ['pointerup', 'pointercancel', 'blur']) addEventListener(ev, () => through(false), true)
+
 // The element el seen only out of the boxes that cover it: what is left of its own box, in rectangles apart.
 function cut(el, holes) {
   if (holes === 'all') { el.style.visibility = 'hidden'; return }

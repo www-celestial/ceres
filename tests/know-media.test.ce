@@ -472,3 +472,42 @@ defn isPdfWide()
   p = key("escape", p)
   value.IsMissing(ofRole("dialog", p)) and value.IsSome(named("2 / 3", p)) and value.Len(asked("drop", p)) == 1
 end
+
+(* ---- Sites and links *)
+
+defn isEmbedCardHeadless()
+  (** Without a browser, a site is a bookmark of it. *)
+  p = shown(web.Embed("https://maps.example/embed?at=47.5", "Where it is", height = 186))
+  value.Equal(ofRole("link", p).Href, "https://maps.example/embed?at=47.5") and drawn("\"Where it is\"", p) and drawn("\"maps.example\"", p)
+end
+
+defn isEmbedHttpsOnly()
+  (** Only an address in https runs in the page; one that is a script leads nowhere. *)
+  bug.Assert(web.Embed("https://a.example", "A").Is == "embed" and web.Embed("http://a.example", "A").Is == "bookmark")
+  p = shown(web.Embed("javascript:alert(1)", "A"))
+  p = click("A", p)
+  value.IsEmpty(headless.Opened(p))
+end
+
+defn isBookmarkLink()
+  (** One link with its title, its description, its site; a click follows it. *)
+  p = shown(web.Bookmark("https://www.shop.example/hinges", title = "Soft-closing hinges", about = "A hinge to screw, open to 110 degrees, with its damper inside. Sold by the pair, with the screws, in three finishes that all go with the doors of the kitchen.",
+    image = "/hinge.jpg"))
+  bug.Assert(value.Len([n for n in all(p) if n.Role == "link"]) == 1 and value.IsMissing(ofRole("img", p)))
+  l = ofRole("link", p)
+  bug.Assert(l.Name == "Soft-closing hinges" and text.Contains("shop.example", l.Desc) and l.H == 106, "$l")
+  bug.Assert(value.Len(lines("13 #", p)) == 2 and drawn("…", p), headless.Draw(p))
+  p = click("Soft-closing hinges", p)
+  value.Equal(headless.Opened(p), ["https://www.shop.example/hinges"])
+end
+
+defn isBookmarkPrepared()
+  (** A card being read says so on one line, then fills. *)
+  title = web.Signal("")
+  note = web.Signal("Reading the page…")
+  p = shown(web.Bookmark("https://wood.example/prices", title = title, note = note, items = [web.MenuItem("Remove", () -> missing)]))
+  bug.Assert(drawn("\"wood.example/prices\"", p) and drawn("\"Reading the page…\"", p) and value.IsSome(named("More actions", p)), headless.Draw(p))
+  web.Set(title, "Prices of rosewood")
+  p = headless.Settle(p)
+  drawn("\"Prices of rosewood\"", p) and drawn("\"wood.example\"", p)
+end
