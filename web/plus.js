@@ -262,13 +262,14 @@ function setup(gl) {
 function texture(pic, n, gl) {
   let tex = pic.tex.get(gl)
   if (tex || !pic.bm) { if (!tex && !pic.lost) { pic.lost = true; tell('again', pic.id, n) } return tex || null }
+  if (Math.max(pic.bm.width, pic.bm.height) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) throw new Error('large')
   tex = gl.createTexture()
+  pic.tex.set(gl, tex)
   gl.bindTexture(gl.TEXTURE_2D, tex)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic.bm)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-  pic.tex.set(gl, tex)
   setTimeout(() => { if (pic.bm) { pic.bm.close(); pic.bm = null } }, 1000)
   return tex
 }
@@ -277,22 +278,28 @@ function draw(f, k, dx, dy, k0, k1, k2, k3, gl, width, height, dpr) {
   const x = f[k + 1] + dx, y = f[k + 2] + dy, w = f[k + 3], h = f[k + 4]
   if (pic && x < width && y < height && x + w > 0 && y + h > 0) {
     const was = gl.getParameter(gl.CURRENT_PROGRAM), before = gl.getParameter(gl.TEXTURE_BINDING_2D), buf = gl.getParameter(gl.ARRAY_BUFFER_BINDING)
-    const kit = kits.get(gl) || setup(gl), tex = texture(pic, n, gl)
-    if (tex) {
-      const [a, b, c, d] = part ? [f[k + 8], f[k + 9], f[k + 10], f[k + 11]] : [0, 0, 1, 1]
-      gl.useProgram(kit.prog)
-      gl.bindVertexArray(kit.vao)
-      gl.bindBuffer(gl.ARRAY_BUFFER, kit.vbo)
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x, y, a, b, x + w, y, c, b, x + w, y + h, c, d, x, y, a, b, x + w, y + h, c, d, x, y + h, a, d]), gl.STREAM_DRAW)
-      gl.uniform2f(kit.uS, width, height)
-      gl.uniform4f(kit.uB, x + w / 2, y + h / 2, w / 2, h / 2)
-      gl.uniform2f(kit.uR, f[k + 6], f[k + 7] / 255)
-      gl.bindTexture(gl.TEXTURE_2D, tex)
-      if (k0 > -1e8) { gl.enable(gl.SCISSOR_TEST); gl.scissor(k0, k1, k2, k3) }
-      gl.drawArrays(gl.TRIANGLES, 0, 6)
-      gl.disable(gl.SCISSOR_TEST)
-      gl.bindVertexArray(null)
+    // whatever a picture throws here, the rest of the page is drawn: it is let go, and its widget told that it can't be shown
+    try {
+      const kit = kits.get(gl) || setup(gl), tex = texture(pic, n, gl)
+      if (tex) {
+        const [a, b, c, d] = part ? [f[k + 8], f[k + 9], f[k + 10], f[k + 11]] : [0, 0, 1, 1]
+        gl.useProgram(kit.prog)
+        gl.bindVertexArray(kit.vao)
+        gl.bindBuffer(gl.ARRAY_BUFFER, kit.vbo)
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x, y, a, b, x + w, y, c, b, x + w, y + h, c, d, x, y, a, b, x + w, y + h, c, d, x, y + h, a, d]), gl.STREAM_DRAW)
+        gl.uniform2f(kit.uS, width, height)
+        gl.uniform4f(kit.uB, x + w / 2, y + h / 2, w / 2, h / 2)
+        gl.uniform2f(kit.uR, f[k + 6], f[k + 7] / 255)
+        gl.bindTexture(gl.TEXTURE_2D, tex)
+        if (k0 > -1e8) { gl.enable(gl.SCISSOR_TEST); gl.scissor(k0, k1, k2, k3) }
+        gl.drawArrays(gl.TRIANGLES, 0, 6)
+      }
+    } catch (e) {
+      Drop(n)
+      if (pic.url !== undefined) tell('failed', pic.id, n)
     }
+    gl.disable(gl.SCISSOR_TEST)
+    gl.bindVertexArray(null)
     gl.useProgram(was); gl.bindTexture(gl.TEXTURE_2D, before); gl.bindBuffer(gl.ARRAY_BUFFER, buf)
   }
   return next
@@ -308,45 +315,163 @@ function chosen(p, w) {
   if (!all.length) return p.Src
   return (all.find(x => x[1] >= want) || all[all.length - 1])[0]
 }
+// What a picture may ask of the browser, whatever its file says: MOST pixels decoded at once, those of 400 MB, one larger
+// refused and the others waiting their turn; then BOX pixels and SIDE a side kept of each, as large as a screen may need.
+const MOST = 100e6, BOX = 16e6, SIDE = 8192
+let busy = 0
+const line = []
+const next = () => { while (line.length && (busy === 0 || busy + line[0][0] <= MOST)) { const [n, go] = line.shift(); busy += n; go(() => { busy -= n; next() }) } }
+const turn = n => new Promise(go => { line.push([n, go]); next() }) // gives the function to call once done
+// The size that the head of a picture's file says, [width, height], read before anything is decoded; null for a file of
+// another kind than PNG, JPEG, GIF, WebP, BMP and AVIF.
+function sized(b) {
+  const v = new DataView(b), at = (i, s) => { for (let k = 0; k < s.length; k++) if (v.getUint8(i + k) !== s.charCodeAt(k)) return false; return true }
+  try {
+    if (at(1, 'PNG')) return [v.getUint32(16), v.getUint32(20)]
+    if (at(0, 'GIF8')) return [v.getUint16(6, true), v.getUint16(8, true)]
+    if (at(0, 'BM')) return v.getUint32(14, true) === 12 ? [v.getUint16(18, true), v.getUint16(20, true)] : [Math.abs(v.getInt32(18, true)), Math.abs(v.getInt32(22, true))]
+    if (at(0, 'RIFF') && at(8, 'WEBP')) {
+      if (at(12, 'VP8X')) return [(v.getUint32(24, true) & 0xffffff) + 1, (v.getUint32(26, true) >>> 8) + 1]
+      if (at(12, 'VP8L')) { const n = v.getUint32(21, true); return [(n & 0x3fff) + 1, (n >>> 14 & 0x3fff) + 1] }
+      return [v.getUint16(26, true) & 0x3fff, v.getUint16(28, true) & 0x3fff]
+    }
+    if (v.getUint16(0) === 0xffd8) for (let i = 2; ;) {
+      const m = v.getUint16(i)
+      if (m >= 0xffc0 && m <= 0xffcf && m !== 0xffc4 && m !== 0xffc8 && m !== 0xffcc) return [v.getUint16(i + 7), v.getUint16(i + 5)]
+      i += m === 0xffff ? 1 : 2 + v.getUint16(i + 2)
+    }
+    if (at(4, 'ftyp')) { // the largest of what it holds: the picture, its tiles, its alpha
+      let best = null
+      for (let i = 8; i < Math.min(b.byteLength - 16, 65536); i++) if (at(i, 'ispe')) { const w = v.getUint32(i + 8), h = v.getUint32(i + 12); if (!best || w * h > best[0] * best[1]) best = [w, h] }
+      return best
+    }
+  } catch (e) { }
+  return null
+}
+// The picture that an <img> makes of an address of the page's own (blob:, data:): no script of an SVG runs in it, and
+// nothing that it names is fetched.
+async function pictured(url) { const img = new Image(); img.src = url; await img.decode(); return img }
+// How many shapes an SVG asks to draw, those it uses again counted each time (<use>, a pattern, a mask, a filter): a few lines
+// may ask for a billion, which no browser stops. Infinity over LAUGHS, and for what uses itself.
+const LAUGHS = 100000
+const HOLD = 400 // milliseconds that the page may be held to draw one
+function shapes(s) {
+  const doc = new DOMParser().parseFromString(s, 'image/svg+xml'), known = new Map()
+  const named = t => Array.from((t || '').matchAll(/url\(\s*["']?#([^"')\s]+)/g), m => m[1])
+  // what the rules of its style name, for each shape they are for
+  const styled = new Map()
+  for (const e of doc.getElementsByTagName('style')) for (const [, whom, how] of e.textContent.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const ids = named(how)
+    if (!ids.length) continue
+    let of
+    try { of = doc.querySelectorAll(whom.replace(/\/\*[^]*?\*\//g, '')) } catch (x) { of = doc.getElementsByTagName('*') }
+    for (const o of of) styled.set(o, (styled.get(o) || []).concat(ids))
+  }
+  // depth first without recursion, as a file may hold elements a million deep
+  const count = root => {
+    const stack = [{ e: root, of: null }]
+    for (let steps = 0; stack.length;) {
+      const top = stack[stack.length - 1]
+      if (!top.of) {
+        if (++steps > 5 * LAUGHS) return Infinity
+        top.of = Array.from(top.e.children); top.n = 1; known.set(top.e, Infinity)
+        const refs = [...(styled.get(top.e) || [])]
+        for (const a of top.e.attributes) { if (a.localName === 'href' && a.value.startsWith('#') && top.e.localName !== 'a') refs.push(a.value.slice(1)); else if (a.value.includes('url(')) refs.push(...named(a.value)) }
+        for (const id of refs) { const e = doc.getElementById(id); if (e) top.of.push(e) }
+      }
+      const e = top.of.pop()
+      if (e) { if (known.has(e)) top.n += known.get(e); else stack.push({ e, of: null }) }
+      else { known.set(top.e, top.n); stack.pop(); if (stack.length) stack[stack.length - 1].n += top.n }
+      if (top.n > LAUGHS) return Infinity
+    }
+    return known.get(root)
+  }
+  return count(doc.documentElement)
+}
+// The picture of the file b, decoded: {full, w, h}, w and h its own size, that of full or, for an SVG, not that of what was
+// drawn of it. One that asks for too much, and one that a page can't draw, is an error.
+async function decoded(b, all, w, h) {
+  if (!b.type.startsWith('image/svg')) {
+    let own = sized(await b.slice(0, 1 << 20).arrayBuffer())
+    if (!own) { // a kind of file whose head isn't read here: the browser says its size, before it decodes it
+      const url = URL.createObjectURL(b), img = new Image()
+      try { own = await new Promise((ok, no) => { img.onload = () => ok([img.naturalWidth, img.naturalHeight]); img.onerror = no; img.src = url }) } finally { URL.revokeObjectURL(url) }
+    }
+    if (!(own[0] * own[1] <= MOST)) throw new Error('large')
+    const done = await turn(own[0] * own[1])
+    try { const full = await createImageBitmap(b, all); return { full, w: full.width, h: full.height } } finally { done() }
+  }
+  if (b.size > 16e6 || shapes(await b.text()) === Infinity) throw new Error('large')
+  const url = URL.createObjectURL(b)
+  try {
+    const drawn = async img => {
+      // its own size, or one of its box's when it has none; drawn as large as its box asks of the screen
+      const fw = img.naturalWidth || Math.round(w) || 300, fh = img.naturalHeight || Math.round(h) || 150
+      const most = Math.min(4096 / Math.max(fw, fh), Math.max(w / fw, h / fh, 1 / Math.max(fw, fh)) * (window.devicePixelRatio || 1))
+      // The browser draws it on the page's thread, and nothing says how long that takes: a filter over all of it may take
+      // minutes. So it is drawn small first, then larger while the time that took lets it (twice as large takes eight times
+      // as long at most, a filter's reach growing too), and stays a little soft when it would hold the page.
+      let k = Math.min(most, 192 / Math.max(fw, fh)), c = null
+      for (;;) {
+        const at = performance.now(), next = new OffscreenCanvas(Math.max(1, Math.round(fw * k)), Math.max(1, Math.round(fh * k))), g = next.getContext('2d', { willReadFrequently: true })
+        g.drawImage(img, 0, 0, next.width, next.height)
+        g.getImageData(0, 0, 1, 1) // draws it now; throws when the browser keeps what was drawn from the page: no texture could be made of it
+        const took = performance.now() - at
+        c = next
+        if (k >= most || took * 8 > HOLD) break
+        k = took * (most / k) ** 3 <= HOLD ? most : Math.min(most, 2 * k)
+      }
+      return { full: await createImageBitmap(c, all), w: fw, h: fh }
+    }
+    // Chrome keeps from the page an SVG that holds HTML (<foreignObject>, the texts of draw.io) when it comes by a blob:, not by a data:
+    try { return await drawn(await pictured(url)) } catch (e) {
+      if (e.name !== 'SecurityError') throw e
+      return await drawn(await pictured(await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(b) })))
+    }
+  } finally { URL.revokeObjectURL(url) }
+}
+function held(url) { const f = files.get(Number(url.slice(5))); return f ? Promise.resolve(f) : Promise.reject(new Error('gone')) }
 // Loads the picture src (an address, or a Centauri picture's JSON) as number n, for the node id, at w by h css pixels:
 // the browser decodes and scales it off the page's thread, cut to the box's proportions for fit "cover", whole for
 // "contain" (in the box) and "whole" (over it: the page draws a part of it). Tells ['loaded', id, n, width, height] with
-// its own size, or ['failed', id, n]. An address "file:12" is the file 12 that the page has (files below). An SVG is
-// decoded by an <img>, where no script of it runs and nothing it names is fetched.
-function decoded(b, all, w, h) {
-  if (!b.type.startsWith('image/svg')) return createImageBitmap(b, all)
-  const img = new Image(), url = URL.createObjectURL(b)
-  img.src = url
-  return img.decode().then(() => {
-    // its own size, or one of its box's when it has none; drawn as large as a screen may ask
-    const fw = img.naturalWidth || Math.round(w) || 300, fh = img.naturalHeight || Math.round(h) || 150
-    const k = Math.max(1, Math.min(4096 / Math.max(fw, fh), Math.max(w / fw, h / fh) * (window.devicePixelRatio || 1)))
-    const c = new OffscreenCanvas(Math.round(fw * k), Math.round(fh * k))
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
-    return createImageBitmap(c, all)
-  }).finally(() => URL.revokeObjectURL(url))
-}
-function held(url) { const f = files.get(Number(url.slice(5))); return f ? Promise.resolve(f) : Promise.reject(new Error('gone')) }
+// its own size, or ['failed', id, n]. An address "file:12" is the file 12 that the page has (files below).
+const coming = new Map() // n -> what stops it, for the pictures on their way
 export function Load(id, n, src, w, h, fit) {
-  const dpr = window.devicePixelRatio || 1, s = textOf(src), how = textOf(fit || ''), all = { premultiplyAlpha: 'none' }
+  const stop = new AbortController()
+  coming.set(n, stop)
+  loaded(id, n, textOf(src), w, h, textOf(fit || ''), stop.signal).then(pic => {
+    if (stop.signal.aborted) { pic.bm.close(); return } // dropped as it came
+    pics.set(n, pic); tell('loaded', id, n, pic.w, pic.h)
+  }).catch(() => { if (!stop.signal.aborted) tell('failed', id, n) }).finally(() => { if (coming.get(n) === stop) coming.delete(n) })
+}
+async function loaded(id, n, s, w, h, how, signal) {
+  const dpr = window.devicePixelRatio || 1, all = { premultiplyAlpha: 'none' }
   const url = s.startsWith('{') ? chosen(JSON.parse(s), w) : s
   // the same picture of the same node asked larger (its box grew, a part of it is shown): the file is here already
-  let file = null, smaller = false
+  let file = null
   for (const p of pics.values()) if (p.id === id && p.url === url && p.file) file = p.file
-  const got = file ? Promise.resolve(file) : url.startsWith('file:') ? held(url) : fetch(url, { credentials: 'same-origin' }).then(r => { if (!r.ok) throw new Error(r.status); return r.blob() })
-  got.then(b => { file = b; return decoded(b, all, w, h) }).then(full => {
-      const fw = full.width, fh = full.height
-      let sx = 0, sy = 0, sw = fw, sh = fh
-      if (how !== 'contain' && how !== 'whole' && w > 0 && h > 0) { const k = Math.min(fw / w, fh / h); sw = Math.round(w * k); sh = Math.round(h * k); sx = (fw - sw) >> 1; sy = (fh - sh) >> 1 }
-      const k = how === 'contain' ? Math.min(w / fw, h / fh) : how === 'whole' ? Math.max(w / fw, h / fh) : w / Math.max(1, sw)
-      const rw = Math.max(1, Math.round(sw * k * dpr)), rh = Math.max(1, Math.round(sh * k * dpr))
-      smaller = rw < sw || file.type.startsWith('image/svg')
-      return createImageBitmap(full, sx, sy, sw, sh, rw < sw ? { ...all, resizeWidth: rw, resizeHeight: rh, resizeQuality: 'high' } : all).then(bm => { full.close(); return [bm, fw, fh] })
-    })
-    .then(([bm, fw, fh]) => { pics.set(n, { id, bm, tex: new Map(), url, file: smaller ? file : null }); tell('loaded', id, n, fw, fh) }).catch(() => tell('failed', id, n))
+  if (!file && url.startsWith('file:')) file = await held(url)
+  if (!file) { const r = await fetch(url, { credentials: 'same-origin', signal }); if (!r.ok) throw new Error(r.status); file = await r.blob() }
+  signal.throwIfAborted()
+  const { full, w: ow, h: oh } = await decoded(file, all, w, h)
+  try {
+    signal.throwIfAborted()
+    const fw = full.width, fh = full.height
+    let sx = 0, sy = 0, sw = fw, sh = fh
+    if (how !== 'contain' && how !== 'whole' && w > 0 && h > 0) { const k = Math.min(fw / w, fh / h); sw = Math.max(1, Math.round(w * k)); sh = Math.max(1, Math.round(h * k)); sx = (fw - sw) >> 1; sy = (fh - sh) >> 1 }
+    const k = how === 'contain' ? Math.min(w / fw, h / fh) : how === 'whole' ? Math.max(w / fw, h / fh) : w / Math.max(1, sw)
+    const z = Math.min(1, k * dpr, SIDE / sw, SIDE / sh, Math.sqrt(BOX / (sw * sh)))
+    const rw = Math.max(1, Math.round(sw * z)), rh = Math.max(1, Math.round(sh * z)), smaller = rw < sw || rh < sh
+    const bm = await createImageBitmap(full, sx, sy, sw, sh, smaller ? { ...all, resizeWidth: rw, resizeHeight: rh, resizeQuality: 'high' } : all)
+    return { id, bm, tex: new Map(), url, file: smaller || file.type.startsWith('image/svg') ? file : null, w: ow, h: oh }
+  } finally { full.close() }
 }
-// Forgets the picture n: its textures leave the GPU's memory.
-export function Drop(n) { const p = pics.get(n); if (p) { for (const [gl, tex] of p.tex) gl.deleteTexture(tex); if (p.bm) p.bm.close(); pics.delete(n) } }
+// Forgets the picture n, on its way too: its textures leave the GPU's memory.
+export function Drop(n) {
+  const p = pics.get(n), stop = coming.get(n)
+  if (stop) stop.abort()
+  if (p) { for (const [gl, tex] of p.tex) gl.deleteTexture(tex); if (p.bm) p.bm.close(); p.bm = null; pics.delete(n) }
+}
 
 // ---- Files: those chosen in the browser's dialog or dropped on the page, kept here by their number; the page has
 // their names, sizes and types, and sends them with Send.
