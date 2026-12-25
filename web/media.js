@@ -13,7 +13,7 @@ const homes = new Map() // the widget's node -> the hidden DOM's element that sh
 // seconds, "time" seconds and how far it is loaded, "play", "pause", "ended", "wait" 1 or 0, "peaks" a list, "failed".
 export function Act(id, what, x, y, tell) {
   if (what === 'open') { open(id, text(x), text(y), tell); return }
-  if (what === 'enter') { const f = document.querySelector('iframe[data-of="' + Number(id) + '"]'); if (f) f.focus(); return }
+  if (what === 'enter') { const f = document.querySelector('iframe[data-of="' + Number(id) + '"]'); if (f) (f._in || f).focus(); return }
   const p = players.get(id)
   if (!p) return
   if (what === 'play') { for (const o of players.values()) if (o !== p && !o.paused) o.pause(); p.play().catch(e => { if (e.name !== 'AbortError') tell('media', id, 'pause') }) }
@@ -72,30 +72,59 @@ async function peaks(id, p, n, tell) {
 }
 
 // What the node's element el shows: spec, {Of, Kind, Src, Title, Cut}, "video" the pictures of the player Of, "frame" the
-// page Src of another site, for the widget Of; Cut, the parts of its box that something of the page covers, [x, y, w, h] each, or "all".
+// page Src of another site, for the widget Of, Trusted the origins that it may keep its own; Cut, the parts of its box that something of the page covers, [x, y, w, h] each, or "all".
 export function Show(el, spec) {
   if (!spec) { if (el._frame) { el._frame.remove(); el._frame = null } return }
   if (spec.Kind === 'video') { homes.set(spec.Of, el); home(spec.Of) }
   else if (!el._frame || el._frame._src !== spec.Src) {
     if (el._frame) el._frame.remove()
     const f = document.createElement('iframe')
-    // the site runs apart: in a frame of its own origin that can't change the address of the page nor download
-    // (one of the page's own site has no origin there: a file of the page never runs as the page)
-    let own = true
-    try { own = new URL(spec.Src).origin === location.origin } catch (e) { }
-    f.setAttribute('sandbox', 'allow-scripts allow-popups allow-forms allow-presentation' + (own ? '' : ' allow-same-origin'))
     f.dataset.of = spec.Of
-    f.setAttribute('allow', 'fullscreen; picture-in-picture')
-    f.referrerPolicy = 'no-referrer'
     f.loading = 'lazy'
-    f.title = spec.Title
     f.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;border:0;border-radius:3px;pointer-events:auto;background:#fff;color-scheme:light'
     f._src = spec.Src
-    f.src = spec.Src
+    site(f, spec.Src, spec.Title, trusted(spec.Trusted))
     el._frame = f
     el.appendChild(f)
   }
   cut(el, spec.Cut)
+}
+// The origins of a list that a site shown may keep: those of the web in https (or of this machine), never the page's own.
+function trusted(list) {
+  return (list || []).map(u => { try { return new URL(u) } catch (e) { return null } })
+    .filter(u => u && (u.protocol === 'https:' || u.hostname === 'localhost') && u.origin !== location.origin).map(u => u.origin)
+}
+// The frame f made to show src, a site that never has the rights of the page, wherever it goes from there.
+// Its sandbox lets it run its programs, take what is typed in it, open a window at a click (shut in the same sandbox) and
+// show itself on another screen; it can't change the address of the page, download, nor open a dialog over it.
+const LETS = 'allow-scripts allow-forms allow-popups allow-presentation'
+function site(f, src, title, origins) {
+  f.title = title
+  f.setAttribute('allow', 'fullscreen; picture-in-picture')
+  if (!origins.length) {
+    // no allow-same-origin: it is of no origin, without cookies nor storage, and so is what it goes to, the page's own site too
+    f.setAttribute('sandbox', LETS)
+    f.referrerPolicy = 'no-referrer'
+    f.src = src
+    return
+  }
+  // One that the app trusts keeps its own origin (allow-same-origin), its cookies and its storage, without which a site of
+  // videos doesn't play. Sent on to the page's own site, it would then have all its rights: so it is in a frame inside an
+  // empty document of ours, whose rule (frame-src) lets that frame show those origins only, wherever it is sent.
+  f.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; frame-src ' + origins.join(' ') + '">'
+  f.addEventListener('load', () => {
+    const d = f.contentDocument
+    if (!d || !d.body || d.body.firstChild) return
+    const g = f._in = d.createElement('iframe')
+    g.setAttribute('sandbox', LETS + ' allow-same-origin')
+    g.setAttribute('allow', 'fullscreen; picture-in-picture')
+    g.referrerPolicy = 'strict-origin' // the page's site, not its address: a site of videos asks who shows it
+    g.title = title
+    d.body.style.cssText = 'margin:0;overflow:hidden'
+    g.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;border:0'
+    g.src = src
+    d.body.appendChild(g)
+  })
 }
 // While the mouse is held on the page, a frame lets it through: a drag that goes over it isn't lost in it.
 const through = on => { for (const f of document.querySelectorAll('iframe[data-of]')) f.style.pointerEvents = on ? 'none' : 'auto' }

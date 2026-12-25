@@ -8,7 +8,7 @@ use std/math
 use std/text
 use std/value
 
-defn Embed(src, title, height = 400)
+defn Embed(src, title, height = 400, trusted = missing)
   (** The page src of another site, in a page: a map, a video of a site of videos; as wide as the room it has, height
       high. title says what it is, for a screen reader. Its address begins with "https://": any other, and a window
       without a browser, shows a web.Bookmark of it, and so does an app for a site that refuses to be shown (its
@@ -17,12 +17,17 @@ defn Embed(src, title, height = 400)
       It comes once it is near the window. With the focus on it, Enter goes in it, and Tab passes it. What the page
       draws over it, a menu, a dialog, a tip, is seen over it. The site doesn't know the address of the page.
 
+      The site is of no origin there: it has no cookies nor storage, its own or the page's, wherever its links and its
+      redirections lead it. One that needs its own, as a site of videos, is trusted = true; or the list of the origins it goes
+      through, ["https://www.videos.example"], added to its own. It is then told the site that shows it, not the page,
+      and shows nothing of any other origin; the app's own is never trusted.
+
         Embed("https://maps.example/embed?at=47.5", "Where it is").Is --> "embed"
         Embed("http://maps.example/", "Where it is").Is --> "bookmark" *)
   if not text.StartsWith("https://", text.Lower(src))
     return Bookmark(src, title = title)
   end
-  {Kind: "control", Is: "embed", Src: src, Title: title, Height: list.Max(40, height), Kids: [], Pack: "plus", Kit: plus, Fns: embedFns}
+  {Kind: "control", Is: "embed", Src: src, Title: title, Height: list.Max(40, height), Trusted: if trusted == true [src] else if value.IsArray(trusted) list.Prepend(src, trusted) else [] end, Kids: [], Pack: "plus", Kit: plus, Fns: embedFns}
 end
 
 embedFns() = {Lay: layEmbed, Sem: semEmbed, Key: embedKey, Act: embedIn}   (* The functions of a frame of another site. *)
@@ -72,7 +77,7 @@ defn semEmbed(b, x, y, ui, inner)
   m = dict.GetOr(b.Id, {Open: false, Cut: ""}, dict.GetOr("Media", dict.Dict(), ui.Plus))
   if m.Open
     one.Kids = [{Id: "$(b.Id)p5", Role: "none", Name: "", Value: missing, X: x + 1, Y: y + 1, W: b.W - 2, H: b.H - 2, Focused: false, Kids: [],
-      Show: "{\"Kind\":\"frame\",\"Of\":$(b.Id),\"Src\":$(json.Text(b.Node.Src)),\"Title\":$(json.Text(b.Cache.Text)),\"Cut\":$(if m.Cut == "" "[]" else m.Cut end)}"}]
+      Show: "{\"Kind\":\"frame\",\"Of\":$(b.Id),\"Src\":$(json.Text(b.Node.Src)),\"Title\":$(json.Text(b.Cache.Text)),\"Trusted\":$(json.Text(b.Node.Trusted)),\"Cut\":$(if m.Cut == "" "[]" else m.Cut end)}"}]
   end
   [one]
 end
