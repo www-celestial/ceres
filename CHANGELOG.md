@@ -29,6 +29,8 @@
   takes `Near`, a short text after its title, and `Skip`, not the first active; `search` may answer `{Rows, Says}`, a sentence over what
   is offered; Enter pressed while a reply waits opens the first hit of that reply, no longer one of the text before; the hit one went to
   stays the active one as the reply changes under it (`tests/searchbox.test.ce`).
+- `web.Editor(…, linkKey = true)`: Ctrl+K on chosen words is for their link though a button of the page has it as its key, which it
+  presses else, as before (`tests/know-links.test.ce`).
 - `web.Dialog(…, top = 72)` puts a dialog at so many pixels of the top, and the tokens `Veil` and `VeilAt` of a look give the color under
   it and how much it covers (`tests/know-menus.test.ce`).
 - `web.Shortcut(item, key, label, run)`: a key of the page for an act whose button isn't on it now, as the search of a column folded away

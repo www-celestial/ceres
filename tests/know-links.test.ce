@@ -186,15 +186,29 @@ defn isAtomAsLink()
 end
 
 defn isCtrlKShared()
-  (** A button of the page has Ctrl+K as its key: chosen words of the editor take it, for their link; at a caret it is the button's. *)
-  d = one([doc.Run("mesures")])
+  (** A button of the page has Ctrl+K as its key: it is pressed, on chosen words of an editor too; with linkKey, chosen words take the key, for
+      their link, and at a caret it is the button's. *)
   n = web.Signal(0)
-  ed = web.Editor(d, "Page", "me", width = 708, suggest = offered)
-  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([ed, web.Button("Search", () -> web.Set(n, web.Get(n) + 1), key = "C-k")]))], theme = menus), width = 1000, height = 700)
-  p = headless.Settle(headless.Press("k", headless.Press("end", headless.Click(70, 12, p)), ctrl = true))
+  at = own -> (defn ()
+    ed = web.Editor(one([doc.Run("mesures")]), "Page", "me", width = 708, suggest = offered, linkKey = own)
+    p = headless.Open(web.App([web.Route("/", _ -> web.Stack([ed, web.Button("Search", () -> web.Set(n, web.Get(n) + 1), key = "C-k")]))], theme = menus), width = 1000, height = 700)
+    headless.Settle(headless.Press("end", headless.Click(70, 12, p)))
+  end)()
+  onWords = p -> headless.Settle(headless.Press("k", headless.Press("home", p, shift = true), ctrl = true))
+  p = onWords(at(false))
   bug.Assert(web.Get(n) == 1 and not text.Contains("dialog", headless.Tree(p)), headless.Tree(p))
-  p = headless.Settle(headless.Press("k", headless.Press("home", p, shift = true), ctrl = true))
-  web.Get(n) == 1 and text.Contains("dialog \"Link\"", headless.Tree(p))
+  p = headless.Settle(headless.Press("k", at(true), ctrl = true))
+  bug.Assert(web.Get(n) == 2 and not text.Contains("dialog", headless.Tree(p)), headless.Tree(p))
+  p = onWords(p)
+  web.Get(n) == 2 and text.Contains("dialog \"Link\"", headless.Tree(p))
+end
+
+defn isWrongIconTold()
+  (** An icon of an option that is a word and no name of web.Icons is an error that says so; an emoji is drawn. *)
+  shows = icon -> fiber.Wait(fiber.Spawn(() -> headless.Draw(typed(one([doc.Run("Pour ")]), "[[a", suggest = (trigger, query, at) -> [web.Command("Arbre", icon = icon)]))))
+  got = shows("tre")
+  bug.Assert(result.IsErr(got) and text.Contains("There is no icon named tre", "$(got.Error)"), "$got")
+  result.IsOk(shows("🌳")) and result.IsOk(shows("book"))
 end
 
 defn isOptionLitRead()

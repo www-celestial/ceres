@@ -165,5 +165,5 @@ make = put -> fiber.Spawn(() -> put([doc.Atom("page", {Page: 8})]))
 web.Command("Make the page", insert = make, apart = true).Apart --> true
 ```
 
-Ctrl+K on chosen words makes them a link, even when a button of the page has Ctrl+K for its key; with no word chosen, the
-button gets it.
+Ctrl+K on chosen words makes them a link. When a button of the page has Ctrl+K for its key, the button gets it, unless the
+editor has `linkKey = true`: chosen words then take the key, and the button has it when no word is chosen.
