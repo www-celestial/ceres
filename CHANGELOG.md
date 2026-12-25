@@ -101,6 +101,8 @@
 
 ### Fixed
 
+- The option active in the popup of `web.Editor` and `web.TextArea` is read on the full color of a desktop's look: its name was in the link's color,
+  1.7 to 1 (`tests/know-links.test.ce`).
 - In a browser, keys, letters, pastes and clicks act in the order they were made, in `web.Input`, `web.TextArea` and
   `web.Editor`, however long a frame takes. The browser's own field learned where the page's caret and focus were only
   at the next frame: letters typed before it landed where the caret had been (a click, Ctrl+End, then letters), and
