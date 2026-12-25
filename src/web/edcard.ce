@@ -1,0 +1,287 @@
+(* The card of an atom of web.Editor (atomCard): a widget of the app under the mouse resting on the atom, or opened beside it by
+   Alt+Down. It shows and hides as a tip does (WCAG 2.2, 1.4.13: the mouse can go on it, Escape closes it, it stays until
+   the mouse leaves), but it holds widgets, so it is a dialog that isn't modal for a screen reader, as web.Popover's. *)
+use src/doc
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+cardW = 320   (* How wide a card of an atom is, in a window that has the room. *)
+cardPad = 12   (* The room around its widget. *)
+
+cardFns() = {Lay: layCard, Sem: (b, x, y, ui, inner) -> if value.IsEmpty(b.Cache.Text) [] else [dict.Put("Kids", inner, ownPopcard(b, x, y, ui))] end, Own: ownPopcard, Holds: true,
+  Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "default"}, Modal: cardModal, Place: placeCard, Scrolled: (l, by, ui) -> if l.Anchor in ui.Boxes and (by == 0 or not inLayer(by, l.Root, ui)) cardGone(l.Anchor, ui) else ui end}   (* The functions of the card of an atom. *)
+
+defn cardAsked(id, n, st, spots, still, ui)
+  (** The card of the editor id as it is laid out: {St, Ui}. The mouse on an atom, still true (nothing else over the text, no drag),
+      asks for its card after a tip's delay, off it and off the card lets it go after 0.1 s; a card whose atom went is let
+      go, one renamed is laid out again. St.Card is the card shown, {Block, Offset, Part, Key, Atom, Label, N}, Offset the atom's
+      place, Part the line of it under the mouse, N counting the cards; St.CardWait what the mouse is on and waited
+      for; St.CardOff what it is on when the person closed it, not shown again until the mouse moves. *)
+  u = ui
+  out = st
+  card = dict.Get("Card", out)
+  l = if value.IsSome(card) layerOf(cardKey(id, card), u) else missing end
+  if value.IsSome(card)
+    now = cardChip(n, card, spots, ui)
+    if value.IsMissing(now)
+      u = cancel("cardhide$id", u)
+      if value.IsSome(l) and inLayer(u.Focus, l.Root, u)
+        u = later("cardfocus$id", 0, x -> if id in x.Boxes focus(id, x) else x end, u)
+      end
+    end
+    out.Card = now
+    card = now
+  end
+  part = if u.Hover == id and still and not dict.GetOr("Touched", false, u) dict.Get("HoverPart", u) else missing end
+  over = overChip(part)
+  if value.IsMissing(over) or part != dict.Get("CardOff", out)
+    out.CardOff = missing
+  else
+    over = missing
+  end
+  inside = value.IsSome(l) and u.Hover != 0 and u.Hover in u.Boxes and inLayer(u.Hover, l.Root, u)
+  on = value.IsSome(over) and value.IsSome(card) and card.Block == over.Block and card.Offset == over.Offset
+  if value.IsMissing(over) or on
+    u = cancel("card$id", u)
+    out.CardWait = missing
+  else if not value.Equal(dict.Get("CardWait", out), [over.Block, over.Offset])
+    acts = u.Acts
+    at1 = [over.Block, over.Offset]
+    out.CardWait = at1
+    u = later("card$id", if value.IsSome(card) 0.05 else if paged(u.Theme) 0.5 else 0.7 end, x -> cardShown(id, at1, acts, x), u)
+  end
+  if on or inside
+    u = cancel("cardhide$id", u)
+  else if value.IsSome(card) and not card.Keys and value.IsMissing(dict.Get("cardhide$id", u.Plus.Timers))
+    k = card.N
+    u = later("cardhide$id", 0.1, x -> if id in x.Boxes and isShownCard(id, k, x) cardGone(id, x, left = true) else x end, u)
+  end
+  (* its layer, one for each card: the one before closed, this one opened once the page is laid out *)
+  if value.IsSome(dict.Get("Card", st)) and (value.IsMissing(card) or card.N != st.Card.N)
+    u = askLayer(cardKey(id, st.Card), id, false, x -> x, u)
+  end
+  if value.IsSome(card)
+    u = askLayer(cardKey(id, card), id, true, x -> cardOpened(id, card, x), u)
+    l = layerOf(cardKey(id, card), u)
+    if value.IsSome(l) and l.Root in u.Boxes
+      u = touch(l.Root, u)
+    end
+  end
+  {St: out, Ui: u}
+end
+
+cardKey(id, card) = "c$(id):$(card.N)"   (* The key of the layer of a card. *)
+
+defn overChip(part)
+  (** The atom that the hover's part of an editor names (edHover), {Block, Offset, Part}, or missing. *)
+  bits = if value.IsText(part) text.Split("|", part) else [] end
+  if value.Len(bits) < 9 missing else {Block: bits[7], Offset: text.Number(bits[8]), Part: text.Number(bits[9])} end
+end
+
+defn cardChip(n, card, spots, ui)
+  (** The card with its atom as it is now, its Label, or missing once that atom isn't there. *)
+  k = spotIndex(spots, card.Block)
+  b = if k > 0 doc.Find(docOf(n), card.Block) else missing end
+  r = if value.IsSome(b) atomIn(b, card.Offset) else missing end
+  if value.IsMissing(r) or atomKey(r) != card.Key
+    return missing
+  end
+  chip = list.FindFirst(c -> c.Offset == card.Offset, chipsOf(spots[k]))
+  if value.IsMissing(chip) missing else dict.Merge(card, {Label: chip.Label, Part: list.Min(card.Part, value.Len(chip.Rects))}) end
+end
+
+defn atomIn(b, offset)
+  (** The atom whose letter comes after offset in the block b, or missing. *)
+  k = 0
+  for r in b.Runs
+    atom = value.IsSome(dict.Get("Atom", r))
+    if k == offset
+      return if atom r else missing end
+    else if k > offset
+      return missing
+    end
+    k += if atom 1 else value.Len(r.Text) end
+  end
+  missing
+end
+
+defn cardMade(id, block, offset, part, keys, ui)
+  (** The card of the atom at offset of block of the editor id wanted, opened by the keys or by the mouse. *)
+  b = doc.Find(docOf(ui.Boxes[id].Node), block)
+  r = if value.IsSome(b) atomIn(b, offset) else missing end
+  if value.IsMissing(r)
+    return ui
+  end
+  st = edOf(id, ui)
+  st.CardN = dict.GetOr("CardN", 0, st) + 1
+  st.CardWait = missing
+  st.CardOff = missing
+  was = dict.Get("Card", st)
+  u = if value.IsSome(was) askLayer(cardKey(id, was), id, false, x -> x, ui) else ui end
+  st.Card = {Block: block, Offset: offset, Part: part, Key: atomKey(r), Atom: r, Label: "", N: st.CardN, Keys: keys}
+  touch(id, withEd(id, st, cancel("cardhide$id", u)))
+end
+
+defn cardShown(id, at1, acts, ui)
+  (** The mouse stayed on the atom at1, [block, offset], of the editor id: its card, unless the person typed or pressed meanwhile
+      (acts, ui.Acts when it came there). *)
+  over = if id in ui.Boxes and ui.Hover == id overChip(dict.Get("HoverPart", ui)) else missing end
+  if value.IsMissing(over) or not value.Equal([over.Block, over.Offset], at1)
+    return ui
+  end
+  if ui.Acts != acts cardGone(id, ui) else cardMade(id, over.Block, over.Offset, over.Part, false, ui) end
+end
+
+defn cardByKey(id, ui)
+  (** Alt+Down beside an atom: its card, the focus in it; missing when there is no atom there or the app gives no cards. *)
+  if not value.IsFunction(ui.Boxes[id].Node.Card)
+    return missing
+  end
+  chip = chipBeside(id, edOf(id, ui).Head, ui)
+  if value.IsMissing(chip) missing else cardMade(id, chip.Block, chip.Offset, 1, true, ui) end
+end
+
+defn cardOpened(id, card, ui)
+  (** The layer of a card of the editor id, its widget made by the app's atomCard in a live part, that an error in it stays in it and
+      a signal it reads changes it; the focus in its first widget, else on the card, when the keys asked for it. *)
+  n = ui.Boxes[id].Node
+  body = () -> (w -> if value.IsMissing(w) dict.Put("Blank", true, Stack([], gap = 0)) else Stack([w], gap = 0) end)(n.Card(card.Atom))
+  u = layer(cardKey(id, card), "atomcard", id, {Kind: "layer", Is: "atomcard", Owner: id, Kids: [kid(body)], Pack: "plus", Kit: plus, Fns: cardFns}, false, ui)
+  l = layerOf(cardKey(id, card), u)
+  if not card.Keys
+    return u
+  else if isBlank(l.Root, u)
+    return later("card$id", 0, x -> if id in x.Boxes cardGone(id, x) else x end, u)
+  end
+  all = focusables(l.Root, u)
+  focus(if value.IsEmpty(all) l.Root else all[1] end, u, ring = true)
+end
+
+defn isBlank(root, ui)
+  (** Did the app say no card (missing) for the atom of the card root? *)
+  live = ui.Boxes[root].Kids[1]
+  kids = ui.Boxes[live].Kids
+  not value.IsEmpty(kids) and dict.GetOr("Blank", false, ui.Boxes[kids[1]].Node)
+end
+
+defn isShownCard(id, k, ui)
+  (** Is the card that the editor id shows its k-th? *)
+  card = dict.Get("Card", edOf(id, ui))
+  value.IsSome(card) and card.N == k
+end
+
+defn cardGone(id, ui, left = false)
+  (** The card of the editor id closed, what it held of the focus back in the editor; not shown again for the atom under the
+      mouse until the mouse moves, unless the mouse left it (left), maybe for another. *)
+  if not value.IsFunction(dict.Get("Card", ui.Boxes[id].Node))
+    return ui
+  end
+  st = edOf(id, ui)
+  u = cancel("cardhide$id", ui)
+  if not left
+    u = cancel("card$id", u)
+    st.CardOff = if u.Hover == id dict.Get("HoverPart", u) else missing end
+    st.CardWait = missing
+  end
+  card = dict.Get("Card", st)
+  if value.IsMissing(card)
+    return withEd(id, st, u)
+  end
+  st.Card = missing
+  l = layerOf(cardKey(id, card), u)
+  u = askLayer(cardKey(id, card), id, false, x -> x, withEd(id, st, u))
+  if value.IsSome(l) and inLayer(u.Focus, l.Root, u)
+    u = focus(id, u, ring = u.Ring)
+  end
+  touch(id, closeLayer(cardKey(id, card), u, back = false))
+end
+
+defn layCard(id, maxW, ui)
+  (** The card: raised and framed as a popover's; nothing at all when the app gave none. *)
+  a = ui.Boxes[id].Node.Owner
+  st = if a in ui.Boxes edOf(a, ui) else {} end
+  card = dict.Get("Card", st)
+  u = ui
+  c = u.Boxes[id].Kids[1]
+  w0 = list.Max(0, list.Min(maxW - 8, cardW) - 2 * cardPad)
+  u = place(c, cardPad, cardPad, layout(c, w0, false, u))
+  if value.IsMissing(card) or isBlank(id, u)
+    return boxed(id, 0, 0, [], {Text: ""}, u)
+  end
+  t = u.Theme
+  w = u.Boxes[c].W + 2 * cardPad
+  h = u.Boxes[c].H + 2 * cardPad
+  boxed(id, w, h, list.Append(frame(0, 0, w, h, liftEdge(t), cardRound(t)), list.Concat(cardBack(w, h, t), kidGroups(u.Boxes[id], u))), {Text: card.Label}, u, over = 1)
+end
+
+defn placeCard(l, ui)
+  (** The card put under the line of its atom that the mouse is on, touching it, or over it when there is no room under. *)
+  a = l.Anchor
+  card = if a in ui.Boxes dict.Get("Card", edOf(a, ui)) else missing end
+  spots = if a in ui.Boxes edSpots(a, ui) else [] end
+  k = if value.IsSome(card) spotIndex(spots, card.Block) else 0 end
+  chip = if k > 0 list.FindFirst(c -> c.Offset == card.Offset, chipsOf(spots[k])) else missing end
+  if value.IsMissing(chip)
+    return ui
+  end
+  r = chip.Rects[list.Min(card.Part, value.Len(chip.Rects))]
+  p = at(a, ui)
+  b = ui.Boxes[l.Root]
+  y = p.Y + r[2] + r[4]
+  y = if y + b.H > seenHeight(ui) and p.Y + r[2] - b.H >= 0 p.Y + r[2] - b.H else y end
+  x = if spots[k].Rtl p.X + r[1] + r[3] - b.W else p.X + r[1] end
+  place(l.Root, math.Round(list.Max(4, list.Min(x, ui.Width - b.W - 4))), math.Round(y) + ui.ScrollY, ui)
+end
+
+defn cardModal(l, e, ui)
+  (** The events while a card shows. In it, its widgets take them, Tab going round; Escape closes it wherever the focus is; a key
+      elsewhere, a press outside it or the wheel closes it and goes on. *)
+  a = l.Anchor
+  if not (a in ui.Boxes) or not (l.Root in ui.Boxes) or isBlank(l.Root, ui)
+    return missing
+  end
+  if e.Kind == "mouse"
+    if e.Action == "wheel"
+      if not isOver(l.Root, e, ui)
+        return beyond(e, mouseOn, cardGone(a, ui))
+      end
+      u = mouseOn(e, ui)
+      return if u.ScrollY != ui.ScrollY cardGone(a, u) else u end
+    end
+    if e.Action == "move" and inLayer(ui.Hover, l.Root, ui) and not isOver(l.Root, e, ui)
+      return mouseOn(e, touch(a, ui))   (* it leaves the card: its editor lets it go *)
+    end
+    if e.Action != "down" or list.Any([x.Root in ui.Boxes and isOver(x.Root, e, ui) for x in ui.Plus.Layers])
+      return missing
+    end
+    return beyond(e, mouseOn, cardGone(a, ui))
+  end
+  if e.Kind != "key"
+    return missing
+  end
+  if inLayer(ui.Focus, l.Root, ui)
+    f = if e.Key == "escape" fieldPlus1(e, ui) else missing end
+    if value.IsSome(f)
+      return f
+    end
+    if e.Key == "escape"
+      return cardGone(a, ui)
+    end
+    u = ui
+    page = u.Root
+    u.Root = l.Root
+    u = keyOn(e, u)
+    u.Root = page
+    return u
+  end
+  if e.Key == "escape" cardGone(a, ui) else beyond(e, keyOn, cardGone(a, ui)) end
+end
+
+defn beyond(e, on, ui)
+  (** The event e once the card is closed: for what else is over the page (modalPlus), else for the widgets (on). *)
+  m = modalPlus(e, ui)
+  if value.IsSome(m) m else on(e, ui) end
+end

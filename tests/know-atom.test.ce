@@ -399,3 +399,98 @@ defn isAtomALink()
   at = mid(c[2])
   value.Equal(one.Parts, [[c[k][1] - c[1][1], c[k][2] - c[1][2], c[k][3], c[k][4]] for k in [2, 3]]) and web.Path(headless.Click(at[1], at[2], w)) == "/page/7"
 end
+
+(* ---- The card of an atom *)
+
+defn carded(card, d = missing, more = [], guard = false, width = 708, height = 700)
+  (** An editor whose atoms have the cards that card gives, the three atoms of atoms3 its text. *)
+  ed = web.Editor(if value.IsMissing(d) web.Signal(doc.New(atoms3)) else d end, "Page", "me", width = width, atom = a -> {Label: "Parc $(a.Attrs.Page)", To: "/page/$(a.Attrs.Page)"}, atomCard = card)
+  headless.Open(web.App([web.Route("/", _ -> web.Stack(list.Prepend(ed, more))), web.Route("/page/:id", _ -> web.Text("Une page"))], theme = look.Light), width = 1000, height = height, guard = guard)
+end
+
+simple = a -> web.Text("Fiche $(a.Attrs.Page)")
+rested(at, p) = headless.Pass(0.8, headless.Move(at[1], at[2], p))   (* The mouse at a place, and resting there. *)
+shows(words, p) = text.Contains(words, headless.Draw(p))
+middles(p) = [mid(c) for c in chips(p)]
+
+defn isCardUnderMouse()
+  (** The mouse resting on an atom shows its card after a tip's delay, touching it, a dialog named by its label; the card stays with the mouse on it,
+      goes 0.1 s after it left both; on another atom, that one's; not for a finger. *)
+  p = carded(simple)
+  m = middles(p)
+  early = headless.Pass(0.2, headless.Move(m[1][1], m[1][2], p))
+  bug.Assert(not shows("Fiche", early))
+  p = rested(m[1], p)
+  bug.Assert(shows("Fiche 7", p) and text.Contains("dialog \"Parc 7\"", headless.Tree(p)), headless.Tree(p))
+  card = [n for n in nodes(web.Semantics(p)) if n.Role == "dialog"][1]
+  c = chips(p)[1]
+  bug.Assert(card.X == c[1] and card.Y == c[2] + c[4], "$card $c")
+  inside = headless.Pass(2, headless.Move(card.X + 20, card.Y + 15, p))
+  bug.Assert(shows("Fiche 7", inside))
+  bug.Assert(not shows("Fiche", headless.Pass(0.2, headless.Move(700, 500, inside))) and not shows("Fiche", headless.Pass(0.2, headless.Move(700, 500, p))))
+  bug.Assert(shows("Fiche 8", rested(m[2], p)) and not shows("Fiche 7", rested(m[2], p)))
+  not shows("Fiche", headless.Pass(2, mouse("move", m[1], carded(simple), more = {Touch: true})))
+end
+
+defn isCardClosed()
+  (** Escape, a letter, a key, a press outside, the wheel and the page scrolled close it, and it doesn't come back until the mouse moves; what
+      closed it does its work. *)
+  long1 = [web.Text("ligne $k") for k in 1..60]
+  open = () -> (defn (p)
+    q = headless.Settle(headless.Press("home", headless.Click(62, 20, p)))
+    rested(middles(q)[1], q)
+  end)(carded(simple, more = long1))
+  gone = q -> not shows("Fiche", headless.Pass(2, q))
+  bug.Assert(shows("Fiche 7", open()) and shows("Fiche 7", headless.Pass(5, open())))
+  bug.Assert(gone(headless.Press("escape", open())) and gone(headless.Press("right", open())) and gone(headless.Click(700, 20, open())))
+  typed = headless.Type("x", open())
+  bug.Assert(gone(typed) and shows("\"xVoir \"", typed), headless.Draw(typed))
+  wheeled = headless.Wheel(700, 400, -5, open())
+  bug.Assert(gone(wheeled) and wheeled.ScrollY > 0)
+  p = headless.Press("escape", open())
+  back = rested(middles(p)[2], p)
+  bug.Assert(shows("Fiche 8", back))
+  gone(web.Handle({Kind: "scrolled", Id: 0, Y: 30}, open()))
+end
+
+defn isCardByKeys()
+  (** Alt+Down beside an atom opens its card, the focus in it; Tab goes round its widgets, Escape gives the focus back to the text, where one types. *)
+  run = web.Signal(0)
+  p = carded(a -> web.Stack([web.Button("Ouvrir", () -> web.Set(run, 1)), web.Button("Copier", () -> web.Set(run, 2))]))
+  p = headless.Settle(headless.Press("home", headless.Click(62, 20, p)))
+  bug.Assert(not shows("Ouvrir", headless.Settle(headless.Press("down", p, alt = true))))
+  p = list.Reduce((q, k) -> headless.Press("right", q), p, list.Range(1, 5))
+  q = headless.Settle(headless.Press("down", p, alt = true))
+  focus = x -> [n.Name for n in nodes(web.Semantics(x)) if n.Focused]
+  bug.Assert(value.Equal(focus(q), ["Ouvrir"]) and value.Equal(focus(headless.Press("tab", q)), ["Copier"]) and value.Equal(focus(headless.Press("tab", headless.Press("tab", q))), ["Ouvrir"]), "$(focus(q)) $(focus(headless.Press("tab", q)))")
+  bug.Assert(shows("Ouvrir", headless.Pass(3, q)))
+  headless.Press("enter", q)
+  bug.Assert(web.Get(run) == 1)
+  back = headless.Settle(headless.Press("escape", q))
+  bug.Assert(not shows("Ouvrir", back) and value.Equal(focus(back), ["Page"]))
+  shows("\"Voir x\"", headless.Type("x", back))
+end
+
+defn isCardOfTheApp()
+  (** An error in the app's card stays in it, missing shows none, a signal it reads changes it, what is under it is reached by a click on it; an atom
+      erased takes its card away; without atomCard nothing shows. *)
+  bad = a -> if a.Attrs.Page == 7 web.Text({}["x"]) else if a.Attrs.Page == 8 missing else web.Text("Fiche 9") end
+  p = carded(bad, guard = true)
+  m = middles(p)
+  one = rested(m[1], p)
+  bug.Assert(shows(quiet, one) and shows("\"Voir \"", one) and shows("\"Parc 8\"", one), headless.Draw(one))
+  bug.Assert(value.Equal(drawn(rested(m[2], p)), drawn(headless.Move(m[2][1], m[2][2], p))) and not text.Contains("dialog", headless.Tree(rested(m[2], p))) and shows("Fiche 9", rested(m[3], one)))
+  n = web.Signal("un")
+  d = web.Signal(doc.New(atoms3))
+  p = carded(a -> web.Stack([web.Text("Fiche $(web.Get(n))"), web.Button("Bouton", () -> web.Set(n, "clic"))]), d = d)
+  p = rested(m[1], p)
+  web.Set(n, "deux")
+  p = headless.Settle(p)
+  bug.Assert(shows("Fiche deux", p))
+  p = headless.ClickOn("Bouton", p)
+  bug.Assert(shows("Fiche clic", p) and web.Path(p) == "/", headless.Draw(p))
+  web.Set(d, doc.New([doc.Block("b1", "paragraph", [doc.Run("Voir ")])]))
+  bug.Assert(not shows("Fiche", headless.Settle(p)))
+  q = carded(missing)
+  not text.Contains("dialog", headless.Tree(rested(m[1], q)))
+end

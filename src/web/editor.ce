@@ -18,7 +18,7 @@ blinkHalf = 0.53   (* The caret blinks 530 ms on and 530 off, as the systems' ca
 
 defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
   readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, focus = missing, onMissed = missing,
-  onSelection = missing, show = missing, atom = missing)
+  onSelection = missing, show = missing, atom = missing, atomCard = missing)
   (** An editor of the document in the signal d (doc.New's), named label for a screen reader; client prefixes the ids
       of the blocks it makes ("client-1", "client-2"...), so that two people editing one document never make the same.
       Its blocks are drawn as a page's: paragraphs, headings 1 to 3, lists bulleted, numbered and to check, toggles,
@@ -86,8 +86,12 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       theme, its ink. The chip, the caret around it, a screen reader and what is copied as text and as HTML have those words;
       the document, onSteps and the undo never do, so that a page linked by its number shows its title of now, and
       only to who may read it. A signal it reads that changes says them again. Each atom is asked apart: one for which atom
-      raises an error, or gives a colour that the theme doesn't have, keeps its own words, the editor as it was. A name longer than its line goes over the next ones, as the text does. To, a route or an address of the web, makes it a link: a click opens it in place,
-      Ctrl or the middle button in a new tab, Alt+Enter beside it too (Enter when read only); a drag from it selects.
+      raises an error, or gives a colour that the theme doesn't have, keeps its own words, the editor as it was. A
+      name longer than its line goes over the next ones, as the text does. To, a route or an address of the web, makes
+      it a link: a click opens it in place, Ctrl or the middle button in a new tab, Alt+Enter beside it opens it in
+      place (Enter when read only); a drag from it selects.
+      atomCard(atom) gives the widget of a card shown when the mouse rests on the atom, or missing for none; the mouse can go
+      on it, Escape, typing, a press elsewhere or a scroll closes it, and Alt+Down beside the atom puts the focus in it.
       focus, a signal: each change of it gives the editor the focus, its caret at the start of its first text, in
       sight (Enter in a page's title, its keys' enter, goes to the text so); it takes none as it first shows.
       The part of the page that holds the editor may be made again, on the same signal d: the caret, the selection,
@@ -111,7 +115,7 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
         doc.TextOf(Get(d).Blocks[1]) --> "1, un!"
         got.Pending[1].From --> 5 *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
-    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Pack: "plus",
+    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Card: atomCard, Pack: "plus",
     Kit: plus, Fns: editorFns}
 end
 
@@ -698,6 +702,12 @@ defn edHover(h, ui)
     span = if value.IsSome(over) "$(over.Block)|$(over.From)|$(over.To)" else "$(bits[2])||" end
     part = "$(bits[1])|$(span)|$(if value.IsSome(peer) peer else "" end)"
   end
+  n = ui.Boxes[h.Id].Node
+  chip = if value.IsFunction(n.Atom) or value.IsFunction(n.Card) chipAt(h.Id, h.X, h.Y, ui) else missing end
+  if value.IsSome(chip) and value.IsFunction(n.Card)
+    (* then the atom it is on, for its card: "...|block|offset|line of it" *)
+    part = "$(if value.IsMissing(part) "||||" else part end)||$(chip.Block)|$(chip.Offset)|$(chip.Part)"
+  end
   if value.IsSome(edHandleAt(h.Id, h.X, h.Y, ui))
     return {Id: h.Id, Part: part, Cursor: "pointer"}
   end
@@ -706,7 +716,6 @@ defn edHover(h, ui)
       return {Id: h.Id, Part: part, Cursor: "pointer"}
     end
   end
-  chip = if value.IsFunction(ui.Boxes[h.Id].Node.Atom) chipAt(h.Id, h.X, h.Y, ui) else missing end
   {Id: h.Id, Part: part, Cursor: if value.IsSome(chip) and value.IsSome(chip.To) "pointer" else "text" end}
 end
 
@@ -726,6 +735,7 @@ defn edFrom(m, ui)
   if m[1] == "paste" and ui.Focus != id and typing(ui)
     return pastedOn(m, ui)
   end
+  ui = cardGone(id, ui)
   if m[1] == "edit" or m[1] == "compose"
     return edEdited(m, id, unpicked(id, ui))
   else if m[1] == "paste"

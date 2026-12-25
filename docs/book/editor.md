@@ -106,6 +106,22 @@ it in a new tab, Alt+Enter beside it opens it from the keyboard, and Enter alone
 has a link for each. Without `To`, or with an address that a link may not follow (`javascript:`), the atom is only
 words.
 
+`atomCard(atom)` gives a widget for a card, shown when the mouse rests on an atom: the first lines of the page it names,
+who a person is. It gives missing where there is nothing to show.
+
+```cesia
+card = a -> web.Stack([web.Text("Budget"), web.Text("Page $(a.Attrs.Page), changed today")])
+page = one(web.Editor(d2, "Notes", "me", atom = opens, atomCard = card))
+page = headless.Pass(1, headless.Move(70, 24, page))
+text.Contains("changed today", headless.Draw(page)) --> true
+```
+
+The card is 320 pixels wide, under the atom, or over it when there is no room under. It stays while the mouse is on the atom
+or on it, so that its buttons can be pressed; Escape, typing, a press elsewhere or the page scrolled closes it. From the
+keyboard, Alt+Down beside the atom opens it with the focus in it, and Escape gives the focus back to the text. A
+finger has no card: a tap opens what `To` gives. A signal that `atomCard` reads changes the card, and an error in it stays in
+the card.
+
 A page may have no title here: thrown away, not loaded yet, or not this person's to read. `atom` then says what to show
 instead, as `dict.GetOr` does above. Each atom is asked apart: one for which `atom` raises an error, or gives a colour
 that the theme doesn't have, keeps its own words, and the error is written once to the console; the others, the text, the

@@ -20,7 +20,8 @@
   document keeps only what it names; a signal it reads that changes says them again, and an atom for which it fails keeps its
   own words, nothing else of the editor touched. The block being written is read with those words too, an empty name or an icon that isn't there is mended, and
   an atom is asked again only when it is new or a signal it read changes. With a `To`, an atom is a link: a click or a tap opens
-  it, Ctrl a new tab, Alt+Enter beside it, one link each for a screen reader. The icon of a chip may be an emoji
+  it, Ctrl a new tab, Alt+Enter beside it, one link each for a screen reader. `web.Editor(…, atomCard)`: a widget of
+  the app on a card under the atom that the mouse rests on, or by Alt+Down beside it. The icon of a chip may be an emoji
   (`tests/know-atom.test.ce`).
 - `web.MenuItem(…, tone)` draws an item in a role of the theme, as `"Danger"`; `web.Menu` and `web.ContextMenu` take a
   `width` and a `foot`, a text under the items (`tests/know-over.test.ce`).
