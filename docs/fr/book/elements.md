@@ -20,6 +20,12 @@ ordinateur. Chacun a sa page, avec une page qui s'en sert, les touches qu'il pre
 | une grille de données | `web.Grid` | [Grille](grid.md) |
 | des fichiers envoyés | `web.Upload` | [Envoi de fichiers](upload.md) |
 | une image | `web.Image` | [Image](image.md) |
+| une image dans une page, réglée, recadrée, légendée | `web.Figure`, `web.Lightbox` | [Figure](figure.md) |
+| des fichiers sur des cartes, déposés, envoyés | `web.FileCard`, `web.Files`, `web.Send` | [Fichiers](files.md) |
+| l'image en haut d'une page | `web.Cover` | [Couverture](cover.md) |
+| une vidéo, un son | `web.Video`, `web.Audio` | [Vidéo et son](player.md) |
+| un PDF | `web.Pdf` | [Pdf](pdf.md) |
+| un autre site, un lien sur une carte | `web.Embed`, `web.Bookmark` | [Embed et Bookmark](embed.md) |
 | un texte à copier | `web.Selectable` | [Texte sélectionnable](selectable.md) |
 | une recherche pendant qu'on tape | `web.SearchBox` | [Champ de recherche](searchbox.md) |
 | un panneau d'émojis à choisir | `web.EmojiButton`, `web.Emojis` | [EmojiButton](emoji.md) |

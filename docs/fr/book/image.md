@@ -12,7 +12,10 @@ use deps/www-celestial/ceres/src/headless
 `{Width, Height, BlurHash, Src, Srcset, Sources}` ; `alt` est ce qu'en dit un lecteur d'écran, `""` pour une image qui
 ne fait que décorer. `width` et `height` sont sa boîte : si l'une manque, elle suit les proportions propres de l'image.
 `fit` vaut `"cover"` (elle remplit sa boîte, coupée à ses bords) ou `"contain"` (toute l'image, au milieu de sa boîte) ;
-`radius` arrondit ses coins ; `lazy = false` la charge tout de suite, même loin de la fenêtre.
+`radius` arrondit ses coins ; `lazy = false` la charge tout de suite, même loin de la fenêtre. `crop`, `{X, Y, W, H}` en
+fractions de l'image, n'en montre que cette partie ; `at`, `[x, y]` de 0 à 1, dit quelle partie se voit d'une image qui
+dépasse de sa boîte ; `state`, un signal, devient `"loaded"` ou `"failed"`. Un SVG est dessiné comme une image : aucun
+programme qu'il contient ne s'exécute. Pour les outils qui changent tout cela, voir [Figure](figure.md).
 
 ```cesia
 pic = {Src: "/a.jpg", Width: 1600, Height: 1200, BlurHash: "LRAKa2Olk8n,.jTGk7WA%Kt7ovWA", Srcset: "", Sources: []}

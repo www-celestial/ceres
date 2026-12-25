@@ -55,7 +55,8 @@ text.Contains("menuitem \"Display\" focused", headless.Tree(page)) --> true
 ## An item that throws away, a width, a foot
 
 `web.MenuItem(…, tone = "Danger")` draws the label and the icon of an item in a role of the theme: the color warns the
-eye, the words must say it to everyone. `web.Menu(…, width = 272)` gives the menu a width of its own, as a
+eye, the words must say it to everyone. `web.MenuItem(…, note = "4.2 MB")` puts a short
+text, a signal or a function of one, at the right of an item, muted: the size of what it downloads. `web.Menu(…, width = 272)` gives the menu a width of its own, as a
 column of menus that must line up, where a label too long is cut; `foot` says something about the thing under the items,
 muted, under a line, on as many lines as it needs. It is a text, a signal or a function of one, the keys pass it by, and
 a screen reader reads it as the menu's description. `web.ContextMenu` takes the same `width` and `foot`.

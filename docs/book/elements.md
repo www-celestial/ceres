@@ -21,6 +21,12 @@ page, with a page that uses it, the keys it takes and what a screen reader hears
 | a data grid | `web.Grid` | [Grid](grid.md) |
 | files sent | `web.Upload` | [Upload](upload.md) |
 | a picture | `web.Image` | [Image](image.md) |
+| a picture in a page, sized, cut, captioned | `web.Figure`, `web.Lightbox` | [Figure](figure.md) |
+| files on cards, dropped, sent | `web.FileCard`, `web.Files`, `web.Send` | [Files](files.md) |
+| the picture across the top of a page | `web.Cover` | [Cover](cover.md) |
+| a video, a sound | `web.Video`, `web.Audio` | [Video and Audio](player.md) |
+| a PDF | `web.Pdf` | [Pdf](pdf.md) |
+| another site, a link on a card | `web.Embed`, `web.Bookmark` | [Embed and Bookmark](embed.md) |
 | text to copy | `web.Selectable` | [Selectable](selectable.md) |
 | a search as one types | `web.SearchBox` | [SearchBox](searchbox.md) |
 | a panel of emoji to pick from | `web.EmojiButton`, `web.Emojis` | [EmojiButton](emoji.md) |

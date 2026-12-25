@@ -26,7 +26,7 @@ cesia build --target wasm tools/docshots/kit.ce
 cesia build --target wasm tools/docshots/look.ce
 cesia build --target wasm examples/hello/hello.ce
 cesia build --target wasm examples/pages/pages.ce
-CHROME="$chrome" PROFILE="$profile" OUT="$out" cesia run --allow "net=127.0.0.1,read=tools/docshots,read=examples/hello,read=examples/pages,exec,env=CHROME,env=OUT,env=PROFILE,env=ONLY,read=$profile,write=$profile,write=$out" tools/docshots/shoot.ce
+CHROME="$chrome" PROFILE="$profile" OUT="$out" cesia run --allow "net=127.0.0.1,read=tools/docshots,read=examples/hello,read=examples/pages,read=tests/web,exec,env=CHROME,env=OUT,env=PROFILE,env=ONLY,read=$profile,write=$profile,write=$out" tools/docshots/shoot.ce
 sdl="ffi=SDL3,ffi=SDL3_ttf,read=src/sdl/fonts,net=127.0.0.1,env=OUT,write=$out"
 OUT="$out" cesia run --allow "$sdl" tools/docshots/window.ce
 OUT="$out" cesia run --allow "$sdl" tools/docshots/connection.ce

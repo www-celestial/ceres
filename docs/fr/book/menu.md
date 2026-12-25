@@ -56,7 +56,8 @@ text.Contains("menuitem \"Display\" focused", headless.Tree(page)) --> true
 ## Un élément qui jette, une largeur, un pied
 
 `web.MenuItem(…, tone = "Danger")` dessine le libellé et l'icône d'un élément dans un rôle du thème : la couleur avertit
-l'œil, les mots doivent le dire à tout le monde. `web.Menu(…, width = 272)` donne au menu sa propre largeur, où un
+l'œil, les mots doivent le dire à tout le monde. `web.MenuItem(…, note = "4,2 Mo")` met un court
+texte, un signal ou une fonction qui en donne un, à droite d'un élément, en gris : la taille de ce qu'il télécharge. `web.Menu(…, width = 272)` donne au menu sa propre largeur, où un
 libellé trop long est coupé ; `foot` dit quelque chose de l'objet sous les éléments, en gris, sous un trait, sur autant
 de lignes qu'il en faut. C'est un texte, un signal ou une fonction qui en donne un ; les touches le passent, et un
 lecteur d'écran le lit comme la description du menu. `web.ContextMenu` prend les mêmes `width` et `foot`.
