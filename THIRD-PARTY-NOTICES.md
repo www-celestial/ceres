@@ -58,6 +58,48 @@ with all copies of the data, is in the head of `web/emoji-en.js` and of `web/emo
 Copyright © 1991-2026 Unicode, Inc.
 ```
 
+### pdf.js
+
+Version 6.5.438, Apache License 2.0, https://mozilla.github.io/pdf.js. The reader of `web.Pdf`: `web/pdfjs.js` and
+`web/pdfjs-worker.js`, its files as they come, which tools/pdfjs.sh takes. The full text of the licence is in `web/pdfjs-LICENSE.txt`.
+
+```
+Copyright 2024 Mozilla Foundation
+```
+
+### Adobe cmaps
+
+From pdfjs-dist 6.5.438, 3-clause BSD License. The codes of the letters of Chinese, Japanese and Korean fonts, that a PDF
+may name: `web/pdf-data-japan.js`, `web/pdf-data-gb.js`, `web/pdf-data-cns.js`, `web/pdf-data-korea.js` and
+`web/pdf-data-other.js`. The full text of the licence is in the head of each.
+
+```
+Copyright 1990-2009 Adobe Systems Incorporated.
+```
+
+### Foxit fonts
+
+From PDFium through pdfjs-dist 6.5.438, 3-clause BSD License. The fonts that a PDF may name without holding them:
+`web/pdf-data-fonts.js`. The full text of the licence is in its head.
+
+```
+Copyright 2014 PDFium Authors. All rights reserved.
+```
+
+### Decoders of pictures and colors in PDFs
+
+From pdfjs-dist 6.5.438: `web/pdf-data-wasm.js`, whose head has the full text of each licence. The decoder of JBIG2 is
+PDFium's, 3-clause BSD License, that of JPEG 2000 is OpenJPEG's, 2-clause BSD License, that of color profiles is
+qcms, MIT License; what Mozilla added around each is under Apache License 2.0, 2-clause BSD License and MIT License.
+
+```
+Copyright 2014 The PDFium Authors
+Copyright 2026 Mozilla Foundation
+Copyright (c) 2024, Mozilla Foundation
+Copyright (C) 2009-2024 Mozilla Corporation
+Copyright (C) 1998-2007 Marti Maria
+```
+
 ### Figtree
 
 Version 2.0.3, SIL OFL 1.1. The letters of the page look. The full text of the licence is in

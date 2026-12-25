@@ -16,7 +16,7 @@ const ARIA = { Checked: 'aria-checked', Disabled: 'aria-disabled', Now: 'aria-va
   Live: 'aria-live', Current: 'aria-current', Pressed: 'aria-pressed', Auto: 'aria-autocomplete', Controls: 'aria-controls', Active: 'aria-activedescendant',
   RoleDesc: 'aria-roledescription', Lines: 'aria-multiline' }
 // The roles whose element takes the focus (the page moves it there) and that a screen reader's click acts on.
-const FOCUS = { checkbox: 1, figure: 1, switch: 1, radio: 1, slider: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, menu: 1, dialog: 1, alertdialog: 1,
+const FOCUS = { checkbox: 1, figure: 1, switch: 1, radio: 1, slider: 1, document: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, menu: 1, dialog: 1, alertdialog: 1,
   grid: 1, gridcell: 1, row: 1, columnheader: 1, option: 1, listbox: 1, region: 1, group: 0 }
 const ACTS = { checkbox: 1, switch: 1, radio: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, option: 1, gridcell: 1, columnheader: 1 }
 const field = (e, name) => e[9] ? e[9][name] : undefined
@@ -77,6 +77,11 @@ function put(el, e, o, host) {
 let media = null
 const withMedia = f => { media = media || import('./media.js'); media.then(f, () => { media = null }) }
 export function Media(id, what, x, y) { const w = textOf(what), a = typeof x === 'number' ? x : textOf(x || ''), b = textOf(y || ''); withMedia(m => m.Act(id, w, a, b, tell)) }
+
+// ---- PDFs: web/pdf.js, and pdf.js with it, imported the first time the page has one.
+let pdfs = null
+const forPdf = { tell, file: held, picture: (n, id, bm) => pics.set(n, { id, bm, tex: new Map() }) }
+export function Pdf(id, what, x) { const w = textOf(what), a = textOf(x || ''); pdfs = pdfs || import('./pdf.js'); pdfs.then(m => m.Act(id, w, a, '', forPdf), () => { pdfs = null; tell('pdf', id, 'failed') }) }
 
 // A text area: the whole text and its selection are the page's, kept here so that a screen reader reads them and the
 // browser's IME writes at the right place; what the browser types or pastes goes back to the page whole, with the
