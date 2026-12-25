@@ -18,38 +18,50 @@ defn facesRead(id, own, ui)
   (** What the editor id reads, own(), and what its app says of the atoms of its document, each kind and name asked once, all
       their signals followed: {Value, Faces, Ui}, Faces a dictionary by atomKey of {Label, Icon, Color, To}, without the atoms of
       which the app says nothing. ui.Plus.Asked keeps, by editor and by atom, the signals read: an atom there is as it was, one
-      that isn't (new, or a signal of its own changed: askedHeard) is asked. *)
+      that isn't (new, or a signal of its own changed: askedHeard) is asked. The box keeps the rest (Said): {At, Ids, By, Blocks,
+      Faces, N}, the setting of the document (setAt), the signals read, the words by atom, the atoms by block, and the faces
+      with how many times they changed; the same document with nothing to ask gives them back at once. *)
   got = trackBox(id, own)
   u = ui
   n = u.Boxes[id].Node
   all = dict.GetOr("Asked", dict.Dict(), u.Plus)
   read = dict.GetOr(id, dict.Dict(), all)
-  was = dict.GetOr("Said", dict.Dict(), u.Boxes[id])
+  was = dict.Get("Said", u.Boxes[id])
+  at1 = setAt(n)
+  if value.IsSome(was) and value.IsSome(at1) and value.Equal(at1, was.At) and value.Len(read) == value.Len(was.By)
+    return {Value: got.Value, Faces: was.Faces, Ui: follow(id, "box", list.Concat(got.Reads, was.Ids), u)}
+  end
+  if value.IsMissing(was)
+    was = {By: dict.Dict(), Blocks: dict.Dict(), Faces: dict.Dict(), N: 0}
+  end
   asked = dict.Dict()
-  said = dict.Dict()
+  by = dict.Dict()
   faces = dict.Dict()
   ids = dict.Dict()
-  for s in got.Reads
-    ids[s] = true
-  end
-  for r in atomsOf(docOf(n).Blocks)
-    k = atomKey(r)
-    if not (k in asked)
-      one = if k in read and k in was {Value: was[k], Reads: read[k]} else faceAsked(id, k, () -> faceGiven(n.Atom(r), u.Theme), u) end
-      asked[k] = one.Reads
-      said[k] = one.Value
-      if value.IsSome(one.Value)
-        faces[k] = one.Value
-      end
-      for s in one.Reads
-        ids[s] = true
+  atoms = atomsBy(docOf(n).Blocks, was.Blocks)
+  for b in dict.Values(atoms)
+    for a in b.Atoms
+      k = a.Key
+      if not (k in asked)
+        r = a.Run
+        one = if k in read and k in was.By {Value: was.By[k], Reads: read[k]} else faceAsked(id, k, () -> faceGiven(n.Atom(r), u.Theme), u) end
+        asked[k] = one.Reads
+        by[k] = one.Value
+        if value.IsSome(one.Value)
+          faces[k] = one.Value
+        end
+        for s in one.Reads
+          ids[s] = true
+        end
       end
     end
   end
+  same = value.Equal(faces, was.Faces)
   all[id] = asked
   u.Plus.Asked = all
-  u.Boxes[id].Said = said
-  {Value: got.Value, Faces: faces, Ui: if value.IsEmpty(ids) unfollow(id, u) else follow(id, "box", dict.Keys(ids), u) end}
+  u.Boxes[id].Said = {At: at1, Ids: dict.Keys(ids), By: by, Blocks: atoms, Faces: if same was.Faces else faces end, N: if same was.N else was.N + 1 end}
+  reads = list.Concat(got.Reads, dict.Keys(ids))
+  {Value: got.Value, Faces: u.Boxes[id].Said.Faces, Ui: if value.IsEmpty(reads) unfollow(id, u) else follow(id, "box", reads, u) end}
 end
 
 defn faceAsked(id, k, f, ui)
@@ -84,16 +96,21 @@ defn askedHeard(ids, ui)
   u
 end
 
-defn atomsOf(blocks)
-  (** The atoms of blocks and of those under them. *)
-  out = []
+defn atomsBy(blocks, was)
+  (** The atoms of blocks and of those under them, by block: {id: {Runs, Atoms: [{Key, Run}]}}, those of was kept for a block whose
+      runs didn't change; a block without any isn't there. *)
+  out = dict.Dict()
   waiting = blocks
   while not value.IsEmpty(waiting)
     next = []
     for b in waiting
-      for r in b.Runs
-        if value.IsSome(dict.Get("Atom", r))
-          out = list.Append(r, out)
+      before = dict.Get(b.Id, was)
+      if value.IsSome(before) and value.Equal(before.Runs, b.Runs)
+        out[b.Id] = before
+      else
+        mine = [{Key: atomKey(r), Run: r} for r in b.Runs if value.IsSome(dict.Get("Atom", r))]
+        if not value.IsEmpty(mine)
+          out[b.Id] = {Runs: b.Runs, Atoms: mine}
         end
       end
       if not value.IsEmpty(b.Kids)
