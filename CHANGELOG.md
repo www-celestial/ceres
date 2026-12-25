@@ -24,6 +24,14 @@
   their height: `web.Command` takes a drawing, an emoji or a face as its icon, a `note` at the right and `apart`, a line over
   it; `suggest` may give the popup's `Width`; what is typed after the trigger is on a soft fill; an `insert` that is a function
   puts its runs once they are known, as the link to a page being made (`tests/know-links.test.ce`).
+- The palette of `web.SearchBox` (inline) in a look that gives `MenuRow`: a head of 56, rows of 34, a hit with its text in two lines; a hit
+  takes `Near`, a short text after its title, and `Skip`, not the first active; `search` may answer `{Rows, Says}`, a sentence over what
+  is offered; Enter pressed while a reply waits opens the first hit of that reply, no longer one of the text before
+  (`tests/searchbox.test.ce`).
+- `web.Dialog(…, top = 72)` puts a dialog at so many pixels of the top, and the tokens `Veil` and `VeilAt` of a look give the color under
+  it and how much it covers (`tests/know-menus.test.ce`).
+- `web.Shortcut(item, key, label, run)`: a key of the page for an act whose button isn't on it now, as the search of a column folded away
+  (`tests/know-menus.test.ce`).
 - `web.Button(…, expanded = open)` says that a button folds what is under it, and whether that is open (`tests/controls.test.ce`).
 - An atom of `web.Editor` is drawn as a link in its text when `atom` gives it `Fill = ""`, with `Line`, `Font` and `IconSize`
   (`tests/know-links.test.ce`).

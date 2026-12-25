@@ -155,3 +155,27 @@ defn isDialogRadius()
   bug.Assert(value.Equal(last(4), ["r4", "r4"]) and value.Equal(last(missing), ["r14", "r4"]), "$(last(4)) $(last(missing))")
   true
 end
+
+defn isVeilOfTheLook()
+  (** The page under a dialog is dimmed in the look's Veil, as much as its VeilAt says; as before without them. *)
+  open = theme -> headless.Draw(shown(_ -> web.Dialog(web.Signal(true), "Ask", web.Text("Sure?")), theme = theme))
+  veiled = web.PageLook(dict.Merge(web.Tokens.Web.Light, {Veil: 0x14213d, VeilAt: 34}), "light", 0x2559c8)
+  text.Contains("rect 0,0 900x500 #14213d a87", open(veiled)) and text.Contains("rect 0,0 900x500 #0a0c0e a115", open(plain))
+end
+
+defn isShortcutWithoutItsButton()
+  (** web.Shortcut's key does its act from anywhere in the page while its widget is in it, a field in focus or not, adds no stop of Tab, and is among
+      the keys of the page. *)
+  n = web.Signal(0)
+  here = web.Signal(true)
+  item = () -> if web.Get(here) web.Shortcut(web.Button("Open", () -> missing), "C-k", "Search", () -> web.Set(n, web.Get(n) + 1)) else web.Text("Gone") end
+  p = shown(_ -> web.Stack([item, web.Input(web.Signal(""), label = "Name")]))
+  a = headless.Press("k", p, ctrl = true)
+  a = headless.Press("tab", headless.Press("tab", a))
+  bug.Assert(web.Get(n) == 1 and value.Equal([text.Contains("focused", l) for l in text.Lines(headless.Tree(a)) if text.Contains("\"Name\"", l)], [true]), headless.Tree(a))
+  a = headless.Press("k", a, ctrl = true)
+  bug.Assert(web.Get(n) == 2 and list.Any([k[1] == "C-k" and k[2] == "Search" for k in web.Keys(a)]), "$(web.Get(n)) $(web.Keys(a))")
+  web.Set(here, false)
+  a = headless.Press("k", headless.Settle(a), ctrl = true)
+  web.Get(n) == 2
+end

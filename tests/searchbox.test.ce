@@ -2,6 +2,7 @@
    words found in bold, and what a screen reader is told (the combobox, its listbox, the option active, the status). *)
 use src/web
 use src/headless
+use std/bug
 use std/dict
 use std/io
 use std/list
@@ -541,4 +542,48 @@ defn isAListOfIconsPutOnTheScreen()
     end
   end
   true
+end
+
+defn isAPaletteOfALookWithRows()
+  (** In a look that gives its menus' rows: a head of 57 with its hairline, rows of 34, where a hit is after its title, a title of a hit with a line of its text in
+      medium; the first active is not the one to skip; a sentence over what is offered when nothing was found. *)
+  look = web.PageLook(dict.Merge(web.Tokens.Web.Light, {MenuRow: 32, MenuIcon: 0x7c828c, MenuLit: 0xeaedf4, MenuEdge: 0xe6e8ec}), "light", 0x2559c8)
+  start = [{Title: "Kitchen", Note: "You are here", Skip: true, Label: "Opened last"}, {Title: "Meeting", Label: "Opened last"}, {Title: "Home", Icon: "house", Label: "Places"}]
+  find = q -> if q == "oven" {Rows: [{Title: "Make the page", Icon: "plus", Note: "in Private"}], Says: "No page has these words."} else [{Title: {Text: "Réunion du 21", Marks: [[0, 8]]}, Near: "in Kitchen", Label: "Pages"}, {Title: "Journal", Snippet: text.Repeat(40, "the meeting "), Label: "In the text"}] end
+  box = () -> web.SearchBox(find, label = "Search", inline = true, width = 640, start = start, wait = 0)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Dialog(web.Signal(true), "Go to", box(), width = 640, top = 72, bare = true))], theme = look), width = 1000, height = 700)
+  p = headless.Settle(p)
+  said = q -> [text.Trim(l) for l in text.Lines(headless.Tree(q)) if text.Contains("option \"", l)]
+  bug.Assert(text.Contains("selected", said(p)[2]) and text.Contains("638x57", headless.Tree(p)) and text.Contains("x34", said(p)[1]) and text.Contains(",72 640x", headless.Tree(p)), headless.Tree(p))
+  a = headless.Settle(headless.Type("reu", p))
+  d = headless.Draw(a)
+  bug.Assert(text.Contains("\"Réunion\" 14 strong #2559c8", d) and text.Contains("\"in Kitchen\" 12.5", d) and text.Contains("\"Journal\" 14 medium", d) and text.Contains("…\" 13", d), d)
+  q = headless.Settle(headless.Type("oven", headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Dialog(web.Signal(true), "Go to", box(), width = 640, top = 72, bare = true))], theme = look), width = 1000, height = 700))))
+  text.Contains("\"No page has these words.\"", headless.Draw(q)) and text.Contains("selected", said(q)[1]) and text.Contains("status \"No page has these words.\"", headless.Tree(q))
+end
+
+defn isEnterOfWhatIsAsked()
+  (** Enter opens the hit drawn as the active one, past one to skip; pressed while the reply waits, it opens the first of that reply once it came, never a hit of
+      the text before; a text changed meanwhile forgets it. *)
+  chosen = web.Signal([])
+  reply = web.Signal(missing)
+  later = web.Signal(missing)
+  start = [{Title: "Here", Skip: true}, {Title: "Before"}]
+  box = web.SearchBox(q -> if q == "new" reply else later end, label = "Search", inline = true, start = start, wait = 0, choose = h -> web.Set(chosen, list.Append(h.Title, web.Get(chosen))))
+  p = headless.Settle(headless.Open(web.App([web.Route("/", _ -> box)], theme = web.PageLight), width = 800, height = 500))
+  p = headless.Settle(headless.Press("tab", p))
+  a = headless.Settle(headless.Press("enter", p))
+  bug.Assert(value.Equal(web.Get(chosen), ["Before"]), "$(web.Get(chosen))\n$(headless.Tree(a))")
+  web.Set(chosen, [])
+  a = headless.Settle(headless.Press("enter", headless.Settle(headless.Type("new", a))))
+  bug.Assert(value.IsEmpty(web.Get(chosen)), "a hit of before: $(web.Get(chosen))")
+  web.Set(reply, [{Title: "New one"}, {Title: "New two"}])
+  a = headless.Settle(headless.Pass(0.1, a))
+  bug.Assert(value.Equal(web.Get(chosen), ["New one"]), "$(web.Get(chosen))")
+  a = headless.Settle(headless.Press("enter", headless.Settle(headless.Type("er", a))))
+  a = headless.Settle(headless.Type("s", a))
+  web.Set(later, [{Title: "Late"}])
+  a = headless.Settle(headless.Pass(0.1, a))
+  served1 = headless.Tree(a)
+  text.Contains("Late", served1) and value.Equal(web.Get(chosen), ["New one"])
 end
