@@ -1,6 +1,6 @@
 #!/bin/sh
 # The reader of PDFs that web.Pdf uses, taken again from pdf.js (https://mozilla.github.io/pdf.js, (c) Mozilla and its
-# contributors, Apache-2.0): web/pdfjs.js and web/pdfjs-worker.js, its own two files as they come, web/pdfjs-LICENSE.txt,
+# contributors, Apache-2.0): web/pdfjs.js and web/pdfjs-worker.js, its own two files, the second with one change (below), web/pdfjs-LICENSE.txt,
 # and what it asks for while it reads some files, each a module of texts in base64 that web/pdf.js imports only then:
 # the codes of the letters of Chinese, Japanese and Korean fonts (Adobe's cmaps, web/pdf-data-japan.js, -gb.js, -cns.js,
 # -korea.js, -other.js), the fonts that a PDF may name without holding them (Foxit's, web/pdf-data-fonts.js), and the
@@ -23,6 +23,13 @@ from=$tmp/x/package
 cp "$from/build/pdf.min.mjs" web/pdfjs.js
 cp "$from/build/pdf.worker.min.mjs" web/pdfjs-worker.js
 cp "$from/LICENSE" web/pdfjs-LICENSE.txt
+# One change in the worker, said in its first line: a page of the list that is no page is an error of its own, and the pages after it are
+# read; as it comes, the list ends there and they are lost.
+was='wrong type of object."));break}let f=' now='wrong type of object."));e.posInKids++;continue}let f='
+[ "$(grep -cF "$was" web/pdfjs-worker.js)" = 1 ] || { echo "tools/pdfjs.sh: the worker isn't the one this change was written for" >&2; exit 1; }
+W=$was N=$now awk 'BEGIN { w = ENVIRON["W"]; n = ENVIRON["N"]; print "// Changed by Ceres (tools/pdfjs.sh): the pages after one that is damaged in the list of pages are read." }
+  { i = index($0, w); if (i) $0 = substr($0, 1, i - 1) n substr($0, i + length(w)); print }' web/pdfjs-worker.js > "$tmp/worker.js"
+cp "$tmp/worker.js" web/pdfjs-worker.js
 chmod 644 web/pdfjs.js web/pdfjs-worker.js web/pdfjs-LICENSE.txt
 
 # The licences files given, as a comment in the head of a module.

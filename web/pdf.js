@@ -61,16 +61,23 @@ async function open(id, src, password, page, say) {
     const pdf = await d.task.promise
     if (!mine()) return
     d.pdf = pdf
-    const first = size(await pdf.getPage(1)), others = []
-    if (!mine()) return
+    // the size of the first page that can be read stands for one that can't: a damaged page isn't a damaged document
+    const sizeOf = p => pdf.getPage(p).then(size, () => null)
+    let first = null, from1 = 0
+    while (!first && from1 < pdf.numPages) { first = await sizeOf(++from1); if (!mine()) return }
+    if (!first) throw new Error('no page')
     say('open', pdf.numPages, first[0], first[1])
-    for (let p = 2; p <= pdf.numPages; p++) {
-      const s = size(await pdf.getPage(p))
+    const others = []
+    for (let p = from1 + 1; p <= pdf.numPages; p++) {
+      const s = await sizeOf(p)
       if (!mine()) return
-      if (s[0] !== first[0] || s[1] !== first[1]) others.push([p, ...s])
+      if (s && (s[0] !== first[0] || s[1] !== first[1])) others.push([p, ...s])
     }
     if (others.length) say('sizes', others)
-  } catch (e) { if (mine()) { docs.delete(id); say('failed') } }
+  } catch (e) {
+    if (d.task) d.task.destroy() // the worker keeps nothing of it
+    if (mine()) { docs.delete(id); say('failed') }
+  }
 }
 // A page's size at 100 %: a PDF counts in points, 72 an inch, the browser in 96.
 const size = p => { const v = p.getViewport({ scale: 96 / 72 }); return [Math.round(v.width), Math.round(v.height)] }

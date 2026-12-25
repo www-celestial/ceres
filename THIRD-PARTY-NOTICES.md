@@ -61,7 +61,7 @@ Copyright © 1991-2026 Unicode, Inc.
 ### pdf.js
 
 Version 6.5.438, Apache License 2.0, https://mozilla.github.io/pdf.js. The reader of `web.Pdf`: `web/pdfjs.js` and
-`web/pdfjs-worker.js`, its files as they come, which tools/pdfjs.sh takes. The full text of the licence is in `web/pdfjs-LICENSE.txt`.
+`web/pdfjs-worker.js`, which tools/pdfjs.sh takes; the second is changed in one place, so that the pages after a damaged one are read. The full text of the licence is in `web/pdfjs-LICENSE.txt`.
 
 ```
 Copyright 2024 Mozilla Foundation
