@@ -40,7 +40,7 @@ end
 defn filesVeil(words1, icon)
   (** What covers a place while files are over it. *)
   parts = [Text(words1, size = 14, font = "strong", color = "Link", lines = 1)]
-  {Kind: "area", Is: "veil", Kids: [Row(if value.IsSome(icon) list.Prepend(Icon(if icon in dict.Keys(mediaPaths) mediaIcon(icon) else icon end, size = 16, color = "Link"), parts) else parts end, gap = 8, align = "center")], Pack: "plus", Kit: plus, Fns: veilFns}
+  {Kind: "area", Is: "veil", Kids: [Row(if value.IsSome(icon) list.Prepend(Icon(if value.IsSome(mediaPath(icon)) mediaIcon(icon) else icon end, size = 16, color = "Link"), parts) else parts end, gap = 8, align = "center")], Pack: "plus", Kit: plus, Fns: veilFns}
 end
 
 veilFns() = {Lay: layVeil}   (* The functions of what covers a place. *)
@@ -134,8 +134,6 @@ defn isAccepted(accept, name, type)
   false
 end
 
-choosers = cell(missing)   (* What takes the files of the dialog open, {OnFiles, Accept, Refused}. *)
-
 defn ChooseFiles(onFiles, accept = "", multiple = false, refused = missing)
   (** Opens the system's dialog of files, from a button's function: onFiles(files) gets those chosen, as web.Files' does,
       accept, multiple and refused its own. Nothing comes when the person closes it. A window without a browser opens
@@ -144,7 +142,7 @@ defn ChooseFiles(onFiles, accept = "", multiple = false, refused = missing)
         ChooseFiles(files -> missing, accept = "image/*") --> missing *)
   fiber.Send(defn (ui)
     u = kitted(ui)
-    put({OnFiles: onFiles, Accept: accept, Refused: refused}, choosers)
+    u.Plus.Chooser = {OnFiles: onFiles, Accept: accept, Refused: refused}   (* what takes the files of the dialog open *)
     if inBrowser(u)
       _ = callJs("Choose", [0, accept, multiple])
     end
@@ -155,12 +153,13 @@ end
 
 defn filesChosen(given, ui)
   (** The files of the dialog that web.ChooseFiles opened, to what asked for them. *)
-  c = peek(choosers)
+  c = dict.Get("Chooser", ui.Plus)
   if value.IsMissing(c)
     return ui
   end
-  put(missing, choosers)
-  sorted(filesOf(given), c.Accept, c.OnFiles, c.Refused, ui)
+  u = ui
+  u.Plus.Chooser = missing
+  sorted(filesOf(given), c.Accept, c.OnFiles, c.Refused, u)
 end
 
 (* ---- Files on their way *)
@@ -175,7 +174,13 @@ defn Sends(url, done = missing, headers = [], biggest = missing, accept = "")
   {Is: "sends", Url: url, Done: done, Headers: headers, Biggest: biggest, Accept: accept, All: Signal([])}
 end
 
-onWay = cell(dict.Dict())   (* The files on their way, by their number. *)
+defn onWay(n, one, ui)
+  (** The page with the file n on its way, what holds it one, or no longer, one missing: Ways, by the files' numbers. *)
+  u = ui
+  all = dict.GetOr("Ways", dict.Dict(), u.Plus)
+  u.Plus.Ways = if value.IsSome(one) dict.Put(n, one, all) else dict.Drop(n, all) end
+  u
+end
 
 defn Send(to, file)
   (** The file, of web.Files, web.ChooseFiles or an editor's onFiles, sent to a web.Sends: what holds it as it goes, for
@@ -197,16 +202,15 @@ end
 defn sendStart(one)
   (** The file sent from its start. *)
   Set(one.State, {Kind: "waiting", Sent: 0})
-  put(dict.Put(one.N, one, peek(onWay)), onWay)
   url = if value.IsFunction(one.To.Url) one.To.Url(one) else one.To.Url end
-  askGlue("Send", [0, one.N, url, json.Text(one.To.Headers)])
+  askGlue("Send", [0, one.N, url, json.Text(one.To.Headers)], also = u -> onWay(one.N, one, u))
 end
 
-defn askGlue(name, args)
+defn askGlue(name, args, also = u -> u)
   (** A function of web/plus.js called at the page's next update; a page without a browser keeps the last ones, for a
-      test. *)
+      test. also(u) is that page, changed before. *)
   fiber.Send(defn (ui)
-    u = kitted(ui)
+    u = also(kitted(ui))
     if inBrowser(u)
       _ = callJs(name, args)
     else
@@ -229,8 +233,7 @@ defn SendStop(one)
   (** Stops a file on its way and takes it off its web.Sends' list, the page then without it.
 
         SendStop(Send(Sends("/api/files"), {N: 0, Name: "a.txt", Size: 20, Type: "text/plain"})) --> missing *)
-  askGlue("Forget", [one.N])
-  put(dict.Drop(one.N, peek(onWay)), onWay)
+  askGlue("Forget", [one.N], also = u -> onWay(one.N, missing, u))
   Set(one.State, {Kind: "stopped", Sent: 0})
   Set(one.To.All, [o for o in nowOf(one.To.All) if o.N != one.N])
 end
@@ -247,8 +250,9 @@ defn SendAgain(one)
   missing
 end
 
-defn sendTold(m, one)
-  (** What web/plus.js tells of a file on its way. *)
+defn sendTold(m, one, ui)
+  (** The page once web/plus.js told of a file on its way. *)
+  u = ui
   s = nowOf(one.State)
   if m[1] == "progress"
     back = s.Kind == "cut" or s.Kind == "resumed"
@@ -256,7 +260,7 @@ defn sendTold(m, one)
   else if m[1] == "cut"
     Set(one.State, {Kind: "cut", Sent: m[4]})
   else if m[1] == "done"
-    put(dict.Drop(one.N, peek(onWay)), onWay)
+    u = onWay(one.N, missing, u)
     Set(one.State, {Kind: "sent", Sent: one.Size, Status: m[4], Body: m[5]})
     if value.IsFunction(one.To.Done)
       one.To.Done({N: one.N, Name: one.Name, Size: one.Size, Type: one.Type, Status: m[4], Body: m[5]})
@@ -266,6 +270,7 @@ defn sendTold(m, one)
     why = if m[4] == 413 "big" else if m[4] == 415 "type" else missing end
     Set(one.State, if value.IsSome(why) {Kind: "refused", Sent: 0, Status: m[4], Why: why} else {Kind: "failed", Sent: s.Sent, Status: m[4], Why: m[5]} end)
   end
+  u
 end
 
 (* ---- What they show *)
