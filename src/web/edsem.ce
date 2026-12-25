@@ -71,7 +71,7 @@ defn semEditor(b, x, y, ui, inner)
   end
   places = dict.Dict([{Key: p.Id, Value: p} for p in dict.GetOr("Places", [], b.Cache) if p.Id != ""])
   c = {B: b, X: x, Y: y, U: ui, Area: area, Caret: if k > 0 spots[k].Id else missing end, Places: places, Index: treeOf(d).Index,
-    Apps: dict.GetOr("Apps", dict.Dict(), b)}
+    Apps: dict.GetOr("Apps", dict.Dict(), b), Faces: facesIn(b.Id, ui)}
   kids = semBlocks(d.Blocks, 1, c)
   if k == 0 or not (spots[k].Id in places)
     kids = list.Prepend(area, kids)
@@ -83,9 +83,9 @@ defn semEditor(b, x, y, ui, inner)
   [box]
 end
 
-defn readOf(b)
-  (** The text of the block b as it reads: its letters, an atom by its label. *)
-  text.Join("", [if value.IsSome(dict.Get("Atom", r)) dict.GetOr("Label", "", dict.GetOr("Attrs", {}, r)) else r.Text end for r in b.Runs])
+defn readOf(b, faces)
+  (** The text of the block b as it reads: its letters, an atom by its label, the one the app says (faces) first. *)
+  text.Join("", [if value.IsSome(dict.Get("Atom", r)) dict.GetOr("Label", "", dict.GetOr("Attrs", {}, r)) else r.Text end for r in saidRuns(b.Runs, faces)])
 end
 
 defn placeOf(c, id)
@@ -136,7 +136,7 @@ end
 defn semItem(b, lvl, c)
   (** An item of a list at the level lvl: its text, or a check box (a to-do), or a button that opens (a toggle); the
       text area in it when it holds the caret; the blocks under it, a toggle's while it is open. *)
-  words1 = readOf(b)
+  words1 = readOf(b, c.Faces)
   mine = b.Id == c.Caret
   k = b.Kind
   li = semAt(c, "i", b.Id, "listitem", if mine or k == "todo" or k == "toggle" "" else words1 end, extra = {Level: lvl})
@@ -171,7 +171,7 @@ defn semBlock(b, lvl, c)
     a = dict.Get(b.Id, c.Apps)
     return if value.IsSome(a) and a.Box in c.U.Boxes semOf(a.Box, c.X, c.Y, c.U) else [] end
   end
-  words1 = readOf(b)
+  words1 = readOf(b, c.Faces)
   own = if b.Id == c.Caret [c.Area] else if words1 == "" [] else [semAt(c, "b", b.Id, if k == "heading" "heading" else "text" end, words1,
     extra = if k == "heading" {Level: dict.GetOr("Level", 1, b.Attrs)} else {} end)] end
   list.Concat(list.Concat(own, linkNodes(b, c)), semBlocks(b.Kids, lvl, c))
@@ -206,7 +206,7 @@ defn semRow(r, j, c)
       caret. *)
   cells = []
   for cell in r.Kids
-    one = semAt(c, "d", cell.Id, "cell", if cell.Id == c.Caret "" else readOf(cell) end)
+    one = semAt(c, "d", cell.Id, "cell", if cell.Id == c.Caret "" else readOf(cell, c.Faces) end)
     if cell.Id == c.Caret
       one.Kids = [c.Area]
     end

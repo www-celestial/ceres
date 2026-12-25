@@ -1,0 +1,100 @@
+(* The words of the atoms of web.Editor said by the app (atom): a page linked by its name of now, a person by hers, drawn,
+   read and copied, while the document keeps only what each names. In the notes look (examples/notes/look). *)
+use examples/notes/look
+use src/doc
+use src/web
+use src/headless
+use std/dict
+use std/json
+use std/list
+use std/text
+use std/value
+
+has(part, lines) = list.Any([text.Contains(part, l) for l in lines])   (* Does a line of lines hold part? *)
+drawn(p) = text.Split("\n", headless.Draw(p))   (* The lines of the draw list of the page p. *)
+
+defn page(d, atom = missing, clip = missing, onSteps = missing)
+  (** An editor of the signal d in a page of 1000 by 700, its atoms said by atom. *)
+  ed = web.Editor(d, "Page", "me", width = 708, atom = atom, onSteps = onSteps)
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([ed]))], theme = look.Light), width = 1000, height = 700, clip = clip)
+end
+
+linked() = web.Signal(doc.New([doc.Block("b1", "paragraph", [doc.Run("Voir "), doc.Atom("page", {Page: 7}), doc.Run(" puis "), doc.Atom("mention", {Person: 3})])]))   (* A text that names a page and a person. *)
+
+defn saying(names)
+  (** What an app says of an atom: the page 7 by the signal names, any other atom nothing. *)
+  a -> if a.Atom == "page" and a.Attrs.Page == 7 {Label: web.Get(names), Icon: "house"} else missing end
+end
+
+defn isAtomSaidByApp()
+  (* drawn with the app's words and icon, read so by a screen reader, and copied as text and as HTML; the document's own
+     form keeps what the atom names alone *)
+  got = web.Signal(missing)
+  clip = {Put: r -> missing, Write: f -> web.Set(got, f), Read: () -> missing}
+  p = page(linked(), atom = saying(web.Signal("Parc")), clip = clip)
+  l = drawn(p)
+  icons = [x for x in l if text.StartsWith("icon ", text.Trim(x))]
+  read = text.Contains("Voir Parc puis", headless.Tree(p))
+  p = headless.Press("a", headless.Press("a", headless.Click(70, 20, p), ctrl = true), ctrl = true)
+  p = headless.Press("c", p, ctrl = true)
+  f = web.Get(got)
+  has("\"Parc\"", l) and has("house", icons) and not has("file-text", icons) and read and text.Contains("Voir Parc puis", f.Text) and text.Contains("Voir Parc puis", f.Html) and not text.Contains("Parc", f.Doc) and text.Contains("\"Page\":7", f.Doc)
+end
+
+defn isAtomSelectionCopied()
+  (* a selection of letters copies the app's words too, the ones of now *)
+  got = web.Signal(missing)
+  names = web.Signal("Parc")
+  p = page(linked(), atom = saying(names), clip = {Put: r -> missing, Write: f -> web.Set(got, f), Read: () -> missing})
+  p = headless.Press("end", headless.Press("home", headless.Click(70, 20, p)), shift = true)
+  web.Set(names, "Square")
+  p = headless.Press("c", headless.Settle(p), ctrl = true)
+  text.StartsWith("Voir Square puis", web.Get(got).Text)
+end
+
+defn isAtomRenamedLive()
+  (* the signal it reads changes: the line is laid out again, the document and its history aren't touched *)
+  names = web.Signal("Parc")
+  sent = web.Signal(0)
+  d = linked()
+  was = web.Get(d)
+  p = page(d, atom = saying(names), onSteps = s -> web.Set(sent, web.Get(sent) + 1))
+  xOf = l -> text.Number(text.Split(",", text.Split(" ", text.Trim(l))[2])[1])
+  at = p1 -> xOf([l for l in drawn(p1) if text.Contains("puis", l)][1])
+  before = at(p)
+  web.Set(names, "Parc informatique de Lyon")
+  p = headless.Settle(p)
+  l = drawn(p)
+  kept = value.Equal(web.Get(d), was) and web.Get(sent) == 0
+  p = headless.Press("z", headless.Click(70, 20, p), ctrl = true)
+  has("\"Parc informatique de Lyon\"", l) and not has("\"Parc\"", l) and at(p) > before + 50 and kept and value.Equal(web.Get(d).Blocks, was.Blocks) and web.Get(sent) == 0
+end
+
+defn isAtomDefaultKept()
+  (* without atom, or when it says nothing, an atom is drawn from what the document keeps *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [doc.Atom("mention", {Label: "Ana"}), doc.Run(" et "), doc.Atom("page", {Label: "Parc"})])]))
+  bare = drawn(page(d))
+  value.Equal(bare, drawn(page(d, atom = a -> missing))) and value.Equal(bare, drawn(page(d, atom = a -> {Icon: "house"}))) and has("\"Ana\"", bare) and has("\"Parc\"", bare)
+end
+
+defn isAtomIcons()
+  (* an emoji is drawn as a letter, a drawing by its shapes, no icon at all where the app gives "" *)
+  icon = i -> drawn(page(linked(), atom = a -> {Label: "Parc", Icon: i}))
+  none = icon("")
+  has("\"🌳\"", icon("🌳")) and not has("file-text", icon("🌳")) and has("shape ", icon(web.Vector([web.Shape("M2 2h12", stroke = "Ink")], 14, 14, view = [0, 0, 16, 16]))) and not list.Any([text.StartsWith("icon ", text.Trim(l)) for l in none]) and has("\"Parc\"", none)
+end
+
+defn isAtomColoured()
+  (* the chip in the app's colour, a role of the theme or a colour of its own *)
+  ink = c -> [l for l in drawn(page(linked(), atom = a -> if a.Atom == "page" {Label: "Parc", Color: c} else missing end)) if text.Contains("\"Parc\"", l)][1]
+  ink(0x2e7d4f) != ink(0xb03a5b) and ink("Danger") != ink("Link") and ink("Link") == [l for l in drawn(page(linked(), atom = saying(web.Signal("Parc")))) if text.Contains("\"Parc\"", l)][1]
+end
+
+defn isAtomInEveryBlock()
+  (* in the cell of a table, an item of a list and a block under another *)
+  at = id -> doc.Block(id, "paragraph", [doc.Atom("page", {Page: 7})])
+  cell = doc.Block("c1", "cell", [doc.Atom("page", {Page: 7})])
+  d = web.Signal(doc.New([doc.Block("t", "table", kids = [doc.Block("r", "row", kids = [cell])]), doc.Block("l", "bullet", [doc.Atom("page", {Page: 7})], kids = [at("k")])]))
+  p = page(d, atom = saying(web.Signal("Parc")))
+  value.Len([l for l in drawn(p) if text.Contains("\"Parc\"", l)]) == 3
+end

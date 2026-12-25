@@ -168,12 +168,13 @@ end
 
 defn blockLifted(id, block, x, y, keys, ui)
   (** The page with the block lifted from the editor id, the pointer at x, y of the window, by the keys or not. *)
-  partLifted(id, block, blockSaid(doc.Find(docOf(ui.Boxes[id].Node), block)), x, y, -12, -8, keys, ui)
+  partLifted(id, block, blockSaid(doc.Find(docOf(ui.Boxes[id].Node), block), facesIn(id, ui)), x, y, -12, -8, keys, ui)
 end
 
-defn blockSaid(b)
-  (** The block b as a screen reader names it: its text, 40 letters at most, or its kind. *)
-  s = if value.IsMissing(b) "" else if doc.HoldsText(b) readOf(b) else "" end
+defn blockSaid(b, faces)
+  (** The block b as a screen reader names it: its text, its atoms as the app says them (faces), 40 letters at most, or its
+      kind. *)
+  s = if value.IsMissing(b) "" else if doc.HoldsText(b) readOf(b, faces) else "" end
   if s == "" and value.IsSome(b)
     s = b.Kind
   end
@@ -247,7 +248,7 @@ defn levelSaid(id, up, ui)
     t = treeOf(d)
     return "$(said(say, "column")) $(list.IndexOf(up, t.Kids[t.Parent[up]]))"
   end
-  blockSaid(b)
+  blockSaid(b, facesIn(id, ui))
 end
 
 defn edLiftHome(id, l, ui)
@@ -274,7 +275,7 @@ defn placeSaid(id, l, g, ui)
   end
   d = docOf(ui.Boxes[id].Node)
   if g.Kind == "side"
-    return {To: g, Words: "$(said(dict.Get("Say", ui), "beside")) $(blockSaid(doc.Find(d, g.Block)))"}
+    return {To: g, Words: "$(said(dict.Get("Say", ui), "beside")) $(blockSaid(doc.Find(d, g.Block), facesIn(id, ui)))"}
   end
   if g.After == l.Data
     return edLiftHome(id, l, ui)
@@ -565,10 +566,11 @@ defn edPickedKey(e, ui)
   missing
 end
 
-defn blocksForms(d, ids)
-  (** The three forms of the blocks ids of d, whole, as a copy puts them on the clipboard: {Text, Html, Doc}. *)
+defn blocksForms(d, ids, faces)
+  (** The three forms of the blocks ids of d, whole, as a copy puts them on the clipboard: {Text, Html, Doc}, the first two
+      with the atoms as the app says them (faces). *)
   blocks = [doc.Find(d, k) for k in ids]
-  one = doc.New(blocks)
+  one = doc.New(saidBlocks(blocks, faces))
   {Text: doc.ToText(one), Html: doc.ToHtml(one), Doc: json.Text({Blocks: blocks})}
 end
 
@@ -578,7 +580,7 @@ defn blocksCopied(id, ids, cut, ui)
   n = ui.Boxes[id].Node
   clip = if value.IsSome(ui.Router) dict.Get("Clip", ui.Router) else missing end
   if value.IsDict(clip) and value.IsFunction(dict.Get("Write", clip))
-    clip.Write(blocksForms(docOf(n), ids))
+    clip.Write(blocksForms(docOf(n), ids, facesIn(id, ui)))
   end
   if cut and not n.ReadOnly blocksRemoved(id, ids, ui) else ui end
 end
@@ -650,7 +652,7 @@ defn pickSaid(id, ui)
   if value.IsEmpty(ids)
     return ui
   end
-  name = if value.Len(ids) == 1 blockSaid(doc.Find(docOf(ui.Boxes[id].Node), ids[1])) else "$(value.Len(ids)) $(said(say, "blocks"))" end
+  name = if value.Len(ids) == 1 blockSaid(doc.Find(docOf(ui.Boxes[id].Node), ids[1]), facesIn(id, ui)) else "$(value.Len(ids)) $(said(say, "blocks"))" end
   _ = Announce(ui, "$name $(said(say, "selected"))")
   ui
 end
@@ -663,7 +665,7 @@ defn movedSaid(id, ids, ui)
   t = treeOf(d)
   up = t.Parent[ids[1]]
   sibs = t.Kids[up]
-  name = if value.Len(ids) == 1 blockSaid(doc.Find(d, ids[1])) else "$(value.Len(ids)) $(said(say, "blocks"))" end
+  name = if value.Len(ids) == 1 blockSaid(doc.Find(d, ids[1]), facesIn(id, ui)) else "$(value.Len(ids)) $(said(say, "blocks"))" end
   _ = Announce(ui, "$name $(said(say, "moved")), $(spotWords(id, up, list.IndexOf(ids[1], sibs), value.Len(sibs), ui))")
   ui
 end

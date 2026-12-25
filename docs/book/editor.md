@@ -63,3 +63,24 @@ headless.Settle(page).ScrollY > 500 --> true
 
 A block hidden in a toggle that is shut is shown as the toggle; one that is not in the document yet is
 waited for (a link to a block of a page still being loaded), until the person moves his caret or scrolls.
+
+## A page linked by its name of now
+
+An atom, a page linked in the text or a person named, is one letter that keeps what it names: `doc.Atom("page", {Page: 7})`.
+`atom(a)` says its words: `{Label, Icon, Color}`, or `missing` for what the atom keeps itself (its `Label`). A page renamed
+then has its new name in every text that links to it, with nothing written there, and one who may not see that page never
+has its title in his document.
+
+```cesia
+titles = web.Signal({p7: "Budget"})
+says = a -> if a.Atom == "page" {Label: web.Get(titles)["p$(a.Attrs.Page)"], Icon: "file-text"} else missing end
+linked = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("See "), doc.Atom("page", {Page: 7})])]))
+page = headless.Settle(one(web.Editor(linked, "Notes", "me", atom = says)))
+text.Contains("\"Budget\"", headless.Draw(page)) --> true
+
+web.Set(titles, {p7: "Budget 2027"})
+text.Contains("\"Budget 2027\"", headless.Draw(headless.Settle(page))) --> true
+```
+
+`Icon` is a name of `web.Icons`, a drawing (`web.Vector`), an emoji, or `""` for none; `Color` a colour or a role of the
+theme. A screen reader and what is copied as text have the same words; the document and `onSteps` never do.
