@@ -14,25 +14,33 @@ use std/math
 use std/text
 use std/value
 
-defn Image(src, alt, width = missing, height = missing, fit = "cover", radius = 0, lazy = true)
+defn Image(src, alt, width = missing, height = missing, fit = "cover", radius = 0, lazy = true, crop = missing, at = missing, state = missing)
   (** A picture from src, an address or a picture of a Centauri app (its Src, Srcset, Sources, Width, Height and
       BlurHash): alt is what a screen reader says of it, "" for one that only adorns. width and height are its box in
       pixels: one of them missing follows the picture's own proportions (Width and Height of a Centauri picture, else
       4:3), both missing take the width given. fit is "cover" (it fills the box, cut at its edges) or "contain" (all
       of it, in the middle of the box); radius rounds its corners; lazy = false loads it at once, even out of sight.
 
-        Image("/logo.png", "Celestial", width = 120, height = 40).Is --> "image" *)
-  {Kind: "view", Is: "image", Src: src, Alt: alt, Width: width, Height: height, Fit: fit, Radius: radius, Lazy: lazy, Pack: "plus", Kit: plus,
-    Fns: imageFns}
+      crop, {X, Y, W, H}, a signal or a function of one, shows only that part of the picture, in fractions of its own
+      width and height from its top left: the picture is the part's proportions then, and the file stays whole. at,
+      [x, y], a signal or a function of one, is which part a "cover" keeps, as CSS's object-position: [0.5, 0.5] its
+      middle, as without it, [0.5, 0] its top. state, a signal, is set to "loaded" once the picture came and to
+      "failed" when it can't.
+
+        Image("/logo.png", "Celestial", width = 120, height = 40).Is --> "image"
+        Image("/wall.jpg", "The wall", crop = {X: 0.1, Y: 0, W: 0.5, H: 1}).Crop.W --> 0.5 *)
+  {Kind: "view", Is: "image", Src: src, Alt: alt, Width: width, Height: height, Fit: fit, Radius: radius, Lazy: lazy, Crop: crop, At: at, State: state,
+    Pack: "plus", Kit: plus, Fns: imageFns}
 end
 
 imageFns() = {Lay: layImage, Sem: semImage, From: imageFrom}   (* The functions of a picture. *)
 
 defn picOf(id, ui)
-  (** What the page keeps of a picture: {N, State, Width, Height}, its number for web/plus.js, "waiting", "asked",
-      "loaded" or "failed", and its own size once loaded. *)
+  (** What the page keeps of a picture: {N, State, Width, Height, Url, For, Next}, its number for web/plus.js, "waiting",
+      "asked", "loaded" or "failed", its own size once loaded, the width it was asked at, and the number of the same
+      picture asked again at a larger size, 0 when none is. *)
   got = dict.Get(id, dict.GetOr("Pics", dict.Dict(), ui.Plus))
-  if value.IsSome(got) got else {N: 0, State: "waiting", Width: 0, Height: 0, Url: ""} end
+  if value.IsSome(got) got else {N: 0, State: "waiting", Width: 0, Height: 0, Url: "", For: 0, Next: 0} end
 end
 
 defn withPic(id, p, ui)
@@ -48,30 +56,55 @@ defn layImage(id, maxW, ui)
   (** A picture's box: its size from width, height and the picture's proportions; its BlurHash or a tone until it
       comes, then the picture (cut to the box, or whole in its middle). *)
   n = ui.Boxes[id].Node
-  got = watched(id, () -> valueOf(n.Src), ui)
+  got = watched(id, () -> [valueOf(n.Src), if value.IsSome(dict.Get("Crop", n)) valueOf(n.Crop) else missing end, if value.IsSome(dict.Get("At", n)) valueOf(n.At) else missing end], ui)
   u = got.Ui
-  src = got.Value
+  src = got.Value[1]
+  crop = cropOf(got.Value[2])
+  held = got.Value[3]
   p = picOf(id, u)
-  own = if value.IsDict(src) and value.IsNumber(dict.Get("Width", src)) and value.IsNumber(dict.Get("Height", src)) [src.Width, src.Height]
-    else if p.Width > 0 [p.Width, p.Height] else [4, 3] end
+  own = ownSize(src, p)
+  if value.IsSome(crop)
+    own = [own[1] * crop.W, own[2] * crop.H]
+  end
   w = if value.IsSome(n.Width) list.Min(maxW, n.Width) else if value.IsSome(n.Height) math.Div(n.Height * own[1], own[2]) else maxW end
-  h = if value.IsSome(n.Height) n.Height else math.Div(w * own[2], list.Max(1, own[1])) end
+  h = if value.IsSome(n.Height) n.Height else if value.IsSome(crop) math.Div(math.Round(w * own[2] / own[1]), 1) else math.Div(w * own[2], list.Max(1, own[1])) end
   w = list.Min(w, maxW)
   url = urlOf(src)
-  if url != p.Url and p.N > 0
+  if p.N == 0 and p.Url == "" and url != ""
+    (* a picture new to the page: imagesDue asks for it once it is laid out *)
+    p.Url = url
+    u = withPic(id, p, u)
+  else if url != p.Url and p.N == 0
+    p.Url = url
+    p.State = "waiting"
+    u = withPic(id, p, u)
+  else if url != p.Url
     (* another picture in the same box: the last one's texture goes *)
     if inBrowser(u)
       _ = callJs("Drop", [p.N])
     end
-    p = {N: 0, State: "waiting", Width: 0, Height: 0, Url: url}
+    if p.Next > 0 and inBrowser(u)
+      _ = callJs("Drop", [p.Next])
+    end
+    p = {N: 0, State: "waiting", Width: 0, Height: 0, Url: url, For: 0, Next: 0}
     u = withPic(id, p, u)
   end
+  whole = value.IsSome(crop) or value.IsArray(held)   (* the whole picture is loaded, and a part of it drawn *)
+  region = if value.IsSome(crop) crop else {X: 0, Y: 0, W: 1, H: 1} end
   t = u.Theme
   out = []
   if p.State == "loaded"
     box = if n.Fit == "contain" contained(p.Width, p.Height, w, h) else [0, 0, w, h] end
-    out = [{Kind: "image", X: box[1], Y: box[2], W: box[3], H: box[4], N: p.N, Radius: n.Radius, Alpha: 255,
-      Enc: text.FromNumbers("f32", [10, box[1], box[2], box[3], box[4], p.N, n.Radius, 255])}]
+    if whole
+      if n.Fit == "contain"
+        box = contained(own[1], own[2], w, h)
+      else
+        region = coverPart(region, own[1], own[2], w, h, held)
+      end
+      out = [imageItem(box, p.N, n.Radius, [region.X, region.Y, region.X + region.W, region.Y + region.H])]
+    else
+      out = [imageItem(box, p.N, n.Radius, missing)]
+    end
   else
     hash = if value.IsDict(src) dict.Get("BlurHash", src) else missing end
     cells = if value.IsText(hash) blurCells(hash, 8, 6) else missing end
@@ -90,7 +123,50 @@ defn layImage(id, maxW, ui)
       out = list.Append(iconItem(math.Div(w - 16, 2), math.Div(h - 16, 2), "eye-off", 16, t.Muted), out)
     end
   end
-  cached(id, w, h, out, {Alt: shown(n.Alt), Url: url, W: w, H: h}, u)
+  (* what is asked of the browser: the box (whose proportions are the picture's own when one of its sides follows them:
+     whole then, for one asked before they were known), or as large as the whole picture is for its part to fill the box *)
+  ask = if value.IsSome(crop) [w / crop.W, h / crop.H] else [w, h] end
+  cached(id, w, h, out, {Alt: shown(n.Alt), Url: url, W: ask[1], H: ask[2], Fit: if not whole (if n.Fit == "cover" and (value.IsMissing(n.Width) or value.IsMissing(n.Height)) "whole" else n.Fit end) else if n.Fit == "contain" "contain" else "whole" end, Own: own}, u)
+end
+
+defn imageItem(box, n, radius, part)
+  (** The draw item of the picture n in box, [x, y, w, h]: all of it, or its part [left, top, right, bottom], in
+      fractions of it. *)
+  one = {Kind: "image", X: box[1], Y: box[2], W: box[3], H: box[4], N: n, Radius: radius, Alpha: 255}
+  if value.IsSome(part)
+    one.Part = part
+  end
+  one
+end
+
+defn ownSize(src, p)
+  (** The size of a picture, [width, height]: what its source says, else its own once it came, else 4 by 3. *)
+  if value.IsDict(src) and value.IsNumber(dict.Get("Width", src)) and value.IsNumber(dict.Get("Height", src)) [src.Width, src.Height]
+    else if p.Width > 0 [p.Width, p.Height] else [4, 3] end
+end
+
+defn cropOf(c)
+  (** A crop kept inside the picture, a hundredth of it at least, or missing for none and for one that is all of it. *)
+  if not value.IsDict(c) or not value.IsNumber(dict.Get("X", c)) or not value.IsNumber(dict.Get("Y", c)) or not value.IsNumber(dict.Get("W", c)) or not value.IsNumber(dict.Get("H", c))
+    return missing
+  end
+  w = list.Max(0.01, list.Min(1, c.W))
+  h = list.Max(0.01, list.Min(1, c.H))
+  if w > 0.999 and h > 0.999
+    return missing
+  end
+  {X: list.Max(0, list.Min(1 - w, c.X)), Y: list.Max(0, list.Min(1 - h, c.Y)), W: w, H: h}
+end
+
+defn coverPart(region, ow, oh, w, h, held)
+  (** The part of region, a crop of ow by oh, that fills a box w by h: cut across or down to the box's proportions,
+      where held, [x, y] from 0 to 1, says (its middle without it). *)
+  k = list.Max(w / ow, h / oh)
+  fw = list.Min(1, w / (ow * k))
+  fh = list.Min(1, h / (oh * k))
+  hx = if value.IsArray(held) list.Max(0, list.Min(1, held[1])) else 0.5 end
+  hy = if value.IsArray(held) list.Max(0, list.Min(1, held[2])) else 0.5 end
+  {X: region.X + region.W * (1 - fw) * hx, Y: region.Y + region.H * (1 - fh) * hy, W: region.W * fw, H: region.H * fh}
 end
 
 defn contained(pw, ph, w, h)
@@ -121,16 +197,36 @@ defn semImage(b, x, y, ui, inner)
 end
 
 defn imageFrom(m, ui)
-  (** What web/plus.js tells of a picture: ["loaded", id, n, width, height] or ["failed", id, n]. *)
+  (** What web/plus.js tells of a picture: ["loaded", id, n, width, height], ["failed", id, n], or ["again", id, n] when
+      it no longer has what another part of the page would draw. *)
   id = boxOfNode(m[2])[1]
   p = picOf(id, ui)
+  if m[3] == p.Next and p.Next > 0
+    if m[1] == "loaded"
+      (* the same picture at its larger size takes the place of the one shown *)
+      if inBrowser(ui)
+        _ = callJs("Drop", [p.N])
+      end
+      p.N = p.Next
+    end
+    p.Next = 0
+    return touch(id, withPic(id, p, ui))
+  end
   if m[3] != p.N
     return ui
+  end
+  if m[1] == "again"
+    p.State = "waiting"
+    return touch(id, withPic(id, p, ui))
   end
   p.State = m[1]
   if m[1] == "loaded"
     p.Width = m[4]
     p.Height = m[5]
+  end
+  s = dict.Get("State", ui.Boxes[id].Node)
+  if isSignal(s)
+    Set(s, m[1])
   end
   touch(id, withPic(id, p, ui))
 end
@@ -148,7 +244,18 @@ defn imagesDue(ui)
       if p.N > 0
         _ = callJs("Drop", [p.N])
       end
+      if p.Next > 0
+        _ = callJs("Drop", [p.Next])
+      end
       u.Plus.Pics = dict.Drop(id, u.Plus.Pics)
+    else if p.State == "loaded" and p.Next == 0 and value.IsMissing(u.Drag) and value.IsDict(u.Boxes[id].Cache) and u.Boxes[id].Cache.W > 1.3 * p.For and p.Width > p.For
+      (* its box grew: the same picture asked at that size, the one it has shown until it comes *)
+      c = u.Boxes[id].Cache
+      u.Plus.Seq += 1
+      p.Next = u.Plus.Seq
+      p.For = c.W
+      _ = callJs("Load", [id, p.Next, c.Url, c.W, c.H, c.Fit])
+      u.Plus.Pics[id] = p
     else if p.State == "waiting" and value.IsDict(u.Boxes[id].Cache) and u.Boxes[id].Cache.Url != ""
       b = u.Boxes[id]
       a = at(id, u)
@@ -158,7 +265,8 @@ defn imagesDue(ui)
         p.N = u.Plus.Seq
         p.State = "asked"
         p.Url = b.Cache.Url
-        _ = callJs("Load", [id, p.N, b.Cache.Url, b.Cache.W, b.Cache.H, b.Node.Fit])
+        p.For = b.Cache.W
+        _ = callJs("Load", [id, p.N, b.Cache.Url, b.Cache.W, b.Cache.H, b.Cache.Fit])
         u.Plus.Pics[id] = p
       end
     end

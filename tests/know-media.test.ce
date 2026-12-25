@@ -1,0 +1,273 @@
+(* The media of a page: files on their cards, pictures sized, cut and seen in full, files dropped, pasted and sent, a
+   cover moved in its band, videos and sounds, PDFs, frames of other sites and bookmarks (src/web/cards.ce, figure.ce,
+   files.ce, cover.ce, media.ce, pdf.ce). *)
+use examples/notes/look
+use src/headless
+use src/web
+use std/bug
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn shown(item, width = 700, height = 500, say = missing)
+  headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Stack([item], pad = 20))], theme = look.Light, say = say), width = width, height = height))
+end
+
+defn nodes(n) list.Prepend(n, list.FlatMap(nodes, n.Kids)) end
+all(p) = nodes(web.Semantics(p))
+named(name, p) = list.FindFirst(n -> n.Name == name, all(p))
+ofRole(role, p) = list.FindFirst(n -> n.Role == role, all(p))
+focused(p) = [n.Name for n in all(p) if n.Focused]
+drawn(part, p) = text.Contains(part, headless.Draw(p))
+lines(part, p) = [l for l in text.Split("\n", headless.Draw(p)) if text.Contains(part, l)]
+click(name, p) = headless.Settle(headless.ClickOn(name, p))
+key(k, p) = headless.Settle(headless.Press(k, p))
+
+(* French, for what Ceres says of itself. *)
+french = dict.Put("0.5", "0,5", {MB: "Mo", kB: "Ko", of: "sur", Spreadsheet: "Tableur"})
+fr(t) = dict.GetOr(t, t, french)
+
+(* ---- Files *)
+
+defn isFileCardSize()
+  (** A size has one decimal under ten, in the page's units and with its decimal mark. *)
+  bug.Assert(web.FileSize(1234567) == "1.2 MB" and web.FileSize(1234567, say = fr) == "1,2 Mo" and web.FileSize(999600) == "1 MB")
+  bug.Assert(drawn("\"Spreadsheet · 46 kB\"", shown(web.FileCard("Quote.xlsx", size = 46000))))
+  p = shown(web.FileCard("Devis.xlsx", size = 4200000), say = fr)
+  bug.Assert(drawn("\"Tableur · 4,2 Mo\"", p), headless.Draw(p))
+  drawn("\"PDF\"", shown(web.FileCard("Plan.pdf")))
+end
+
+defn isFileCardReason()
+  (** What can't be done with a file comes after its size; one that can't be had says no name. *)
+  p = shown(web.FileCard("Visit.mov", size = 64000000, reason = "doesn't play here"))
+  bug.Assert(drawn("\"Video · 64 MB · doesn't play here\"", p))
+  q = shown(web.FileCard("Unavailable file", kind = "lock"))
+  drawn("\"Unavailable file\"", q) and value.IsMissing(ofRole("button", q))
+end
+
+defn isFileCardPressed()
+  (** A click anywhere on the card opens the file, or downloads it without an open; its button always downloads. *)
+  did = web.Signal([])
+  add = w -> () -> web.Set(did, list.Append(w, web.Get(did)))
+  p = shown(web.FileCard("Plan.pdf", size = 210000, open = add("open"), download = add("down")))
+  p = headless.Settle(headless.Click(600, 40, p))
+  p = click("Download Plan.pdf", p)
+  p = click("Plan.pdf", p)
+  bug.Assert(value.Equal(web.Get(did), ["open", "down", "open"]), "$(web.Get(did))")
+  q = headless.Settle(headless.Click(300, 40, shown(web.FileCard("Quote.xlsx", download = "/files/12"))))
+  bug.Assert(value.Equal(q.Plus.Saved, {Url: "/files/12", Name: "Quote.xlsx"}))
+  q = click("More actions", shown(web.FileCard("Quote.xlsx", items = [web.MenuItem("Remove", add("gone"), tone = "Danger"), web.MenuItem("Download", add("x"), note = "4.2 MB")])))
+  bug.Assert(drawn("\"4.2 MB\"", q))
+  _ = click("Remove", q)
+  list.Last(web.Get(did)) == "gone"
+end
+
+defn isDownloadAlone()
+  (** A button of a page that holds no other widget of the kit downloads too. *)
+  p = click("Save", shown(web.Button("Save", () -> web.Download("/files/12", "Plan.pdf"))))
+  value.Equal(p.Plus.Saved, {Url: "/files/12", Name: "Plan.pdf"})
+end
+
+(* ---- Figures *)
+
+isPicture1(b) = dict.GetOr("Is", "", b.Node) == "image" or b.Node.Kind == "image"
+pictures(p) = [id for id in dict.Keys(p.Boxes) if isPicture1(p.Boxes[id])]
+came(p, w = 1600, h = 1000) = headless.Settle(headless.Tell(["loaded", list.Last(pictures(p)), 0, w, h], p))
+wall(width = 68, align = "center") = {Width: web.Signal(width), Align: web.Signal(align), Alt: web.Signal("The wall"), Caption: web.Signal("The wall, morning."), Crop: web.Signal(missing)}
+defn figureOf(s, readOnly = false)
+  web.Figure("/wall.jpg", s.Alt, width = s.Width, align = s.Align, crop = s.Crop, caption = s.Caption, readOnly = readOnly)
+end
+
+defn isFigureResize()
+  (** A mark dragged by 33 makes a centered picture 66 wider, one tenth of a column of 660; Shift and the arrows by five
+      parts of it; never narrower than 80 pixels. *)
+  s = wall(width = 50)
+  p = came(shown(figureOf(s)))
+  p = headless.Settle(headless.Click(350, 60, p))
+  bug.Assert(value.Equal(focused(p), ["The wall"]), "$(focused(p))")
+  p = headless.Settle(headless.Drag(505, 100, 538, 100, p))
+  bug.Assert(web.Get(s.Width) == 60, "$(web.Get(s.Width))")
+  p = headless.Settle(headless.Press("left", p, shift = true))
+  bug.Assert(web.Get(s.Width) == 55, "$(web.Get(s.Width))")
+  p = headless.Settle(headless.Drag(520, 100, 20, 100, p))
+  bug.Assert(web.Get(s.Width) == 13, "$(web.Get(s.Width))")
+  named("Width", p).Now == 13
+end
+
+defn isFigureTools()
+  (** The tools come with the mouse, the picture chosen or a finger; each acts on its signal. *)
+  s = wall()
+  p = came(shown(figureOf(s), width = 900))
+  bug.Assert(value.IsMissing(named("Crop", p)), headless.Tree(p))
+  p = headless.Settle(headless.Move(350, 200, p))
+  bug.Assert(value.IsSome(named("Crop", p)) and value.IsSome(named("View full size", p)), headless.Tree(p))
+  p = click("Align", p)
+  p = click("Right", p)
+  bug.Assert(web.Get(s.Align) == "right")
+  read = came(shown(figureOf(wall(), readOnly = true), width = 900))
+  read = headless.Settle(headless.Move(350, 200, read))
+  value.IsMissing(named("Crop", read)) and value.IsSome(named("Download", read)) and value.IsMissing(named("Width", read))
+end
+
+defn isAltChip()
+  (** The ALT tool is in the theme's Warn while the picture has no description; its card writes it. *)
+  s = wall()
+  web.Set(s.Alt, "")
+  p = headless.Settle(headless.Move(350, 200, came(shown(figureOf(s), width = 900))))
+  bug.Assert(value.Equal(value.Len(lines("\"ALT\"", p)), 1) and value.IsSome(named("Image without a description", p)), headless.Tree(p))
+  before = lines("\"ALT\"", p)[1]
+  p = click("Image description", p)
+  p = headless.Settle(headless.Type("The office wall", p))
+  p = key("escape", p)
+  bug.Assert(web.Get(s.Alt) == "The office wall", web.Get(s.Alt))
+  value.IsSome(named("The office wall", p)) and lines("\"ALT\"", p)[1] != before
+end
+
+defn isCaptionKept()
+  (** The caption is written under the picture; Enter goes back to it. *)
+  s = wall()
+  p = came(shown(figureOf(s), width = 900))
+  p = click("Caption", p)
+  p = headless.Settle(headless.Type("!", p))
+  bug.Assert(text.Contains("!", web.Get(s.Caption)), web.Get(s.Caption))
+  p = key("enter", p)
+  bug.Assert(not text.Contains("\n", web.Get(s.Caption)))
+  value.Equal(focused(p), ["The wall"])
+end
+
+defn isLightboxKeys()
+  (** Enter opens the view in full on the picture; the arrows, the zoom, Escape. *)
+  at = web.Signal(0)
+  p = shown(web.Stack([web.Text("Page"), web.Lightbox([{Src: "/a.jpg", Alt: "One"}, {Src: "/b.jpg", Alt: "Two", Caption: "The second"}, {Src: "/c.jpg", Alt: "Three"}], at)]))
+  bug.Assert(value.IsMissing(ofRole("dialog", p)))
+  web.Set(at, 1)
+  p = came(headless.Settle(p))
+  bug.Assert(ofRole("dialog", p).Name == "One" and value.IsSome(named("1 of 3", p)), headless.Tree(p))
+  bug.Assert(value.Equal(focused(p), ["Close"]), "$(focused(p))")
+  p = came(key("right", p))
+  bug.Assert(web.Get(at) == 2 and drawn("\"The second\"", p) and ofRole("dialog", p).Name == "Two")
+  wide = q -> list.Last([l for l in text.Split("\n", headless.Draw(q)) if text.StartsWith("image", text.Trim(l))])
+  one = wide(p)
+  p = key("+", p)
+  bug.Assert(wide(p) != one, one)
+  p = key("0", p)
+  bug.Assert(wide(p) == one)
+  p = key("left", key("left", p))
+  bug.Assert(web.Get(at) == 1)
+  p = key("escape", p)
+  web.Get(at) == 0 and value.IsMissing(ofRole("dialog", p))
+end
+
+defn isFigureOpens()
+  (** Enter on a picture opens it in full, among the pictures of the page. *)
+  s = wall()
+  p = came(shown(web.Figure("/wall.jpg", s.Alt, width = s.Width, images = () -> [{Src: "/first.jpg", Alt: "First"}, {Src: "/wall.jpg", Alt: "The wall", Caption: s.Caption}])))
+  p = headless.Settle(headless.Click(350, 200, p))
+  p = came(key("enter", p))
+  bug.Assert(value.IsSome(ofRole("dialog", p)) and value.IsSome(named("2 of 2", p)), headless.Tree(p))
+  p = key("escape", p)
+  value.Equal(focused(p), ["The wall"])
+end
+
+near(a, b) = math.Abs(a - b) < 0.011
+
+defn isCropSet()
+  (** The arrows with Shift size what stays, alone move it, Enter keeps it, Escape gives up; a corner is dragged. *)
+  s = wall(width = 100)
+  p = headless.Settle(headless.Click(350, 200, came(shown(figureOf(s)))))
+  p = came(click("Crop", p))
+  bug.Assert(value.Equal(focused(p), ["Crop"]), "$(focused(p))")
+  for _ in 1..5
+    p = headless.Settle(headless.Press("left", p, shift = true))
+  end
+  p = key("right", p)
+  p = key("enter", p)
+  c = web.Get(s.Crop)
+  bug.Assert(near(c.X, 0.02) and near(c.W, 0.9) and c.H == 1, "$c")
+  bug.Assert(value.Equal(focused(p), ["The wall"]) and drawn(" part 0.02,0.0,0.92,1.0", came(p)), headless.Draw(came(p)))
+  p = came(click("Crop", p))
+  p = headless.Settle(headless.Press("left", p, shift = true))
+  p = key("escape", p)
+  near(web.Get(s.Crop).W, 0.9)
+end
+
+defn isBrokenImageCard()
+  (** A picture that doesn't come leaves its place, what it says and a button to try again. *)
+  s = wall()
+  p = shown(figureOf(s))
+  p = headless.Settle(headless.Tell(["failed", list.Last(pictures(p)), 0], p))
+  bug.Assert(value.IsSome(named("Try again", p)) and drawn("\"The wall\"", p) and drawn("\"The wall, morning.\"", p), headless.Tree(p))
+  p = came(click("Try again", p))
+  value.IsMissing(named("Try again", p))
+end
+
+(* ---- Files dropped, pasted, chosen and sent *)
+
+defn isFilesOverlay()
+  (** Files over the place veil it; dropped, those it accepts go to it, the others are refused. *)
+  took = web.Signal([])
+  no = web.Signal([])
+  p = shown(web.Files(web.Stack([web.Text("Cover")], height = 200), fs -> web.Set(took, fs), accept = "image/*", refused = fs -> web.Set(no, fs), words = "Make it the cover"))
+  p = headless.Settle(headless.Tell(["over", 0, 100, 60], p))
+  bug.Assert(drawn("\"Make it the cover\"", p), headless.Draw(p))
+  p = headless.Settle(headless.Tell(["over", 0, -1, -1], p))
+  bug.Assert(not drawn("\"Make it the cover\"", p))
+  p = headless.Settle(headless.Tell(["over", 0, 100, 60], p))
+  p = headless.Settle(headless.Tell(["dropped", 0, 100, 60, [[1, "wall.jpg", 1000, "image/jpeg"], [2, "Quote.xlsx", 2000, "application/x"]]], p))
+  bug.Assert(value.Equal(web.Get(took), [{N: 1, Name: "wall.jpg", Size: 1000, Type: "image/jpeg"}]), "$(web.Get(took))")
+  web.Get(no)[1].Name == "Quote.xlsx" and not drawn("\"Make it the cover\"", p)
+end
+
+defn isPasteFiles()
+  (** Files pasted go to the place that holds the focus, to no other. *)
+  took = web.Signal(0)
+  p = shown(web.Stack([web.Button("Out", () -> missing), web.Files(web.Button("In", () -> missing), fs -> web.Set(took, web.Get(took) + 1))]))
+  paste = q -> headless.Settle(headless.Tell(["paste", 0, "", "", "", [[1, "wall.jpg", 1000, "image/jpeg"]]], q))
+  p = paste(click("Out", p))
+  bug.Assert(web.Get(took) == 0)
+  p = paste(click("In", p))
+  web.Get(took) == 1
+end
+
+file(name, size = 4200000, n = 1, type = "image/jpeg") = {N: n, Name: name, Size: size, Type: type}
+tell(m, p) = headless.Settle(headless.Tell(m, p))
+
+defn isSendProgress()
+  (** A file goes: waiting, sending, cut, resumed, sent. *)
+  got = web.Signal(missing)
+  one = web.Send(web.Sends("/api/files", done = f -> web.Set(got, f.Body)), file("wall.jpg"))
+  p = shown(web.SendPicture(one, "The wall"), height = 900)
+  bug.Assert(value.Equal(p.Plus.Glue, [["Send", [0, 1, "/api/files", "[]"]]]) and value.IsSome(named("Waiting · 4.2 MB", p)), headless.Tree(p))
+  p = tell(["progress", 0, 1, 2600000, 4200000], p)
+  bar = ofRole("progressbar", p)
+  bug.Assert(bar.Says == "2.6 of 4.2 MB" and bar.Now == 62, headless.Tree(p))
+  p = tell(["cut", 0, 1, 2600000], p)
+  bug.Assert(value.IsSome(ofRole("status", p)) and value.IsSome(named("Connection lost. It will start again by itself.", p)), headless.Tree(p))
+  p = click("Try again", p)
+  bug.Assert(list.Last(p.Plus.Glue)[1] == "Retry", "$(p.Plus.Glue) $(web.SendState(one))")
+  p = tell(["progress", 0, 1, 3000000, 4200000], p)
+  bug.Assert(web.SendState(one).Kind == "resumed")
+  p = tell(["done", 0, 1, 201, "7"], p)
+  web.Get(got) == "7" and value.IsMissing(ofRole("progressbar", p)) and web.SendState(one).Kind == "sent"
+end
+
+defn isSendRefused()
+  (** A file too big says so, and by how much; it can be taken off. *)
+  to = web.Sends("/api/files", biggest = 100000000)
+  one = web.Send(to, file("Visit.mov", size = 340000000, type = "video/quicktime"))
+  p = shown(web.SendCard(one))
+  bug.Assert(value.IsSome(ofRole("alert", p)) and value.IsSome(named("This file is too big: 100 MB at most. It has 340 MB.", p)), headless.Tree(p))
+  p = click("Remove", p)
+  value.IsEmpty(web.Get(to.All)) and value.IsMissing(ofRole("alert", p))
+end
+
+defn isSendStopped()
+  (** The button of a file on its way stops it, and the browser forgets it. *)
+  one = web.Send(web.Sends("/api/files"), file("Plan.pdf", type = "application/pdf", n = 4))
+  p = tell(["progress", 0, 4, 100000, 4200000], shown(web.SendCard(one)))
+  p = click("Stop sending Plan.pdf", p)
+  web.SendState(one).Kind == "stopped" and list.Last(p.Plus.Glue)[1] == "Forget"
+end

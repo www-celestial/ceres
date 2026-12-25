@@ -1,0 +1,774 @@
+(* web.Figure: a picture in the column of a page, as wide as one drags it, at the left, in the middle, at the right or as
+   wide as the column, with its caption, its description, a part of it cut out and a view of it in full (web.Lightbox).
+   The picture's file is never changed: its width, its place and its cut are signals of the app's, which keeps them. The
+   description behind an « ALT » button is that of Mastodon's and Bluesky's composers; the roles are HTML's <figure>
+   and, for the full view, the Dialog (Modal) of the ARIA Authoring Practices (W3C). *)
+use std/dict
+use std/fiber
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn Figure(src, alt = "", width = missing, align = missing, crop = missing, caption = missing, images = missing, download = missing, onReplace = missing, items = missing,
+  readOnly = false, onEnter = missing, aspects = [], tools = true)
+  (** A picture in a page's column. src is a picture as web.Image takes it. Each of the others may be a signal that the
+      app keeps, which the figure's tools then change, or a plain value, which they leave as it is:
+
+      width is the part of the column the picture takes, from 10 to 100 (all of it by default); the two marks at its
+      sides, or Shift+Left and Shift+Right on it, change it, and what it takes shows as it changes. align is "left",
+      "center", "right" or "full", as wide as the column whatever width says. crop is the part of the picture shown,
+      as web.Image's; its tool pales the rest and lets one move and size what stays, aspects, a list of
+      [label, width over height], adding a choice of proportions. alt is what a screen reader says of the picture, "" when nobody said it
+      yet, its tool then in the theme's Warn; caption, the text under it, as wide as it: Enter in it runs onEnter(), or
+      gives the focus back to the picture.
+
+      The tools show over the picture while the mouse or the focus is in it (under a finger, once a tap chose it):
+      its place, its caption, its description, its cut, onReplace(), its download, its view in full, and a menu « … » of
+      items, a list of web.MenuItem or a function of one. A tool whose value isn't a signal, or that has nothing to do,
+      isn't there; readOnly leaves the download and the view in full; tools = false none. download is the address of the
+      file, or a function; src's own by default. Enter, a double click, or a click on a picture already chosen or
+      readOnly, opens the view in full, on images, the list of the page's pictures (web.Lightbox's) or a function of
+      it, else on this one alone. A picture that doesn't come leaves its place, its description in it and a button to
+      try again.
+
+        Figure("/wall.jpg", "The wall", width = Signal(68)).Is --> "made" *)
+  over = Signal(false)
+  at = Signal(0)
+  cutting = Signal(false)
+  writing = Signal(false)
+  into = Signal(0)
+  came = Signal("waiting")
+  tried = Signal(0)
+  open1 = Signal(false)
+  save = if value.IsSome(download) download else if value.IsText(src) src else if value.IsDict(src) dict.Get("Src", src) else missing end
+  mine = () -> {Src: src, Alt: alt, Caption: caption, Crop: crop, Download: save}
+  among = () -> (all -> if value.IsEmpty(all) [mine()] else all end)(if value.IsFunction(images) images() else if value.IsArray(images) images else [] end)
+  enlarge = () -> Set(at, enlarged(src, among()))
+  can = v -> isSignal(v) and not readOnly
+  made(defn (say)
+    failed = Memo(() -> Get(came) == "failed")
+    picture = defn ()
+      if Get(cutting)
+        return Cropper(src, crop, () -> both(() -> Set(cutting, false), () -> fiber.Send(figureFocused, hostAsks)), say, aspects = aspects)
+      else if Get(failed)
+        return lostPicture(src, crop, alt, () -> Set(came, "waiting"), say)
+      end
+      Image(src, alt, crop = crop, radius = 3, state = came)
+    end
+    fetch = () -> if value.IsFunction(save) save() else Download(save, nameOfUrl(save)) end
+    bar = if not tools missing else Stack([() -> if not Get(over) or Get(cutting) or Get(failed) and readOnly missing else mediaBar(figureCells({Alt: alt, Align: align, Width: width, Caption: caption, Crop: crop, Readonly: readOnly, Can: can,
+      Failed: Get(failed), Cut: () -> Set(cutting, true), Write: () -> both(() -> Set(writing, true), () -> Set(into, nowOf(into) + 1)), Replace: onReplace, Save: if value.IsSome(save) fetch else missing end, Enlarge: enlarge, Items: items, Open: open1}, say)) end]) end
+    under = if value.IsMissing(caption) missing else if can(caption)
+      () -> if Get(writing) or valueOf(caption) != "" and value.IsSome(valueOf(caption)) TextArea(caption, label = say("Caption"), placeholder = say("Write a caption"), rows = 1, grows = 8, bare = true, lineHeight = 1.5,
+        focus = into, runs = s -> [{Text: s, Size: 14, Color: "Muted"}], keys = {enter: s -> both(if value.IsFunction(onEnter) onEnter else () -> fiber.Send(figureFocused, hostAsks) end, () -> true)}) else missing end
+    else () -> if value.IsMissing(valueOf(caption)) or valueOf(caption) == "" missing else Text(caption, size = 14, lineHeight = 1.5, color = "Muted") end end
+    {Kind: "control", Is: "figure", Alt: alt, Width: width, Align: align, Over: over, Cutting: cutting, Failed: failed, Free: can(width), ReadOnly: readOnly, On: enlarge, Src: src, Crop: crop, Pull: Signal(missing),
+      Kids: kids([picture, if value.IsSome(bar) bar else Stack([]) end, if value.IsSome(under) Stack([under], gap = 0) else Stack([]) end, Lightbox(among, at)]), Pack: "plus", Kit: plus, Fns: figureFns}
+  end)
+end
+
+defn both(f, g)
+  (** f() then g(), whose value it gives. *)
+  _ = f()
+  g()
+end
+
+defn figureFocused(ui)
+  (** The page with the focus on the figure that holds the widget in focus: its caption written, its picture cut. *)
+  a = upTo(ui.Focus, "control", "figure", ui)
+  if a != 0 focus(a, ui, ring = ui.Ring) else ui end
+end
+
+nameOfUrl(url) = if not value.IsText(url) "" else (parts -> text.Split("?", parts[value.Len(parts)])[1])(text.Split("/", url)) end   (* The name of the file of an address: its last part. *)
+
+defn enlarged(src, all)
+  (** The place of the picture src in a list of pictures, 1 when it isn't there. *)
+  k = indexWhere(one -> value.Equal(one.Src, src), all)
+  if value.IsSome(k) k else 1 end
+end
+
+defn figureCells(o, say)
+  (** The cells of the tools of a figure, in their groups, a missing between two. *)
+  view = [if value.IsSome(o.Save) barCell(say("Download"), mediaIcon("download"), o.Save) else missing end, if o.Failed missing else barCell(say("View full size"), mediaIcon("full"), o.Enlarge) end]
+  if o.Readonly
+    return [c for c in view if value.IsSome(c)]
+  end
+  places = if o.Can(o.Align) [alignMenu(o.Align, o.Width, say)] else [] end
+  said1 = if o.Can(o.Caption) [barCell(say("Caption"), mediaIcon("text"), o.Write, words = say("Caption"))] else [] end
+  if o.Can(o.Alt)
+    said1 = list.Append(altButton(o.Alt, say), said1)
+  end
+  acts = [if o.Can(o.Crop) and not o.Failed barCell(say("Crop"), mediaIcon("crop"), o.Cut) else missing end, if value.IsFunction(o.Replace) barCell(say("Replace"), mediaIcon("replace"), o.Replace) else missing end]
+  groups = [places, said1, list.Concat(acts, view), if value.IsSome(o.Items) [moreMenu(say, o.Items, open = o.Open)] else [] end]
+  out = []
+  for g in groups
+    cells = [c for c in g if value.IsSome(c)]
+    if not value.IsEmpty(cells)
+      out = list.Concat(out, if value.IsEmpty(out) cells else list.Prepend(missing, cells) end)
+    end
+  end
+  out
+end
+
+placeNames = [["left", "Left"], ["center", "Center"], ["right", "Right"], ["full", "Full width"]]   (* The places of a picture in its column. *)
+
+defn alignMenu(align, width, say)
+  (** The tool of a picture's place: a menu of the four, a mark on its own. *)
+  now = () -> (v -> if v in ["left", "center", "right", "full"] v else "center" end)(valueOf(align))
+  pick = k -> () -> Set(align, k)
+  dict.Put("Lit", "page", Menu(say("Align"), [MenuItem(say(one[2]), pick(one[1]), icon = mediaIcon(if one[1] == "full" "wide" else one[1] end), note = () -> if now() == one[1] "✓" else "" end) for one in placeNames],
+    face = Row([() -> Icon(mediaIcon(if now() == "full" "wide" else now() end), size = 16, color = "Muted"), Icon("chevron-down", size = 12, color = "Muted")], gap = 3, pad = [0, 6], height = 28, radius = 3, align = "center"), width = 184))
+end
+
+defn altButton(alt, say)
+  (** The tool of a picture's description, « ALT », in the theme's Warn while there is none: a card with a field. *)
+  empty = Memo(() -> value.IsMissing(valueOf(alt)) or valueOf(alt) == "")
+  card = Stack([Text(say("Image description"), size = 13, font = "medium"), TextArea(alt, label = say("Image description"), rows = 3, grows = 8, lineHeight = 1.45),
+    Text(say("Read aloud to people who don't see the image."), size = 12.5, color = "Faint")], gap = 6)
+  dict.Put("Lit", "page", Popover(say("Image description"), card, face = Row([() -> Text("ALT", size = 11.5, font = "codeStrong", color = if Get(empty) "Warn" else "Muted" end)], pad = [0, 6], height = 28, radius = 3, align = "center"), width = 330,
+    pad = 14, first = "field"))
+end
+
+defn lostPicture(src, crop, alt, again, say)
+  (** The place of a picture that didn't come: its icon, its description and a button to ask it again. *)
+  {Kind: "area", Is: "lost", Src: src, Crop: crop, Kids: [Stack([Icon(mediaIcon("image"), size = 22, color = "Muted"), Text(() -> (s -> if s == "" say("This image can't be shown.") else s end)(textOf(valueOf(alt))), size = 14, color = "Muted"),
+    Button(say("Try again"), again)], gap = 8, align = "center")], Pack: "plus", Kit: plus, Fns: lostFns}
+end
+
+lostFns() = {Lay: layLost}   (* The functions of the place of a picture that didn't come. *)
+
+defn layLost(id, maxW, ui)
+  (** The box the picture would have, at its proportions, high enough for what it says, that in its middle. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> [valueOf(n.Src), cropOf(if value.IsSome(n.Crop) valueOf(n.Crop) else missing end)], ui)
+  u = got.Ui
+  t = u.Theme
+  own = ownSize(got.Value[1], {Width: 0, Height: 0})
+  c = got.Value[2]
+  c = if value.IsSome(c) c else {W: 1, H: 1} end
+  k = u.Boxes[id].Kids[1]
+  u = layout(k, list.Max(80, maxW - 60), true, u)
+  b = u.Boxes[k]
+  h = list.Max(b.H + 24, math.Div(math.Round(maxW * own[2] * c.H / (own[1] * c.W)), 1))
+  u = place(k, math.Div(maxW - b.W, 2), math.Div(h - b.H, 2), u)
+  boxed(id, maxW, h, list.Concat([rect(0, 0, maxW, h, role("Well", t), 3), frame(0, 0, maxW, h, role("Edge", t), 3)], kidGroups(u.Boxes[id], u)), missing, u)
+end
+
+(* ---- The picture in its column *)
+
+figureFns() = {Lay: layFigure, Sem: semFigure, Turn: figureTurn, Down: figureDown, Drag: figureDrag, Up: figureUp, Key: figureKey, Hover: figureHover, Act: figureAct}   (* The functions of a figure. *)
+
+defn figureTurn(id, ui)
+  (** Whether the tools of the figure show: with the mouse over it, or the focus in it, or what a tool opened; under a
+      finger, which has no hover, once a tap chose the picture. *)
+  m = dict.Get("Mouse", ui.Plus)
+  finger = dict.GetOr("Phone", false, ui.Theme) or dict.GetOr("Touched", false, ui)
+  over = within(ui.Focus, id, ui) or toolOpen(id, ui) or not finger and value.IsSome(m) and within(deepest(m[1], m[2], ui), id, ui)
+  s = ui.Boxes[id].Node.Over
+  if nowOf(s) != over
+    Set(s, over)
+  end
+  ui
+end
+
+leastFigure = 80   (* The least width of a picture one drags, in pixels. *)
+
+defn layFigure(id, maxW, ui)
+  (** The picture at its width and its place in the column, its tools over its top right, the marks one drags at its
+      sides while it is chosen or under the mouse, what it takes of the column while it is dragged, its caption under
+      it. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> {Width: valueOf(n.Width), Align: valueOf(n.Align), Over: Get(n.Over), Cutting: Get(n.Cutting), Failed: Get(n.Failed), Pull: Get(n.Pull)}, ui)
+  u = got.Ui
+  s = got.Value
+  t = u.Theme
+  u.Plus.Watch = dict.Put(id, true, dict.GetOr("Watch", dict.Dict(), u.Plus))
+  ks = u.Boxes[id].Kids
+  part = if s.Align == "full" or not value.IsNumber(s.Width) 100 else list.Max(1, list.Min(100, s.Width)) end
+  w = list.Min(maxW, list.Max(list.Min(leastFigure, maxW), math.Div(math.Round(maxW * part / 100), 1)))
+  room = if s.Cutting maxW else w end   (* a small picture is cut at the width of the column *)
+  x = figureX(s.Align, maxW, room)
+  u = layout(ks[1], room, false, u)
+  u = place(ks[1], x, 0, u)
+  h = u.Boxes[ks[1]].H
+  u = layout(ks[2], maxW, true, u)
+  bar = u.Boxes[ks[2]].W
+  gap = if n.ReadOnly 8 else 10 end
+  u = place(ks[2], list.Max(0, list.Min(x + room - gap - bar, maxW - bar)), list.Min(gap, list.Max(0, math.Div(h - u.Boxes[ks[2]].H, 2))), u)
+  u = layout(ks[3], room, false, u)
+  below = u.Boxes[ks[3]].H
+  u = place(ks[3], x, h + 8, u)
+  u = layout(ks[4], maxW, false, u)
+  u = place(ks[4], 0, 0, u)
+  over = []
+  chosen = u.Focus == id and not n.ReadOnly
+  if chosen and not s.Cutting
+    paper = role("Panel", t)
+    ink = tok("Focus", t, "Accent")
+    over = [frame(x - k, -k, room + 2 * k, h + 2 * k, if k < 3 paper else ink end, 3 + k) for k in 1..4]
+  else if u.Focus == id and u.Ring
+    over = [moved1(one, x, 0) for one in ringItems(room, h, t, r = 3)]
+  end
+  grips = n.Free and not s.Cutting and not s.Failed and (chosen or s.Over or value.IsSome(s.Pull))
+  if grips
+    gh = list.Min(46, list.Max(16, h - 12))
+    for gx in [x + 7, x + w - 13]
+      gy = math.Div(h - gh, 2)
+      over = list.Concat(over, [{Kind: "rect", X: gx, Y: gy + 1, W: 6, H: gh, Color: 0x000000, Radius: 3, Alpha: 60}, rect(gx, gy, 6, gh, role("Panel", t), 3), frame(gx, gy, 6, gh, role("Faint", t), 3)])
+    end
+  end
+  if value.IsSome(s.Pull)
+    dark = darkOf(t)
+    say = dict.Get("Say", u)
+    words1 = columnPart(s.Pull, say)
+    size = grownBy(13, t)
+    tw = math.Ceil(widthOf(words1, size, "medium", u)) + 20
+    th = lineOf(size, u) + 10
+    tx = x + math.Div(w - tw, 2)
+    ty = math.Div(h - th, 2)
+    over = list.Concat(over, [rect(tx, ty, tw, th, dark.Back, 4), words(tx + 10, ty + 5, words1, size, dark.Ink, "medium")])
+  end
+  boxed(id, maxW, h + (if below > 0 below + 8 else 0 end), list.Concat(kidGroups(u.Boxes[id], u), over),
+    {X: x, W: room, H: h, Part: part, Align: s.Align, Grips: grips, Alt: textOf(nowOf1(n.Alt)), Column: maxW, Text: textOf(nowOf1(n.Alt))}, u, over = value.Len(over))
+end
+
+figureX(align, maxW, w) = if align == "left" or align == "full" 0 else if align == "right" maxW - w else math.Div(maxW - w, 2) end   (* Where a picture w wide starts in its column. *)
+
+columnPart(p, say) = "$(math.Div(math.Round(p), 1)) $(said(say, "% of the column"))"   (* What a picture takes of its column, in words. *)
+
+defn semFigure(b, x, y, ui, inner)
+  (** A figure named by its description, what it holds in it, and its width, a slider that Shift and the arrows move. *)
+  c = b.Cache
+  say = dict.Get("Say", ui)
+  one = node("figure", if c.Alt == "" said(say, "Image without a description") else c.Alt end, b, x, y, ui)
+  one.X = x + c.X
+  one.W = c.W
+  one.H = c.H
+  if b.Node.Free and not nowOf(b.Node.Cutting)
+    one.Keys = "Enter Shift+ArrowLeft Shift+ArrowRight"
+    inner = list.Append({Id: "$(b.Id)w1", Role: "slider", Name: said(say, "Width"), Value: missing, X: x + c.X + c.W - 13, Y: y, W: 6, H: c.H, Focused: false, Kids: [], Now: math.Div(math.Round(c.Part), 1), Min: 10, Max: 100, Says: columnPart(c.Part, say)}, inner)
+  else
+    one.Keys = "Enter"
+  end
+  one.Kids = inner
+  [one]
+end
+
+defn gripAt(c, x, y)
+  (** The mark at x, y of a figure's box: -1 the left one, 1 the right one, 0 the picture, missing outside it. *)
+  if x < c.X or x >= c.X + c.W or y < 0 or y >= c.H
+    return missing
+  end
+  if c.Grips and x < c.X + 20 (-1) else if c.Grips and x >= c.X + c.W - 20 1 else 0 end
+end
+
+defn figureHover(h, ui)
+  (** The mouse over a figure: across on its marks, a hand on the picture. *)
+  g = gripAt(ui.Boxes[h.Id].Cache, h.X, h.Y)
+  {Id: h.Id, Part: missing, Cursor: if value.IsMissing(g) "default" else if g != 0 "ew-resize" else "pointer" end}
+end
+
+defn figureDown(h, e, ui)
+  (** A press on the picture chooses it; on a mark, it starts to size it. *)
+  g = gripAt(ui.Boxes[h.Id].Cache, h.X, h.Y)
+  if value.IsMissing(g) or nowOf(ui.Boxes[h.Id].Node.Cutting)
+    return ui
+  end
+  had = ui.Focus == h.Id
+  u = pressed(h.Id, e, ui, part = g)
+  u.Drag.W = u.Boxes[h.Id].Cache.W
+  u.Drag.Had = had
+  u
+end
+
+defn sizedTo(id, w, ui)
+  (** The width of the figure id set so that its picture is w pixels wide, in whole parts of the column. *)
+  b = ui.Boxes[id]
+  c = b.Cache
+  least = list.Max(10, math.Ceil(100 * list.Min(leastFigure, c.Column) / list.Max(1, c.Column)))
+  p = list.Max(least, list.Min(100, math.Div(math.Round(100 * w / list.Max(1, c.Column)), 1)))
+  if c.Align == "full" and isSignal(b.Node.Align) and p < 100
+    Set(b.Node.Align, "center")
+  end
+  if nowOf(b.Node.Width) != p
+    Set(b.Node.Width, p)
+  end
+  p
+end
+
+defn figureDrag(d, e, ui)
+  (** A mark dragged: the picture follows it, twice as fast in the middle of its column, whose other side moves too. *)
+  if d.Part == 0
+    return ui
+  end
+  c = ui.Boxes[d.Box].Cache
+  by = (e.X - d.X) * d.Part * (1 if c.Align == "left" or c.Align == "right" else 2)
+  p = sizedTo(d.Box, d.W + by, ui)
+  Set(ui.Boxes[d.Box].Node.Pull, p)
+  ui
+end
+
+defn figureUp(d, e, ui)
+  (** The button comes up: the width stays; a press that sized nothing opens the picture in full, once it is chosen. *)
+  n = ui.Boxes[d.Box].Node
+  Set(n.Pull, missing)
+  if d.Part == 0 and isOver(d.Box, e, ui) and math.Abs(e.X - d.X) <= 4 and math.Abs(e.Y - d.Y) <= 4 and (n.ReadOnly or d.Had or d.Clicks > 1) and not nowOf(n.Failed)
+    n.On()
+  end
+  touch(d.Box, ui)
+end
+
+defn figureKey(e, ui)
+  (** Enter and Space open the picture in full; Shift and the arrows make it wider and narrower, by five parts of the
+      column. *)
+  id = ui.Focus
+  n = ui.Boxes[id].Node
+  if nowOf(n.Cutting)
+    return ui
+  end
+  if (e.Key == "enter" or e.Key == "space") and not nowOf(n.Failed)
+    n.On()
+  else if n.Free and dict.GetOr("Shift", false, e) and (e.Key == "left" or e.Key == "right")
+    c = ui.Boxes[id].Cache
+    now = math.Div(math.Round(c.Part / 5), 1) * 5 + (5 if e.Key == "right" else -5)
+    p = sizedTo(id, c.Column * now / 100, ui)
+    _ = Announce(ui, columnPart(p, dict.Get("Say", ui)))
+  end
+  ui
+end
+
+defn figureAct(id, ui, part = missing)
+  (** A screen reader's click on the picture opens it in full. *)
+  if value.IsMissing(part) and not nowOf(ui.Boxes[id].Node.Failed)
+    ui.Boxes[id].Node.On()
+  end
+  ui
+end
+
+(* ---- The part of a picture that shows *)
+
+defn Cropper(src, crop, done, say, aspects = [])
+  (** The picture src whole, what crop, a signal, leaves out paled, the part that stays moved by a drag in it and sized
+      by its edges and its corners; under it, a button for all of it and one that keeps it. done() runs once it is kept
+      or given up (Escape). *)
+  own = cropOf(nowOf(crop))
+  part = Signal(if value.IsSome(own) own else {X: 0, Y: 0, W: 1, H: 1} end)
+  shape1 = Signal(0)
+  keep = defn ()
+    Set(crop, cropOf(nowOf(part)))
+    done()
+  end
+  ratios = if value.IsEmpty(aspects) [] else [Segmented(shape1, list.Prepend([say("Free"), 0], aspects), a -> a[2], a -> a[1], name = say("Proportions"))] end
+  Stack([{Kind: "control", Is: "cropper", Part: part, Shape: shape1, Keep: keep, Stop: done, Kids: [Image(src, "", radius = 0)], Pack: "plus", Kit: plus, Fns: cropperFns},
+    Row(list.Concat(ratios, [Spacer(), Button(say("Whole image"), () -> Set(part, {X: 0, Y: 0, W: 1, H: 1})), Button(say("Keep"), keep, style = "primary")]), gap = 8)], gap = 12)
+end
+
+cropperFns() = {Lay: layCropper, Sem: semCropper, Down: cropDown, Drag: cropDrag, Up: (d, e, ui) -> ui, Key: cropKey, Hover: cropHover, Act: (id, ui, part = missing) -> ui, Turn: cropTurn}   (* The functions of what cuts a picture. *)
+
+defn cropTurn(id, ui)
+  (** The focus on what cuts the picture as it first shows. *)
+  u = ui
+  u.Plus.Watch = dict.Drop(id, u.Plus.Watch)
+  focus(id, u, ring = u.Ring)
+end
+
+defn layCropper(id, maxW, ui)
+  (** The picture, what is left out paled, the line of what stays and its four corners. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> [Get(n.Part), Get(n.Shape)], ui)
+  u = got.Ui
+  t = u.Theme
+  k = u.Boxes[id].Kids[1]
+  if value.IsMissing(u.Boxes[id].Cache)
+    u.Plus.Watch = dict.Put(id, true, dict.GetOr("Watch", dict.Dict(), u.Plus))
+  end
+  u = layout(k, maxW, false, u)
+  u = place(k, 0, 0, u)
+  w = u.Boxes[k].W
+  h = u.Boxes[k].H
+  p = shapedCrop(got.Value[1], got.Value[2], w, h)
+  x = math.Div(math.Round(p.X * w), 1)
+  y = math.Div(math.Round(p.Y * h), 1)
+  cw = math.Div(math.Round(p.W * w), 1)
+  ch = math.Div(math.Round(p.H * h), 1)
+  pale = (px, py, pw, ph) -> {Kind: "rect", X: px, Y: py, W: pw, H: ph, Color: role("Panel", t), Radius: 0, Alpha: 168}
+  line = tok("Focus", t, "Accent")
+  over = [pale(0, 0, w, y), pale(0, y + ch, w, h - y - ch), pale(0, y, x, ch), pale(x + cw, y, w - x - cw, ch), frame(x - 2, y - 2, cw + 4, ch + 4, line), frame(x - 1, y - 1, cw + 2, ch + 2, line)]
+  for c in [[x, y], [x + cw, y], [x, y + ch], [x + cw, y + ch]]
+    over = list.Concat(over, [rect(c[1] - 5, c[2] - 5, 10, 10, line, 2), rect(c[1] - 3, c[2] - 3, 6, 6, role("Panel", t))])
+  end
+  if u.Focus == id and u.Ring
+    over = list.Concat(over, ringItems(w, h, t, r = 0))
+  end
+  boxed(id, w, h, list.Concat(kidGroups(u.Boxes[id], u), over), {Part: p, X: x, Y: y, Cw: cw, Ch: ch, Text: ""}, u, over = value.Len(over))
+end
+
+defn shapedCrop(p, ratio, w, h)
+  (** The part p of a picture drawn w by h at the proportions ratio, its width over its height, 0 for any: around its
+      middle, as large as fits in what it was. *)
+  if ratio <= 0
+    return p
+  end
+  cw = list.Min(p.W * w, p.H * h * ratio)
+  ch = cw / ratio
+  nw = cw / w
+  nh = ch / h
+  {X: p.X + (p.W - nw) / 2, Y: p.Y + (p.H - nh) / 2, W: nw, H: nh}
+end
+
+defn cropSays(p, say)
+  (** The part of a picture that stays, in words. *)
+  n = v -> math.Div(math.Round(v * 100), 1)
+  "$(said(say, "from the left")) $(n(p.X)) %, $(said(say, "from the top")) $(n(p.Y)) %, $(said(say, "wide")) $(n(p.W)) %, $(said(say, "high")) $(n(p.H)) %"
+end
+
+defn semCropper(b, x, y, ui, inner)
+  (** A region that says what stays of the picture. *)
+  say = dict.Get("Say", ui)
+  one = node("region", said(say, "Crop"), b, x, y, ui)
+  one.Desc = "$(cropSays(b.Cache.Part, say)). $(said(say, "Arrows move it, Shift and the arrows size it, Enter keeps it, Escape gives up."))"
+  [one]
+end
+
+defn cropSides(c, x, y)
+  (** What a press at x, y of the picture takes: [-1, 0 or 1 across, the same down], the edge or the corner near it, or
+      [0, 0] inside what stays; missing outside. *)
+  near = 12
+  if x < c.X - near or x > c.X + c.Cw + near or y < c.Y - near or y > c.Y + c.Ch + near
+    return missing
+  end
+  dx = if math.Abs(x - c.X) <= near (-1) else if math.Abs(x - c.X - c.Cw) <= near 1 else 0 end
+  dy = if math.Abs(y - c.Y) <= near (-1) else if math.Abs(y - c.Y - c.Ch) <= near 1 else 0 end
+  [dx, dy]
+end
+
+defn cropHover(h, ui)
+  (** The cursor says what a press would size, or move. *)
+  s = cropSides(ui.Boxes[h.Id].Cache, h.X, h.Y)
+  {Id: h.Id, Part: missing, Cursor: if value.IsMissing(s) "default" else if s[1] == 0 and s[2] == 0 "move" else if s[2] == 0 "ew-resize" else if s[1] == 0 "ns-resize" else if s[1] == s[2] "nwse-resize" else "nesw-resize" end}
+end
+
+defn cropDown(h, e, ui)
+  (** A press takes an edge, a corner or all of what stays; outside it, it does nothing. *)
+  s = cropSides(ui.Boxes[h.Id].Cache, h.X, h.Y)
+  if value.IsMissing(s)
+    return focus(h.Id, ui)
+  end
+  u = pressed(h.Id, e, ui, part = s)
+  u.Drag.From = u.Boxes[h.Id].Cache.Part
+  u
+end
+
+defn cropDrag(d, e, ui)
+  (** What stays follows the mouse. *)
+  b = ui.Boxes[d.Box]
+  Set(b.Node.Part, cropMoved(d.From, d.Part, (e.X - d.X) / list.Max(1, b.W), (e.Y - d.Y) / list.Max(1, b.H), nowOf(b.Node.Shape) * b.H / list.Max(1, b.W)))
+  ui
+end
+
+defn cropMoved(p, side, dx, dy, ratio)
+  (** The part p with its side, [across, down], moved by dx and dy, all of it for [0, 0]; inside the picture, at least a
+      twentieth of it; ratio, its width over its height in parts of the picture, kept when it isn't 0. *)
+  least = 0.05
+  if side[1] == 0 and side[2] == 0
+    return {X: list.Max(0, list.Min(1 - p.W, p.X + dx)), Y: list.Max(0, list.Min(1 - p.H, p.Y + dy)), W: p.W, H: p.H}
+  end
+  x0 = p.X
+  y0 = p.Y
+  x1 = p.X + p.W
+  y1 = p.Y + p.H
+  if side[1] < 0
+    x0 = list.Max(0, list.Min(x1 - least, x0 + dx))
+  else if side[1] > 0
+    x1 = list.Min(1, list.Max(x0 + least, x1 + dx))
+  end
+  if side[2] < 0
+    y0 = list.Max(0, list.Min(y1 - least, y0 + dy))
+  else if side[2] > 0
+    y1 = list.Min(1, list.Max(y0 + least, y1 + dy))
+  end
+  if ratio > 0
+    (* the side not dragged follows, as far as the picture goes *)
+    w = x1 - x0
+    h = y1 - y0
+    if side[1] == 0
+      w = h * ratio
+    else
+      h = w / ratio
+    end
+    fromRight = side[1] < 0
+    fromFoot = side[2] < 0
+    k = list.Min(1, list.Min((if fromRight x1 else 1 - x0 end) / w, (if fromFoot y1 else 1 - y0 end) / h))
+    w = w * k
+    h = h * k
+    x0 = if fromRight x1 - w else x0 end
+    y0 = if fromFoot y1 - h else y0 end
+    x1 = x0 + w
+    y1 = y0 + h
+  end
+  {X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+end
+
+defn cropKey(e, ui)
+  (** The arrows move what stays, with Shift they size it from its top left, by a fiftieth; Enter keeps it, Escape gives
+      up. *)
+  id = ui.Focus
+  b = ui.Boxes[id]
+  n = b.Node
+  if e.Key == "enter"
+    n.Keep()
+  else if e.Key == "escape"
+    n.Stop()
+  end
+  if e.Key == "enter" or e.Key == "escape"
+    return ui
+  end
+  dx = if e.Key == "left" (-0.02) else if e.Key == "right" 0.02 else 0 end
+  dy = if e.Key == "up" (-0.02) else if e.Key == "down" 0.02 else 0 end
+  if dx == 0 and dy == 0
+    return ui
+  end
+  side = if not dict.GetOr("Shift", false, e) [0, 0] else if dx != 0 [1, 0] else [0, 1] end
+  p = cropMoved(b.Cache.Part, side, dx, dy, nowOf(n.Shape) * b.H / list.Max(1, b.W))
+  Set(n.Part, p)
+  _ = Announce(ui, cropSays(p, dict.Get("Say", ui)))
+  ui
+end
+
+
+(* ---- A picture in full *)
+
+defn Lightbox(images, at)
+  (** Pictures seen in full, over the whole window: images, a list or a function of one, of {Src, Alt, Caption, Crop,
+      Download}, Src as web.Image takes it, the others left out or signals; at, a signal, is the place of the one shown,
+      from 1, 0 while none is: setting it opens the view, on that one, and closing it sets it back to 0.
+
+      It is a dialog that holds the focus: Left and Right, its two arrows, or a finger dragged across, go to the one
+      before and the one after; the wheel, + and - come nearer and go away, up to eight times, 0 back to all of it, a
+      double click or a double tap twice as near and back; a drag then moves the picture; Escape, its cross or a press
+      beside the picture closes it. Its button downloads the file of Download, an address or a function, Src's by
+      default.
+
+        Lightbox([{Src: "/wall.jpg", Alt: "The wall"}], Signal(0)).Is --> "lightbox" *)
+  {Kind: "view", Is: "lightbox", Images: images, At: at, Pack: "plus", Kit: plus, Fns: lightboxFns}
+end
+
+lightboxFns() = {Lay: layLightbox, Sem: semLightbox, Open: openLightbox, Own: ownLightbox, Holds: true, Modal: lightboxModal, Place: (l, ui) -> place(l.Root, 0, ui.ScrollY, ui), Wheel: lightboxWheel, Down: lightboxDown,
+  Drag: lightboxDrag, Up: lightboxUp, Hover: lightboxHover}   (* The functions of the view in full, its place in the page and its layer. *)
+
+picturesOf(images) = if value.IsFunction(images) images() else valueOf(images) end   (* The pictures of a view in full, now. *)
+
+defn openLightbox(a, ui)
+  (** The view opened: its picture, its bar with its place among the others, its arrows and its caption; the focus on
+      its button to close. *)
+  n = ui.Boxes[a].Node
+  say = dict.Get("Say", ui)
+  zoom = Signal(1)
+  pan = Signal([0, 0])
+  all = Memo(() -> picturesOf(n.Images))
+  k = Memo(() -> list.Max(1, list.Min(value.Len(Get(all)), if value.IsNumber(Get(n.At)) Get(n.At) else 1 end)))
+  one = () -> if value.IsEmpty(Get(all)) {Src: "", Alt: ""} else Get(all)[Get(k)] end
+  step = by -> () -> lightboxStep(n.At, all, zoom, pan, by)
+  count = value.Len(Get(all))
+  save = defn ()
+    p = one()
+    d = dict.GetOr("Download", dict.Get("Src", p), p)
+    d = if value.IsDict(d) dict.Get("Src", d) else d end
+    if value.IsFunction(d) d() else Download(d, nameOfUrl(d)) end
+  end
+  shut = () -> Set(n.At, 0)
+  picture = () -> (p -> Image(p.Src, dict.GetOr("Alt", "", p), crop = dict.Get("Crop", p), lazy = false))(one())
+  bar = Row([Text(() -> "$(Get(k)) $(said(say, "of")) $(value.Len(Get(all)))", size = 13.5, color = "Paper", figures = "tabular"), Spacer(), barCell(said(say, "Download"), mediaIcon("download"), save, chrome = true, tip = false),
+    barCell(said(say, "Close"), "x", shut, chrome = true, tip = false)], gap = 4, height = 42, pad = [0, 8, 0, 14], fill = "Chrome")
+  arrow = (icon, label, by) -> if count < 2 Stack([]) else dict.Put("Lit", "arrow", Button(said(say, label), step(by), face = Stack([Icon(icon, size = 20, color = "ChromeInk")], width = 36, height = 44, pad = [12, 8], radius = 3))) end
+  under = () -> (c -> if value.IsMissing(c) or c == "" missing else Stack([Text(c, size = 13, color = "ChromeInk")], pad = [8, 14, 12, 14], align = "center", fill = "Chrome") end)(valueOf(dict.Get("Caption", one())))
+  u = layer("d$a", "lightbox", a, {Kind: "layer", Is: "lightbox", At: n.At, Zoom: zoom, Pan: pan, Step: by -> step(by)(), Shut: shut, One: one, Kids: kids([picture, bar, arrow("chevron-left", "Previous image", -1), arrow("chevron-right", "Next image", 1), under]),
+    Pack: "plus", Kit: plus, Fns: lightboxFns}, true, ui)
+  l = layerOf("d$a", u)
+  all1 = focusables(u.Boxes[l.Root].Kids[2], u)
+  focus(all1[2], u, ring = u.Ring)
+end
+
+defn lightboxStep(at, all, zoom, pan, by)
+  (** The view on the picture by places after, or before: nowhere past the ends. *)
+  now = if value.IsNumber(nowOf(at)) nowOf(at) else 1 end
+  to = list.Max(1, list.Min(value.Len(nowOf(all)), now + by))
+  if to != now
+    Set(zoom, 1)
+    Set(pan, [0, 0])
+    Set(at, to)
+  end
+end
+
+defn layLightbox(id, maxW, ui)
+  (** The place of the view in the page, nothing to see; or its layer, the whole window: the picture as large as fits
+      between its bar and its caption, as near as one came. *)
+  n = ui.Boxes[id].Node
+  if n.Kind == "view"
+    got = watched(id, () -> value.IsNumber(Get(n.At)) and Get(n.At) > 0, ui)
+    u = got.Ui
+    u.Plus.Want[id] = got.Value
+    return cached(id, 0, 0, [], missing, u)
+  end
+  got = watched(id, () -> [Get(n.Zoom), Get(n.Pan), textOf(valueOf(dict.Get("Alt", n.One())))], ui)
+  u = got.Ui
+  zoom = got.Value[1]
+  w = u.Width
+  h = seenHeight(u)
+  ks = u.Boxes[id].Kids
+  u = layout(ks[2], w, false, u)
+  u = place(ks[2], 0, 0, u)
+  top = u.Boxes[ks[2]].H
+  u = layout(ks[5], w, false, u)
+  foot = if u.Boxes[ks[5]].H > 0 u.Boxes[ks[5]].H else 12 end
+  u = place(ks[5], 0, h - u.Boxes[ks[5]].H, u)
+  u = layout(ks[3], 60, true, u)
+  u = layout(ks[4], 60, true, u)
+  aw = u.Boxes[ks[3]].W
+  side = if aw > 0 and w >= phoneWidth aw + 16 else 0 end
+  u = place(ks[3], 8, top + math.Div(h - top - foot - u.Boxes[ks[3]].H, 2), u)
+  u = place(ks[4], w - 8 - u.Boxes[ks[4]].W, top + math.Div(h - top - foot - u.Boxes[ks[4]].H, 2), u)
+  (* laid once to know its proportions, then as large as fits *)
+  rw = list.Max(20, w - 2 * side)
+  rh = list.Max(20, h - top - foot)
+  u = layout(ks[1], rw, false, u)
+  own = pictureSize(ks[1], u)
+  fitted = list.Min(rw, rh * own[1] / list.Max(1, own[2]))
+  pw = list.Max(1, math.Div(math.Round(fitted * zoom), 1))
+  u = layout(ks[1], pw, false, u)
+  ph = u.Boxes[ks[1]].H
+  pan = [panned(got.Value[2][1], pw, rw), panned(got.Value[2][2], ph, rh)]
+  x = side + math.Div(rw - pw, 2) + pan[1]
+  y = top + math.Div(rh - ph, 2) + pan[2]
+  u = place(ks[1], x, y, u)
+  boxed(id, w, h, [rect(0, 0, w, h, role("Chrome", u.Theme)), group(0, 0, w, h, true, kidGroups(u.Boxes[id], u))],
+    {Text: got.Value[3], X: x, Y: y, W: pw, H: ph, Pan: pan, Zoom: zoom, Rw: rw, Rh: rh, Top: top}, u, wrap = true)
+end
+
+defn pictureSize(id, ui)
+  (** The proportions of the picture in the live part id, [width, height]. *)
+  k = ui.Boxes[id].Kids[1]
+  c = ui.Boxes[k].Cache
+  if value.IsDict(c) and value.IsArray(dict.Get("Own", c)) c.Own else [4, 3] end
+end
+
+panned(p, size, room) = (most -> list.Max(-most, list.Min(most, p)))(list.Max(0, math.Div(size - room, 2)))   (* How far a picture of size may be moved in its room. *)
+
+semLightbox(b, x, y, ui, inner) = if b.Node.Kind == "view" [] else [dict.Put("Kids", inner, ownLightbox(b, x, y, ui))] end   (* The view's nodes: a dialog, or nothing for its place in the page. *)
+
+defn ownLightbox(b, x, y, ui)
+  (** The dialog named by what the picture shows. *)
+  one = node("dialog", if b.Cache.Text == "" said(dict.Get("Say", ui), "Image") else b.Cache.Text end, b, x, y, ui)
+  one.Modal = true
+  one
+end
+
+defn zoomedTo(id, k, ui)
+  (** The view id at k times the picture that fits, from 1 to 8. *)
+  n = ui.Boxes[id].Node
+  to = list.Max(1, list.Min(8, k))
+  was = nowOf(n.Zoom)
+  if to != was
+    p = nowOf(n.Pan)
+    Set(n.Zoom, to)
+    Set(n.Pan, if to == 1 [0, 0] else [p[1] * to / was, p[2] * to / was] end)
+  end
+  ui
+end
+
+defn lightboxModal(l, e, ui)
+  (** The keys of the view: Escape closes it, the arrows go from a picture to the next or move one that is near, +, - and
+      0 zoom; Tab goes round its buttons, the other keys to the one in focus. *)
+  if e.Kind == "text"
+    return if e.Text in ["+", "=", "-", "0"] lightboxModal(l, {Kind: "key", Key: e.Text}, ui) else ui end
+  end
+  if e.Kind != "key"
+    return missing
+  end
+  n = ui.Boxes[l.Root].Node
+  k = e.Key
+  now = nowOf(n.Zoom)
+  if k == "escape"
+    n.Shut()
+    return ui
+  else if k == "left" or k == "right"
+    n.Step(if k == "left" (-1) else 1 end)
+    return ui
+  else if k == "pageup" or k == "pagedown"
+    n.Step(if k == "pageup" (-1) else 1 end)
+    return ui
+  else if k == "+" or k == "="
+    return zoomedTo(l.Root, now * 1.5, ui)
+  else if k == "-"
+    return zoomedTo(l.Root, now / 1.5, ui)
+  else if k == "0"
+    return zoomedTo(l.Root, 1, ui)
+  end
+  u = ui
+  if not inLayer(u.Focus, l.Root, u)
+    all = focusables(l.Root, u)
+    u = focus(all[1], u, ring = true)
+  end
+  page = u.Root
+  u.Root = l.Root
+  u = keyOn(e, u)
+  u.Root = page
+  u
+end
+
+defn lightboxWheel(id, by, ui)
+  (** The wheel comes nearer or goes away. *)
+  if ui.Boxes[id].Node.Kind == "layer"
+    _ = zoomedTo(id, nowOf(ui.Boxes[id].Node.Zoom) * (if by < 0 1.2 else 1 / 1.2 end), ui)
+  end
+  true
+end
+
+onPicture(c, x, y) = x >= c.X and x < c.X + c.W and y >= list.Max(c.Top, c.Y) and y < c.Y + c.H   (* Is x, y on the picture of a view? *)
+
+defn lightboxDown(h, e, ui)
+  (** A press on the picture holds it. *)
+  u = ui
+  c = u.Boxes[h.Id].Cache
+  n = clicks(e, h.Id, u)
+  u.Drag = {Kind: "plus", Box: h.Id, Part: if onPicture(c, h.X, h.Y) 1 else 0 end, X: e.X, Y: e.Y, Clicks: n, Pan: c.Pan}
+  u.Plus.Clicks = {At: clock(u), X: e.X, Y: e.Y, N: n, Box: h.Id}
+  u
+end
+
+defn lightboxDrag(d, e, ui)
+  (** A picture that is near follows the mouse. *)
+  n = ui.Boxes[d.Box].Node
+  if nowOf(n.Zoom) > 1
+    Set(n.Pan, [d.Pan[1] + e.X - d.X, d.Pan[2] + e.Y - d.Y])
+  end
+  ui
+end
+
+defn lightboxUp(d, e, ui)
+  (** Two presses come twice as near, or back; one beside the picture closes the view; a drag across of a picture seen
+      whole goes to the next one. *)
+  n = ui.Boxes[d.Box].Node
+  now = nowOf(n.Zoom)
+  far = e.X - d.X
+  if math.Abs(far) > 4 or math.Abs(e.Y - d.Y) > 4
+    if now == 1 and math.Abs(far) > 60 and math.Abs(far) > 2 * math.Abs(e.Y - d.Y)
+      n.Step(if far > 0 (-1) else 1 end)
+    else if now > 1
+      Set(n.Pan, ui.Boxes[d.Box].Cache.Pan)
+    end
+    return ui
+  end
+  if d.Part == 0
+    n.Shut()
+    return ui
+  end
+  if d.Clicks == 2 zoomedTo(d.Box, if now > 1 1 else 2 end, ui) else ui end
+end
+
+defn lightboxHover(h, ui)
+  (** The mouse over the view: a hand that moves on a picture that is near. *)
+  c = ui.Boxes[h.Id].Cache
+  {Id: h.Id, Part: missing, Cursor: if onPicture(c, h.X, h.Y) (if c.Zoom > 1 "grab" else "zoom-in" end) else "default" end}
+end

@@ -1,0 +1,369 @@
+(* Files that come to a page and go to its app: web.Files, a place where files are dropped or pasted, web.ChooseFiles, the
+   system's dialog from any button, web.Sends, files on their way to an upload endpoint of a Centauri app (api.Upload),
+   and web.SendCard and web.SendPicture, each one's progress, its refusal, a cut of the network and what came back. They
+   go as web.Upload's do, in pieces that resume from what the app holds; what differs is that the app says where each one
+   shows, as a picture in its place in a page while it goes. *)
+use std/dict
+use std/fiber
+use std/json
+use std/list
+use std/math
+use std/text
+use std/value
+
+(* ---- Where files are dropped *)
+
+defn Files(item, onFiles, accept = "", refused = missing, words = "Drop here", icon = missing)
+  (** item, where files can be dropped, or pasted while the focus is in it: onFiles(files) gets them, each {N, Name, Size,
+      Type}, N its number in the page, which web.Send sends and web.Image shows as "file:N". accept, as an <input
+      type=file> takes it ("image/*", ".pdf,.txt"), says which: the others go to refused(files), when there is one, and
+      are forgotten. While files are over it, it is veiled in the theme's Soft with its edge in the color of the action
+      and words, a text or a signal, in its middle, after icon when there is one. An editor or a web.Upload in it takes
+      its own files first.
+
+        Files(Text("Cover"), files -> missing, accept = "image/*").Is --> "files" *)
+  over = Signal(false)
+  veil = () -> if Get(over) made(say -> filesVeil(() -> if value.IsText(words) say(words) else shown(words) end, icon), extra = {Fills: true}) else missing end
+  {Kind: "area", Is: "files", OnFiles: onFiles, Accept: accept, Refused: refused, Over: over, Kids: [Over(item, [At(veil, left = 0, right = 0, top = 0, bottom = 0)])], Pack: "plus", Kit: plus, Fns: filesFns}
+end
+
+filesFns() = {Lay: layFiles}   (* The functions of a place where files are dropped. *)
+
+defn layFiles(id, maxW, ui)
+  (** The widget, as it is laid out alone. *)
+  k = ui.Boxes[id].Kids[1]
+  u = layout(k, maxW, ui.Boxes[id].Fit, ui, h = ui.Boxes[id].Gh)
+  u = place(k, 0, 0, u)
+  boxed(id, u.Boxes[k].W, u.Boxes[k].H, kidGroups(u.Boxes[id], u), missing, u)
+end
+
+defn filesVeil(words1, icon)
+  (** What covers a place while files are over it. *)
+  parts = [Text(words1, size = 14, font = "strong", color = "Link", lines = 1)]
+  {Kind: "area", Is: "veil", Kids: [Row(if value.IsSome(icon) list.Prepend(Icon(if icon in dict.Keys(mediaPaths) mediaIcon(icon) else icon end, size = 16, color = "Link"), parts) else parts end, gap = 8, align = "center")], Pack: "plus", Kit: plus, Fns: veilFns}
+end
+
+veilFns() = {Lay: layVeil}   (* The functions of what covers a place. *)
+
+defn layVeil(id, maxW, ui)
+  (** The veil over the whole place, a line of two pixels inside its edge, its words in the middle. *)
+  b = ui.Boxes[id]
+  t = ui.Theme
+  h = if value.IsSome(b.Gh) b.Gh else 40 end
+  k = b.Kids[1]
+  u = layout(k, list.Max(20, maxW - 16), true, ui)
+  u = place(k, math.Div(maxW - u.Boxes[k].W, 2), math.Div(h - u.Boxes[k].H, 2), u)
+  line = tok("Focus", t, "Accent")
+  boxed(id, maxW, h, list.Concat([{Kind: "rect", X: 0, Y: 0, W: maxW, H: h, Color: role("Soft", t), Radius: 0, Alpha: 220}, frame(0, 0, maxW, h, line), frame(1, 1, maxW - 2, h - 2, line)], kidGroups(u.Boxes[id], u)), missing, u)
+end
+
+defn filesAbove(id, ui)
+  (** The web.Files that holds the box id, or is it; missing when none does, or a web.Upload under it comes first. *)
+  k = id
+  while value.IsInt(k) and k != 0 and k in ui.Boxes
+    is = dict.Get("Is", ui.Boxes[k].Node)
+    if is == "files"
+      return k
+    end
+    return missing if is == "upload"
+    k = ui.Boxes[k].Parent
+  end
+  missing
+end
+
+defn filesDrop(m, taken, ui)
+  (** Files dragged over the page or dropped on it (m as web/plus.js tells it, at m[3], m[4] of the window): {Ui, Took},
+      the web.Files under them lit, or given those dropped; taken, an editor under them has them. *)
+  k = if m[3] >= 0 and not taken deepest(m[3], m[4], ui) else 0 end
+  id = filesAbove(k, ui)
+  for i in dict.Keys(ui.Boxes)
+    n = ui.Boxes[i].Node
+    if dict.Get("Is", n) == "files"
+      on = m[1] == "over" and value.IsSome(id) and i == id
+      if nowOf(n.Over) != on
+        Set(n.Over, on)
+      end
+    end
+  end
+  if value.IsMissing(id) or m[1] != "dropped"
+    return {Ui: ui, Took: value.IsSome(id)}
+  end
+  {Ui: filesGiven(id, m[5], ui), Took: true}
+end
+
+defn filesGiven(id, given, ui)
+  (** The files given, as web/plus.js lists them, to the web.Files id: those it accepts, and those it doesn't. *)
+  n = ui.Boxes[id].Node
+  sorted(filesOf(given), n.Accept, n.OnFiles, n.Refused, ui)
+end
+
+defn sorted(files, accept, onFiles, refused, ui)
+  (** The page once the files that accept lets in went to onFiles, and the others to refused, forgotten. *)
+  good = [f for f in files if isAccepted(accept, f.Name, f.Type)]
+  bad = [f for f in files if not isAccepted(accept, f.Name, f.Type)]
+  if inBrowser(ui)
+    for f in bad
+      _ = callJs("Forget", [f.N])
+    end
+  end
+  if not value.IsEmpty(bad) and value.IsFunction(refused)
+    refused(bad)
+  end
+  if not value.IsEmpty(good) and value.IsFunction(onFiles)
+    onFiles(good)
+  end
+  ui
+end
+
+defn isAccepted(accept, name, type)
+  (** Does accept, as an <input type=file>'s, let in a file of this name and type? *)
+  if accept == ""
+    return true
+  end
+  low = text.Lower(name)
+  for one in text.Split(",", accept)
+    a = text.Lower(text.Trim(one))
+    if text.StartsWith(".", a)
+      return true if text.EndsWith(a, low)
+    else if text.EndsWith("/*", a)
+      return true if text.StartsWith(text.Slice(1, value.Len(a) - 1, a), type)
+    else if a == type
+      return true
+    end
+  end
+  false
+end
+
+choosers = cell(missing)   (* What takes the files of the dialog open, {OnFiles, Accept, Refused}. *)
+
+defn ChooseFiles(onFiles, accept = "", multiple = false, refused = missing)
+  (** Opens the system's dialog of files, from a button's function: onFiles(files) gets those chosen, as web.Files' does,
+      accept, multiple and refused its own. Nothing comes when the person closes it. A window without a browser opens
+      none.
+
+        ChooseFiles(files -> missing, accept = "image/*") --> missing *)
+  fiber.Send(defn (ui)
+    u = kitted(ui)
+    put({OnFiles: onFiles, Accept: accept, Refused: refused}, choosers)
+    if inBrowser(u)
+      _ = callJs("Choose", [0, accept, multiple])
+    end
+    u
+  end, hostAsks)
+  missing
+end
+
+defn filesChosen(given, ui)
+  (** The files of the dialog that web.ChooseFiles opened, to what asked for them. *)
+  c = peek(choosers)
+  if value.IsMissing(c)
+    return ui
+  end
+  put(missing, choosers)
+  sorted(filesOf(given), c.Accept, c.OnFiles, c.Refused, ui)
+end
+
+(* ---- Files on their way *)
+
+defn Sends(url, done = missing, headers = [], biggest = missing, accept = "")
+  (** Where files go: the address of an upload endpoint of the app (api.Upload), or a function of a file that gives it.
+      done(file) runs once the app has one, its answer in it: {N, Name, Size, Type, Status, Body}. headers go with each
+      request, [[name, value]], the session's cookie by itself. A file of more than biggest bytes, or that accept
+      doesn't let in, is refused here. web.Send sends to it.
+
+        Sends("/api/files", biggest = 100000000).Url --> "/api/files" *)
+  {Is: "sends", Url: url, Done: done, Headers: headers, Biggest: biggest, Accept: accept, All: Signal([])}
+end
+
+onWay = cell(dict.Dict())   (* The files on their way, by their number. *)
+
+defn Send(to, file)
+  (** The file, of web.Files, web.ChooseFiles or an editor's onFiles, sent to a web.Sends: what holds it as it goes, for
+      web.SendCard, web.SendPicture, web.SendState, web.SendStop and web.SendAgain.
+
+        SendState(Send(Sends("/api/files", biggest = 10), {N: 0, Name: "a.pdf", Size: 20, Type: "application/pdf"})).Kind --> "refused" *)
+  one = {Is: "send", N: file.N, Name: file.Name, Size: file.Size, Type: file.Type, To: to, State: Signal({Kind: "waiting", Sent: 0})}
+  Set(to.All, list.Append(one, nowOf(to.All)))
+  if value.IsNumber(to.Biggest) and file.Size > to.Biggest
+    Set(one.State, {Kind: "refused", Sent: 0, Why: "big"})
+  else if not isAccepted(to.Accept, file.Name, file.Type)
+    Set(one.State, {Kind: "refused", Sent: 0, Why: "type"})
+  else
+    sendStart(one)
+  end
+  one
+end
+
+defn sendStart(one)
+  (** The file sent from its start. *)
+  Set(one.State, {Kind: "waiting", Sent: 0})
+  put(dict.Put(one.N, one, peek(onWay)), onWay)
+  url = if value.IsFunction(one.To.Url) one.To.Url(one) else one.To.Url end
+  askGlue("Send", [0, one.N, url, json.Text(one.To.Headers)])
+end
+
+defn askGlue(name, args)
+  (** A function of web/plus.js called at the page's next update; a page without a browser keeps the last ones, for a
+      test. *)
+  fiber.Send(defn (ui)
+    u = kitted(ui)
+    if inBrowser(u)
+      _ = callJs(name, args)
+    else
+      u.Plus.Glue = list.Append([name, args], dict.GetOr("Glue", [], u.Plus))
+    end
+    u
+  end, hostAsks)
+end
+
+defn SendState(one)
+  (** Where a file sent is, followed as a signal: {Kind, Sent}, Sent the bytes the app has. Kind is "waiting", before the
+      first of them; "sending"; "cut", the network lost, it goes on by itself; "resumed", it goes on; "sent", with the
+      app's Status and Body; "failed", with Status and Why; "refused", Why "big" or "type"; "stopped".
+
+        SendState(Send(Sends("/api/files"), {N: 0, Name: "a.txt", Size: 20, Type: "text/plain"})).Sent --> 0 *)
+  Get(one.State)
+end
+
+defn SendStop(one)
+  (** Stops a file on its way and takes it off its web.Sends' list, the page then without it.
+
+        SendStop(Send(Sends("/api/files"), {N: 0, Name: "a.txt", Size: 20, Type: "text/plain"})) --> missing *)
+  askGlue("Forget", [one.N])
+  put(dict.Drop(one.N, peek(onWay)), onWay)
+  Set(one.State, {Kind: "stopped", Sent: 0})
+  Set(one.To.All, [o for o in nowOf(one.To.All) if o.N != one.N])
+end
+
+defn SendAgain(one)
+  (** Has a file cut on its way try again at once, or one that failed start again.
+
+        SendAgain(Send(Sends("/api/files"), {N: 0, Name: "a.txt", Size: 20, Type: "text/plain"})) --> missing *)
+  if nowOf(one.State).Kind == "cut"
+    askGlue("Retry", [one.N])
+  else
+    sendStart(one)
+  end
+  missing
+end
+
+defn sendTold(m, one)
+  (** What web/plus.js tells of a file on its way. *)
+  s = nowOf(one.State)
+  if m[1] == "progress"
+    back = s.Kind == "cut" or s.Kind == "resumed"
+    Set(one.State, {Kind: if back "resumed" else "sending" end, Sent: m[4]})
+  else if m[1] == "cut"
+    Set(one.State, {Kind: "cut", Sent: m[4]})
+  else if m[1] == "done"
+    put(dict.Drop(one.N, peek(onWay)), onWay)
+    Set(one.State, {Kind: "sent", Sent: one.Size, Status: m[4], Body: m[5]})
+    if value.IsFunction(one.To.Done)
+      one.To.Done({N: one.N, Name: one.Name, Size: one.Size, Type: one.Type, Status: m[4], Body: m[5]})
+    end
+  else
+    (* the app's own limits are a refusal, which sending again won't change *)
+    why = if m[4] == 413 "big" else if m[4] == 415 "type" else missing end
+    Set(one.State, if value.IsSome(why) {Kind: "refused", Sent: 0, Status: m[4], Why: why} else {Kind: "failed", Sent: s.Sent, Status: m[4], Why: m[5]} end)
+  end
+end
+
+(* ---- What they show *)
+
+defn progressBar(one, height = 4)
+  (** The bar of a file on its way. *)
+  {Kind: "area", Is: "sentbar", One: one, High: height, Kids: [], Pack: "plus", Kit: plus, Fns: sentbarFns}
+end
+
+sentbarFns() = {Lay: laySentbar, Sem: semSentbar}   (* The functions of the bar of a file on its way. *)
+
+defn laySentbar(id, maxW, ui)
+  (** The bar across, what was sent of it in the color of the action. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> Get(n.One.State).Sent, ui)
+  u = got.Ui
+  t = u.Theme
+  part = list.Max(0, list.Min(1, got.Value / list.Max(1, n.One.Size)))
+  boxed(id, maxW, n.High, [rect(0, 0, maxW, n.High, role("Edge", t), 2), rect(0, 0, math.Div(math.Round(maxW * part), 1), n.High, tok("Focus", t, "Accent"), 2)], {Sent: got.Value}, u)
+end
+
+defn semSentbar(b, x, y, ui, inner)
+  (** A progress bar named by the file. *)
+  o = b.Node.One
+  one = node("progressbar", o.Name, b, x, y, ui)
+  one.Now = math.Div(math.Round(100 * b.Cache.Sent / list.Max(1, o.Size)), 1)
+  one.Min = 0
+  one.Max = 100
+  one.Says = sentOf(b.Cache.Sent, o.Size, dict.Get("Say", ui))
+  [one]
+end
+
+defn SendCard(one, open = missing, items = missing, onStop = missing)
+  (** A file on its way, on one line, of a web.Send: its name and, with it, that it waits, what was sent of it and a
+      button to stop it, then that it is sent, with open and items as web.FileCard's; that it was refused and why, and a
+      button to choose another; that the network is lost, then back. onStop() runs once it was stopped or taken off.
+
+        SendCard(Send(Sends("/api/files"), {N: 0, Name: "a.txt", Size: 20, Type: "text/plain"})).Is --> "made" *)
+  off = () -> both(() -> SendStop(one), () -> if value.IsFunction(onStop) onStop() else missing end)
+  how = Memo(() -> Get(one.State).Kind)
+  made(say -> () -> sendRow(one, Get(how), say, off, open, items))
+end
+
+defn sendRow(one, how, say, off, open, items)
+  (** The line of a file on its way, for how it goes. *)
+  sent = () -> sentOf(Get(one.State).Sent, one.Size, say)
+  quiet = (words1, color = "Muted") -> Text(words1, size = 13, color = color)
+  name = Text(one.Name, size = 14, font = "medium", lines = 1)
+  picture = FileKind(one.Name, type = one.Type) == "image"
+  thumb = if picture and how != "refused" Stack([Image("file:$(one.N)", "", width = 28, height = 28, fit = "cover", radius = 3)], opacity = if how == "sent" 1 else 0.45 end) else kindTile(FileKind(one.Name, type = one.Type)) end
+  mark = (icon, back, ink) -> (t -> dict.Merge(t, {Back: back, Ink: ink}))(IconTile(mediaIcon(icon), size = 28))
+  stop = barCell("$(say("Stop sending")) $(one.Name)", "x", off, tip = false)
+  row = (tile, words1, after) -> Row(list.Concat([tile, Grow(Stack(words1, gap = 2))], after), gap = 10, pad = [9, 8, 9, 10], align = "center")
+  if how == "waiting"
+    return sendLine(row(thumb, [name, quiet("$(say("Waiting")) · $(FileSize(one.Size, say = say))")], [stop]))
+  else if how == "sending"
+    return sendLine(row(thumb, [Row([Grow(name), Text(sent, size = 12.5, color = "Faint", figures = "tabular", lines = 1)], gap = 8), Stack([progressBar(one)], pad = [4, 0, 2, 0])], [stop]))
+  else if how == "resumed"
+    return sendLine(row(mark("replace", "Soft", "Link"), [name, Text(() -> "$(say("The connection is back")) · $(sent())", size = 13, color = "Muted", figures = "tabular"), Stack([progressBar(one)], pad = [4, 0, 2, 0])], [stop]), alert = "status")
+  else if how == "cut"
+    return sendLine(row(mark("offline", "Mention", "MentionInk"), [name, quiet(say("Connection lost. It will start again by itself.")), sendActs([[say("Try again"), () -> SendAgain(one)], [say("Remove"), off]])], []), alert = "status")
+  else if how == "refused" or how == "failed"
+    s = nowOf(one.State)
+    why = if how == "failed" say("It couldn't be sent.") else if s.Why == "type" say("This kind of file isn't taken here.")
+      else if value.IsNumber(one.To.Biggest) "$(say("This file is too big:")) $(FileSize(one.To.Biggest, say = say)) $(say("at most. It has")) $(sizeNumber(one.Size, one.Size, say)) $(say(sizeUnit(one.Size)))."
+      else say("This file is too big.") end
+    first = if how == "failed" [say("Try again"), () -> SendAgain(one)] else [say("Choose another"), () -> ChooseFiles(files -> both(off, () -> Send(one.To, files[1])), accept = one.To.Accept)] end
+    return sendLine(row(mark("warn", "ErrBand", "Danger"), [name, quiet(why), sendActs([first, [say("Remove"), off]])], []), alert = "alert", tone = "Danger")
+  else if how == "stopped"
+    return missing
+  end
+  FileCard(one.Name, size = one.Size, kind = FileKind(one.Name, type = one.Type), open = open, items = items, note = say("Sent"))
+end
+
+(* A line in its card, which says itself when alert says how. *)
+sendLine(item, alert = missing, tone = "") = made(say -> item, extra = {Lit: "Panel", Alert: alert, Tone: tone})
+
+sendActs(acts) = Row([Button(a[1], a[2]) for a in acts], gap = 6, pad = [6, 0, 0, 0])   (* The buttons of a file that didn't go. *)
+
+defn SendPicture(one, alt = "", onStop = missing)
+  (** A picture on its way, in its place in a page, from the file itself: pale until it is sent, a band at its foot with
+      its name, what was sent of it and a button to stop it; what stops it, as web.SendCard says it, under it. What is
+      no picture shows its web.SendCard alone.
+
+        SendPicture(Send(Sends("/api/files"), {N: 0, Name: "a.png", Size: 20, Type: "image/png"})).Is --> "made" *)
+  if FileKind(one.Name, type = one.Type) != "image"
+    return SendCard(one, onStop = onStop)
+  end
+  off = () -> both(() -> SendStop(one), () -> if value.IsFunction(onStop) onStop() else missing end)
+  how = Memo(() -> Get(one.State).Kind)
+  going = Memo(() -> Get(how) in ["waiting", "sending", "resumed"])
+  made(say -> Stack([() -> if Get(how) in ["refused", "stopped"] missing else Over(Stack([Image("file:$(one.N)", alt, radius = 3)], opacity = () -> if Get(how) == "sent" 1 else 0.45 end),
+    if Get(going) [At(sendBand(one, how, say, off), left = 0, right = 0, bottom = 0)] else [] end) end, () -> if Get(going) or Get(how) == "sent" missing else SendCard(one, onStop = onStop) end], gap = 8))
+end
+
+defn sendBand(one, how, say, off)
+  (** The band at the foot of a picture on its way. *)
+  sent = () -> if Get(how) == "waiting" "$(say("Waiting")) · $(FileSize(one.Size, say = say))" else sentOf(Get(one.State).Sent, one.Size, say) end
+  Row([Grow(Stack([Row([Grow(Text(one.Name, size = 13, font = "medium", lines = 1)), Text(sent, size = 12.5, color = "Faint", figures = "tabular", lines = 1)], gap = 8), progressBar(one)], gap = 5)),
+    barCell("$(say("Stop sending")) $(one.Name)", "x", off, tip = false)], gap = 6, pad = [8, 6, 9, 12], fill = "Panel", border = "Edge", radius = 3, align = "center")
+end

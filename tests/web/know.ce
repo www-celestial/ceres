@@ -2,7 +2,8 @@
    part: /look its palette and its faces, /shadows its shadows, /vector its drawings, /borders its edges, /placement
    its margins and layers, /tracks its columns, /runs the runs of its texts, /marks its faces, tiles, key caps and
    segments, /faces its controls drawn as any widget, /suggest the completions of a formula, /dnd two lists whose cards
-   move, /tree the pages of a sidebar, /editor the article of a page as blocks. know.html opens the route its address
+   move, /tree the pages of a sidebar, /editor the article of a page as blocks,
+   /figure pictures in a page, /files files and those on their way. know.html opens the route its address
    names after #, as #/look; "/" lists the routes. Built by cesia build
    --target wasm tests/web/know.ce, shot by cesia do pixels shoot tests/web/know.html#/look 1440 900 look.png. *)
 use examples/notes/look
@@ -456,6 +457,39 @@ end
 editorPage(p) = web.Stack([web.Editor(article, "MacBook Pro 14 (2024)", "know", placeholder = "Tapez « / » pour insérer un bloc : texte, tableau, graphique, base, calcul, image…",
   width = 708, suggest = offers)], pad = [40, 0, 0, 260], width = 1416, height = 876, fill = 0xffffff)
 
+(* A column of a page, 708 wide as an article's. *)
+column(items) = web.Stack([web.Stack(items, width = 708, gap = 24)], pad = 40)
+
+harbour = "harbour.svg"
+
+(* Pictures in the column of a page: one that all its tools change, one cut and at the right, one read only, one that doesn't come. *)
+defn figurePage(p)
+  first = {Width: web.Signal(68), Align: web.Signal("center"), Crop: web.Signal(missing), Alt: web.Signal("The harbour in the evening"), Caption: web.Signal("The harbour, before the works.")}
+  second = {Width: web.Signal(45), Align: web.Signal("right"), Crop: web.Signal({X: 0.15, Y: 0.35, W: 0.35, H: 0.5}), Alt: web.Signal(""), Caption: web.Signal("")}
+  all = () -> [{Src: harbour, Alt: first.Alt, Caption: first.Caption, Crop: first.Crop}, {Src: "harbour.svg?2", Alt: "The boat", Caption: "The boat.", Crop: second.Crop}, {Src: "harbour.svg?3", Alt: "The lighthouse"}]
+  more = [web.MenuItem("Duplicate", () -> missing, icon = "copy"), web.MenuItem("Download", () -> missing, icon = "download", note = "4.2 MB"), web.Divider(), web.MenuItem("Remove", () -> missing, icon = "trash", tone = "Danger")]
+  column([web.Title("Figures"),
+    web.Figure(harbour, first.Alt, width = first.Width, align = first.Align, crop = first.Crop, caption = first.Caption, images = all, onReplace = () -> web.ChooseFiles(fs -> missing, accept = "image/*"), items = more, aspects = [["1:1", 1], ["4:3", 4 / 3], ["16:9", 16 / 9]]),
+    web.Figure("harbour.svg?2", second.Alt, width = second.Width, align = second.Align, crop = second.Crop, caption = second.Caption, images = all),
+    web.Figure("harbour.svg?3", "The lighthouse", width = 50, align = "left", caption = "Read only: seen in full, downloaded.", images = all, readOnly = true),
+    web.Figure("missing.jpg", web.Signal("The old mill"), width = web.Signal(60), caption = web.Signal("A picture that doesn't come."))])
+end
+
+(* Files on their cards, then a place that takes files, each on its way. *)
+defn filesPage(p)
+  to = web.Sends("/upload", biggest = 5000000, accept = "image/*,.pdf,.txt")
+  way = web.Signal([])
+  no = web.Signal("")
+  send = files -> web.Set(way, list.Concat(web.Get(way), [web.Send(to, f) for f in files]))
+  items = [web.MenuItem("Open in a tab", () -> missing), web.MenuItem("Remove", () -> missing, icon = "trash", tone = "Danger")]
+  column([web.Title("Files"), web.Stack([web.FileCard("Quote Ravalo.xlsx", size = 46000, download = "harbour.svg", items = items), web.FileCard("Plan of the ground floor.pdf", size = 210000, open = () -> missing, download = "harbour.svg", items = items),
+      web.FileCard("Contract.docx", size = 88000, download = "harbour.svg"), web.FileCard("Photos.zip", size = 64000000, download = "harbour.svg"), web.FileCard("Visit.mov", size = 64000000, reason = "doesn't play here", download = "harbour.svg"),
+      web.FileCard("Unavailable file", kind = "lock")], gap = 8),
+    web.Files(web.Stack([web.Text("Drop pictures, PDFs or texts here, or paste them."), web.Button("Choose files", () -> web.ChooseFiles(send, accept = to.Accept, multiple = true)), () -> web.Text(web.Get(no), color = "Danger"),
+      web.Each(way, one -> one.N, one -> if web.FileKind(one.Name, type = one.Type) == "image" web.SendPicture(one, one.Name, onStop = () -> web.Set(way, [o for o in web.Get(way) if o.N != one.N])) else web.SendCard(one, onStop = () -> web.Set(way, [o for o in web.Get(way) if o.N != one.N])) end)], gap = 12, pad = 20, border = "Line", radius = 4),
+      send, accept = "image/*,.pdf,.txt", refused = files -> web.Set(no, "\"$(files[1].Name)\" isn't taken here."))])
+end
+
 routes = [["/look", "Look: the palette and the faces", lookPage], ["/shadows", "Shadows: lifts, a ring, an inset bar", shadowsPage],
   ["/vector", "Vector: the sky banner, a chart, a graph", vectorPage],
   ["/borders", "Borders: widths per side, dashes, round clips", bordersPage],
@@ -467,7 +501,9 @@ routes = [["/look", "Look: the palette and the faces", lookPage], ["/shadows", "
   ["/suggest", "Suggest: the completions of a formula, a pane about each", suggestPage],
   ["/dnd", "Drag and drop: two lists of cards, by mouse, finger and keys", dndPage],
   ["/tree", "Tree: the sidebar's pages, their tiles and actions, moved by mouse or keys", treePage],
-  ["/editor", "Editor: the boards' article as a document of blocks", editorPage]]
+  ["/editor", "Editor: the boards' article as a document of blocks", editorPage],
+  ["/figure", "Figures: sized, placed, cut, described, seen in full", figurePage],
+  ["/files", "Files: their cards, dropped, pasted and sent", filesPage]]
 
 home(p) = web.Stack(list.Concat([web.Title("Know gallery")], [web.Link(r[2], r[1]) for r in routes]), gap = 12, pad = 24)
 

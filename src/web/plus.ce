@@ -95,6 +95,8 @@ defn callJs(name, args)
   else if name == "Cancel" js.Call("../../web/plus.js", "Cancel", args)
   else if name == "Forget" js.Call("../../web/plus.js", "Forget", args)
   else if name == "Copy" js.Call("../../web/plus.js", "Copy", args)
+  else if name == "Save" js.Call("../../web/plus.js", "Save", args)
+  else if name == "Retry" js.Call("../../web/plus.js", "Retry", args)
   else bug.Panic("web/plus.js has no function $name.") end
 end
 
@@ -707,10 +709,22 @@ defn fromJs(m, ui)
   if (m[1] == "over" or m[1] == "dropped") and m[2] == 0
     (* an editor under them takes them first, an upload then *)
     got = editorDrop(m, ui)
-    return if got.Took and m[1] == "dropped" got.Ui else dropOn(m, got.Ui) end
+    return got.Ui if got.Took and m[1] == "dropped"
+    here = filesDrop(m, got.Took, got.Ui)
+    return if here.Took and m[1] == "dropped" here.Ui else dropOn(m, here.Ui) end
   end
-  if m[1] == "progress" or m[1] == "done" or m[1] == "failed"
+  if m[1] == "progress" or m[1] == "cut" and m[2] == 0 or m[1] == "done" or m[1] == "failed" and not isPicture(m[2], ui)
     return fileOn(m, ui)
+  end
+  if m[1] == "files" and m[2] == 0
+    return filesChosen(m[3], ui)
+  end
+  if m[1] == "paste" and m[2] == 0 and not value.IsEmpty(m[6]) and not inEditor(ui)
+    (* files pasted out of an editor: those of the web.Files around the focus *)
+    k = filesAbove(ui.Focus, ui)
+    if value.IsSome(k)
+      return filesGiven(k, m[6], ui)
+    end
   end
   if m[1] == "paste" and m[2] == 0
     return pastedOn(m, ui)
@@ -729,6 +743,12 @@ defn fromJs(m, ui)
   end
   u = if ui.Boxes[id].Node.Kind == "control" focus(id, ui) else ui end
   if value.IsSome(got[2]) f(id, u, got[2]) else f(id, u) end
+end
+
+defn isPicture(sid, ui)
+  (** Is the node sid that of a picture, whose failure isn't a file's? *)
+  id = boxOfNode(sid)[1]
+  id in ui.Boxes and dict.Get("Is", ui.Boxes[id].Node) == "image"
 end
 
 defn pastedOn(m, ui)

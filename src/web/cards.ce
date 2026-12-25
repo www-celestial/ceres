@@ -1,0 +1,269 @@
+(* The cards of what a page holds beside its texts: web.FileCard, a file on one line, its kind, its name, its size, a click
+   opens or downloads it; the widgets of figure.ce, media.ce and pdf.ce fall back to it for what can't be shown. Here too
+   is what those widgets share: a part made once the page's language is known (made), the cells of their tool bars, and
+   their icons. *)
+use std/dict
+use std/fiber
+use std/list
+use std/math
+use std/text
+use std/value
+
+(* ---- What the media widgets share *)
+
+defn made(make, extra = {})
+  (** A widget made as it is first laid out, by make(say): say(words) gives one of Ceres's own texts in the page's
+      language. extra holds the fields of the node that draw it as a card: Press, what a press anywhere in it runs, Lit,
+      its fill under the mouse, Tone, the role of its edge, and Alert, its role for a screen reader ("alert",
+      "status"). *)
+  dict.Merge({Kind: "area", Is: "made", Make: make, Kids: [], Pack: "plus", Kit: plus, Fns: madeFns}, extra)
+end
+
+madeFns() = {Lay: layMade, Sem: semMade, Down: madeDown, Up: madeUp, Hover: madeHover}   (* The functions of a part made in the page's language. *)
+
+defn layMade(id, maxW, ui)
+  (** The widget made, once for each language of the page, then laid out as it is; on its card, when it is one. *)
+  u = ui
+  n = u.Boxes[id].Node
+  say = dict.Get("Say", u)
+  known = dict.Get("Made", u.Boxes[id])
+  if value.IsMissing(known) or value.IsSome(known.Say) != value.IsSome(say)
+    for c in u.Boxes[id].Kids
+      u = unmount(c, u)
+    end
+    got = mount(n.Make(words -> said(say, words)), id, u)
+    u = got.Ui
+    u.Boxes[id].Kids = [got.Id]
+    u.Boxes[id].Made = {Say: say}
+  end
+  c = u.Boxes[id].Kids[1]
+  u = layout(c, maxW, u.Boxes[id].Fit, u, h = u.Boxes[id].Gh)
+  u = place(c, 0, 0, u)
+  w = u.Boxes[c].W
+  h = u.Boxes[c].H
+  out = []
+  if value.IsSome(dict.Get("Lit", n))
+    t = u.Theme
+    r = shape("RFile", t, 4)
+    lit = value.IsFunction(dict.Get("Press", n)) and within(u.Hover, id, u) and not dict.GetOr("Touched", false, u)
+    out = [rect(0, 0, w, h, role(if lit n.Lit else "Panel" end, t), r), frame(0, 0, w, h, if dict.GetOr("Tone", "", n) == "Danger" mixed1(role("Danger", t), role("Panel", t), 0.3) else role("Edge", t) end, r)]
+  end
+  boxed(id, w, h, list.Concat(out, kidGroups(u.Boxes[id], u)), {Text: ""}, u)
+end
+
+defn mixed1(a, b, k)
+  (** The color a over b, k of it, from 0 to 1. *)
+  mix = d -> math.Div(math.Round(math.Mod(math.Div(a, d), 256) * k + math.Mod(math.Div(b, d), 256) * (1 - k)), 1)
+  mix(65536) * 65536 + mix(256) * 256 + mix(1)
+end
+
+defn semMade(b, x, y, ui, inner)
+  (** Its widgets as they are, in a node that says itself as it comes when it is an alert or a status. *)
+  how = dict.Get("Alert", b.Node)
+  if value.IsMissing(how)
+    return inner
+  end
+  one = node(how, "", b, x, y, ui)
+  one.Kids = inner
+  [one]
+end
+
+defn kitted(ui)
+  (** The page with the kit's functions and its state, for what a button of a page that holds no widget of it asks. *)
+  u = ui
+  if value.IsMissing(u.Kit) or not ("plus" in dict.GetOr("Packs", deskPack, u.Kit))
+    u.Kit = if value.IsMissing(u.Kit) plus() else if value.IsSome(dict.Get("Join", u.Kit)) u.Kit.Join(plus()) else plus().Join(u.Kit) end
+  end
+  plusOf(u)
+end
+
+defn Download(url, name = "")
+  (** Has the browser save the file at url, an address of the page's own site or a data: one, under name, its own by
+      default. For a button's function; a window without a browser does nothing.
+
+        Download("/files/12", "Quote.xlsx") --> missing *)
+  fiber.Send(defn (ui)
+    u = kitted(ui)
+    if inBrowser(u)
+      _ = callJs("Save", [url, name])
+    else
+      u.Plus.Saved = {Url: url, Name: name}   (* what a test reads *)
+    end
+    u
+  end, hostAsks)
+  missing
+end
+
+defn madeDown(h, e, ui)
+  (** A press on a card, out of its buttons: held until the button comes up. *)
+  if value.IsFunction(dict.Get("Press", ui.Boxes[h.Id].Node)) and dict.GetOr("Button", 1, e) == 1
+    u = ui
+    u.Drag = {Kind: "plus", Box: h.Id, Part: missing, X: e.X, Y: e.Y, Clicks: 1}
+    return u
+  end
+  ui
+end
+
+defn madeUp(d, e, ui)
+  (** Released on the card: what a press on it does. *)
+  if isOver(d.Box, e, ui)
+    ui.Boxes[d.Box].Node.Press()
+  end
+  ui
+end
+
+madeHover(h, ui) = if value.IsFunction(dict.Get("Press", ui.Boxes[h.Id].Node)) {Id: h.Id, Part: missing, Cursor: "pointer"} else {Id: 0, Part: missing, Cursor: "default"} end   (* The mouse over a card that a press acts on. *)
+
+(* The icons of the media that web.Icons doesn't have, as path data on a grid of 16, drawn by hand for Ceres. *)
+mediaPaths = {download: "M8 2.5v8M5 7.5l3 3 3-3M2.5 12.5v1h11v-1", full: "M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9.5 6.5M2.5 13.5l4-4",
+  replace: "M3 6.5a5 5 0 0 1 9-2.5M13 9.5a5 5 0 0 1-9 2.5M12.2 1.5v2.7H9.5M3.8 14.5v-2.7h2.7", crop: "M4.5 1.5v10h10M1.5 4.5h10v10",
+  text: "M3 4.5h10M3 8h10M3 11.5h6", left: "M2 2.5v11M4.5 5h7v6h-7z", center: "M8 1.5V4.5M8 11.5v3M3.5 4.5h9v7h-9z", right: "M14 2.5v11M4.5 5h7v6h-7z",
+  wide: "M1.8 2.5v11M14.2 2.5v11M4 4.5h8v7H4z", image: "M2.5 3h11v10h-11zM2.5 11l3.5-3.5 3 3 2-2 2.5 2.5M10 6v.01", pdf: "M4 2h5l3 3v9H4zM9 2v3h3M6 9.5h4M6 11.5h2.5",
+  archive: "M4 2h5l3 3v9H4zM9 2v3h3M7 7h1M8 8.5h1M7 10h1M8 11.5h1", sheet: "M2.5 3h11v10h-11zM2.5 6.5h11M2.5 9.7h11M6.5 6.5V13", other: "M4 2h5l3 3v9H4zM9 2v3h3",
+  code: "m5.5 5-3 3 3 3M10.5 5l3 3-3 3", audio: "M2.5 7v2M5 5v6M7.5 3v10M10 5.5v5M12.5 7v2", video: "M2 4h8.5v8H2zM10.5 7l3.5-2v6l-3.500-2",
+  link: "M6.5 9.5l3-3M7 4.500l1.500-1.500a3 3 0 0 1 4.500 4.500L11.500 9M9 11.500 7.500 13A3 3 0 0 1 3 8.500L4.500 7",
+  offline: "M2 6.5a9 9 0 0 1 12 0M4.2 9a5.8 5.8 0 0 1 7.6 0M8 12v.01M2.5 2.5l11 11", updown: "M8 2v12M5.5 4.5 8 2l2.5 2.500M5.5 11.5 8 14l2.5-2.5",
+  lock: "M4 7h8v6.5H4zM5.500 7V5a2.500 2.500 0 0 1 5 0v2", warn: "M8 2.5 14.2 13H1.8zM8 6.500v3M8 11.300v.01", play: "M5 3v10l8-5z", pause: "M5 3v10M11 3v10",
+  sound: "M2.500 6v4H5l3 2.500v-9L5 6zM10.500 6a3 3 0 0 1 0 4M12.500 4a6 6 0 0 1 0 8", mute: "M2.500 6v4H5l3 2.500v-9L5 6zM10.500 6.500l3 3M13.500 6.500l-3 3"}
+
+defn mediaIcon(name, width = 1.4)
+  (** An icon of mediaPaths as a drawing, which a button, a menu's item and a tile take as they take a name of web.Icons. *)
+  Vector([Shape(mediaPaths[name], stroke = "Ink", width = width, cap = "round", join = "round")], 16, 16)
+end
+
+defn barCell(label, icon, on, words = "", pressed = missing, ink = missing, chrome = false, tip = true, chevron = false, disabled = missing)
+  (** A cell of a tool bar over a picture, a video or a page: a button 28 high, its icon at 16, its words after it, lit on
+      the theme's Hover under the mouse, on Soft while pressed; its label is its tip, and what a screen reader says.
+      chrome, on a bar in the theme's Chrome, lights it in ChromeRaised. *)
+  one = dict.Put("Lit", if chrome "chrome" else "page" end, Button(label, on, face = cellFace(icon, words, ink, chrome, chevron), pressed = pressed, disabled = disabled))
+  if tip and words != label Tooltip(one, label) else one end
+end
+
+defn cellFace(icon, words, ink, chrome, chevron = false)
+  (** What a cell of a tool bar shows: an icon, words, a chevron for one that opens a menu. *)
+  color = if value.IsSome(ink) ink else if chrome "ChromeInk" else "Muted" end
+  parts = []
+  if value.IsSome(icon)
+    parts = list.Append(Icon(icon, size = 16, color = color), parts)
+  end
+  if words != ""
+    parts = list.Append(Text(words, size = 13, color = color, lines = 1), parts)
+  end
+  if chevron
+    parts = list.Append(Icon("chevron-down", size = 12, color = color), parts)
+  end
+  Row(parts, gap = 5, pad = [0, 6], height = 28, radius = 3, align = "center")
+end
+
+defn mediaBar(cells)
+  (** The tool bar over a picture: its cells side by side on a card, missing a line between two groups. *)
+  Row([if value.IsMissing(c) Row([Stack([], width = 1, height = 18, fill = "Edge")], pad = [0, 2]) else c end for c in cells], gap = 0, pad = 3, fill = "Panel", border = "Line", radius = 4, shadow = "menu", align = "center")
+end
+
+(* ---- Sizes *)
+
+defn FileSize(n, say = missing)
+  (** A size in bytes as a person reads it, in thousands: with one decimal under ten, whole from there. say is the
+      page's translation (web.App's say), given the units "B", "kB", "MB" and "GB", and "0.5" for the decimal mark.
+
+        FileSize(512) --> "512 B"
+        FileSize(1234567) --> "1.2 MB"
+        FileSize(46000) --> "46 kB"
+        FileSize(1234567, say = t -> if t == "MB" "Mo" else if t == "0.5" "0,5" else t end) --> "1,2 Mo" *)
+  "$(sizeNumber(n, n, say)) $(said(say, sizeUnit(n)))"
+end
+
+sizeUnit(n) = if n < 1000 "B" else if n < 999500 "kB" else if n < 999500000 "MB" else "GB" end   (* The unit a size is written in. *)
+
+defn sizeNumber(n, whole, say)
+  (** The number of the size n in the unit of the size whole. *)
+  unit1 = sizeUnit(whole)
+  v = n / (if unit1 == "B" 1 else if unit1 == "kB" 1000 else if unit1 == "MB" 1000000 else 1000000000 end)
+  tenth = math.Round(v * 10) / 10
+  if tenth >= 10 or tenth == math.Round(tenth)
+    return "$(math.Div(math.Round(v), 1))"
+  end
+  mark = text.Slice(2, 2, said(say, "0.5"))
+  text.Replace(".", if mark == "" "." else mark end, text.Decimals(1, tenth))
+end
+
+(* What was sent of a size, "2.6 of 4.2 MB". *)
+sentOf(sent, size, say) = "$(sizeNumber(sent, size, say)) $(said(say, "of")) $(sizeNumber(size, size, say)) $(said(say, sizeUnit(size)))"
+
+(* ---- Kinds of files *)
+
+(* What the ends of the names of files say of their kinds. *)
+fileEnds = {pdf: "pdf", sheet: "xls xlsx ods csv tsv numbers", doc: "doc docx odt rtf txt md pages", archive: "zip gz tgz tar 7z rar xz bz2", image: "jpg jpeg png gif webp avif svg bmp heic tif tiff",
+  video: "mp4 webm mov mkv avi ogv m4v", audio: "mp3 wav ogg oga m4a flac opus aac", code: "html htm js json xml css py ce c h sh"}
+
+defn FileKind(name, type = "")
+  (** The kind of a file, from its type (as a browser says it) or the end of its name: "pdf", "sheet", "doc", "archive",
+      "image", "video", "audio", "code" or "other".
+
+        FileKind("Quote.xlsx") --> "sheet"
+        FileKind("call", type = "audio/ogg") --> "audio" *)
+  for k in ["image", "video", "audio"]
+    return k if text.StartsWith("$k/", type)
+  end
+  if type == "application/pdf"
+    return "pdf"
+  end
+  parts = text.Split(".", text.Lower(name))
+  last = parts[value.Len(parts)]
+  if value.Len(parts) > 1
+    for k in dict.Keys(fileEnds)
+      return k if last in text.Split(" ", fileEnds[k])
+    end
+  end
+  "other"
+end
+
+kindWords = {pdf: "PDF", sheet: "Spreadsheet", doc: "Document", archive: "Archive", image: "Image", video: "Video", audio: "Sound", code: "Code", other: "File", lock: "File"}   (* What a kind of file is called. *)
+kindRoles = {pdf: "red", sheet: "green", doc: "blue"}   (* The role of the theme's palette of the tile of a kind; none, the muted one. *)
+
+defn kindTile(kind, size = 28)
+  (** The tile of a kind of file: its icon in the ink of its role of the palette, on its background. *)
+  one = IconTile(mediaIcon(if kind == "doc" "text" else kind end), size = size)
+  one.Palette = dict.GetOr(kind, "", kindRoles)
+  one
+end
+
+(* ---- A file *)
+
+defn FileCard(name, size = missing, kind = missing, open = missing, download = missing, reason = missing, items = missing, note = missing)
+  (** A file on one line: the tile of its kind, its name, on one line, and under it what it is and its size. A click on
+      it, or Enter, runs open(), or without one downloads it; a button at the right downloads it, and items, a list of
+      web.MenuItem or a function of one, are those of a menu « … » after it. download is the file's address, which the
+      browser saves under its name, or a function that saves it. size is in bytes, missing when it isn't known; kind,
+      one of web.FileKind's, is by default what its name says, and "lock" a file that one can't have, its name in
+      place of the file's ("Unavailable file"). reason, what can't be done with it ("doesn't play here"), comes after
+      its size, and note replaces them all ("Sent").
+
+        FileCard("Quote.xlsx", size = 46000).Is --> "made"
+        FileCard("Call.webm", size = 64000000, reason = "doesn't play here").Lit --> "Well" *)
+  what = if value.IsText(kind) kind else FileKind(if value.IsText(name) name else "" end) end
+  act = Signal(missing)   (* what a press on the card does, once it is made *)
+  can = value.IsFunction(open) or value.IsSome(download)
+  made(defn (say)
+    save = () -> if value.IsFunction(download) download() else if value.IsSome(download) Download(download, shown(name)) else missing end
+    main = if value.IsFunction(open) open else save end
+    Set(act, main)
+    line = if value.IsSome(note) note else () -> text.Join(" · ", [w for w in [if what == "lock" "" else say(kindWords[what]) end, if value.IsNumber(size) FileSize(size, say = say) else "" end, if value.IsSome(reason) shown(reason) else "" end] if w != ""]) end
+    second = if what == "lock" and value.IsMissing(reason) and value.IsMissing(note) missing else Text(line, size = 12.5, color = "Faint", lines = 1) end
+    words = Stack(if value.IsSome(second) [Text(name, size = 14, font = "medium", lines = 1), second] else [Text(name, size = 14, lines = 1, color = "Muted")] end, gap = 0)
+    face = Row([kindTile(what), Grow(words)], gap = 10, height = missing, pad = [5, 0], align = "center")
+    parts = [Grow(if can Button(name, main, face = face) else face end)]
+    if value.IsSome(download)
+      parts = list.Append(barCell("$(say("Download")) $(shown(name))", mediaIcon("download"), save), parts)
+    end
+    if value.IsSome(items)
+      parts = list.Append(moreMenu(say, items), parts)
+    end
+    Row(parts, gap = 2, pad = [0, 8, 0, 10], align = "center")
+  end, extra = {Lit: "Well", Press: if can () -> nowOf(act)() else missing end})
+end
+
+defn moreMenu(say, items, chrome = false, open = missing)
+  (** The button « … » of a media widget, which opens a menu of items. *)
+  dict.Put("Lit", if chrome "chrome" else "page" end, Menu(say("More actions"), items, face = cellFace("ellipsis", "", missing, chrome), width = 272, open = open))
+end

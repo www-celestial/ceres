@@ -436,18 +436,19 @@ defn Menu(label, items, icon = missing, style = missing, bare = false, face = mi
   out
 end
 
-defn MenuItem(label, onPick, key = missing, icon = missing, disabled = missing, checked = missing, tone = missing, switch = false)
+defn MenuItem(label, onPick, key = missing, icon = missing, disabled = missing, checked = missing, tone = missing, switch = false, note = missing)
   (** An item of a menu: onPick() runs when it is chosen, after the menu closes. key, as "C-s" for web.Button, shows at
       its right and chooses it from anywhere in the page while its menu is in it; icon stands before its label;
       disabled, true or a signal of it, greys it out; checked, a signal or a function of true or false, shows a mark
       before it (a screen reader reads a box to check): onPick then turns what it stands for. tone, a role of the theme
       as "Danger", is the color of its label and its icon, for an item that throws away or deletes; its label says it
       too, the color never alone. switch = true draws checked as a switch at its right, on or off, for a setting that
-      takes effect at once, in place of the mark before it.
+      takes effect at once, in place of the mark before it. note, a short text, a signal or a function of one, stands
+      muted at its right, as the size of what it downloads; a screen reader reads it as what describes the item.
 
         MenuItem("Bold", () -> missing, key = "C-b").Key --> "C-b"
         MenuItem("Delete", () -> missing, icon = "trash", tone = "Danger").Tone --> "Danger" *)
-  {Is: "item", Label: label, On: onPick, Key: key, Icon: icon, Disabled: disabled, Checked: checked, Tone: tone, Switch: switch}
+  {Is: "item", Label: label, On: onPick, Key: key, Icon: icon, Disabled: disabled, Checked: checked, Tone: tone, Switch: switch, Note: note}
 end
 
 defn Submenu(label, items, icon = missing, disabled = missing)
@@ -528,7 +529,8 @@ defn layMenu(id, maxW, ui)
   icons = list.Any([value.IsSome(dict.Get("Icon", one)) for one in n.Items])
   lx = x0 + (20 if marks else 0) + ((26 if own else 22) if icons else 0)
   lw = list.Max(list.Concat([0], [widthOf(r.Label, size, "body", u) for r in rows]))
-  kw = list.Max(list.Concat([0], [if value.IsSome(dict.Get("Key", one)) widthOf(keyName(one.Key), size - 1, "code", u) + 24 else if isSub(one) 24 else if switched(one) 42 else 0 end for one in n.Items]))
+  noted = grownBy(12.5, t)
+  kw = list.Max(list.Concat([0], [if value.IsSome(dict.Get("Note", one)) math.Ceil(widthOf(shown(one.Note), noted, "body", u)) + 24 else if value.IsSome(dict.Get("Key", one)) widthOf(keyName(one.Key), size - 1, "code", u) + 24 else if isSub(one) 24 else if switched(one) 42 else 0 end for one in n.Items]))
   w = if value.IsNumber(dict.Get("Width", n)) list.Min(maxW - 8, n.Width) else list.Max(160, list.Min(maxW - 8, lx + lw + kw + 12)) end
   r = dict.GetOr("Radius", 4, t)
   card = shape("RMenu", t, r)
@@ -564,7 +566,9 @@ defn layMenu(id, maxW, ui)
       end
       room = w - lx - kw - 12
       out = list.Append(words(lx, ty, if value.IsNumber(dict.Get("Width", n)) and lw > room cutText(row.Label, room, size, "body", u) else row.Label end, size, color), out)
-      if value.IsSome(dict.Get("Key", one))
+      if value.IsSome(dict.Get("Note", one))
+        out = list.Append(words(w - 12 - math.Ceil(widthOf(shown(one.Note), noted, "body", u)), y + math.Div(rh - lineOf(noted, u), 2), shown(one.Note), noted, if lit and not paged(t) color else role("Faint", t) end), out)
+      else if value.IsSome(dict.Get("Key", one))
         kx = w - 12 - widthOf(keyName(one.Key), size - 1, "code", u)
         out = list.Append(words(kx, ty, keyName(one.Key), size - 1, color if lit and not paged(t) else t.Muted, "code"), out)
       else if isSub(one)
@@ -636,9 +640,26 @@ defn layFace(id, maxW, ui)
   fb = u.Boxes[f]
   r = dict.GetOr("Radius", 4, fb.Node)
   ring = if u.Focus == id and u.Ring ringItems(fb.W, fb.H, u.Theme, r = if value.IsNumber(r) r else 4 end) else [] end
+  lit = litFace(id, fb.W, fb.H, if value.IsNumber(r) r else 4 end, u)
   (* the ring after the face's group, over it (its bytes after the kid's, Over) *)
-  boxed(id, fb.W, fb.H, list.Concat(kidGroups(u.Boxes[id], u), ring), {Text: shown(u.Boxes[id].Node.Label),
+  boxed(id, fb.W, fb.H, list.Concat(lit, list.Concat(kidGroups(u.Boxes[id], u), ring)), {Text: shown(u.Boxes[id].Node.Label),
     Open: value.IsSome(u.Plus) and isOpened(id, u)}, u, over = value.Len(ring))
+end
+
+defn litFace(id, w, h, r, ui)
+  (** What is under a control drawn as a widget that lights as a plain button does (its node's Lit, the cells of a tool
+      bar, cards.ce): the theme's Hover under the mouse, Soft while it is pressed or what it opens is open; on a bar in
+      the theme's Chrome (Lit "chrome"), ChromeRaised for both; an arrow over a picture (Lit "arrow") has the bar's ground at rest. *)
+  n = ui.Boxes[id].Node
+  how = dict.Get("Lit", n)
+  if value.IsMissing(how) or value.IsSome(dict.Get("Disabled", n)) and nowOf1(n.Disabled) == true
+    return []
+  end
+  on = value.IsSome(ui.Plus) and isOpened(id, ui) or value.IsSome(dict.Get("Pressed", n)) and nowOf1(n.Pressed) == true
+  if not on and ui.Hover != id
+    return if how == "arrow" [rect(0, 0, w, h, role("Chrome", ui.Theme), r)] else [] end
+  end
+  [rect(0, 0, w, h, role(if how == "chrome" or how == "arrow" "ChromeRaised" else if on "Soft" else "Hover" end, ui.Theme), r)]
 end
 
 defn semMenu(b, x, y, ui, inner)
@@ -663,6 +684,9 @@ defn semMenu(b, x, y, ui, inner)
     end
     if not s.Rule and c.Offs[i]
       k.Disabled = true
+    end
+    if not s.Rule and value.IsSome(dict.Get("Note", one))
+      k.Desc = shown(one.Note)
     end
     if isSub(one)
       k.Popup = "menu"

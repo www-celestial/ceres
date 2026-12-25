@@ -16,7 +16,7 @@ const ARIA = { Checked: 'aria-checked', Disabled: 'aria-disabled', Now: 'aria-va
   Live: 'aria-live', Current: 'aria-current', Pressed: 'aria-pressed', Auto: 'aria-autocomplete', Controls: 'aria-controls', Active: 'aria-activedescendant',
   RoleDesc: 'aria-roledescription', Lines: 'aria-multiline' }
 // The roles whose element takes the focus (the page moves it there) and that a screen reader's click acts on.
-const FOCUS = { checkbox: 1, switch: 1, radio: 1, slider: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, menu: 1, dialog: 1, alertdialog: 1,
+const FOCUS = { checkbox: 1, figure: 1, switch: 1, radio: 1, slider: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, menu: 1, dialog: 1, alertdialog: 1,
   grid: 1, gridcell: 1, row: 1, columnheader: 1, option: 1, listbox: 1, region: 1, group: 0 }
 const ACTS = { checkbox: 1, switch: 1, radio: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, option: 1, gridcell: 1, columnheader: 1 }
 const field = (e, name) => e[9] ? e[9][name] : undefined
@@ -64,10 +64,10 @@ function put(el, e, o, host) {
   }
   // a search box's list and its hits have ids, which its field's aria-controls and aria-activedescendant name; the
   // field takes no suggestion of the browser's own; its status is told by its text, which a screen reader reads as it
-  // changes (a live region, polite)
+  // changes (a live region, polite); one without words of its own is read by what it holds
   if (role === 'listbox' || role === 'option') { if (el.id !== 'ceres-' + e[0]) el.id = 'ceres-' + e[0] }
   if (role === 'combobox' && el.tagName === 'INPUT' && role !== o[1]) el.setAttribute('autocomplete', 'off')
-  if (role === 'status') { el.removeAttribute('aria-label'); if (el.textContent !== (e[2] || '')) el.textContent = e[2] || '' }
+  if (role === 'status' && (e[2] || o[2])) { el.removeAttribute('aria-label'); if (el.textContent !== (e[2] || '')) el.textContent = e[2] || '' }
   if (el.tagName === 'TEXTAREA') area(el, e, host)
 }
 
@@ -167,10 +167,12 @@ more.pasted = c => pasted(0, c)
 // caret are; the letter before the caret taken away.
 const HOW = { insertText: 'typed', insertFromPaste: 'typed', deleteContentBackward: 'erased' }
 
-// ---- Pictures: each a texture, drawn by op 10 of the draw list [10, x, y, w, h, n, radius, alpha] in the page's own
-// WebGL, at its place among the other items; n is the picture's number, which Load gave.
-const pics = new Map() // n -> {tex, w, h} once loaded
-let gl = null, prog = null, vbo = null, vao = null, uS, uB, uR
+// ---- Pictures: each a texture, drawn by op 10 of the draw list [10, x, y, w, h, n, radius, alpha] in the WebGL of the
+// painter that draws it (the page's, or the one of a scroller's tiles), at its place among the other items; n is the
+// picture's number, which Load gave. Op 19 is a 10 with the part of the picture shown after it, its left, top, right
+// and bottom as fractions of the picture (web.Image's crop and at).
+const pics = new Map() // n -> {id, bm, tex: Map(gl -> texture)} once loaded; bm, its pixels, let go once they are in a texture
+const kits = new Map() // gl -> the program that draws pictures in it
 const VS = `#version 300 es
 in vec2 p; in vec2 t; uniform vec2 s; out vec2 vt; out vec2 vp;
 void main() { vt = t; vp = p; gl_Position = vec4(p.x / s.x * 2.0 - 1.0, 1.0 - p.y / s.y * 2.0, 0.0, 1.0); }`
@@ -183,43 +185,61 @@ void main() {
   vec4 c = texture(a, vt);
   o = vec4(c.rgb, c.a * r.y * clamp(0.5 - d, 0.0, 1.0));
 }`
-function setup() {
-  gl = document.querySelector('canvas').getContext('webgl2')
-  prog = gl.createProgram()
+function setup(gl) {
+  const prog = gl.createProgram()
   for (const [kind, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
     const sh = gl.createShader(kind); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(prog, sh)
   }
   gl.linkProgram(prog)
-  vao = gl.createVertexArray(); gl.bindVertexArray(vao)
-  vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao)
+  const vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
   for (const [name, at] of [['p', 0], ['t', 2]]) {
     const l = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 16, at * 4)
   }
   gl.bindVertexArray(null)
-  uS = gl.getUniformLocation(prog, 's'); uB = gl.getUniformLocation(prog, 'b'); uR = gl.getUniformLocation(prog, 'r')
+  const kit = { prog, vao, vbo, uS: gl.getUniformLocation(prog, 's'), uB: gl.getUniformLocation(prog, 'b'), uR: gl.getUniformLocation(prog, 'r') }
+  kits.set(gl, kit)
+  return kit
 }
-function draw(f, k, dx, dy, k0, k1, k2, k3) {
-  const pic = pics.get(f[k + 5])
-  if (pic) {
-    if (!gl) setup()
-    const x = f[k + 1] + dx, y = f[k + 2] + dy, w = f[k + 3], h = f[k + 4]
-    const was = gl.getParameter(gl.CURRENT_PROGRAM), tex = gl.getParameter(gl.TEXTURE_BINDING_2D), buf = gl.getParameter(gl.ARRAY_BUFFER_BINDING)
-    const dpr = window.devicePixelRatio || 1
-    gl.useProgram(prog)
-    gl.bindVertexArray(vao)
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x, y, 0, 0, x + w, y, 1, 0, x + w, y + h, 1, 1, x, y, 0, 0, x + w, y + h, 1, 1, x, y + h, 0, 1]), gl.STREAM_DRAW)
-    gl.uniform2f(uS, gl.canvas.width / dpr, gl.canvas.height / dpr)
-    gl.uniform4f(uB, x + w / 2, y + h / 2, w / 2, h / 2)
-    gl.uniform2f(uR, f[k + 6], f[k + 7] / 255)
-    gl.bindTexture(gl.TEXTURE_2D, pic.tex)
-    if (k0 > -1e8) { gl.enable(gl.SCISSOR_TEST); gl.scissor(k0, k1, k2, k3) }
-    gl.drawArrays(gl.TRIANGLES, 0, 6)
-    gl.disable(gl.SCISSOR_TEST)
-    gl.bindVertexArray(null)
-    gl.useProgram(was); gl.bindTexture(gl.TEXTURE_2D, tex); gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+// The texture of a picture in a painter's WebGL, made the first time it draws it; null when its pixels are gone, the
+// picture having been drawn by another painter only: the page then asks for it again.
+function texture(pic, n, gl) {
+  let tex = pic.tex.get(gl)
+  if (tex || !pic.bm) { if (!tex && !pic.lost) { pic.lost = true; tell('again', pic.id, n) } return tex || null }
+  tex = gl.createTexture()
+  gl.bindTexture(gl.TEXTURE_2D, tex)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic.bm)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  pic.tex.set(gl, tex)
+  setTimeout(() => { if (pic.bm) { pic.bm.close(); pic.bm = null } }, 1000)
+  return tex
+}
+function draw(f, k, dx, dy, k0, k1, k2, k3, gl, width, height, dpr) {
+  const part = f[k] === 19, next = k + (part ? 12 : 8), n = f[k + 5], pic = pics.get(n)
+  const x = f[k + 1] + dx, y = f[k + 2] + dy, w = f[k + 3], h = f[k + 4]
+  if (pic && x < width && y < height && x + w > 0 && y + h > 0) {
+    const was = gl.getParameter(gl.CURRENT_PROGRAM), before = gl.getParameter(gl.TEXTURE_BINDING_2D), buf = gl.getParameter(gl.ARRAY_BUFFER_BINDING)
+    const kit = kits.get(gl) || setup(gl), tex = texture(pic, n, gl)
+    if (tex) {
+      const [a, b, c, d] = part ? [f[k + 8], f[k + 9], f[k + 10], f[k + 11]] : [0, 0, 1, 1]
+      gl.useProgram(kit.prog)
+      gl.bindVertexArray(kit.vao)
+      gl.bindBuffer(gl.ARRAY_BUFFER, kit.vbo)
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x, y, a, b, x + w, y, c, b, x + w, y + h, c, d, x, y, a, b, x + w, y + h, c, d, x, y + h, a, d]), gl.STREAM_DRAW)
+      gl.uniform2f(kit.uS, width, height)
+      gl.uniform4f(kit.uB, x + w / 2, y + h / 2, w / 2, h / 2)
+      gl.uniform2f(kit.uR, f[k + 6], f[k + 7] / 255)
+      gl.bindTexture(gl.TEXTURE_2D, tex)
+      if (k0 > -1e8) { gl.enable(gl.SCISSOR_TEST); gl.scissor(k0, k1, k2, k3) }
+      gl.drawArrays(gl.TRIANGLES, 0, 6)
+      gl.disable(gl.SCISSOR_TEST)
+      gl.bindVertexArray(null)
+    }
+    gl.useProgram(was); gl.bindTexture(gl.TEXTURE_2D, before); gl.bindBuffer(gl.ARRAY_BUFFER, buf)
   }
-  return k + 8
+  return next
 }
 
 // The address that fills w css pixels at the screen's density, among a Centauri picture's sources (JSON of {Src, Srcset,
@@ -233,36 +253,40 @@ function chosen(p, w) {
   return (all.find(x => x[1] >= want) || all[all.length - 1])[0]
 }
 // Loads the picture src (an address, or a Centauri picture's JSON) as number n, for the node id, at w by h css pixels:
-// the browser decodes and scales it off the page's thread, cut to the box's proportions for fit "cover". Tells
-// ['loaded', id, n, width, height] with its own size, or ['failed', id, n].
+// the browser decodes and scales it off the page's thread, cut to the box's proportions for fit "cover", whole for
+// "contain" (in the box) and "whole" (over it: the page draws a part of it). Tells ['loaded', id, n, width, height] with
+// its own size, or ['failed', id, n]. An address "file:12" is the file 12 that the page has (files below). An SVG is
+// decoded by an <img>, where no script of it runs and nothing it names is fetched.
+function decoded(b, all, w, h) {
+  if (!b.type.startsWith('image/svg')) return createImageBitmap(b, all)
+  const img = new Image(), url = URL.createObjectURL(b)
+  img.src = url
+  return img.decode().then(() => {
+    // its own size, or one of its box's when it has none; drawn as large as a screen may ask
+    const fw = img.naturalWidth || Math.round(w) || 300, fh = img.naturalHeight || Math.round(h) || 150
+    const k = Math.max(1, Math.min(4096 / Math.max(fw, fh), Math.max(w / fw, h / fh) * (window.devicePixelRatio || 1)))
+    const c = new OffscreenCanvas(Math.round(fw * k), Math.round(fh * k))
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+    return createImageBitmap(c, all)
+  }).finally(() => URL.revokeObjectURL(url))
+}
+function held(url) { const f = files.get(Number(url.slice(5))); return f ? Promise.resolve(f) : Promise.reject(new Error('gone')) }
 export function Load(id, n, src, w, h, fit) {
-  const dpr = window.devicePixelRatio || 1, s = textOf(src)
+  const dpr = window.devicePixelRatio || 1, s = textOf(src), how = textOf(fit || ''), all = { premultiplyAlpha: 'none' }
   const url = s.startsWith('{') ? chosen(JSON.parse(s), w) : s
-  fetch(url, { credentials: 'same-origin' }).then(r => { if (!r.ok) throw new Error(r.status); return r.blob() })
-    .then(b => createImageBitmap(b)).then(full => {
+  const got = url.startsWith('file:') ? held(url) : fetch(url, { credentials: 'same-origin' }).then(r => { if (!r.ok) throw new Error(r.status); return r.blob() })
+  got.then(b => decoded(b, all, w, h)).then(full => {
       const fw = full.width, fh = full.height
       let sx = 0, sy = 0, sw = fw, sh = fh
-      if (textOf(fit || '') !== 'contain' && w > 0 && h > 0) { const k = Math.min(fw / w, fh / h); sw = Math.round(w * k); sh = Math.round(h * k); sx = (fw - sw) >> 1; sy = (fh - sh) >> 1 }
-      const k = textOf(fit || '') === 'contain' ? Math.min(w / fw, h / fh) : w / Math.max(1, sw)
+      if (how !== 'contain' && how !== 'whole' && w > 0 && h > 0) { const k = Math.min(fw / w, fh / h); sw = Math.round(w * k); sh = Math.round(h * k); sx = (fw - sw) >> 1; sy = (fh - sh) >> 1 }
+      const k = how === 'contain' ? Math.min(w / fw, h / fh) : how === 'whole' ? Math.max(w / fw, h / fh) : w / Math.max(1, sw)
       const rw = Math.max(1, Math.round(sw * k * dpr)), rh = Math.max(1, Math.round(sh * k * dpr))
-      return createImageBitmap(full, sx, sy, sw, sh, rw < sw ? { resizeWidth: rw, resizeHeight: rh, resizeQuality: 'high' } : {}).then(bm => { full.close(); return [bm, fw, fh] })
+      return createImageBitmap(full, sx, sy, sw, sh, rw < sw ? { ...all, resizeWidth: rw, resizeHeight: rh, resizeQuality: 'high' } : all).then(bm => { full.close(); return [bm, fw, fh] })
     })
-    .then(([bm, fw, fh]) => {
-      if (!gl) setup()
-      const tex = gl.createTexture(), was = gl.getParameter(gl.TEXTURE_BINDING_2D)
-      gl.bindTexture(gl.TEXTURE_2D, tex)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bm)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-      gl.bindTexture(gl.TEXTURE_2D, was)
-      bm.close()
-      pics.set(n, { tex })
-      tell('loaded', id, n, fw, fh)
-    }).catch(() => tell('failed', id, n))
+    .then(([bm, fw, fh]) => { pics.set(n, { id, bm, tex: new Map() }); tell('loaded', id, n, fw, fh) }).catch(() => tell('failed', id, n))
 }
-// Forgets the picture n: its texture leaves the GPU's memory.
-export function Drop(n) { const p = pics.get(n); if (p) { if (gl) gl.deleteTexture(p.tex); pics.delete(n) } }
+// Forgets the picture n: its textures leave the GPU's memory.
+export function Drop(n) { const p = pics.get(n); if (p) { for (const [gl, tex] of p.tex) gl.deleteTexture(tex); if (p.bm) p.bm.close(); pics.delete(n) } }
 
 // ---- Files: those chosen in the browser's dialog or dropped on the page, kept here by their number; the page has
 // their names, sizes and types, and sends them with Send.
@@ -290,7 +314,8 @@ function drops(canvas) {
 // Sends the file n to url as a Centauri app's upload takes it (api.Upload): POST, its bytes from the offset that the
 // app holds, with an Idempotency-Key, its length and its offset; a cut, a 5xx or a 429 waits (full jitter, a quarter
 // of a second up to 8), asks HEAD how far the app got, and sends the rest. Tells ['progress', id, n, sent, total] as it
-// goes, then ['done', id, n, status, body] or ['failed', id, n, status, why].
+// goes, ['cut', id, n, offset] once the network is lost or the app says to wait, then ['done', id, n, status, body] or
+// ['failed', id, n, status, why]. The network back, or Retry(n), tries again at once.
 const sending = new Map() // n -> {xhr, stop}
 export function Send(id, n, url, headers) {
   const f = files.get(n)
@@ -302,9 +327,12 @@ export function Send(id, n, url, headers) {
   const header = (x, name) => { const v = x.getResponseHeader(name); return v === null ? null : Number(v) }
   const again = () => {
     if (job.stop) return
-    if (++tries > 30) { sending.delete(n); tell('failed', id, n, 0, 'tries'); return }
+    // a try while the browser knows it has no network isn't one of the app's failures
+    if (navigator.onLine !== false && ++tries > 30) { sending.delete(n); tell('failed', id, n, 0, 'tries'); return }
     bound = Math.min(8, bound * 2)
-    job.timer = setTimeout(() => {
+    tell('cut', id, n, offset)
+    const next = () => {
+      job.timer = 0
       const h = new XMLHttpRequest()
       h.open('HEAD', u)
       for (const [k, v] of hs) h.setRequestHeader(k, v)
@@ -312,7 +340,9 @@ export function Send(id, n, url, headers) {
       h.onloadend = () => { const at = header(h, 'Upload-Offset'); if (at !== null && at >= 0) offset = at; go() }
       job.xhr = h
       h.send()
-    }, Math.random() * bound * 1000)
+    }
+    job.now = () => { if (job.timer) { clearTimeout(job.timer); next() } }
+    job.timer = setTimeout(next, Math.random() * bound * 1000)
   }
   const go = () => {
     if (job.stop) return
@@ -338,6 +368,9 @@ export function Send(id, n, url, headers) {
   }
   go()
 }
+// Sends the file n again now, when it waits after a cut; every one as the network comes back.
+export function Retry(n) { const j = sending.get(n); if (j && j.now) j.now() }
+addEventListener('online', () => { for (const j of sending.values()) if (j.now) j.now() })
 // Stops sending the file n; the app forgets what it got of it after its own time.
 export function Cancel(n) { const j = sending.get(n); if (j) { j.stop = true; clearTimeout(j.timer); if (j.xhr) j.xhr.abort(); sending.delete(n) } }
 // Forgets the file n.
@@ -360,6 +393,19 @@ export function Emojis(lang) {
 
 // ---- The clipboard: a text put there, as Ctrl+C copies a selection of the page.
 export function Copy(t) { try { navigator.clipboard.writeText(textOf(t)).catch(() => { }) } catch (e) { } }
+// Has the browser save the file at url under name, its own when it is empty: an address of the page's site, or the file
+// "file:12" that the page has. One of another site opens beside the page, since a browser saves none under a name.
+export function Save(url, name) {
+  const u = textOf(url), a = document.createElement('a'), mine = u.startsWith('file:') ? files.get(Number(u.slice(5))) : null
+  if (u.startsWith('file:') && !mine) return
+  a.href = mine ? URL.createObjectURL(mine) : u
+  if (!/^(https?|blob|data):$/.test(a.protocol)) return
+  a.download = textOf(name) || (mine ? mine.name : '')
+  a.rel = 'noopener'
+  if (a.origin !== location.origin && a.protocol.startsWith('http')) a.target = '_blank'
+  document.body.append(a); a.click(); a.remove()
+  if (mine) setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+}
 
 // Links the controls of the page to the browser: what happens comes to the page among its events (more.tell), as
 // {Kind: "told", Message}. The system's less motion comes by web/ceres.js (its motion event).

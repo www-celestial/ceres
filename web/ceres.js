@@ -882,7 +882,7 @@ export function painter(canvas) {
           quad(x, y, f[k + 3], f[k + 4], f[k + 7], -1, u, v, u, v)
         }
         k += 12
-      } else if (more.op) { kept = false; flush(); for (const h of holes) h[4] = true; k = more.op(f, k, dx, dy, k0, k1, k2, k3) } else throw new Error('Ceres: no draw item ' + op)
+      } else if (more.op) { kept = false; flush(); for (const h of holes) h[4] = true; k = more.op(f, k, dx, dy, k0, k1, k2, k3, gl, width, height, dpr) } else throw new Error('Ceres: no draw item ' + op)
     }
   }
   // Paints the bytes of a draw list, web.Encode's or web.Encoded's: one buffer of vertices and one draw call, the clips
@@ -1402,6 +1402,7 @@ function scrollers(container, base, send, wheel, bar) {
         if (op === 17) next += len
         k += op === 15 ? 20 : 19
       } else if (op === 16) { span(f[k + 2] + dy, f[k + 2] + dy + f[k + 4], item(k, k + 12, dx, dy)); k += 12
+      } else if (op === 10 || op === 19) { const n = op === 10 ? 8 : 12; span(f[k + 2] + dy, f[k + 2] + dy + f[k + 4], item(k, k + n, dx, dy)); k += n // a picture (web/plus.js)
       } else if (op === 7) { d--; k += 1 }
       else k += op === 13 ? 8 : 1
     }
@@ -1847,7 +1848,8 @@ export function Start(events, form, net) {
   // a paste while no field has the browser's focus: for the one the page gave it to since the last frame, if any
   window.addEventListener('paste', ev => {
     const c = ev.clipboardData
-    if (!c || ev.defaultPrevented || writes(ev.target)) return
+    // files pasted in a field that takes only text go to the page, which may have a place for them
+    if (!c || ev.defaultPrevented || writes(ev.target) && !(more.pasted && c.files.length && !c.getData('text/plain'))) return
     if (more.pasted) more.pasted(c); else if (c.getData('text/plain')) send({ Kind: 'text', Text: c.getData('text/plain').replace(/\r?\n/g, ' '), Loose: true })
   })
   // the icons left out while their font loaded: the same size sent again, which paints the page again
