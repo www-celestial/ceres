@@ -8,6 +8,7 @@ keys and parameters; this page starts with a first editor, then the others on th
 use deps/www-celestial/ceres/src/doc
 use deps/www-celestial/ceres/src/web
 use deps/www-celestial/ceres/src/headless
+use std/dict
 use std/text
 
 one(w) = headless.Open(web.App([web.Route("/", _ -> w)]), width = 800, height = 500)
@@ -73,10 +74,11 @@ has its title in his document.
 
 ```cesia
 titles = web.Signal({p7: "Budget"})
-says = a -> if a.Atom == "page" {Label: web.Get(titles)["p$(a.Attrs.Page)"], Icon: "file-text"} else missing end
-linked = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("See "), doc.Atom("page", {Page: 7})])]))
+says = a -> if a.Atom == "page" {Label: dict.GetOr("p$(a.Attrs.Page)", "A page you can't open", web.Get(titles)), Icon: "file-text"} else missing end
+linked = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("See "), doc.Atom("page", {Page: 7}), doc.Run(" and "), doc.Atom("page", {Page: 8})])]))
 page = headless.Settle(one(web.Editor(linked, "Notes", "me", atom = says)))
 text.Contains("\"Budget\"", headless.Draw(page)) --> true
+text.Contains("\"A page you can't open\"", headless.Draw(page)) --> true
 
 web.Set(titles, {p7: "Budget 2027"})
 text.Contains("\"Budget 2027\"", headless.Draw(headless.Settle(page))) --> true
@@ -84,3 +86,8 @@ text.Contains("\"Budget 2027\"", headless.Draw(headless.Settle(page))) --> true
 
 `Icon` is a name of `web.Icons`, a drawing (`web.Vector`), an emoji, or `""` for none; `Color` a colour or a role of the
 theme. A screen reader and what is copied as text have the same words; the document and `onSteps` never do.
+
+A page may have no title here: thrown away, not loaded yet, or not this person's to read. `atom` then says what to show
+instead, as `dict.GetOr` does above. Each atom is asked apart: one for which `atom` raises an error, or gives a colour
+that the theme doesn't have, keeps its own words, and the error is written once to the console; the others, the text, the
+caret and the undo are as they were.

@@ -4,6 +4,7 @@ use examples/notes/look
 use src/doc
 use src/web
 use src/headless
+use std/bug
 use std/dict
 use std/json
 use std/list
@@ -97,4 +98,54 @@ defn isAtomInEveryBlock()
   d = web.Signal(doc.New([doc.Block("t", "table", kids = [doc.Block("r", "row", kids = [cell])]), doc.Block("l", "bullet", [doc.Atom("page", {Page: 7})], kids = [at("k")])]))
   p = page(d, atom = saying(web.Signal("Parc")))
   value.Len([l for l in drawn(p) if text.Contains("\"Parc\"", l)]) == 3
+end
+
+(* ---- An app that fails, or says what isn't right *)
+
+two() = web.Signal(doc.New([doc.Block("b1", "paragraph", [doc.Run("Voir "), doc.Atom("page", {Page: 7}), doc.Run(" et "), doc.Atom("page", {Page: 8, Label: "Huit"})])]))   (* A text that names two pages, the second with words of its own. *)
+
+defn kept(d, atom, atomCard = missing, more = [], guard = true)
+  (** An editor of d in a page whose errors are kept to their part, as in a browser, with the widgets more under it. *)
+  ed = if value.IsMissing(atomCard) web.Editor(d, "Page", "me", width = 708, atom = atom) else web.Editor(d, "Page", "me", width = 708, atom = atom, atomCard = atomCard) end
+  headless.Open(web.App([web.Route("/", _ -> web.Stack(list.Prepend(ed, more)))], theme = look.Light), width = 1000, height = 700, guard = guard)
+end
+
+quiet = "This part can't be shown."
+words(d) = doc.TextOf(web.Get(d).Blocks[1])   (* The letters of the first block. *)
+
+defn isFailureKeptToItsAtom()
+  (** f raises for one atom as a signal changes: that atom has its own words, the other the app's, and the editor its letters, its focus, its caret and
+      its undo; it says it again once the signal is right. *)
+  d = two()
+  names = web.Signal({p7: "Parc", p8: "Budget"})
+  p = kept(d, a -> {Label: web.Get(names)["p$(a.Attrs.Page)"]})
+  p = headless.Settle(headless.Type("abc", headless.Press("end", headless.Click(70, 12, p))))
+  web.Set(names, {p7: "Parc neuf"})
+  p = headless.Settle(p)
+  l = drawn(p)
+  bug.Assert(has("\"Parc neuf\"", l) and has("\"Huit\"", l) and not has("\"Budget\"", l) and not text.Contains(quiet, headless.Tree(p)), headless.Tree(p))
+  p = headless.Settle(headless.Type("d", p))
+  bug.Assert(text.EndsWith("abcd", words(d)) and text.Contains("focused", headless.Tree(p)), words(d))
+  web.Set(names, {p7: "Parc", p8: "Budget 2027"})
+  p = headless.Settle(p)
+  bug.Assert(has("\"Budget 2027\"", drawn(p)), headless.Draw(p))
+  p = headless.Settle(headless.Press("z", p, ctrl = true))
+  bug.Assert(not text.Contains("a", text.Slice(9, value.Len(words(d)), text.Str(words(d), " "))), words(d))
+  true
+end
+
+defn isFailureAtFirst()
+  (** All fail as the page opens, and one that failed is drawn as if the app said nothing of it. *)
+  bad = a -> {Label: {}["p$(a.Attrs.Page)"]}
+  value.Equal(drawn(kept(two(), bad)), drawn(kept(two(), a -> missing)))
+end
+
+defn isWrongValueKeptToItsAtom()
+  (** A colour that the theme doesn't have, a Label that is no text, no dictionary: the atom's own words, the other as the app says it. *)
+  for x in [{Label: "Budget", Color: "Green"}, {Label: "Budget", Color: true}, {Label: "Budget", Color: -4}, {Label: 12}, "Budget", 12, []]
+    p = kept(two(), a -> if a.Attrs.Page == 7 {Label: "Parc"} else x end)
+    l = drawn(p)
+    bug.Assert(has("\"Parc\"", l) and has("\"Huit\"", l) and not has("Budget", l) and not text.Contains(quiet, headless.Tree(p)), "$x\n$(headless.Draw(p))")
+  end
+  true
 end

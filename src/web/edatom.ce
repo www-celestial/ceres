@@ -1,0 +1,153 @@
+(* The atoms of web.Editor as an app says them (atom): the words, the icon and the colour of what each names, asked one by one
+   and kept while neither the atom nor a signal that it reads changes, so that one that fails keeps its own words and leaves
+   the editor, its caret, its undo, as they are. *)
+use std/bug
+use std/dict
+use std/json
+use std/list
+use std/text
+use std/value
+
+atomKey(r) = json.Text([r.Atom, r.Attrs])   (* What tells an atom from another: its kind and what it names. *)
+
+(* ---- What the app says *)
+
+defn facesRead(id, own, ui)
+  (** What the editor id reads, own(), and what its app says of the atoms of its document, each kind and name asked once, all
+      their signals followed: {Value, Faces, Ui}, Faces a dictionary by atomKey of {Label, Icon, Color}, without the atoms of
+      which the app says nothing. ui.Plus.Asked keeps, by editor and by atom, the signals read: an atom there is as it was, one
+      that isn't (new, or a signal of its own changed: askedHeard) is asked. *)
+  got = trackBox(id, own)
+  u = ui
+  n = u.Boxes[id].Node
+  all = dict.GetOr("Asked", dict.Dict(), u.Plus)
+  read = dict.GetOr(id, dict.Dict(), all)
+  was = dict.GetOr("Said", dict.Dict(), u.Boxes[id])
+  asked = dict.Dict()
+  said = dict.Dict()
+  faces = dict.Dict()
+  ids = dict.Dict()
+  for s in got.Reads
+    ids[s] = true
+  end
+  for r in atomsOf(docOf(n).Blocks)
+    k = atomKey(r)
+    if not (k in asked)
+      one = if k in read and k in was {Value: was[k], Reads: read[k]} else faceAsked(id, k, () -> faceGiven(n.Atom(r), u.Theme), u) end
+      asked[k] = one.Reads
+      said[k] = one.Value
+      if value.IsSome(one.Value)
+        faces[k] = one.Value
+      end
+      for s in one.Reads
+        ids[s] = true
+      end
+    end
+  end
+  all[id] = asked
+  u.Plus.Asked = all
+  u.Boxes[id].Said = said
+  {Value: got.Value, Faces: faces, Ui: if value.IsEmpty(ids) unfollow(id, u) else follow(id, "box", dict.Keys(ids), u) end}
+end
+
+defn faceAsked(id, k, f, ui)
+  (** f(), what the app says of the atom k of the editor id: {Value, Reads}. In a guarded page an error in it is kept to that
+      atom (wordsRead's way, guard.ce): written once, its Value missing, asked again when a signal it read changes. *)
+  at = ["word", id, k]
+  if value.IsMissing(ui.Guard) or not ui.Guard.Careful
+    return trackWord(at, f)
+  end
+  s = peek(spoilt)
+  r = if value.IsSome(s) and value.Equal(s.At[1], at) s else attempt(() -> trackWord(at, f)) end
+  if failed(r)
+    put(missing, spoilt)
+    return {Value: missing, Reads: r.Reads}
+  end
+  r.Value
+end
+
+defn askedHeard(ids, ui)
+  (** The page once the signals ids changed: what a widget keeps of what it asked (ui.Plus.Asked) with one of them is let go. *)
+  heard = dict.Dict([{Key: s, Value: true} for s in ids])
+  u = ui
+  for id in dict.Keys(u.Plus.Asked)
+    kept = u.Plus.Asked[id]
+    for k in dict.Keys(kept)
+      if list.Any([s in heard for s in kept[k]])
+        kept = dict.Drop(k, kept)
+      end
+    end
+    u.Plus.Asked[id] = kept
+  end
+  u
+end
+
+defn atomsOf(blocks)
+  (** The atoms of blocks and of those under them. *)
+  out = []
+  waiting = blocks
+  while not value.IsEmpty(waiting)
+    next = []
+    for b in waiting
+      for r in b.Runs
+        if value.IsSome(dict.Get("Atom", r))
+          out = list.Append(r, out)
+        end
+      end
+      if not value.IsEmpty(b.Kids)
+        next = list.Concat(next, b.Kids)
+      end
+    end
+    waiting = next
+  end
+  out
+end
+
+defn faceGiven(x, t)
+  (** What an app said of an atom, checked: {Label, Icon, Color}, or missing when x says no Label. A Color that the theme t
+      doesn't have is a bug of the app. *)
+  if not value.IsDict(x) or not value.IsText(dict.Get("Label", x))
+    return missing
+  end
+  c = dict.Get("Color", x)
+  if value.IsSome(c) and value.IsMissing(faceInk(c, t))
+    bug.Panic("The Color of an atom of web.Editor is 0xRRGGBB or a role of the theme, as \"Muted\" or \"Danger\", not $c.")
+  end
+  {Label: x.Label, Icon: dict.Get("Icon", x), Color: c}
+end
+
+defn faceInk(c, t)
+  (** The colour of an atom of the editor: a number, or a tone (toneColor) or a role of the theme t; missing for anything else. *)
+  if value.IsNumber(c)
+    return if c >= 0 and c <= 0xffffff c else missing end
+  end
+  if value.IsArray(c)
+    return if value.Len(c) == 2 faceInk(if value.IsSome(dict.Get("Raised", t)) c[1] else c[2] end, t) else missing end
+  end
+  if not value.IsText(c)
+    return missing
+  end
+  toned = value.IsDict(dict.Get("Tokens", t)) and c in ["Ok", "Warn", "Danger", "Err", "Info", "Link", "Accent", "Violet", "Muted"]
+  got = if toned toneColor(c, t) else role(c, t) end
+  if value.IsNumber(got) got else missing end
+end
+
+(* ---- The document as the app says it *)
+
+defn saidRuns(runs, faces)
+  (** The runs with the atoms as the app says them: its Label among their attrs, where all that reads an atom finds it, and the
+      Face it is drawn by; the same runs when it says none of them. *)
+  if value.IsEmpty(faces) or not list.Any([value.IsSome(dict.Get("Atom", r)) for r in runs])
+    return runs
+  end
+  face = r -> if value.IsSome(dict.Get("Atom", r)) dict.Get(atomKey(r), faces) else missing end
+  [(f -> if value.IsMissing(f) r else {Atom: r.Atom, Attrs: dict.Put("Label", f.Label, r.Attrs), Face: f} end)(face(r)) for r in runs]
+end
+
+defn saidBlocks(blocks, faces)
+  (** Blocks, and those under them, with their atoms as the app says them: to read or to copy, never to keep. *)
+  if value.IsEmpty(faces)
+    return blocks
+  end
+  [dict.Merge(b, {Runs: saidRuns(b.Runs, faces), Kids: saidBlocks(b.Kids, faces)}) for b in blocks]
+end

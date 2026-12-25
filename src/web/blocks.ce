@@ -5,7 +5,6 @@
    they are drawn. *)
 use src/doc
 use std/dict
-use std/json
 use std/list
 use std/math
 use std/text
@@ -113,62 +112,6 @@ defn atomTone(a)
   if k == "mention" "Warn" else if k == "page" "Link" else "Muted" end
 end
 
-(* What an app says of the atoms of a document (web.Editor's atom), its faces: a dictionary by what an atom is (atomKey), {Label,
-   Icon, Color}. *)
-
-atomKey(r) = json.Text([r.Atom, r.Attrs])   (* What tells an atom from another: its kind and what it names. *)
-
-defn facesOf(d, f)
-  (** The faces that f, an app's function of an atom, gives those of the document d, each kind and name asked once; an atom of
-      which it says nothing, or no Label, isn't there. *)
-  out = dict.Dict()
-  if not value.IsFunction(f)
-    return out
-  end
-  asked = dict.Dict()
-  waiting = d.Blocks
-  while not value.IsEmpty(waiting)
-    next = []
-    for b in waiting
-      for r in b.Runs
-        if value.IsSome(dict.Get("Atom", r))
-          k = atomKey(r)
-          if not (k in asked)
-            asked[k] = true
-            x = f(r)
-            if value.IsDict(x) and value.IsText(dict.Get("Label", x))
-              out[k] = {Label: x.Label, Icon: dict.Get("Icon", x), Color: dict.Get("Color", x)}
-            end
-          end
-        end
-      end
-      if not value.IsEmpty(b.Kids)
-        next = list.Concat(next, b.Kids)
-      end
-    end
-    waiting = next
-  end
-  out
-end
-
-defn saidRuns(runs, faces)
-  (** The runs with the atoms as the app says them: its Label among their attrs, where all that reads an atom finds it, and the
-      Face it is drawn by; the same runs when it says none of them. *)
-  if value.IsEmpty(faces) or not list.Any([value.IsSome(dict.Get("Atom", r)) for r in runs])
-    return runs
-  end
-  face = r -> if value.IsSome(dict.Get("Atom", r)) dict.Get(atomKey(r), faces) else missing end
-  [(f -> if value.IsMissing(f) r else {Atom: r.Atom, Attrs: dict.Put("Label", f.Label, r.Attrs), Face: f} end)(face(r)) for r in runs]
-end
-
-defn saidBlocks(blocks, faces)
-  (** Blocks, and those under them, with their atoms as the app says them: to read or to copy, never to keep. *)
-  if value.IsEmpty(faces)
-    return blocks
-  end
-  [dict.Merge(b, {Runs: saidRuns(b.Runs, faces), Kids: saidBlocks(b.Kids, faces)}) for b in blocks]
-end
-
 defn webRuns(b, look, t)
   (** The runs of the block b as a web.Text takes them (runs.ce), each mark drawn: bold strong, italic, struck,
       underlined, code in the code face on a soft fill, a link underlined as the boards' (.ln: a line of the border's
@@ -182,8 +125,9 @@ defn webRuns(b, look, t)
       face = dict.GetOr("Face", {}, r)
       icon = dict.Get("Icon", face)
       one = runOf({Atom: r.Atom, Label: label, Icon: if value.IsMissing(icon) atomIcon(r) else if value.IsText(icon) and icon == "" missing else icon end, Tone: atomTone(r)}, {Font: look.Font}, look.Color, t)
-      if value.IsSome(dict.Get("Color", face))
-        one.Atom.Ink = if value.IsText(face.Color) toneColor(face.Color, t) else tone(face.Color, t) end
+      ink = faceInk(dict.Get("Color", face), t)
+      if value.IsSome(ink)
+        one.Atom.Ink = ink
       end
       one.Text = doc.AtomSign
       out = list.Append(one, out)
