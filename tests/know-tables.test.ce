@@ -1,0 +1,296 @@
+(* The tables of web.Editor under the keys: a cell is neither cut, joined, moved nor turned, whatever is pressed, pasted or chosen; no step leaves a
+   document that a server would refuse. *)
+use examples/notes/look
+use src/doc
+use src/web
+use src/headless
+use std/bug
+use std/dict
+use std/list
+use std/math
+use std/result
+use std/text
+use std/value
+
+run(s) = doc.Run(s)
+
+defn table(id, rows)
+  (** A table of rows of words, its cells id-1-1, id-1-2..., "" an empty one. *)
+  doc.Block(id, "table", kids = [doc.Block("$id-$r", "row", kids = [doc.Block("$id-$r-$c", "cell", if rows[r][c] == "" [] else [run(rows[r][c])] end) for c in 1..value.Len(rows[r])]) for r in 1..value.Len(rows)])
+end
+
+defn sheet()
+  (** A line, a table of two rows of two, a line. *)
+  web.Signal(doc.New([doc.Block("b1", "paragraph", [run("avant")]), table("t", [["aa", "bb"], ["cc", "dd"]]), doc.Block("b2", "paragraph", [run("fin")])]))
+end
+
+defn page(d, onSteps = missing, clip = missing, suggest = missing, onFiles = missing)
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Editor(d, "Page", "me", onSteps = onSteps, suggest = suggest, onFiles = onFiles, width = 708), web.Button("Out", () -> missing)]))], theme = look.Light),
+    width = 1000, height = 700, clip = clip)
+end
+
+defn said(blocks)
+  (** Blocks in a line of text: a table [aa|bb/cc|dd], another its kind's first letters, its words, what is under it in ( ). *)
+  one = defn (b)
+    if b.Kind == "table"
+      return "[$(text.Join("/", [text.Join("|", [doc.TextOf(c) for c in r.Kids]) for r in b.Kids]))]"
+    end
+    words = if doc.HoldsText(b) doc.TextOf(b) else "" end
+    "$(text.Slice(1, 1, b.Kind)):$words$(if value.IsEmpty(b.Kids) "" else "($(said(b.Kids)))" end)"
+  end
+  text.Join(" ", [one(b) for b in blocks])
+end
+
+now(d) = said(web.Get(d).Blocks)
+
+defn at(word, p)
+  (** A click before the first letter of word. *)
+  for l in text.Split("\n", headless.Draw(p))
+    if text.Contains("\"$word\"", l)
+      xy = text.Split(",", text.Split(" ", text.Trim(l))[2])
+      return headless.Click(text.Number(xy[1]) + 1, text.Number(xy[2]) + 8, p)
+    end
+  end
+  bug.Assert(false, "no $word on the page")
+end
+
+defn press(keys, p, shift = false, ctrl = false)
+  for k in keys
+    p = headless.Press(k, p, shift = shift, ctrl = ctrl)
+  end
+  p
+end
+
+defn is(d, want)
+  bug.Assert(now(d) == want, "$(now(d)) in place of $want")
+  true
+end
+
+defn isEnterGoesBelow()
+  (** Enter in a cell goes to the one below, at the end of its words; from the last row, to a new line under the table, or the empty one that is there. *)
+  d = sheet()
+  p = headless.Type("X", press(["enter"], at("aa", page(d))))
+  _ = is(d, "p:avant [aa|bb/ccX|dd] p:fin")
+  p = headless.Type("Y", press(["enter"], p))
+  _ = is(d, "p:avant [aa|bb/ccX|dd] p:Y p:fin")
+  press(["backspace"], p)
+  p = headless.Type("Z", press(["enter"], at("dd", p)))
+  is(d, "p:avant [aa|bb/ccX|dd] p:Z p:fin")
+end
+
+defn isLineInCell()
+  (** Shift+Enter makes a line in the cell. *)
+  d = sheet()
+  headless.Type("X", press(["enter"], press(["end"], at("aa", page(d))), shift = true))
+  is(d, "p:avant [aa\nX|bb/cc|dd] p:fin")
+end
+
+defn isCellNotJoined()
+  (** Backspace at the start of a cell, Delete at its end: nothing. *)
+  d = sheet()
+  p = page(d)
+  for w in ["aa", "bb", "cc"]
+    p = press(["delete"], press(["end"], press(["backspace"], at(w, p))))
+  end
+  is(d, "p:avant [aa|bb/cc|dd] p:fin")
+end
+
+defn isDeletedAcross()
+  (** A selection over cells taken out empties them; one that ends in a table leaves the cells it didn't reach, and a table wholly in it goes. *)
+  d = sheet()
+  press(["delete"], press(["right", "right", "right"], press(["right"], at("aa", page(d))), shift = true))
+  _ = is(d, "p:avant [a|b/cc|dd] p:fin")
+  d = sheet()
+  p = press(["right"], at("cc", page(d)))
+  p = headless.Type("X", press(["backspace"], press(["up", "up", "up"], p, shift = true)))
+  _ = is(d, "p:avX [|/c|dd] p:fin")
+  d = sheet()
+  p = press(["x"], press(["down", "down", "down", "end"], at("aa", page(d)), shift = true), ctrl = true)
+  _ = is(d, "p:avant [|/|] p:fin")
+  d = sheet()
+  press(["delete"], press(["down", "down", "down", "down", "end"], at("avant", page(d)), shift = true))
+  is(d, "p: p:fin")
+end
+
+pasteOf(forms) = {Put: r -> missing, Write: f -> missing, Read: () -> forms}   (* A clipboard that gives forms. *)
+
+defn isPastedInCell()
+  (** What is pasted in a cell are lines of it; what has no words goes under the table. *)
+  d = sheet()
+  p = headless.Type("X", press(["v"], press(["right"], at("aa", page(d, clip = pasteOf({Text: "un\ndeux"})))), ctrl = true))
+  _ = is(d, "p:avant [aun\ndeuxXa|bb/cc|dd] p:fin")
+  d = sheet()
+  press(["v"], at("dd", page(d, clip = pasteOf({Html: "<h1>T</h1><ul><li>a<ul><li>b</li></ul></li></ul><table><tr><td>x</td><td>y</td></tr></table>"}))), ctrl = true)
+  is(d, "p:avant [aa|bb/cc|T\na\nb\nx ydd] p:fin")
+end
+
+defn isCellNotTurned()
+  (** The shortcuts of a block stay as typed in a cell, those inside the text turn. *)
+  d = sheet()
+  p = page(d)
+  headless.Type(" ", headless.Type("#", at("aa", p)))
+  headless.Type("-", headless.Type("--", at("bb", p)))
+  p = at("cc", p)
+  for c in ["*", "*", "g", "*", "*"]
+    p = headless.Type(c, p)
+  end
+  _ = is(d, "p:avant [# aa|---bb/gcc|dd] p:fin")
+  value.Equal(doc.Find(web.Get(d), "t-2-1").Runs[1].Marks, [doc.Mark("bold")])
+end
+
+defn options(trigger, query, at)
+  [web.Command("Titre", insert = {Kind: "heading", Attrs: {Level: 1}}), web.Command("Trait", insert = {Kind: "divider"}), web.Command("Tableau", insert = {Blocks: [table("n", [["", ""], ["", ""]])]}),
+    web.Command("Colonnes", insert = {Blocks: [doc.Block("c", "columns", kids = [doc.Block("c$k", "column", kids = [doc.Block("p$k", "paragraph")]) for k in 1..2])]}), web.Command("Plus tard", insert = put -> put({Blocks: [doc.Block("z", "quote", [run("q")])]}))]
+end
+
+defn chosen(k, word, d)
+  (** The option k of « / » taken at the start of word. *)
+  p = headless.Settle(headless.Type("/", at(word, page(d, suggest = options))))
+  headless.Settle(press(["enter"], press(list.Take(k - 1, ["down", "down", "down", "down"]), p)))
+end
+
+defn isBlockAfterTable()
+  (** A block chosen in « / » from a cell goes under the table, the caret in it when it has a text. *)
+  want = ["[aa|bb/cc|dd] h:X", "[Xaa|bb/cc|dd] d:", "[aa|bb/cc|dd] [|/|]", "[aa|bb/cc|dd] c:(c:(p:) c:(p:))", "[Xaa|bb/cc|dd] q:q"]
+  for k in 1..5
+    d = sheet()
+    p = chosen(k, "aa", d)
+    if not (k in [3, 4])
+      headless.Type("X", p)
+    end
+    bug.Assert(now(d) == "p:avant $(want[k]) p:fin", "$k: $(now(d))")
+  end
+  true
+end
+
+defn isTableTakenWhole()
+  (** Escape in a cell selects its table, and the keys of a block act on it. *)
+  d = sheet()
+  p = press(["escape"], at("bb", page(d)))
+  p = press(["delete"], p)
+  _ = is(d, "p:avant p:fin")
+  d = sheet()
+  p = press(["down"], at("bb", page(d)), shift = true, ctrl = true)
+  _ = is(d, "p:avant p:fin [aa|bb/cc|dd]")
+  press(["d"], p, ctrl = true)
+  is(d, "p:avant p:fin [aa|bb/cc|dd] [aa|bb/cc|dd]")
+end
+
+(* ---- Any keys: what a server refuses, and the letters *)
+
+partOf = {table: "row", row: "cell", columns: "column"}   (* The blocks made of one kind of part only. *)
+
+defn unsound(blocks)
+  (** The ids of the blocks that a server refuses in a page, by the rule of Celestial's (its sheet.Unsound): a table is of rows, a row of cells, columns of
+      columns, one at least and nowhere else; only a text has runs; a divider, or an app's picture, holds nothing. *)
+  parts = dict.Values(partOf)
+  under = list.FlatMap(b -> unsound(b.Kids), blocks)
+  list.Concat(under, [b.Id for b in blocks if not isSound(b, parts)])
+end
+
+defn isSound(b, parts)
+  need = dict.Get(b.Kind, partOf)
+  right = if value.IsSome(need) not value.IsEmpty(b.Kids) and list.All([k.Kind == need for k in b.Kids]) else not list.Any([k.Kind in parts for k in b.Kids]) end
+  right and (doc.HoldsText(b) or value.IsEmpty(b.Runs)) and (not (b.Kind in ["divider", "image"]) or value.IsEmpty(b.Kids))
+end
+
+wrongs(blocks) = list.Concat([b.Id for b in blocks if b.Kind in dict.Values(partOf)], unsound(blocks))
+lettersOf(blocks) = text.Join("", [text.Str(if doc.HoldsText(b) doc.TextOf(b) else "" end, lettersOf(b.Kids)) for b in blocks])   (* All the words of blocks. *)
+isCell(d, st) = value.IsSome(st) and value.IsSome(doc.Find(d, st.Head.Block)) and doc.Find(d, st.Head.Block).Kind == "cell"
+drawnFrom(r, n) = {R: math.Mod(r * 48271, 2147483647), K: math.Mod(math.Div(r, 7), n) + 1}   (* A number from 1 to n, and the next state of the draw (Park and Miller). *)
+
+moves = [["enter", false, false], ["enter", true, false], ["tab", false, false], ["tab", true, false], ["backspace", false, false], ["delete", false, false], ["backspace", false, true], ["left", false, false],
+  ["right", false, false], ["up", false, false], ["down", false, false], ["left", true, false], ["right", true, false], ["up", true, false], ["down", true, false], ["down", true, false], ["home", false, false], ["end", false, false],
+  ["z", false, true], ["z", true, true], ["x", false, true], ["v", false, true], ["c", false, true], ["escape", false, false], ["d", false, true], ["up", true, true], ["down", true, true], ["a", false, true], ["b", false, true]]
+takes = ["backspace", "delete", "x", "z", "v", "enter"]   (* The keys that may take letters away: enter and a paste over a selection. *)
+pastes = [{Text: "l1\nl2\n\nl3"}, {Text: "- a\n- b"}, {Html: "<table><tr><td>x</td><td>y</td></tr><tr><td>z</td></tr></table><p>k</p>"}, {Html: "<p>s</p><hr><ul><li>t<ul><li>u</li></ul></li></ul>"}, {Text: "seul"}]
+
+defn started()
+  (** The document that the keys drawn at random begin with. *)
+  doc.New([doc.Block("b1", "paragraph", [run("un")]), table("t", [["aa", ""], ["cc", "dd"]]), doc.Block("l1", "bullet", [run("li")], kids = [doc.Block("l2", "bullet", [run("lj")])]), table("u", [["ee", "ff", ""]]),
+    doc.Block("i", "image"), doc.Block("g", "toggle", [run("to")], {Open: true}, [doc.Block("g1", "paragraph", [run("tp")]), table("w", [["gg"], ["hh"]])]), doc.Block("e", "paragraph")])
+end
+
+defn walked(seed, count, base = started())
+  (** What went wrong in count keys drawn from seed, "" for nothing: a group of steps that a server refuses or that doesn't apply there, letters lost by a key that
+      takes none, a letter typed that isn't there, the focus gone from a cell. *)
+  d = web.Signal(base)
+  server = web.Signal(base)
+  bad = web.Signal("")
+  sel = web.Signal(missing)
+  r = seed
+  sent = defn (steps)
+    on = web.Get(server)
+    for s in steps
+      got = doc.Apply(on, s)
+      if result.IsErr(got)
+        web.Set(bad, "$(s.Step) refused: $(got.Error)")
+        return missing
+      end
+      on = got.Value
+    end
+    web.Set(server, on)
+    if not value.IsEmpty(wrongs(on.Blocks))
+      web.Set(bad, "unsound $(text.Join(" ", wrongs(on.Blocks))) by $(text.Join(" ", [s.Step for s in steps]))")
+    end
+  end
+  form = web.Signal(pastes[1])
+  clip = {Put: x -> missing, Write: f -> missing, Read: () -> web.Get(form)}
+  ed = web.Editor(d, "Page", "me", onSteps = sent, suggest = options, width = 708, onSelection = x -> web.Set(sel, x))
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([ed, web.Button("Out", () -> missing)]))], theme = look.Light), width = 1000, height = 1400, clip = clip)
+  p = at("aa", p)
+  done = []
+  for k in 1..count
+    p = headless.Settle(p)
+    was = web.Get(d)
+    s = web.Get(sel)
+    if value.IsMissing(s)
+      p = headless.Settle(at("Out", p))
+      p = headless.Settle(headless.Click(80 + math.Mod(r, 500), 10 + math.Mod(r, 300), p))
+      s = web.Get(sel)
+    end
+    before = lettersOf(was.Blocks)
+    inCell = isCell(was, s)
+    caret = value.IsSome(s) and value.Equal(s.Anchor, s.Head)
+    q = drawnFrom(r, 45)
+    r = q.R
+    if q.K <= value.Len(moves)
+      m = moves[q.K]
+      web.Set(form, pastes[math.Mod(r, value.Len(pastes)) + 1])
+      done = list.Append("$(if m[2] "S-" else "" end)$(if m[3] "C-" else "" end)$(m[1])", done)
+      p = headless.Settle(headless.Press(m[1], p, shift = m[2], ctrl = m[3]))
+      after = lettersOf(web.Get(d).Blocks)
+      if not (m[1] in takes) or m[1] in ["enter", "v"] and caret
+        lost = [c for c in text.Chars(before) if c != "/" and not text.Contains(c, after)]
+        if not value.IsEmpty(lost) and web.Get(bad) == "" and not ("escape" in list.Skip(list.Max(0, value.Len(done) - 4), done))
+          web.Set(bad, "lost $(text.Join("", lost))")
+        end
+      end
+      if m[1] == "tab" and inCell and value.IsMissing(web.Get(sel))
+        web.Set(bad, "the focus gone")
+      end
+    else if q.K <= 42
+      c = text.Char(0x4e00 + k)
+      done = list.Append(c, done)
+      p = headless.Settle(headless.Type(c, p))
+      if value.IsSome(s) and not text.Contains(c, lettersOf(web.Get(d).Blocks))
+        web.Set(bad, "$c typed, not there")
+      end
+    else
+      done = list.Append("menu", done)
+      p = headless.Settle(headless.Type("/", p))
+    end
+    if web.Get(bad) != ""
+      return "$seed, key $k: $(web.Get(bad)), after $(text.Join(" ", list.Skip(list.Max(0, value.Len(done) - 12), done)))\n$(said(was.Blocks))\n$(now(d))"
+    end
+  end
+  if value.Equal(web.Get(d).Blocks, web.Get(server).Blocks) "" else "$seed: the page and the server differ" end
+end
+
+defn isAnyKeySound()
+  for seed in 1..12
+    why = walked(seed * 7919, 120)
+    bug.Assert(why == "", why)
+  end
+  true
+end

@@ -192,11 +192,14 @@ end
 defn deleteSteps(d, lo, hi)
   (** The steps that take out what is between the positions lo and hi of d, lo first: the end of lo's text and the
       start of hi's, the blocks between them (those under hi's blocks that come after it kept, moved out), hi's block
-      then joined to lo's. *)
+      then joined to lo's; across the cells of a table, what clearedSteps gives. *)
   if lo.Block == hi.Block
     return if lo.Offset == hi.Offset [] else [doc.Replace(lo.Block, lo.Offset, hi.Offset, [])] end
   end
   t = treeOf(d)
+  if doc.Find(d, lo.Block).Kind == "cell" or doc.Find(d, hi.Block).Kind == "cell"
+    return clearedSteps(d, t, lo, hi)
+  end
   a = doc.Find(d, lo.Block)
   z = doc.Find(d, hi.Block)
   ia = t.Index[lo.Block]
@@ -229,7 +232,80 @@ defn deleteSteps(d, lo, hi)
   steps
 end
 
+defn clearedSteps(d, t, lo, hi)
+  (** The steps that take out what is between lo and hi of d, one of them in a cell at least: nothing joins nor moves. The cells between lose their
+      words, the other blocks go, and so does the table of hi when all of it is between. *)
+  over = list.FindFirst(k -> doc.Find(d, k).Kind == "table", ancestors(t, hi.Block))
+  whole = value.IsSome(over) and t.Index[over] > t.Index[lo.Block] and list.Last(beneath(t, over)) == hi.Block and hi.Offset == doc.Length(doc.Find(d, hi.Block))
+  stays = ancestors(t, if whole over else hi.Block end)
+  steps = [doc.Replace(lo.Block, lo.Offset, doc.Length(doc.Find(d, lo.Block)), [])]
+  if not whole
+    steps = list.Append(doc.Replace(hi.Block, 0, hi.Offset, []), steps)
+  end
+  gone = dict.Dict()
+  for i in (t.Index[lo.Block] + 1)..(t.Index[hi.Block] - 1)
+    k = t.Order[i]
+    b = doc.Find(d, k)
+    if t.Parent[k] in gone
+      gone[k] = true
+    else if k in stays or b.Kind == "cell"
+      if doc.HoldsText(b) and doc.Length(b) > 0
+        steps = list.Append(doc.Replace(k, 0, doc.Length(b), []), steps)
+      end
+    else if b.Kind != "row"
+      gone[k] = true
+    end
+  end
+  top = [k for k in dict.Keys(gone) if not (t.Parent[k] in gone)]
+  if value.IsEmpty(top) steps else list.Append(doc.Remove(top), steps) end
+end
+
 ancestorsOr(t, id) = list.Prepend(id, ancestors(t, id))   (* id and the blocks it is under. *)
+
+(* ---- The cells of a table *)
+
+defn tableCell(d, id)
+  (** Where the cell id of d is: {Table, Rows, Row, Column}, the id of its table, the rows of it, and its row and its place in it, from 1; missing for
+      a block that is no cell of a table. *)
+  b = doc.Find(d, id)
+  p = if value.IsSome(b) and b.Kind == "cell" doc.Place(d, id) else missing end
+  q = if value.IsSome(p) and value.IsSome(p.Parent) doc.Place(d, p.Parent) else missing end
+  if value.IsMissing(q) or value.IsMissing(q.Parent)
+    return missing
+  end
+  {Table: q.Parent, Rows: doc.Find(d, q.Parent).Kids, Row: q.Index, Column: p.Index}
+end
+
+defn wholeBlock(d, id)
+  (** The block that the keys and the menu of a block take for the text id of d: the table of a cell, else itself. *)
+  c = tableCell(d, id)
+  if value.IsMissing(c) id else c.Table end
+end
+
+endOf(b) = {Block: b.Id, Offset: doc.Length(b)}   (* The position after the last letter of the block b. *)
+
+defn belowCell(id, cell, ui)
+  (** Enter in the cell of the editor id: the caret at the end of the one below; from the last row, in the line under the table, a new one unless an
+      empty one is there. *)
+  d = docOf(ui.Boxes[id].Node)
+  c = tableCell(d, cell)
+  if value.IsMissing(c)
+    return ui
+  end
+  if c.Row < value.Len(c.Rows)
+    under = c.Rows[c.Row + 1].Kids
+    return if value.IsEmpty(under) ui else caretSet(id, endOf(under[list.Min(c.Column, value.Len(under))]), false, ui) end
+  end
+  p = doc.Place(d, c.Table)
+  sibs = if value.IsMissing(p.Parent) d.Blocks else doc.Find(d, p.Parent).Kids end
+  next = if p.Index < value.Len(sibs) sibs[p.Index + 1] else missing end
+  if value.IsSome(next) and next.Kind == "paragraph" and doc.Length(next) == 0
+    return caretSet(id, endOf(next), false, ui)
+  end
+  got = freshIds(id, d, 1, ui)
+  pos = {Block: got.Ids[1], Offset: 0}
+  edApply(id, [doc.Insert([doc.Block(got.Ids[1], "paragraph")], parent = p.Parent, after = c.Table)], "other", got.Ui, sel = [pos, pos])
+end
 
 (* ---- Keys *)
 
@@ -304,16 +380,16 @@ defn edKey(e, ui)
   ctrl = dict.GetOr("Ctrl", false, e)
   shift = dict.GetOr("Shift", false, e)
   k = e.Key
-  here = [st.Head.Block]
+  here = () -> [wholeBlock(docOf(n), st.Head.Block)]
   if k == "escape"
-    (* the block of the caret selected whole *)
-    st.Picked = here
+    (* the block of the caret selected whole, the table of a cell *)
+    st.Picked = here()
     st.Anchor = st.Head
     return pickSaid(id, touch(id, withEd(id, st, ui)))
   else if ctrl and shift and (k == "up" or k == "down") and not n.ReadOnly
-    return blocksShifted(id, here, k == "up", ui)
+    return blocksShifted(id, here(), k == "up", ui)
   else if ctrl and k == "d" and not n.ReadOnly
-    return blocksDuplicated(id, here, ui)
+    return blocksDuplicated(id, here(), ui)
   else if ctrl and k == "k" and not n.ReadOnly
     return linkOpened(id, ui)
   else if k == "enter" and not ctrl and (n.ReadOnly or dict.GetOr("Alt", false, e))
@@ -328,7 +404,7 @@ defn edKey(e, ui)
   else if ctrl and k == "enter"
     return blockActed(id, st.Head.Block, ui)
   else if ((ctrl and k == "/") or k == "menu" or (k == "f10" and shift)) and not n.ReadOnly
-    return menuByKey(id, here, ui)
+    return menuByKey(id, here(), ui)
   end
   if k == "down" and dict.GetOr("Alt", false, e) and not ctrl and not shift
     took = cardByKey(id, ui)
@@ -550,7 +626,8 @@ end
 
 defn entered(id, ui)
   (** Enter: the selection out, then the block cut at the caret, what follows a new block after it (the next item of
-      a list, else a paragraph), the caret at its start; in an empty item, the item a paragraph; in code, a line. *)
+      a list, else a paragraph), the caret at its start; in an empty item, the item a paragraph; in code, a line; in a
+      cell, belowCell. *)
   n = ui.Boxes[id].Node
   st = edOf(id, ui)
   d = docOf(n)
@@ -564,7 +641,13 @@ defn entered(id, ui)
   if b.Kind == "code"
     return typedAt(id, "\n", ui)
   end
+  if value.IsSome(tableCell(d, st.Head.Block))
+    return belowCell(id, st.Head.Block, ui)
+  end
   steps = deleteSteps(d, s.Lo, s.Hi)
+  if b.Kind == "cell"
+    return edApply(id, steps, "cut", ui, sel = [s.Lo, s.Lo])
+  end
   at1 = s.Lo.Offset
   left = if s.Lo.Block == s.Hi.Block doc.Length(b) - (s.Hi.Offset - s.Lo.Offset) else at1 end
   listy = b.Kind in ["bullet", "number", "todo", "toggle"]
@@ -595,7 +678,8 @@ end
 defn erased(id, back, ctrl, ui)
   (** Backspace (back) and Delete: the selection out; else the letter (Ctrl: the word) before or after the caret; at
       a block's start, a heading or an item turned a paragraph, a paragraph under another taken out of it, else joined
-      to the block before (a divider before it goes); at its end, the next block joined to it. *)
+      to the block before (a divider before it goes); at its end, the next block joined to it; at an end of a cell,
+      nothing. *)
   n = ui.Boxes[id].Node
   st = edOf(id, ui)
   d = docOf(n)
@@ -625,6 +709,9 @@ defn erased(id, back, ctrl, ui)
   else if not back and c < m
     to = if ctrl wordRight(txt, c) else clusterEnd(txt, c) end
     return edApply(id, [doc.Replace(b.Id, c, to, [])], "delete", ui, sel = [s.Lo, s.Lo])
+  end
+  if b.Kind == "cell"
+    return ui
   end
   if back
     if b.Kind == "code"

@@ -77,7 +77,8 @@ defn PasteSteps(d, at, slice, prefix)
   (** The steps that put the part slice (doc.Slice's) at the position at of the document d, its blocks' ids prefix-1,
       prefix-2... in their order. One block of text gives its runs to the block at at; more, the first joins the text
       before at, the last the text after it, of the last's kind, and the others go between; blocks that hold no text
-      go after the block at at, cut there when at is inside its text.
+      go after the block at at, cut there when at is inside its text. In a cell of a table, their words are lines of it (the
+      cells of a row beside one another), and an app's blocks go after the table.
 
         PasteSteps(New([Block("b1", "paragraph", [Run("ab")])]), {Block: "b1", Offset: 1}, {Blocks: [Block("x", "paragraph", [Run("X")])]}, "p")[1].Step --> "replace" *)
   got = numbered(slice.Blocks, prefix)
@@ -96,6 +97,12 @@ defn PasteSteps(d, at, slice, prefix)
   if n == 1 and isText(first)
     out = [Replace(at.Block, at.Offset, at.Offset, first.Runs)]
     return if value.IsEmpty(first.Kids) out else list.Append(Insert(first.Kids, parent = p.Parent, after = at.Block), out) end
+  end
+  if target.Kind == "cell"
+    apart = appBlocks(blocks)
+    out = [Replace(at.Block, at.Offset, at.Offset, linedRuns(runLines(blocks)))]
+    q = if value.IsMissing(p.Parent) missing else placeOf(p.Parent, d.Blocks) end
+    return if value.IsEmpty(apart) or value.IsMissing(q) out else list.Append(Insert(apart, parent = placeOf(q.Parent, d.Blocks).Parent, after = q.Parent), out) end
   end
   if n >= 2 and isText(first) and isText(last)
     tail = "$prefix-$(got.N + 1)"
@@ -120,3 +127,29 @@ defn PasteSteps(d, at, slice, prefix)
   end
   [Split(at.Block, at.Offset, "$prefix-$(got.N + 1)"), Insert(blocks, parent = p.Parent, after = at.Block)]
 end
+
+defn runLines(blocks)
+  (** The runs of each line that blocks make once they are only words: a block of text one, those under it after it, a row of a table one, its cells a
+      space apart. *)
+  out = []
+  for b in blocks
+    if b.Kind == "row"
+      cells = [linedRuns(runLines([c])) for c in b.Kids]
+      out = list.Append(list.Reduce((all, c) -> if value.IsEmpty(all) c else if value.IsEmpty(c) all else list.Concat(list.Append(Run(" "), all), c) end, [], cells), out)
+    else
+      out = list.Concat(if isText(b) list.Append(b.Runs, out) else out end, runLines(b.Kids))
+    end
+  end
+  out
+end
+
+defn linedRuns(lines)
+  (** The runs of lines, each on its own line of one text. *)
+  out = []
+  for k in 1..value.Len(lines)
+    out = list.Concat(if k == 1 out else list.Append(Run("\n"), out) end, lines[k])
+  end
+  mergedRuns(out)
+end
+
+appBlocks(blocks) = list.FlatMap(b -> if isText(b) or b.Kind in ["table", "row", "columns", "column"] appBlocks(b.Kids) else if b.Kind == "divider" [] else [b] end, blocks)   (* The blocks of an app among blocks, at every depth. *)
