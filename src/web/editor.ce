@@ -275,6 +275,17 @@ end
 defn appLeft(ui)
   (** Escape in the widget of an app's block of an editor: the focus back on the editor, that block selected whole;
       missing anywhere else. *)
+  a = appAround(ui)
+  if value.IsMissing(a)
+    return missing
+  end
+  st = edOf(a.Editor, ui)
+  st.Picked = [a.Block]
+  focus(a.Editor, withEd(a.Editor, st, ui), ring = true)
+end
+
+defn appAround(ui)
+  (** The app's block whose widget has the focus: {Editor, Block}; missing when it is anywhere else. *)
   k = ui.Focus
   prev = 0
   while k != 0 and k in ui.Boxes
@@ -283,9 +294,7 @@ defn appLeft(ui)
       apps = dict.GetOr("Apps", dict.Dict(), ui.Boxes[k])
       for one in dict.Keys(apps)
         if prev != 0 and apps[one].Box == prev
-          st = edOf(k, ui)
-          st.Picked = [one]
-          return focus(k, withEd(k, st, ui), ring = true)
+          return {Editor: k, Block: one}
         end
       end
       return missing
@@ -294,6 +303,22 @@ defn appLeft(ui)
     k = dict.GetOr("Parent", 0, ui.Boxes[k])
   end
   missing
+end
+
+defn appUndone(e, ui)
+  (** Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z in the widget of an app's block, out of its fields: the editor's change undone or done again, the focus where it was; missing for another key or place. *)
+  if not dict.GetOr("Ctrl", false, e) or not (e.Key in ["z", "y"]) or ui.Focus == 0 or not (ui.Focus in ui.Boxes)
+    return missing
+  end
+  n = ui.Boxes[ui.Focus].Node
+  if n.Kind == "input" or dict.GetOr("Is", "", n) in ["textarea", "editor"]
+    return missing
+  end
+  a = appAround(ui)
+  if value.IsMissing(a) or ui.Boxes[a.Editor].Node.ReadOnly
+    return missing
+  end
+  undone(a.Editor, if e.Key == "z" and not dict.GetOr("Shift", false, e) "Undo" else "Redo" end, ui)
 end
 
 defn toggled(id, b, ui)
@@ -1281,12 +1306,42 @@ defn dropsLeft(keep, ui)
   u
 end
 
+defn editorBeside(x, y, ui)
+  (** The one editor of the scroll under x, y that takes files, for those dropped below its text, over it or in its
+      margins; missing when there is none, or several, or when something else there takes files. *)
+  k = deepest(x, y, ui)
+  if k == 0 or value.IsSome(filesAbove(k, ui))
+    return missing
+  end
+  while k != 0 and k in ui.Boxes and ui.Boxes[k].Node.Kind != "scroll"
+    return missing if dict.Get("Is", ui.Boxes[k].Node) == "upload"
+    k = ui.Boxes[k].Parent
+  end
+  if k == 0 or not (k in ui.Boxes)
+    return missing
+  end
+  found = [i for i in dict.Keys(dict.GetOr("Editors", dict.Dict(), ui.Plus)) if i in ui.Boxes and scrollOf(i, ui) == k and value.IsFunction(ui.Boxes[i].Node.OnFiles) and not ui.Boxes[i].Node.ReadOnly]
+  if value.Len(found) == 1 found[1] else missing end
+end
+
+defn scrollOf(id, ui)
+  (** The nearest scroll above the box id, or 0. *)
+  k = ui.Boxes[id].Parent
+  while k != 0 and k in ui.Boxes and ui.Boxes[k].Node.Kind != "scroll"
+    k = ui.Boxes[k].Parent
+  end
+  k
+end
+
 defn editorDrop(m, ui)
   (** Files dragged over the page or dropped on it (m as web/plus.js tells it, at m[3], m[4] of the window): {Ui,
       Took}, the page once the editor under them, if any, showed where they go or took them; Took, whether one is
       under them. The lines of the others go. *)
   h = if m[3] >= 0 hit(m[3], m[4], ui) else missing end
   id = if value.IsSome(h) editorAbove(h.Id, ui) else missing end
+  if value.IsMissing(id) and m[3] >= 0
+    id = editorBeside(m[3], m[4], ui)
+  end
   u = dropsLeft(id, ui)
   if value.IsMissing(id)
     return {Ui: u, Took: false}

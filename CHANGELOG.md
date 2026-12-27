@@ -20,7 +20,7 @@
 ### Added
 
 - `web.Editor(…, live, between)` and `web.Change(d, steps, group, unseen)`, `web.WriteAfter(d, block)`: the widget of an app's block follows a signal of it instead of being made again, widgets of the app show
-  between two blocks without being in the document, and steps of the app are done as the person's own, undone by Ctrl+Z; the `insert` of an option that
+  between two blocks without being in the document, and steps of the app are done as the person's own, undone by Ctrl+Z, also from a button of such a widget; files dropped under or beside the one editor of a scroll go to it; the `insert` of an option that
   is a function may put blocks later (`put({Blocks})`); a text pasted with its picture, as from a spreadsheet, gives the text alone (`tests/know-editor.test.ce`).
 - `web.Sends(…, together)` sends so many files at a time, in their order; `Else` of a picture is asked when its own address gives nothing (`tests/know-media.test.ce`).
 - `web.Command(…, under)`: words under the label of an option, its icon in a box, and `Foot`, a word at the foot of the popup (`tests/know-suggest.test.ce`).

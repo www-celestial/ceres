@@ -439,6 +439,29 @@ defn isFigureInEditor()
   not text.Contains("Whole image", headless.Tree(p)) and text.Contains("View full size", headless.Tree(p))
 end
 
+defn isUndoneFromWidget()
+  (** Ctrl+Z on a widget of an app's block undoes the editor's last change, the block being out of any field. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("un")]), picture("b2"), doc.Block("b3", "paragraph", [run("fin")])]))
+  p = edited(d, render = b -> web.Button("Bigger", () -> missing), live = true)
+  web.Change(d, [doc.Set("b2", "image", {Width: 0.5})])
+  p = headless.Settle(p)
+  p = headless.Settle(headless.ClickOn("Bigger", p))
+  p = headless.Settle(headless.Press("z", p, ctrl = true))
+  bug.Assert(not ("Width" in dict.Keys(web.Get(d).Blocks[2].Attrs)), "$(web.Get(d).Blocks[2])")
+  _ = headless.Settle(headless.Press("y", p, ctrl = true))
+  web.Get(d).Blocks[2].Attrs.Width == 0.5
+end
+
+defn isDroppedBelow()
+  (** Files dropped under the text of the one editor of a scroll go to its end; under two of them, nowhere. *)
+  got = web.Signal([])
+  d = three()
+  one = () -> web.Editor(d, "Page", "me", onFiles = (files, at) -> web.Set(got, [files, at]))
+  p = headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Scroll(one(), height = 600))], theme = look.Light), width = 400, height = 600))
+  p = headless.Settle(headless.Tell(["dropped", 0, 200, 560, [[1, "a.png", 10, "image/png"]]], p))
+  value.Len(web.Get(got)) == 2 and value.Equal(web.Get(got)[2], {After: list.Last(web.Get(d).Blocks).Id})
+end
+
 defn isWrittenAfter()
   (** web.WriteAfter: the caret at the start of the text after a block, one made when what follows holds none. *)
   d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("un")]), picture("b2"), picture("b3"), doc.Block("b4", "paragraph", [run("fin")])]))
