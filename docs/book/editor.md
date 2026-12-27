@@ -241,3 +241,14 @@ past = web.Signal(doc.New([doc.Block("p", "paragraph", [doc.Run("Come on "), doc
 page = headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Editor(past, "Page", "me", readOnly = true))]), width = 700, height = 300))
 text.Contains("(removed: Monday)", headless.Tree(page)) --> true
 ```
+
+`aside(block)` gives what stands at the right end of a line, or `missing` for none, as a button that puts back a line taken
+away. It shows while the mouse is on the line or the focus in it, and always where there is no mouse.
+
+```cesia
+puts = web.Signal(0)
+back = b -> web.Button("Put back", () -> web.Set(puts, web.Get(puts) + 1))
+page = headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Editor(past, "Page", "me", readOnly = true, aside = back))]), width = 700, height = 300))
+_ = headless.Settle(headless.ClickOn("Put back", headless.Settle(headless.Move(200, 12, page))))
+web.Get(puts) --> 1
+```

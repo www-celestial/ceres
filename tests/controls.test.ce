@@ -2,6 +2,7 @@
    and a spinner, from the mouse and from the keyboard, with what a screen reader is told of them. *)
 use src/web
 use src/headless
+use std/bug
 use std/dict
 use std/io
 use std/list
@@ -217,4 +218,15 @@ defn isButtonThatFolds()
   first = said(p)
   p = headless.Settle(headless.ClickOn("Cited in 3 pages", p))
   text.Contains("expanded", first) and not text.Contains("expanded", said(p))
+end
+
+defn isASwitchAfterItsLabel()
+  (** before = true: the label is drawn before the track, and says the switch as ever. *)
+  v = web.Signal(true)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Switch(v, "Show changes", before = true))]), width = 400, height = 100)
+  at = (before, part) -> [text.Number(text.Split(",", list.FindFirst(w -> text.Contains(",", w), text.Split(" ", text.Trim(l))))[1]) for l in text.Split("\n", headless.Draw(headless.Open(web.App([web.Route("/", _ -> web.Switch(web.Signal(true), "Show changes", before = before))]), width = 400, height = 100))) if text.Contains(part, l)][1]
+  bug.Assert(at(true, "Show changes") < at(false, "Show changes"), "$(at(true, "Show changes")) $(at(false, "Show changes"))")
+  bug.Assert(text.Contains("switch \"Show changes\"", headless.Tree(p)), headless.Tree(p))
+  _ = headless.ClickOn("Show changes", p)
+  web.Get(v) == false
 end

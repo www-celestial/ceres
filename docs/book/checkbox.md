@@ -44,7 +44,7 @@ page = headless.Press("enter", headless.ClickOn("Dark mode", one(web.Switch(dark
 web.Get(dark) --> true
 ```
 
-The click turned it off, and Enter on again.
+The click turned it off, and Enter on again. With `before = true` its label stands before it, muted, as at the end of a bar.
 
 ![Two switches on a light page: Dark mode on, its thumb at the right on the accent's color; Send a weekly summary off, with its note Mondays, 8:00.](images/elements-switch-light.png)
 

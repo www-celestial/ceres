@@ -45,7 +45,7 @@ page = headless.Press("enter", headless.ClickOn("Dark mode", one(web.Switch(dark
 web.Get(dark) --> true
 ```
 
-Le clic l'a éteint, et Entrée l'a rallumé.
+Le clic l'a éteint, et Entrée l'a rallumé. Avec `before = true`, son libellé se tient avant lui, en gris, comme au bout d'une barre.
 
 ![Deux interrupteurs sur une page claire : Dark mode activé, sa poignée à droite sur la couleur d'accent ; Send a weekly summary désactivé, avec sa note Mondays, 8:00.](../../book/images/elements-switch-light.png)
 

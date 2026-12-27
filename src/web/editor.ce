@@ -18,7 +18,7 @@ blinkHalf = 0.53   (* The caret blinks 530 ms on and 530 off, as the systems' ca
 
 defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
   readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, focus = missing, onMissed = missing,
-  onSelection = missing, show = missing, atom = missing, atomCard = missing, linkKey = false, live = false, between = missing, addresses = false)
+  onSelection = missing, show = missing, atom = missing, atomCard = missing, linkKey = false, live = false, between = missing, addresses = false, aside = missing)
   (** An editor of the document in the signal d (doc.New's), named label for a screen reader; client prefixes the ids
       of the blocks it makes ("client-1", "client-2"...), so that two people editing one document never make the same.
       Its blocks are drawn as a page's: paragraphs, headings 1 to 3, lists bulleted, numbered and to check, toggles,
@@ -61,6 +61,9 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       addresses = true: an address of the web pasted alone is a link in the text, and suggest is asked with the trigger "address", its query the
       address, for what else it may become, as a card or the site itself; what the option taken inserts takes its place. The popup closes as one goes
       on writing.
+      aside(b) gives what stands at the right end of the first line of a block of text, or missing for none, as a button that puts back
+      a line taken away: it shows while the mouse is on the block, which is then on Hover, or the focus in it, and always
+      where there is no mouse; Tab and a screen reader reach it after the text.
       onFiles(files, at) takes the files pasted or dropped. A selection of text shows the format bar over it: Turn into,
       bold, italic, underline, strikethrough, code, link, Colour (the roles of the theme's Palette, marks color and
       highlight) and, when comment is given, Comment, which runs comment({From, To}); Alt+F10 puts the keys on it. A
@@ -131,7 +134,7 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
         doc.TextOf(Get(d).Blocks[1]) --> "1, un!"
         got.Pending[1].From --> 5 *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
-    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Card: atomCard, LinkKey: linkKey, Live: live, Between: between, Addresses: addresses, Pack: "plus",
+    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Card: atomCard, LinkKey: linkKey, Live: live, Between: between, Addresses: addresses, Aside: aside, Pack: "plus",
     Kit: plus, Fns: editorFns}
 end
 
@@ -297,7 +300,7 @@ defn appAround(ui)
       apps = dict.GetOr("Apps", dict.Dict(), ui.Boxes[k])
       for one in dict.Keys(apps)
         if prev != 0 and apps[one].Box == prev
-          return {Editor: k, Block: one}
+          return {Editor: k, Block: apps[one].Block.Id}
         end
       end
       return missing
@@ -365,6 +368,7 @@ defn layEditor(id, maxW, ui)
   apps = dict.GetOr("Apps", dict.Dict(), u.Boxes[id])
   c = {U: u, Items: [], Spots: [], Places: [], Kids: dict.Dict(), Apps: apps, First: true, Y: 0, Id: id, Node: if value.IsEmpty(faces) n else dict.Merge(n, {Faces: faces, FacesN: u.Boxes[id].Said.N}) end, Ph: ph, PhText: shown(n.Placeholder),
     Memo: dict.GetOr("Memo", dict.Dict(), u.Boxes[id]), Kept: dict.Dict()}
+  c.Lit = asidesLit(id, u)
   c = layBlocks(withBetween(blocks, got.Value.Between), left, 0, w, c)
   u = c.U
   if not value.IsEmpty(faces) or "Faces" in u.Boxes[id]
@@ -466,7 +470,7 @@ defn layEditor(id, maxW, ui)
   tl = selectionTold(id, n, focused, st, u)
   u = withEd(id, tl.St, tl.Ui)
   h = list.Max(lineOf(paraSize, u), math.Round(math.Ceil(c.Y - 0.001)))   (* whole pixels, as every box: its lines may be 27.2 high *)
-  items = list.Concat(list.Concat(under, c.Items), list.Concat(kidGroups(u.Boxes[id], u), over))
+  items = list.Concat(list.Concat(under, c.Items), list.Concat(kidGroups(asidesShown(u.Boxes[id], c), u), over))
   (* the items over its widgets (an app's blocks) come after their groups: the box says how many (boxed's over) *)
   u = boxed(id, left + w, h, items, {Spots: spots, Places: c.Places, W: w, Left: left, Text: shown(n.Label), Value: ""}, u, over = value.Len(over))
   (* what a copy of the browser takes (clipOf), made again only when the document, the selection or the words of its atoms
@@ -477,6 +481,28 @@ defn layEditor(id, maxW, ui)
     u.Boxes[id].ClipMemo = {Made: made, Forms: clipOf(id, u)}
   end
   u
+end
+
+defn asidesLit(id, u)
+  (** The blocks whose aside shows: true for all where there is no mouse, else a list of the one under it and the one with the focus in it; none without an aside. *)
+  if not value.IsFunction(dict.Get("Aside", u.Boxes[id].Node))
+    return []
+  end
+  if dict.GetOr("Phone", false, u.Theme) or dict.GetOr("Touched", false, u)
+    return true
+  end
+  part = if u.Hover == id dict.Get("HoverPart", u) else if value.IsSome(dict.Get("HoverIn", u)) and u.HoverIn.Id == id u.HoverIn.Part else missing end
+  apps = dict.GetOr("Apps", dict.Dict(), u.Boxes[id])
+  out = [apps[k].Block.Id for k in dict.Keys(apps) if text.StartsWith("aside ", k) and within(u.Focus, apps[k].Box, u)]
+  if value.IsText(part) and text.Contains("|", part) list.Append(text.Split("|", part)[2], out) else out end
+end
+
+defn asidesShown(b, c)
+  (** The box b of an editor with only the widgets that are drawn now among its Kids: the asides not lit are left out. *)
+  if value.IsArray(c.Lit)
+    b.Kids = [c.Kids[k].Box for k in dict.Keys(c.Kids) if not text.StartsWith("aside ", k) or c.Kids[k].Block.Id in c.Lit]
+  end
+  b
 end
 
 defn saidMissed(n, why)

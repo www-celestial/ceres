@@ -276,7 +276,7 @@ defn layBlock(b, x, w, no, c)
   top = c.Y
   cx = c
   if doc.HoldsText(b)
-    cx = layBlockText(b, x, w, no, cx)
+    cx = if value.IsFunction(dict.Get("Aside", c.Node)) layAside(b, x, w, no, cx) else layBlockText(b, x, w, no, cx) end
   else if k == "divider"
     cx.Items = list.Append(rect(x, top + dividerGap, w, 1, tok("Divider", cx.U.Theme, "Edge")), cx.Items)
     cx.Y = top + 2 * dividerGap + 1
@@ -291,6 +291,46 @@ defn layBlock(b, x, w, no, c)
   end
   if k != "between"
     cx.Places = list.Append({Id: b.Id, Kind: k, X: x, Y: top, W: w, H: cx.Y - top}, cx.Places)
+  end
+  cx
+end
+
+defn layAside(b, x, w, no, c)
+  (** A block of text with what the editor's aside gives for it, at the right end of its first line, its text left the room of it; the block on
+      Hover while that is lit. *)
+  key = "aside $(b.Id)"
+  was = dict.Get(key, c.Apps)
+  u = c.U
+  kid = 0
+  if value.IsSome(was) and was.Box in u.Boxes and value.Equal(was.Block, b)
+    kid = was.Box
+  else
+    item = c.Node.Aside(b)
+    if value.IsMissing(item)
+      return layBlockText(b, x, w, no, c)
+    end
+    if value.IsSome(was) and was.Box in u.Boxes
+      u = unmount(was.Box, u)
+    end
+    got = mount(item, c.Id, u)
+    u = got.Ui
+    kid = got.Id
+  end
+  u = layout(kid, w, true, u)
+  wide = u.Boxes[kid].W
+  cx = c
+  cx.U = u
+  top = c.Y
+  n = value.Len(c.Items)
+  cx = layBlockText(b, x, w - wide - 12, no, cx)
+  line = lookOf(b, u.Theme).Line
+  high = list.Min(cx.Y - top, line)
+  cx.U = place(kid, x + w - wide, math.Round(top + (high - u.Boxes[kid].H) / 2), cx.U)
+  cx.Kids[key] = {Block: b, Box: kid, Own: missing}
+  if not value.IsArray(c.Lit) or b.Id in c.Lit
+    own = if value.IsEmpty(b.Kids) cx.Y - top else high end
+    lit = if not value.IsArray(c.Lit) [] else [rect(x - 8, top - 1, w + 12, own + 2, role("Hover", u.Theme), 3)] end
+    cx.Items = list.Flatten([list.Take(n, cx.Items), lit, list.Skip(n, cx.Items)])
   end
   cx
 end
