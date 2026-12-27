@@ -60,57 +60,78 @@ defn packRead(s, wanted)
   themes = []
   rows = []
   of = dict.Dict()
-  words = dict.Dict()
-  called = dict.Dict()
-  most = 1
+  given = []   (* the icons that a title may give: those with a word *)
   theme = missing
-  for line in text.Split("\n", s)
-    f = text.Split("\t", line)
-    if f[1] == "lang"
+  here = true
+  lines = text.Split("\n", s)
+  low = text.Split("\n", signsOff(s, lineSigns))   (* folded at once: a word at a time took ten times as long, while the page has just come *)
+  for at in 1..value.Len(lines)
+    f = text.Split("\t", lines[at])
+    if f[1] == "i"
+      if here
+        g = text.Split("\t", low[at])
+        row = {Id: f[2], Tint: f[3], Theme: theme, Names: [f[2 * k + 2] for k in 1..value.Len(langs)], Low: list.Skip(3, g)}
+        rows = list.Append(row, rows)
+        of[f[2]] = row
+        if list.Any([keyIn(g[2 * k + 3]) != "" for k in 1..value.Len(langs)])
+          given = list.Append(row, given)
+        end
+      end
+    else if f[1] == "lang"
       langs = list.Skip(1, f)
-      words = dict.Dict([{Key: l, Value: dict.Dict()} for l in langs])
-      called = words
     else if f[1] == "tint"
       tints = dict.Put(f[2], [hexColor(f[3]), hexColor(f[4])], tints)
     else if f[1] == "theme"
       theme = f[2]
-      if value.IsMissing(wanted) or theme in wanted
+      here = value.IsMissing(wanted) or theme in wanted
+      if here
         themes = list.Append({Id: theme, Names: list.Skip(2, f)}, themes)
       end
-    else if f[1] == "i" and (value.IsMissing(wanted) or theme in wanted)
-      names = [f[2 * k + 2] for k in 1..value.Len(langs)]
-      keys = []
-      given = not value.IsEmpty(list.Flatten([packWords(f[2 * k + 3]) for k in 1..value.Len(langs)]))
-      for k in 1..value.Len(langs)
-        said = text.Split("|", f[2 * k + 3])
-        keys = list.Append(" $(twoFold(names[k])) $(text.Join(" ", [twoFold(w) for w in said])) ", keys)
-        for w in if given said else [] end
-          for key in keysOf(w)
+    end
+  end
+  words = [keysFor(given, 2 * k) for k in 1..value.Len(langs)]
+  called = [keysFor(given, 2 * k - 1) for k in 1..value.Len(langs)]
+  {Rows: rows, Of: of, Langs: langs, Themes: themes, Tints: tints, Words: words, Called: called, Most: list.Max([x.Most for x in list.Concat(words, called)]), Sought: cell(missing)}
+end
+
+defn keysFor(rows, at)
+  (** The icon of each word that a title may hold, {Of: its id by the word, Most: the most words that one has}, among the words of rows in their field at; the first
+      icon that has a word keeps it. *)
+  of = dict.Dict()   (* on its own: one inside another is copied at each word *)
+  most = 1
+  for r in rows
+    for w in text.Split("|", r.Low[at])
+      for key in keysOf(w)
+        if not (key in of)
+          of[key] = r.Id
+          if text.Contains(" ", key)
             most = list.Max(most, value.Len(text.Split(" ", key)))
-            if not (key in words[langs[k]])
-              words[langs[k]][key] = f[2]
-            end
-          end
-        end
-        for key in if given keysOf(names[k]) else [] end
-          most = list.Max(most, value.Len(text.Split(" ", key)))
-          if not (key in called[langs[k]])
-            called[langs[k]][key] = f[2]
           end
         end
       end
-      row = {Id: f[2], Tint: f[3], Theme: theme, Names: names, Starts: [" $(twoFold(n)) " for n in names], Keys: text.Join("", keys)}
-      rows = list.Append(row, rows)
-      of[f[2]] = row
     end
   end
-  {Rows: rows, Of: of, Langs: langs, Themes: themes, Tints: tints, Words: words, Called: called, Most: most}
+  {Of: of, Most: most}
+end
+
+keyIn(w) = if text.Contains(" ", w) text.Join(" ", [x for x in text.Split(" ", w) if x != ""]) else w end   (* Folded words, a space between them. *)
+
+defn soughtIn(known)
+  (** What a search looks in, made at the first: for each icon of the pack, Starts, its name in each language, and Keys, its names and its words, folded. *)
+  if value.IsMissing(peek(known.Sought))
+    put([{Row: r, Starts: [" $(r.Low[2 * k - 1]) " for k in 1..value.Len(known.Langs)], Keys: " $(text.Replace("|", " ", text.Join(" ", r.Low))) "} for r in known.Rows], known.Sought)
+  end
+  peek(known.Sought)
 end
 
 defn keysOf(w)
-  (** What a title is looked up by for some words of an icon: them, folded, and without the marks of their plural. *)
-  each = packWords(w)
-  if value.IsEmpty(each) [] else [text.Join(" ", each), text.Join(" ", [singular(x) for x in each])] end
+  (** What a title is looked up by for some folded words of an icon: them, and without the marks of their plural when they have one. *)
+  key = keyIn(w)
+  if key == ""
+    return []
+  end
+  single = if text.Contains(" ", key) text.Join(" ", [singular(x) for x in text.Split(" ", key)]) else singular(key) end
+  if single == key [key] else [key, single] end
 end
 
 defn hexColor(s)
@@ -192,16 +213,19 @@ packRow(r, at) = {Id: r.Id, Name: r.Names[at], Tint: r.Tint, Theme: r.Theme}
 
 (* ---- Found by a word *)
 
-moreSigns = ["_", "–", "—", "«", "»", "&", "+", "#", "?", ";", "|", "…", "[", "]", "°", "@", "*", "=", "\t", "\n", " "]   (* The signs between words that emojiFold leaves. *)
+lineSigns = ["_", "–", "—", "«", "»", "&", "+", "#", "?", ";", "…", "[", "]", "°", "@", "*", "=", " "]   (* The signs between words that emojiFold leaves, but those that part the lines of a pack. *)
+moreSigns = list.Concat(lineSigns, ["|", "\t", "\n"])
 
-defn twoFold(s)
-  (** A text as words are compared: small letters, no accent, a space for each sign between words. *)
+defn signsOff(s, signs)
+  (** A text as words are compared: small letters, no accent, a space for each of the signs between words. *)
   out = emojiFold(s)
-  for c in moreSigns
+  for c in signs
     out = if text.Contains(c, out) text.Replace(c, " ", out) else out end
   end
   out
 end
+
+twoFold(s) = signsOff(s, moreSigns)
 
 packWords(s) = [w for w in text.Split(" ", twoFold(s)) if w != ""]   (* The words of a text, folded. *)
 
@@ -216,11 +240,11 @@ defn FindIcons(query, pack, lang = "en")
   at = langAt(known, lang)
   terms = packWords(query)
   ranks = [[], [], []]
-  for r in known.Rows
+  for r in soughtIn(known)
     if list.All([text.Contains(t, r.Keys) for t in terms])
       starts = keys -> list.All([text.Contains(" $t", keys) for t in terms])
       k = if list.Any([starts(n) for n in r.Starts]) 1 else if starts(r.Keys) 2 else 3 end
-      ranks[k] = list.Append(packRow(r, at), ranks[k])
+      ranks[k] = list.Append(packRow(r.Row, at), ranks[k])
     end
   end
   list.Flatten(ranks)
@@ -235,10 +259,11 @@ defn singular(w)
         singular("bateaux") --> singular("bateau")
         singular("deliveries") --> singular("delivery") *)
   n = text.ByteLength(w)
+  if n < 4 or not (text.EndsWith("s", w) or text.EndsWith("x", w) or text.EndsWith("l", w) or text.EndsWith("e", w))
+    return w
+  end
   cut = (k, end1) -> "$(text.ByteSlice(1, n - k, w))$end1"
-  if n < 4
-    w
-  else if text.EndsWith("eaux", w)
+  if text.EndsWith("eaux", w)
     cut(1, "")
   else if text.EndsWith("aux", w)
     cut(2, "l")
@@ -296,8 +321,8 @@ defn wordsIcon(known, words, single)
   (** The icon that has these words among its own, as they are in one language or another, else without the marks of their plural; else the one so named; or missing. *)
   for by in [known.Words, known.Called]
     for key in [words, single]
-      for l in known.Langs
-        return by[l][key] if key in by[l]
+      for one in by
+        return one.Of[key] if key in one.Of
       end
     end
   end
