@@ -7,7 +7,7 @@ use std/list
 use std/math
 use std/value
 
-defn Cover(src, at = missing, height = 200, alt = "", onFiles = missing, onChange = missing, onRemove = missing, sending = missing, items = missing, readOnly = false)
+defn Cover(src, at = missing, height = 200, alt = "", onFiles = missing, onChange = missing, onRemove = missing, sending = missing, items = missing, readOnly = false, svg = false)
   (** The picture src, as web.Image takes it or a signal of one, across the width given, height high, its overflow cut.
       at, a signal of [x, y], each from 0 to 1, says which part of what overflows shows ([0.5, 0.5], the middle, when it
       is missing or unset). Over it, while the mouse or the focus is in it: to change it, onChange(), or without one the
@@ -15,7 +15,7 @@ defn Cover(src, at = missing, height = 200, alt = "", onFiles = missing, onChang
       the arrows, Enter or its button keeps the place, Escape gives it up; to take it off, onRemove(); and a menu of
       items. A picture dropped on it goes to onFiles, anything else says that it is no picture. sending, a signal of a
       web.Send or missing, veils it with what was sent of the next one. src missing draws nothing but the place where
-      one is dropped, when height keeps it.
+      one is dropped, when height keeps it. An SVG is no picture here, unless svg = true, as web.Image's.
 
         Cover("/wall.jpg", at = Signal([0.5, 0.3])).Is --> "made" *)
   over = Signal(false)
@@ -25,8 +25,8 @@ defn Cover(src, at = missing, height = 200, alt = "", onFiles = missing, onChang
   now = () -> (v -> if value.IsArray(v) and value.Len(v) == 2 v else [0.5, 0.5] end)(valueOf(at))
   held = Memo(() -> if Get(moving) Get(draft) else now() end)
   movable = isSignal(at) and not readOnly
-  took = files -> both(() -> Set(wrong, ""), () -> onFiles(files))
   bad = files -> Set(wrong, files[1].Name)
+  took = files -> if FileKind(files[1].Name, type = files[1].Type, svg = if svg "image" else "code" end) != "image" bad(files) else both(() -> Set(wrong, ""), () -> onFiles(files)) end
   choose = () -> if value.IsFunction(onChange) onChange() else ChooseFiles(took, accept = "image/*", refused = bad) end
   made(defn (say)
     leave = () -> both(() -> Set(moving, false), () -> fiber.Send(coverLeft, hostAsks))
@@ -40,7 +40,7 @@ defn Cover(src, at = missing, height = 200, alt = "", onFiles = missing, onChang
     end
     base = defn ()
       s = valueOf(src)
-      if value.IsMissing(s) or s == "" Stack([], height = height) else Image(src, alt, width = 100000, height = height, at = held) end
+      if value.IsMissing(s) or s == "" Stack([], height = height) else Image(src, alt, width = 100000, height = height, at = held, svg = svg) end
     end
     mover = () -> if Get(moving) {Kind: "control", Is: "coverer", At: draft, High: height, Keep: keep, Stop: leave, Hint: say("Drag the image, or arrows ↑ ↓"), Kids: [], Pack: "plus", Kit: plus, Fns: covererFns} else missing end
     tools = defn ()

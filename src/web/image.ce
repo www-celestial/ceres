@@ -14,7 +14,7 @@ use std/math
 use std/text
 use std/value
 
-defn Image(src, alt, width = missing, height = missing, fit = "cover", radius = 0, lazy = true, crop = missing, at = missing, state = missing)
+defn Image(src, alt, width = missing, height = missing, fit = "cover", radius = 0, lazy = true, crop = missing, at = missing, state = missing, svg = false)
   (** A picture from src, an address or a picture of a Centauri app (its Src, Srcset, Sources, Width, Height and
       BlurHash): alt is what a screen reader says of it, "" for one that only adorns. width and height are its box in
       pixels: one of them missing follows the picture's own proportions (Width and Height of a Centauri picture, else
@@ -27,9 +27,12 @@ defn Image(src, alt, width = missing, height = missing, fit = "cover", radius = 
       middle, as without it, [0.5, 0] its top. state, a signal, is set to "loaded" once the picture came and to
       "failed" when it can't.
 
+      An SVG is a program that draws, and one of a few lines may hold the page for minutes: it is not shown, "failed", by its type
+      as by what it holds, unless svg = true, for a drawing of the app's own. Never give that to a file that people sent.
+
         Image("/logo.png", "Celestial", width = 120, height = 40).Is --> "image"
         Image("/wall.jpg", "The wall", crop = {X: 0.1, Y: 0, W: 0.5, H: 1}).Crop.W --> 0.5 *)
-  {Kind: "view", Is: "image", Src: src, Alt: alt, Width: width, Height: height, Fit: fit, Radius: radius, Lazy: lazy, Crop: crop, At: at, State: state,
+  {Kind: "view", Is: "image", Src: src, Alt: alt, Width: width, Height: height, Fit: fit, Radius: radius, Lazy: lazy, Crop: crop, At: at, State: state, Svg: svg,
     Pack: "plus", Kit: plus, Fns: imageFns}
 end
 
@@ -234,6 +237,8 @@ defn imageFrom(m, ui)
   touch(id, withPic(id, p, ui))
 end
 
+drawsSvg(n) = if dict.GetOr("Svg", false, n) == true 1 else 0 end   (* Did the app vouch for an SVG in the picture n? *)
+
 defn imagesDue(ui)
   (** The pictures of the page that should load now, asked of web/plus.js: those near the window (a window's height
       above or under it), or all those not lazy. The textures of the pictures gone are dropped. *)
@@ -257,7 +262,7 @@ defn imagesDue(ui)
       u.Plus.Seq += 1
       p.Next = u.Plus.Seq
       p.For = c.W
-      _ = callJs("Load", [id, p.Next, c.Url, c.W, c.H, c.Fit])
+      _ = callJs("Load", [id, p.Next, c.Url, c.W, c.H, c.Fit, drawsSvg(u.Boxes[id].Node)])
       u.Plus.Pics[id] = p
     else if p.State == "waiting" and value.IsDict(u.Boxes[id].Cache) and u.Boxes[id].Cache.Url != ""
       b = u.Boxes[id]
@@ -272,7 +277,7 @@ defn imagesDue(ui)
         p.State = "asked"
         p.Url = b.Cache.Url
         p.For = b.Cache.W
-        _ = callJs("Load", [id, p.N, b.Cache.Url, b.Cache.W, b.Cache.H, b.Cache.Fit])
+        _ = callJs("Load", [id, p.N, b.Cache.Url, b.Cache.W, b.Cache.H, b.Cache.Fit, drawsSvg(b.Node)])
         u.Plus.Pics[id] = p
       end
     end

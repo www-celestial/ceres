@@ -12,7 +12,7 @@ use std/text
 use std/value
 
 defn Figure(src, alt = "", width = missing, align = missing, crop = missing, caption = missing, images = missing, download = missing, onReplace = missing, items = missing,
-  readOnly = false, onEnter = missing, aspects = [], tools = true)
+  readOnly = false, onEnter = missing, aspects = [], tools = true, svg = false)
   (** A picture in a page's column. src is a picture as web.Image takes it. Each of the others may be a signal that the
       app keeps, which the figure's tools then change, or a plain value, which they leave as it is:
 
@@ -31,7 +31,7 @@ defn Figure(src, alt = "", width = missing, align = missing, crop = missing, cap
       file, or a function; src's own by default. Enter, a double click, or a click on a picture already chosen or
       readOnly, opens the view in full, on images, the list of the page's pictures (web.Lightbox's) or a function of
       it, else on this one alone. A picture that doesn't come leaves its place, its description in it and a button to
-      try again.
+      try again. svg = true shows an SVG, one of the app's own, as web.Image's.
 
         Figure("/wall.jpg", "The wall", width = Signal(68)).Is --> "made" *)
   over = Signal(false)
@@ -43,14 +43,14 @@ defn Figure(src, alt = "", width = missing, align = missing, crop = missing, cap
   tried = Signal(0)
   open1 = Signal(false)
   save = if value.IsSome(download) download else if value.IsText(src) src else if value.IsDict(src) dict.Get("Src", src) else missing end
-  mine = () -> {Src: src, Alt: alt, Caption: caption, Crop: crop, Download: save}
+  mine = () -> {Src: src, Alt: alt, Caption: caption, Crop: crop, Download: save, Svg: svg}
   among = () -> (all -> if value.IsEmpty(all) [mine()] else all end)(if value.IsFunction(images) images() else if value.IsArray(images) images else [] end)
   enlarge = () -> Set(at, enlarged(src, among()))
   can = v -> isSignal(v) and not readOnly
   made(defn (say)
     failed = Memo(() -> Get(came) == "failed")
     cut = {On: cutting, Part: Signal({X: 0, Y: 0, W: 1, H: 1}), Shape: Signal(0), Crop: crop, Aspects: aspects, Done: () -> both(() -> Set(cutting, false), () -> fiber.Send(figureFocused, hostAsks))}
-    picture = () -> if Get(failed) lostPicture(src, crop, alt, () -> Set(came, "waiting"), say) else Image(src, alt, crop = () -> if Get(cutting) or value.IsMissing(crop) missing else valueOf(crop) end, radius = 3, state = came) end   (* one picture all along, whole while it is cut: nothing of it is asked again *)
+    picture = () -> if Get(failed) lostPicture(src, crop, alt, () -> Set(came, "waiting"), say) else Image(src, alt, crop = () -> if Get(cutting) or value.IsMissing(crop) missing else valueOf(crop) end, radius = 3, state = came, svg = svg) end   (* one picture all along, whole while it is cut: nothing of it is asked again *)
     fetch = () -> if value.IsFunction(save) save() else Download(save, nameOfUrl(save)) end
     bar = if not tools missing else Stack([() -> if not Get(over) or Get(cutting) or Get(failed) and readOnly missing else mediaBar(figureCells({Alt: alt, Align: align, Width: width, Caption: caption, Crop: crop, Readonly: readOnly, Can: can,
       Failed: Get(failed), Cut: () -> cutStarts(cut), Write: () -> both(() -> Set(writing, true), () -> Set(into, nowOf(into) + 1)), Replace: onReplace, Save: if value.IsSome(save) fetch else missing end, Enlarge: enlarge, Items: items, Open: open1}, say)) end]) end
@@ -629,7 +629,7 @@ end
 
 defn Lightbox(images, at)
   (** Pictures seen in full, over the whole window: images, a list or a function of one, of {Src, Alt, Caption, Crop,
-      Download}, Src as web.Image takes it, the others left out or signals; at, a signal, is the place of the one shown,
+      Download, Svg}, Src and Svg as web.Image takes src and svg, the others left out or signals; at, a signal, is the place of the one shown,
       from 1, 0 while none is: setting it opens the view, on that one, and closing it sets it back to 0.
 
       It is a dialog that holds the focus: Left and Right, its two arrows, or a finger dragged across, go to the one
@@ -666,7 +666,7 @@ defn openLightbox(a, ui)
     if value.IsFunction(d) d() else Download(d, nameOfUrl(d)) end
   end
   shut = () -> Set(n.At, 0)
-  picture = () -> (p -> Image(p.Src, dict.GetOr("Alt", "", p), crop = dict.Get("Crop", p), lazy = false))(one())
+  picture = () -> (p -> Image(p.Src, dict.GetOr("Alt", "", p), crop = dict.Get("Crop", p), lazy = false, svg = dict.GetOr("Svg", false, p)))(one())
   bar = Row([Text(() -> "$(Get(k)) $(said(say, "of")) $(value.Len(Get(all)))", size = 13.5, color = "ChromeInk", figures = "tabular"), Spacer(), barCell(said(say, "Download"), mediaIcon("download"), save, chrome = true, tip = false),
     barCell(said(say, "Close"), "x", shut, chrome = true, tip = false)], gap = 4, height = 42, pad = [0, 8, 0, 14], fill = "Chrome")
   arrow = (icon, label, by) -> if count < 2 Stack([]) else dict.Put("Lit", litArrow, Button(said(say, label), step(by), face = Stack([Icon(icon, size = 20, color = "ChromeInk")], width = 36, height = 44, pad = [12, 8], radius = 3))) end

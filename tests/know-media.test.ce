@@ -355,16 +355,31 @@ defn isSendRefusedByTheApp()
 end
 
 defn isDrawingNotShown()
-  (** An app that shows no SVG says of what kind it is: its line has the tile of that kind, sent as a picture too; other
-      pictures are shown, and an app that says nothing shows them all. *)
+  (** An SVG that people send is a file to download, never drawn; only an app that vouches for its files has it as a picture.
+      Other pictures are shown. *)
   svg = n -> {N: n, Name: "Plan.SVG", Size: 700, Type: "image/svg+xml"}
-  bug.Assert(web.FileKind("a.svg") == "image" and web.FileKind("a.svg", svg = "code") == "code" and web.FileKind("a", type = "image/svg+xml", svg = "code") == "code"
-    and web.FileKind("a.png", svg = "code") == "image" and web.FileKind("Plan.svg", type = "image/png", svg = "code") == "code")
-  to = web.Sends("/api/files", svg = "code")
-  images = (item) -> value.Len(pictures(shown(item)))
-  bug.Assert(images(web.SendPicture(web.Send(to, svg(9)))) == 0 and images(web.SendCard(web.Send(to, svg(10)))) == 0)
-  bug.Assert(images(web.SendPicture(web.Send(to, file("a.png", n = 11)))) == 1)
-  images(web.SendPicture(web.Send(web.Sends("/api/files"), svg(12)))) == 1
+  bug.Assert(web.FileKind("a.svg") == "code" and web.FileKind("a", type = "Image/SVG+xml") == "code" and web.FileKind("Plan.svg", type = "image/png") == "code"
+    and web.FileKind("a.png") == "image" and web.FileKind("a.svg", svg = "image") == "image")
+  to = web.Sends("/api/files")
+  images = item -> (p -> [dict.GetOr("Svg", false, p.Boxes[id].Node) for id in pictures(p)])(shown(item))
+  bug.Assert(value.IsEmpty(images(web.SendPicture(web.Send(to, svg(9))))) and value.IsEmpty(images(web.SendCard(web.Send(to, svg(10))))))
+  bug.Assert(value.Equal(images(web.SendPicture(web.Send(to, file("a.png", n = 11)))), [false]))
+  value.Equal(images(web.SendPicture(web.Send(web.Sends("/api/files", svg = "image"), svg(12)))), [true])
+end
+
+defn isDrawingVouched()
+  (** svg = true goes to the picture of a figure, of its view in full and of a cover, which takes no other SVG. *)
+  vouched = p -> [dict.GetOr("Svg", false, p.Boxes[id].Node) for id in pictures(p)]
+  bug.Assert(value.Equal(vouched(shown(web.Figure("/a.svg", "A"))), [false]) and value.Equal(vouched(shown(web.Figure("/a.svg", "A", svg = true))), [true]))
+  p = headless.Settle(headless.Click(350, 100, shown(web.Figure("/a.svg", "A", svg = true))))
+  p = key("enter", p)
+  bug.Assert(value.IsSome(ofRole("dialog", p)) and value.Equal(vouched(p), [true, true]), "$(vouched(p))")
+  got = web.Signal([])
+  drop = (item) -> tell(["dropped", 0, 350, 100, [[1, "Plan.svg", 700, "image/svg+xml"]]], shown(item))
+  p = drop(web.Cover("/wall.jpg", onFiles = fs -> web.Set(got, fs)))
+  bug.Assert(value.IsEmpty(web.Get(got)) and text.Contains("Plan.svg", headless.Tree(p)), headless.Tree(p))
+  _ = drop(web.Cover("/wall.jpg", onFiles = fs -> web.Set(got, fs), svg = true))
+  value.Len(web.Get(got)) == 1
 end
 
 defn isUploadInFiles()

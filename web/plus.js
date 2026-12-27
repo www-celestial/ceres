@@ -315,15 +315,16 @@ function chosen(p, w) {
   if (!all.length) return p.Src
   return (all.find(x => x[1] >= want) || all[all.length - 1])[0]
 }
-// What a picture may ask of the browser, whatever its file says: MOST pixels decoded at once, those of 400 MB, one larger
-// refused and the others waiting their turn; then BOX pixels and SIDE a side kept of each, as large as a screen may need.
-const MOST = 100e6, BOX = 16e6, SIDE = 8192
+// What a picture may ask of the browser, whatever its file says: MOST pixels decoded at once, those of 440 MB, the photos of
+// 108 million pixels among them, one larger refused and the others waiting their turn; a JPEG of more than LARGE is
+// decoded smaller where the browser can, up to HUGE; then BOX pixels and SIDE a side kept of each, as large as a screen may need.
+const MOST = 110e6, LARGE = 25e6, HUGE = 260e6, BOX = 16e6, SIDE = 8192
 let busy = 0
 const line = []
 const next = () => { while (line.length && (busy === 0 || busy + line[0][0] <= MOST)) { const [n, go] = line.shift(); busy += n; go(() => { busy -= n; next() }) } }
 const turn = n => new Promise(go => { line.push([n, go]); next() }) // gives the function to call once done
-// The size that the head of a picture's file says, [width, height], read before anything is decoded; null for a file of
-// another kind than PNG, JPEG, GIF, WebP, BMP and AVIF.
+// The size that the head of a picture's file says, [width, height], read before anything is decoded, and for a JPEG how it is
+// written, "rows" or "passes"; null for a file of another kind than PNG, JPEG, GIF, WebP, BMP and AVIF.
 function sized(b) {
   const v = new DataView(b), at = (i, s) => { for (let k = 0; k < s.length; k++) if (v.getUint8(i + k) !== s.charCodeAt(k)) return false; return true }
   try {
@@ -337,7 +338,7 @@ function sized(b) {
     }
     if (v.getUint16(0) === 0xffd8) for (let i = 2; ;) {
       const m = v.getUint16(i)
-      if (m >= 0xffc0 && m <= 0xffcf && m !== 0xffc4 && m !== 0xffc8 && m !== 0xffcc) return [v.getUint16(i + 7), v.getUint16(i + 5)]
+      if (m >= 0xffc0 && m <= 0xffcf && m !== 0xffc4 && m !== 0xffc8 && m !== 0xffcc) return [v.getUint16(i + 7), v.getUint16(i + 5), m === 0xffc0 || m === 0xffc1 ? 'rows' : 'passes']
       i += m === 0xffff ? 1 : 2 + v.getUint16(i + 2)
     }
     if (at(4, 'ftyp')) { // the largest of what it holds: the picture, its tiles, its alpha
@@ -351,100 +352,78 @@ function sized(b) {
 // The picture that an <img> makes of an address of the page's own (blob:, data:): no script of an SVG runs in it, and
 // nothing that it names is fetched.
 async function pictured(url) { const img = new Image(); img.src = url; await img.decode(); return img }
-// How many shapes an SVG asks to draw, those it uses again counted each time (<use>, a pattern, a mask, a filter): a few lines
-// may ask for a billion, which no browser stops. Infinity over LAUGHS, and for what uses itself.
-const LAUGHS = 100000
-const HOLD = 400 // milliseconds that the page may be held to draw one
-function shapes(s) {
-  const doc = new DOMParser().parseFromString(s, 'image/svg+xml'), known = new Map()
-  const named = t => Array.from((t || '').matchAll(/url\(\s*["']?#([^"')\s]+)/g), m => m[1])
-  // what the rules of its style name, for each shape they are for
-  const styled = new Map()
-  for (const e of doc.getElementsByTagName('style')) for (const [, whom, how] of e.textContent.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const ids = named(how)
-    if (!ids.length) continue
-    let of
-    try { of = doc.querySelectorAll(whom.replace(/\/\*[^]*?\*\//g, '')) } catch (x) { of = doc.getElementsByTagName('*') }
-    for (const o of of) styled.set(o, (styled.get(o) || []).concat(ids))
-  }
-  // depth first without recursion, as a file may hold elements a million deep
-  const count = root => {
-    const stack = [{ e: root, of: null }]
-    for (let steps = 0; stack.length;) {
-      const top = stack[stack.length - 1]
-      if (!top.of) {
-        if (++steps > 5 * LAUGHS) return Infinity
-        top.of = Array.from(top.e.children); top.n = 1; known.set(top.e, Infinity)
-        const refs = [...(styled.get(top.e) || [])]
-        for (const a of top.e.attributes) { if (a.localName === 'href' && a.value.startsWith('#') && top.e.localName !== 'a') refs.push(a.value.slice(1)); else if (a.value.includes('url(')) refs.push(...named(a.value)) }
-        for (const id of refs) { const e = doc.getElementById(id); if (e) top.of.push(e) }
-      }
-      const e = top.of.pop()
-      if (e) { if (known.has(e)) top.n += known.get(e); else stack.push({ e, of: null }) }
-      else { known.set(top.e, top.n); stack.pop(); if (stack.length) stack[stack.length - 1].n += top.n }
-      if (top.n > LAUGHS) return Infinity
-    }
-    return known.get(root)
-  }
-  return count(doc.documentElement)
-}
-// The picture of the file b, decoded: {full, w, h}, w and h its own size, that of full or, for an SVG, not that of what was
-// drawn of it. One that asks for too much, and one that a page can't draw, is an error.
-async function decoded(b, all, w, h) {
-  if (!b.type.startsWith('image/svg')) {
+// Is the file b an SVG: by its type, or by what it holds, whatever its type says? No other picture begins with "<".
+const isSvg = async b => b.type.startsWith('image/svg') || /^\s*</.test(await b.slice(0, 256).text())
+// The picture of the file b, decoded: {full, w, h}, w and h its own size, that of full or, for an SVG and a very large
+// photo, not that of what was kept of it. One that asks for too much, and one that a page can't draw, is an error; an
+// SVG too, unless the app vouches for it (svg): it is a program, and nothing says how long one takes to draw.
+async function decoded(b, all, w, h, svg) {
+  if (!await isSvg(b)) {
     let own = sized(await b.slice(0, 1 << 20).arrayBuffer())
     if (!own) { // a kind of file whose head isn't read here: the browser says its size, before it decodes it
       const url = URL.createObjectURL(b), img = new Image()
       try { own = await new Promise((ok, no) => { img.onload = () => ok([img.naturalWidth, img.naturalHeight]); img.onerror = no; img.src = url }) } finally { URL.revokeObjectURL(url) }
     }
-    if (!(own[0] * own[1] <= MOST)) throw new Error('large')
-    const done = await turn(own[0] * own[1])
+    const size = own[0] * own[1]
+    if (own[2] && size > LARGE) { const less = await reduced(b, own, all, w, h).catch(() => null); if (less) return less }
+    if (!(size <= MOST)) throw new Error('large')
+    const done = await turn(size)
     try { const full = await createImageBitmap(b, all); return { full, w: full.width, h: full.height } } finally { done() }
   }
-  if (b.size > 16e6 || shapes(await b.text()) === Infinity) throw new Error('large')
-  const url = URL.createObjectURL(b)
+  if (!svg) throw new Error('svg')
+  const file = b.type.startsWith('image/svg') ? b : new Blob([b], { type: 'image/svg+xml' }), url = URL.createObjectURL(file)
   try {
     const drawn = async img => {
-      // its own size, or one of its box's when it has none; drawn as large as its box asks of the screen
+      // its own size, or one of its box's when it has none; drawn as large as its box asks of the screen, 4096 a side at most
       const fw = img.naturalWidth || Math.round(w) || 300, fh = img.naturalHeight || Math.round(h) || 150
-      const most = Math.min(4096 / Math.max(fw, fh), Math.max(w / fw, h / fh, 1 / Math.max(fw, fh)) * (window.devicePixelRatio || 1))
-      // The browser draws it on the page's thread, and nothing says how long that takes: a filter over all of it may take
-      // minutes. So it is drawn small first, then larger while the time that took lets it (twice as large takes eight times
-      // as long at most, a filter's reach growing too), and stays a little soft when it would hold the page.
-      let k = Math.min(most, 192 / Math.max(fw, fh)), c = null
-      for (;;) {
-        const at = performance.now(), next = new OffscreenCanvas(Math.max(1, Math.round(fw * k)), Math.max(1, Math.round(fh * k))), g = next.getContext('2d', { willReadFrequently: true })
-        g.drawImage(img, 0, 0, next.width, next.height)
-        g.getImageData(0, 0, 1, 1) // draws it now; throws when the browser keeps what was drawn from the page: no texture could be made of it
-        const took = performance.now() - at
-        c = next
-        if (k >= most || took * 8 > HOLD) break
-        k = took * (most / k) ** 3 <= HOLD ? most : Math.min(most, 2 * k)
-      }
+      const k = Math.min(4096 / Math.max(fw, fh), Math.max(w / fw, h / fh, 1 / Math.max(fw, fh)) * (window.devicePixelRatio || 1))
+      const c = new OffscreenCanvas(Math.max(1, Math.round(fw * k)), Math.max(1, Math.round(fh * k))), g = c.getContext('2d', { willReadFrequently: true })
+      g.drawImage(img, 0, 0, c.width, c.height)
+      g.getImageData(0, 0, 1, 1) // throws when the browser keeps what was drawn from the page: no texture could be made of it
       return { full: await createImageBitmap(c, all), w: fw, h: fh }
     }
     // Chrome keeps from the page an SVG that holds HTML (<foreignObject>, the texts of draw.io) when it comes by a blob:, not by a data:
     try { return await drawn(await pictured(url)) } catch (e) {
       if (e.name !== 'SecurityError') throw e
-      return await drawn(await pictured(await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(b) })))
+      return await drawn(await pictured(await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(file) })))
     }
   } finally { URL.revokeObjectURL(url) }
+}
+// A large JPEG, own its size and how it is written, decoded at some eighths of its size, which its format allows without
+// ever holding it whole: 108 million pixels take some 60 MB, not 430. As many eighths as its box asks, BOX pixels at most.
+// null where the browser can't (ImageDecoder, in a page in https).
+async function reduced(b, [ow, oh, written], all, w, h) {
+  // one written in several passes (progressive) is held whole by the decoder, whatever is kept of it
+  if (!window.ImageDecoder || ow * oh > (written === 'passes' ? MOST : HUGE)) return null
+  const want = Math.max(w / Math.min(ow, oh), h / Math.min(ow, oh)) * (window.devicePixelRatio || 1) // turned or not, it covers its box
+  let n = Math.max(1, Math.min(8, Math.ceil(want * 8)))
+  while (n > 1 && ow * oh * n * n / 64 > BOX) n--
+  const done = await turn(written === 'passes' ? ow * oh : ow * oh * n * n / 64)
+  const d = new ImageDecoder({ data: b.stream(), type: 'image/jpeg', desiredWidth: Math.ceil(ow * n / 8), desiredHeight: Math.ceil(oh * n / 8) })
+  try {
+    const { image } = await d.decode()
+    try {
+      if (image.rotation === undefined) return null // a browser that wouldn't turn a photo taken upright
+      const full = await createImageBitmap(image, all), side = image.rotation % 180 !== 0
+      return { full, w: side ? oh : ow, h: side ? ow : oh }
+    } finally { image.close() }
+  } finally { d.close(); done() }
 }
 function held(url) { const f = files.get(Number(url.slice(5))); return f ? Promise.resolve(f) : Promise.reject(new Error('gone')) }
 // Loads the picture src (an address, or a Centauri picture's JSON) as number n, for the node id, at w by h css pixels:
 // the browser decodes and scales it off the page's thread, cut to the box's proportions for fit "cover", whole for
-// "contain" (in the box) and "whole" (over it: the page draws a part of it). Tells ['loaded', id, n, width, height] with
+// "contain" (in the box) and "whole" (over it: the page draws a part of it). An SVG only when svg is 1. Tells ['loaded', id, n, width, height] with
 // its own size, or ['failed', id, n]. An address "file:12" is the file 12 that the page has (files below).
 const coming = new Map() // n -> what stops it, for the pictures on their way
-export function Load(id, n, src, w, h, fit) {
+export function Load(id, n, src, w, h, fit, svg) {
   const stop = new AbortController()
   coming.set(n, stop)
-  loaded(id, n, textOf(src), w, h, textOf(fit || ''), stop.signal).then(pic => {
+  loaded(id, n, textOf(src), w, h, textOf(fit || ''), stop.signal, svg === 1).then(pic => {
     if (stop.signal.aborted) { pic.bm.close(); return } // dropped as it came
     pics.set(n, pic); tell('loaded', id, n, pic.w, pic.h)
   }).catch(() => { if (!stop.signal.aborted) tell('failed', id, n) }).finally(() => { if (coming.get(n) === stop) coming.delete(n) })
 }
-async function loaded(id, n, s, w, h, how, signal) {
+async function loaded(id, n, s, w, h, how, signal, svg) {
   const dpr = window.devicePixelRatio || 1, all = { premultiplyAlpha: 'none' }
   const url = s.startsWith('{') ? chosen(JSON.parse(s), w) : s
   // the same picture of the same node asked larger (its box grew, a part of it is shown): the file is here already
@@ -453,7 +432,7 @@ async function loaded(id, n, s, w, h, how, signal) {
   if (!file && url.startsWith('file:')) file = await held(url)
   if (!file) { const r = await fetch(url, { credentials: 'same-origin', signal }); if (!r.ok) throw new Error(r.status); file = await r.blob() }
   signal.throwIfAborted()
-  const { full, w: ow, h: oh } = await decoded(file, all, w, h)
+  const { full, w: ow, h: oh } = await decoded(file, all, w, h, svg)
   try {
     signal.throwIfAborted()
     const fw = full.width, fh = full.height
@@ -463,7 +442,7 @@ async function loaded(id, n, s, w, h, how, signal) {
     const z = Math.min(1, k * dpr, SIDE / sw, SIDE / sh, Math.sqrt(BOX / (sw * sh)))
     const rw = Math.max(1, Math.round(sw * z)), rh = Math.max(1, Math.round(sh * z)), smaller = rw < sw || rh < sh
     const bm = await createImageBitmap(full, sx, sy, sw, sh, smaller ? { ...all, resizeWidth: rw, resizeHeight: rh, resizeQuality: 'high' } : all)
-    return { id, bm, tex: new Map(), url, file: smaller || file.type.startsWith('image/svg') ? file : null, w: ow, h: oh }
+    return { id, bm, tex: new Map(), url, file: smaller || ow > fw || svg ? file : null, w: ow, h: oh }
   } finally { full.close() }
 }
 // Forgets the picture n, on its way too: its textures leave the GPU's memory.
