@@ -9,7 +9,7 @@ use deps/www-celestial/ceres/src/headless
 ```
 
 `web.Image(src, alt)` : `src` est une adresse, ou une image telle que la donne `images.Picture` de Centauri,
-`{Width, Height, BlurHash, Src, Srcset, Sources}` ; `alt` est ce qu'en dit un lecteur d'écran, `""` pour une image qui
+`{Width, Height, BlurHash, Src, Srcset, Sources}`, et `Else`, l'adresse demandée si l'image ne vient pas des autres ; `alt` est ce qu'en dit un lecteur d'écran, `""` pour une image qui
 ne fait que décorer. `width` et `height` sont sa boîte : si l'une manque, elle suit les proportions propres de l'image.
 `fit` vaut `"cover"` (elle remplit sa boîte, coupée à ses bords) ou `"contain"` (toute l'image, au milieu de sa boîte) ;
 `radius` arrondit ses coins ; `lazy = false` la charge tout de suite, même loin de la fenêtre. `crop`, `{X, Y, W, H}` en

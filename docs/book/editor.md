@@ -130,6 +130,33 @@ caret and the undo are as they were.
 An atom is a chip on a soft ground. `Fill: ""` draws it as a link in the text instead: no ground, `Line` the color of the
 line under it, `Font` its face, `IconSize` its icon's pixels.
 
+## Blocks of the app
+
+`render(block)` gives the widget of a block of a kind of the app's own: a picture, a chart. It is made again each time the block
+changes. With `live = true` it is made once and gets a signal of the block, so that a picture being sized stays the one under
+the mouse.
+
+```cesia
+d4 = web.Signal(doc.New([doc.Block("p", "picture", [], {Name: "Wall"})]))
+shows = now -> web.Text(() -> "Picture: $(web.Get(now).Attrs.Name)")
+page = one(web.Editor(d4, "Notes", "me", render = shows, live = true))
+web.Change(d4, [doc.Set("p", attrs = {Name: "Garden"})])
+page = headless.Settle(page)
+text.Contains("Picture: Garden", headless.Draw(page)) --> true
+```
+
+`web.Change(d, steps)` does the steps of a button of the app as the person's own: `onSteps` is told and Ctrl+Z undoes them.
+Changes of one `group` less than a second apart are undone together.
+
+What isn't in the document yet, as a file on its way, shows between two blocks with `between`, a signal of a list: a widget,
+a key that names it, and where it stands. The others don't see it, and nothing of it is saved.
+
+```cesia
+going = web.Signal([{Key: "file 1", At: {After: "p"}, Item: web.Text("Garden.jpg, 36 %")}])
+page = one(web.Editor(d4, "Notes", "me", render = shows, live = true, between = going))
+text.Contains("Garden.jpg, 36 %", headless.Draw(page)) --> true
+```
+
 ## What /, @ and [[ offer
 
 `suggest(trigger, query, at)` gives the options of the popup that opens after `/`, `@` or `[[`, and the pages that Ctrl+K

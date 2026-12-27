@@ -16,7 +16,8 @@ use std/value
 
 defn Image(src, alt, width = missing, height = missing, fit = "cover", radius = 0, lazy = true, crop = missing, at = missing, state = missing, svg = false)
   (** A picture from src, an address or a picture of a Centauri app (its Src, Srcset, Sources, Width, Height and
-      BlurHash): alt is what a screen reader says of it, "" for one that only adorns. width and height are its box in
+      BlurHash; and Else, an address asked when the picture can't come from the others, as the whole of a file whose small
+      picture isn't made yet): alt is what a screen reader says of it, "" for one that only adorns. width and height are its box in
       pixels: one of them missing follows the picture's own proportions (Width and Height of a Centauri picture, else
       4:3), both missing take the width given. fit is "cover" (it fills the box, cut at its edges) or "contain" (all
       of it, in the middle of the box); radius rounds its corners; lazy = false loads it at once, even out of sight.
@@ -73,6 +74,9 @@ defn layImage(id, maxW, ui)
   h = if value.IsSome(n.Height) n.Height else if value.IsSome(crop) math.Div(math.Round(w * own[2] / own[1]), 1) else math.Div(w * own[2], list.Max(1, own[1])) end
   w = list.Min(w, maxW)
   url = urlOf(src)
+  if value.IsSome(dict.Get("Fell", p)) and p.Fell == url
+    url = src.Else   (* its own address gave nothing *)
+  end
   if p.N == 0 and p.Url == "" and url != ""
     (* a picture new to the page: imagesDue asks for it once it is laid out *)
     p.Url = url
@@ -224,6 +228,10 @@ defn imageFrom(m, ui)
   if m[1] == "again"
     p.State = "waiting"
     return touch(id, withPic(id, p, ui))
+  end
+  src = valueOf(ui.Boxes[id].Node.Src)
+  if m[1] == "failed" and value.IsDict(src) and value.IsText(dict.Get("Else", src)) and p.Url != src.Else
+    return touch(id, withPic(id, {N: 0, State: "waiting", Width: 0, Height: 0, Url: src.Else, For: 0, Next: 0, Fell: urlOf(src)}, ui))
   end
   p.State = m[1]
   if m[1] == "loaded"

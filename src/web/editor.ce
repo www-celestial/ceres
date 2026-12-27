@@ -18,7 +18,7 @@ blinkHalf = 0.53   (* The caret blinks 530 ms on and 530 off, as the systems' ca
 
 defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
   readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, focus = missing, onMissed = missing,
-  onSelection = missing, show = missing, atom = missing, atomCard = missing, linkKey = false)
+  onSelection = missing, show = missing, atom = missing, atomCard = missing, linkKey = false, live = false, between = missing)
   (** An editor of the document in the signal d (doc.New's), named label for a screen reader; client prefixes the ids
       of the blocks it makes ("client-1", "client-2"...), so that two people editing one document never make the same.
       Its blocks are drawn as a page's: paragraphs, headings 1 to 3, lists bulleted, numbered and to check, toggles,
@@ -26,7 +26,10 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       underline, struck, code, links, the palette's colours) and atoms as chips; a block written right to left has its
       marker and its bar at its right. render(block) gives the widget of a block of any other kind, an app's (an
       image, a view of a base, a chart): drawn in the flow, as wide as it says up to the column, one block that the
-      caret steps over. width is the column of the blocks (all it is given by default), with 48 pixels at its left for
+      caret steps over; made again as the block changes or, with live, once: render(now) has now, a signal of the block, for the
+      widget to follow, so that a picture being sized stays the one under the mouse. between, a list or a signal of
+      {Key, At, Item}, shows widgets of the app in the flow that are in no step nor in the document, as a file on its way:
+      Item, once for each Key, at At, {After: block} or {Before: block}, and at the end when that block isn't there. width is the column of the blocks (all it is given by default), with 48 pixels at its left for
       their handles. placeholder shows, faint, in the empty paragraph that holds the caret, and in a document that is
       one empty paragraph.
 
@@ -53,7 +56,8 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       one runs again as a signal it read changes, the option chosen staying so, found by its to or its insert; a request starts in suggest, not in there. What is
       typed after the trigger is on a soft fill while they show. The insert of an option is a text, runs, blocks or a kind of block;
       or a function insert(put), for what takes time, as a page to make: the letters typed stay until put(runs) puts the runs in
-      their place, wherever they are by then (nowhere once they changed); call it from a fiber, then wake the page.
+      their place, wherever they are by then (nowhere once they changed); put({Blocks}) takes them out and puts blocks after their
+      paragraph, or in its place when it held nothing else; call it from a fiber, then wake the page.
       onFiles(files, at) takes the files pasted or dropped. A selection of text shows the format bar over it: Turn into,
       bold, italic, underline, strikethrough, code, link, Colour (the roles of the theme's Palette, marks color and
       highlight) and, when comment is given, Comment, which runs comment({From, To}); Alt+F10 puts the keys on it. A
@@ -124,7 +128,7 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
         doc.TextOf(Get(d).Blocks[1]) --> "1, un!"
         got.Pending[1].From --> 5 *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
-    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Card: atomCard, LinkKey: linkKey, Pack: "plus",
+    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Card: atomCard, LinkKey: linkKey, Live: live, Between: between, Pack: "plus",
     Kit: plus, Fns: editorFns}
 end
 
@@ -311,7 +315,7 @@ defn layEditor(id, maxW, ui)
       children, again when their block changes; the selection behind its letters, the caret. Cache keeps the spots of
       the texts and the places of the blocks, for the caret, the keys and the mouse. *)
   n = ui.Boxes[id].Node
-  own = () -> {Doc: valueOf(n.Doc), Peers: valueOf(n.Peers), Ask: valueOf(n.Focus), Show: valueOf(n.Show)}
+  own = () -> {Doc: valueOf(n.Doc), Peers: valueOf(n.Peers), Ask: valueOf(n.Focus), Show: valueOf(n.Show), Between: valueOf(n.Between)}
   got = if value.IsFunction(n.Atom) facesRead(id, own, ui) else watched(id, own, ui) end
   faces = dict.GetOr("Faces", {}, got)
   u = got.Ui
@@ -333,7 +337,7 @@ defn layEditor(id, maxW, ui)
   apps = dict.GetOr("Apps", dict.Dict(), u.Boxes[id])
   c = {U: u, Items: [], Spots: [], Places: [], Kids: dict.Dict(), Apps: apps, First: true, Y: 0, Id: id, Node: if value.IsEmpty(faces) n else dict.Merge(n, {Faces: faces, FacesN: u.Boxes[id].Said.N}) end, Ph: ph, PhText: shown(n.Placeholder),
     Memo: dict.GetOr("Memo", dict.Dict(), u.Boxes[id]), Kept: dict.Dict()}
-  c = layBlocks(blocks, left, 0, w, c)
+  c = layBlocks(withBetween(blocks, got.Value.Between), left, 0, w, c)
   u = c.U
   if not value.IsEmpty(faces) or "Faces" in u.Boxes[id]
     u.Boxes[id].Faces = faces
@@ -1108,7 +1112,7 @@ end
 defn pasted(id, forms, ui)
   (** The forms of a paste put at the caret of the editor id, over its selection (doc.PasteSteps): an empty paragraph
       takes the kind of the first block pasted; the caret after what came. Files pasted go to onFiles(files, at), at
-      the caret {Block, Offset}. *)
+      the caret {Block, Offset}, unless they are the picture of a text pasted with them. *)
   n = ui.Boxes[id].Node
   st = edOf(id, ui)
   s = selOf(st, edSpots(id, ui))
@@ -1116,10 +1120,19 @@ defn pasted(id, forms, ui)
     return ui
   end
   files = filesOf(dict.Get("Files", forms))
-  if not value.IsEmpty(files) and value.IsFunction(n.OnFiles)
-    n.OnFiles(files, s.Lo)
-  end
   part = formsSlice(forms, render = n.Render)
+  if not value.IsEmpty(files) and value.IsFunction(n.OnFiles)
+    (* a table or a text copied from an office program comes with its picture: the text is what was meant *)
+    if dict.GetOr("Html", "", forms) == "" or value.IsMissing(part) or not list.Any([text.Trim(doc.TextOf(b)) != "" for b in part.Blocks])
+      n.OnFiles(files, s.Lo)
+      return ui
+    end
+    if inBrowser(ui)
+      for f in files
+        _ = callJs("Forget", [f.N])
+      end
+    end
+  end
   if value.IsMissing(part) or value.IsEmpty(part.Blocks)
     return ui
   end
@@ -1455,6 +1468,10 @@ defn putNow(id, runs, was, ui)
   if value.IsMissing(s)
     return ui
   end
+  if value.IsDict(runs)
+    got = freshIds(id, docOf(ui.Boxes[id].Node), 1, ui)
+    return edApply(id, putBlocks(docOf(n), renumbered(runs.Blocks, got.Ids[1]).Blocks, was.Block, s), "other", got.Ui)
+  end
   len = list.Sum([if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end for r in runs])
   moved = pos -> if value.IsMissing(pos) or pos.Block != was.Block or pos.Offset <= s.From pos else {Block: pos.Block, Offset: s.From + len + list.Max(0, pos.Offset - s.To)} end
   st = edOf(id, ui)
@@ -1464,22 +1481,61 @@ end
 defn putUnseen(n, runs, was, ui)
   (** What putNow does in the document of an editor of node n that no page shows any more: onSteps is told, and nothing is kept to undo it. *)
   s = putStep(n, runs, was)
-  got = if value.IsMissing(s) missing else doc.Apply(docOf(n), s.Step) end
-  if value.IsSome(got) and result.IsOk(got)
-    d = got.Value
-    Set(n.Doc, d)
-    if value.IsFunction(n.OnSteps)
-      n.OnSteps([d.Log[value.Len(d.Log)].Step])
-    end
+  if value.IsSome(s)
+    steps = if value.IsDict(runs) putBlocks(docOf(n), renumbered(runs.Blocks, "$(n.Client)-l$(fresh())").Blocks, was.Block, s) else [s.Step] end
+    _ = changedUnseen(n.Doc, steps, n.OnSteps)
   end
   ui
+end
+
+defn putBlocks(d, blocks, id, s)
+  (** The steps that put blocks for the letters typed in the block id of d (s, putStep's): after it, or in its place when it is a paragraph that holds nothing else. *)
+  b = doc.Find(d, id)
+  put1 = doc.Insert(blocks, parent = doc.Place(d, id).Parent, after = id)
+  if b.Kind == "paragraph" and value.IsEmpty(b.Kids) and doc.Length(b) == s.To - s.From [put1, doc.Remove([id])] else [doc.Replace(id, s.From, s.To, []), put1] end
+end
+
+defn changedUnseen(d, steps, told)
+  (** The document of the signal d with steps applied, all of them or none, where no editor shows it: told is given them, as they were logged. *)
+  now = nowOf(d)
+  for s in steps
+    got = doc.Apply(now, s)
+    return missing if result.IsErr(got)
+    now = got.Value
+  end
+  m = value.Len(steps)
+  Set(d, now)
+  if value.IsFunction(told)
+    told([x.Step for x in list.Skip(value.Len(now.Log) - m, now.Log)])
+  end
+  missing
+end
+
+defn Change(d, steps, group = missing, unseen = missing)
+  (** Has the steps done in the document of the signal d as the person's own, by the web.Editor that shows it: all of them or none, told to its
+      onSteps and undone by its Ctrl+Z, as a picture sized or replaced by the app's own buttons. Changes of one group, a text, less than a second
+      apart are undone together. They are done at the page's next update; where no editor shows d by then, d changes and unseen(steps) has the steps.
+
+        Change(Signal(doc.New()), []) --> missing *)
+  if value.IsEmpty(steps)
+    return missing
+  end
+  fiber.Send(defn (ui)
+    k = list.FindFirst(k -> dict.Get("Is", ui.Boxes[k].Node) == "editor" and ui.Boxes[k].Node.Doc == d, dict.Keys(ui.Boxes))
+    if value.IsMissing(k)
+      _ = changedUnseen(d, steps, unseen)
+      return ui
+    end
+    seenSoon(k, edApply(k, steps, if value.IsText(group) "group $group" else "other" end, ui))
+  end, hostAsks)
+  missing
 end
 
 defn putStep(n, runs, was)
   (** The step that puts the runs in place of the letters was, {Step, From, To}: where they were or, the text having changed before them, where
       they are now in their block of the document of the node n; missing once they are there no more, or when it is only read. *)
   b = doc.Find(docOf(n), was.Block)
-  if n.ReadOnly or value.IsMissing(b)
+  if n.ReadOnly or value.IsMissing(b) or not doc.HoldsText(b)
     return missing
   end
   s = doc.TextOf(b)

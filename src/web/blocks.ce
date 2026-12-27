@@ -224,6 +224,42 @@ defn layBlocks(blocks, x, y, w, c)
   cx
 end
 
+defn withBetween(blocks, between)
+  (** blocks with what an app shows between them (web.Editor's between), each a block of the kind "between" that has its widget in its Attrs. *)
+  if not value.IsArray(between) or value.IsEmpty(between)
+    return blocks
+  end
+  out = blocks
+  for one in between
+    b = doc.Block("between $(one.Key)", "between", [], {Item: one.Item})
+    got = placedBeside(out, b, dict.GetOr("At", {}, one))
+    out = if value.IsSome(got) got else list.Append(b, out) end
+  end
+  out
+end
+
+defn placedBeside(blocks, b, at)
+  (** blocks with b after the block of at's After (and what is there already between), or before the one of its Before; missing when it isn't among them. *)
+  for i in 1..value.Len(blocks)
+    one = blocks[i]
+    if one.Id == dict.Get("Before", at)
+      return list.Flatten([list.Take(i - 1, blocks), [b], list.Skip(i - 1, blocks)])
+    else if one.Id == dict.Get("After", at)
+      k = i
+      while k < value.Len(blocks) and blocks[k + 1].Kind == "between"
+        k += 1
+      end
+      return list.Flatten([list.Take(k, blocks), [b], list.Skip(k, blocks)])
+    end
+    kids = if value.IsEmpty(one.Kids) missing else placedBeside(one.Kids, b, at) end
+    if value.IsSome(kids)
+      one.Kids = kids
+      return list.Flatten([list.Take(i - 1, blocks), [one], list.Skip(i, blocks)])
+    end
+  end
+  missing
+end
+
 defn layBlock(b, x, w, no, c)
   (** One block at x, c.Y, w wide, no its number in a numbered list: c with its items, its place, its kids. *)
   k = b.Kind
@@ -243,7 +279,9 @@ defn layBlock(b, x, w, no, c)
   else
     cx = layApp(b, x, w, cx)
   end
-  cx.Places = list.Append({Id: b.Id, Kind: k, X: x, Y: top, W: w, H: cx.Y - top}, cx.Places)
+  if k != "between"
+    cx.Places = list.Append({Id: b.Id, Kind: k, X: x, Y: top, W: w, H: cx.Y - top}, cx.Places)
+  end
   cx
 end
 
@@ -455,9 +493,11 @@ end
 
 defn layApp(b, x, w, c)
   (** An app's block: the widget that the editor's render gives for it, mounted once and again when the block
-      changes, drawn in the flow, as wide as it says up to w; without render, a quiet box naming its kind. *)
+      changes (with live, once, given a signal of the block that says each change), drawn in the flow, as wide as it says up
+      to w; without render, a quiet box naming its kind. What the app shows between two blocks is its own widget. *)
   cx = c
-  r = c.Node.Render
+  r = if b.Kind == "between" one -> one.Attrs.Item else c.Node.Render end
+  live = b.Kind != "between" and c.Node.Live
   if not value.IsFunction(r)
     cx.Items = list.Append(rect(x, c.Y, w, appEmpty, tok("Recessed", c.U.Theme, "Recessed"), 4), cx.Items)
     cx.Items = list.Append(words(x + 12, c.Y + math.Div(appEmpty - lineOf(14, c.U), 2), b.Kind, 14, role("Faint", c.U.Theme)), cx.Items)
@@ -467,19 +507,27 @@ defn layApp(b, x, w, c)
   u = cx.U
   was = dict.Get(b.Id, cx.Apps)
   kid = 0
-  if value.IsSome(was) and value.Equal(was.Block, b) and was.Box in u.Boxes
+  own = missing
+  if value.IsSome(was) and was.Box in u.Boxes and (b.Kind == "between" or value.Equal(was.Block, b))
     kid = was.Box
+    own = was.Own
+  else if value.IsSome(was) and was.Box in u.Boxes and live and value.IsSome(was.Own) and was.Block.Kind == b.Kind
+    kid = was.Box
+    own = was.Own
+    Set(own, b)
+    u = later("live$(cx.Id)", 0, x -> x, u)   (* what reads it is made again at the next update, at once *)
   else
     if value.IsSome(was) and was.Box in u.Boxes
       u = unmount(was.Box, u)
     end
-    got = mount(r(b), cx.Id, u)
+    own = if live Signal(b) else missing end
+    got = mount(r(if live own else b end), cx.Id, u)
     u = got.Ui
     kid = got.Id
   end
   u = layout(kid, w, true, u)
   u = place(kid, x, cx.Y, u)
-  cx.Kids[b.Id] = {Block: b, Box: kid}
+  cx.Kids[b.Id] = {Block: b, Box: kid, Own: own}
   cx.Y += u.Boxes[kid].H
   cx.U = u
   cx

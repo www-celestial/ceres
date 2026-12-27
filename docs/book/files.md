@@ -51,6 +51,7 @@ A test gives what the browser would tell, here a file dropped at 100, 50. A pict
 
 `web.Sends(url)` says where files go, an upload endpoint of the app, or a function of a file that gives it; `done(file)`
 runs once the app has one, its answer in `file.Body`; `biggest` and `accept` refuse a file before it leaves.
+`together = 1` sends them one after the other, in their order; the others wait and say so.
 `web.Send(to, file)` sends one, and `web.SendCard(one)` or `web.SendPicture(one)` shows it on its way.
 
 ```cesia

@@ -164,15 +164,16 @@ end
 
 (* ---- Files on their way *)
 
-defn Sends(url, done = missing, headers = [], biggest = missing, accept = "", svg = "code")
+defn Sends(url, done = missing, headers = [], biggest = missing, accept = "", svg = "code", together = missing)
   (** Where files go: the address of an upload endpoint of the app (api.Upload), or a function of a file that gives it.
       done(file) runs once the app has one, its answer in it: {N, Name, Size, Type, Status, Body}. headers go with each
       request, [[name, value]], the session's cookie by itself. A file of more than biggest bytes, or that accept
       doesn't let in, is refused here. svg is the kind of an SVG, as web.FileKind's: it is shown as a file on its way,
-      and as a picture only with "image", in an app that vouches for its files. web.Send sends to it.
+      and as a picture only with "image", in an app that vouches for its files. together, a number, is how many go at a time,
+      in the order they were given, the others waiting: with 1, ten pictures come one after the other. web.Send sends to it.
 
         Sends("/api/files", biggest = 100000000).Url --> "/api/files" *)
-  {Is: "sends", Url: url, Done: done, Headers: headers, Biggest: biggest, Accept: accept, Svg: svg, All: Signal([])}
+  {Is: "sends", Url: url, Done: done, Headers: headers, Biggest: biggest, Accept: accept, Svg: svg, Together: together, All: Signal([])}
 end
 
 defn onWay(n, one, ui)
@@ -200,8 +201,32 @@ defn Send(to, file)
   one
 end
 
+defn nextSent(to)
+  (** The first of the files that wait their turn in a web.Sends sent, while less than together of them are on their way. *)
+  if value.IsMissing(to.Together)
+    return missing
+  end
+  all = nowOf(to.All)
+  going = [o for o in all if (s -> not ("Turn" in s) and s.Kind in ["waiting", "sending", "cut", "resumed"])(nowOf(o.State))]
+  next = list.FindFirst(o -> "Turn" in nowOf(o.State), all)
+  if value.IsSome(next) and value.Len(going) < to.Together
+    sendNow(next)
+    nextSent(to)
+  end
+  missing
+end
+
 defn sendStart(one)
-  (** The file sent from its start. *)
+  (** The file sent from its start, or once its turn comes (nextSent). *)
+  if value.IsSome(one.To.Together)
+    Set(one.State, {Kind: "waiting", Sent: 0, Turn: true})
+    return nextSent(one.To)
+  end
+  sendNow(one)
+end
+
+defn sendNow(one)
+  (** The file sent from its start, now. *)
   Set(one.State, {Kind: "waiting", Sent: 0})
   url = if value.IsFunction(one.To.Url) one.To.Url(one) else one.To.Url end
   askGlue("Send", [0, one.N, url, json.Text(one.To.Headers)], also = u -> onWay(one.N, one, u))
@@ -237,6 +262,7 @@ defn SendStop(one)
   askGlue("Forget", [one.N], also = u -> onWay(one.N, missing, u))
   Set(one.State, {Kind: "stopped", Sent: 0})
   Set(one.To.All, [o for o in nowOf(one.To.All) if o.N != one.N])
+  nextSent(one.To)
 end
 
 defn SendAgain(one)
@@ -270,6 +296,9 @@ defn sendTold(m, one, ui)
     (* the app's own limits are a refusal, which sending again won't change *)
     why = if m[4] == 413 "big" else if m[4] == 415 "type" else missing end
     Set(one.State, if value.IsSome(why) {Kind: "refused", Sent: 0, Status: m[4], Why: why} else {Kind: "failed", Sent: s.Sent, Status: m[4], Why: m[5]} end)
+  end
+  if m[1] == "done" or m[1] == "failed"
+    nextSent(one.To)
   end
   u
 end

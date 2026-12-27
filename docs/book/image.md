@@ -10,6 +10,7 @@ use deps/www-celestial/ceres/src/headless
 
 `web.Image(src, alt)`: `src` is an address, or a picture as `images.Picture` of Centauri gives it, `{Width, Height,
 BlurHash, Src, Srcset, Sources}`; `alt` is what a screen reader says of it, `""` for a picture that only adorns.
+Its `Else` is an address asked when the picture can't come from the others, as the whole file while its small picture isn't made.
 `width` and `height` are its box: with one of them missing it follows the picture's own proportions. `fit` is
 `"cover"` (it fills its box, cut at its edges) or `"contain"` (all of it, in the middle of its box); `radius` rounds its
 corners; `lazy = false` loads it at once, even far from the window. `crop`, `{X, Y, W, H}` in fractions of the picture,

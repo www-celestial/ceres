@@ -19,6 +19,10 @@
 
 ### Added
 
+- `web.Editor(…, live, between)` and `web.Change(d, steps, group, unseen)`: the widget of an app's block follows a signal of it instead of being made again, widgets of the app show
+  between two blocks without being in the document, and steps of the app are done as the person's own, undone by Ctrl+Z; the `insert` of an option that
+  is a function may put blocks later (`put({Blocks})`); a text pasted with its picture, as from a spreadsheet, gives the text alone (`tests/know-editor.test.ce`).
+- `web.Sends(…, together)` sends so many files at a time, in their order; `Else` of a picture is asked when its own address gives nothing (`tests/know-media.test.ce`).
 - `web.Cells(groups, onPick, …)`: things to choose among in rows of cells, icons, colors, covers or emoji, one stop of Tab, the
   arrows from a cell to the next (`tests/know-cells.test.ce`).
 - `web.Hovered(item, over)` sets a signal while the mouse or the focus is in a widget, and `opacity` of `web.Stack` and `web.Row`

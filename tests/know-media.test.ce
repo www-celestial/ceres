@@ -329,6 +329,41 @@ defn isSendProgress()
   web.Get(got) == "7" and value.IsMissing(ofRole("progressbar", p)) and web.SendState(one).Kind == "sent"
 end
 
+defn isSentInTurn()
+  (** With together, that many files go at a time: the next one leaves as one before it is sent, refused or stopped, and those that wait say so. *)
+  to = web.Sends("/api/files", together = 1)
+  all = [web.Send(to, file("$k.jpg", n = k)) for k in 21..24]
+  asked = p -> [g[2][2] for g in p.Plus.Glue if g[1] == "Send"]
+  p = shown(web.Stack([web.SendCard(one) for one in all]), height = 900)
+  bug.Assert(value.Equal(asked(p), [21]), "$(p.Plus.Glue)")
+  p = tell(["progress", 0, 21, 100, 4200000], p)
+  p = tell(["cut", 0, 21, 100], p)
+  bug.Assert(value.Equal(asked(p), [21]))
+  p = tell(["done", 0, 21, 200, "1"], p)
+  bug.Assert(value.Equal(asked(p), [21, 22]), "$(p.Plus.Glue)")
+  p = tell(["failed", 0, 22, 413, "big"], p)
+  bug.Assert(value.Equal(asked(p), [21, 22, 23]))
+  web.SendStop(all[4])
+  web.SendStop(all[3])
+  p = headless.Settle(p)
+  bug.Assert(value.Equal(asked(p), [21, 22, 23]) and web.SendState(all[2]).Kind == "refused")
+  web.Send(to, file("25.jpg", n = 25))
+  p = headless.Settle(p)
+  value.Equal(asked(p), [21, 22, 23, 25])
+end
+
+defn isPictureElse()
+  (** A picture whose address gives nothing is asked at its Else, and only then said to have failed. *)
+  how = web.Signal("")
+  p = shown(web.Image({Src: "/files/1/small", Else: "/files/1", Width: 4, Height: 3}, "A wall", state = how))
+  id = [k for k in dict.Keys(p.Boxes) if dict.Get("Is", p.Boxes[k].Node) == "image"][1]
+  bug.Assert(text.Contains("/files/1/small", p.Plus.Pics[id].Url))
+  p = headless.Settle(headless.Tell(["failed", id, p.Plus.Pics[id].N], p))
+  bug.Assert(web.Get(how) == "" and p.Plus.Pics[id].State == "waiting" and p.Plus.Pics[id].Url == "/files/1", "$(p.Plus.Pics[id])")
+  p = headless.Settle(headless.Tell(["failed", id, p.Plus.Pics[id].N], p))
+  web.Get(how) == "failed"
+end
+
 defn isSendRefused()
   (** A file too big says so, and by how much; it can be taken off. *)
   to = web.Sends("/api/files", biggest = 100000000)

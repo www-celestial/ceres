@@ -54,6 +54,7 @@ Un test donne ce que dirait le navigateur, ici un fichier déposé en 100, 50. U
 donne ; `done(file)` s'exécute quand l'application en a un, sa réponse dans `file.Body` ; `biggest` et `accept`
 refusent un fichier avant qu'il parte. `web.Send(to, file)` en envoie un, et `web.SendCard(one)` ou
 `web.SendPicture(one)` le montre en chemin.
+`together = 1` les envoie l'un après l'autre, dans leur ordre ; les autres attendent et le disent.
 
 ```cesia
 to = web.Sends("/api/files", biggest = 5000000)

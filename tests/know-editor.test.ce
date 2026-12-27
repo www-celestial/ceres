@@ -355,6 +355,100 @@ defn isFilesDropAt()
   shown and value.IsSome(f) and f[1][1].Name == "a.png" and value.Equal(f[2], {After: "b2"}) and y2 < y
 end
 
+picture(id, name = "a") = doc.Block(id, "image", [], {Name: name})   (* An app's block of a test. *)
+
+defn isLiveRenderKept()
+  (** With live, render is asked once for each app's block and given a signal of it: a change of the block changes what it shows, its widget staying. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("un")]), picture("b2")]))
+  made = web.Signal(0)
+  shows = b -> (defn ()
+    web.Set(made, web.Get(made) + 1)
+    web.Text(() -> "image $(web.Get(b).Attrs.Name)")
+  end)()
+  p = headless.Settle(edited(d, render = shows, live = true))
+  bug.Assert(has("\"image a\"", drawn(p)))
+  web.Set(d, doc.Apply(web.Get(d), doc.Set("b2", attrs = {Name: "b"})).Value)
+  p = headless.Settle(p)
+  bug.Assert(has("\"image b\"", drawn(p)) and web.Get(made) == 1, "$(web.Get(made)) $(headless.Draw(p))")
+  web.Set(d, doc.Apply(web.Get(d), doc.Set("b2", "video", {Name: "c"})).Value)
+  p = headless.Settle(p)
+  has("\"image c\"", drawn(p)) and web.Get(made) == 2
+end
+
+defn edited(d, render = missing, live = false, between = missing, onSteps = missing, suggest = missing, readOnly = false)
+  (** An editor of d in a page, with the options of its app's blocks. *)
+  ed = web.Editor(d, "Page", "me", width = 708, render = render, live = live, between = between, onSteps = onSteps, suggest = suggest, readOnly = readOnly)
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([ed]))], theme = look.Light), width = 1000, height = 700)
+end
+
+defn isBetweenShown()
+  (** What the app shows between two blocks is in the flow, in no step nor in the document; at the end once its place is gone. *)
+  d = three()
+  going = web.Signal([])
+  p = edited(d, between = going)
+  y0 = yOf(lineOf("\"deux\"", drawn(p)))
+  web.Set(going, [{Key: "k1", At: {After: "b1"}, Item: web.Text("arrive")}, {Key: "k2", At: {Before: "b1"}, Item: web.Text("avant")}])
+  p = headless.Settle(p)
+  at1 = w -> yOf(lineOf("\"$w\"", drawn(p)))
+  bug.Assert(at1("avant") < at1("un") and at1("un") < at1("arrive") and at1("arrive") < at1("deux") and at1("deux") > y0, headless.Draw(p))
+  bug.Assert(value.Equal(texts(d), ["un", "deux", "trois"]) and value.IsSome(named("text", "arrive", web.Semantics(p))))
+  web.Set(d, doc.Apply(web.Get(d), doc.Remove(["b1"])).Value)
+  p = headless.Settle(p)
+  bug.Assert(yOf(lineOf("\"arrive\"", drawn(p))) > yOf(lineOf("\"trois\"", drawn(p))), headless.Draw(p))
+  p = headless.Type("!", startOf("deux", p))
+  web.Set(going, [])
+  p = headless.Settle(p)
+  value.Equal(texts(d), ["!deux", "trois"]) and not has("arrive", drawn(p))
+end
+
+defn isChangeUndone()
+  (** web.Change: steps of the app done as the person's own, told to onSteps and undone by Ctrl+Z; those of one group that follow each other undone at once. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("un")]), picture("b2")]))
+  told = web.Signal(0)
+  p = startOf("un", edited(d, render = b -> web.Text("image"), onSteps = steps -> web.Set(told, web.Get(told) + value.Len(steps))))
+  name = () -> doc.Find(web.Get(d), "b2").Attrs.Name
+  for n in ["b", "c"]
+    web.Change(d, [doc.Set("b2", attrs = {Name: n})], group = "b2 name")
+    p = headless.Settle(p)
+  end
+  bug.Assert(name() == "c" and web.Get(told) == 2, "$(name()) $(web.Get(told))")
+  p = headless.Settle(headless.Press("z", p, ctrl = true))
+  bug.Assert(name() == "a", name())
+  web.Change(d, [doc.Insert([doc.Block("n", "paragraph", [run("neuf")])], after = "b2")])
+  p = headless.Settle(p)
+  bug.Assert(value.Len(web.Get(d).Blocks) == 3)
+  _ = headless.Settle(headless.Press("z", p, ctrl = true))
+  value.Len(web.Get(d).Blocks) == 2
+end
+
+defn isChangeUnseen()
+  (** web.Change where no page shows the document any more: it changes all the same, and unseen has the steps. *)
+  d = three()
+  got = web.Signal([])
+  p = headless.Open(web.App([web.Route("/", _ -> web.Text("ailleurs"))], theme = look.Light), width = 400, height = 300)
+  web.Change(d, [doc.Remove(["b2"])], unseen = steps -> web.Set(got, steps))
+  _ = headless.Settle(p)
+  value.Equal(texts(d), ["un", "trois"]) and value.Len(web.Get(got)) == 1
+end
+
+defn isBlocksPutLater()
+  (** The insert of an option that is a function may put blocks once they are known: in place of the paragraph of what was typed when it holds nothing else, else after it. *)
+  put1 = web.Signal(missing)
+  offers = (t, q, at) -> [web.Command("Image", insert = put -> web.Set(put1, put))]
+  for start in ["", "un "]
+    d = web.Signal(doc.New([doc.Block("b1", "paragraph", if start == "" [] else [run(start)] end), doc.Block("b9", "paragraph", [run("fin")])]))
+    p = edited(d, render = b -> web.Text("image"), suggest = offers)
+    p = headless.Type("/", headless.Press("end", headless.Click(70, 12, p)))
+    p = headless.Press("enter", p)
+    web.Get(put1)({Blocks: [picture("x")]})
+    _ = headless.Settle(p)
+    kinds = [b.Kind for b in web.Get(d).Blocks]
+    bug.Assert(value.Equal(kinds, if start == "" ["image", "paragraph"] else ["paragraph", "image", "paragraph"] end), "$kinds")
+    bug.Assert(start == "" or doc.TextOf(web.Get(d).Blocks[1]) == start)
+  end
+  true
+end
+
 (* ---- Commands on /, mentions on @, pages on [[ *)
 
 asked = web.Signal([])   (* What the suggest of the tests was asked, [trigger, query, at]. *)
