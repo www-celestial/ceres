@@ -266,3 +266,16 @@ shown = headless.Open(web.App([web.Route("/", _ -> web.Editor(page, "Page", "me"
 _ = headless.Type("Merci", headless.Click(300, 200, shown))
 [doc.TextOf(b) for b in web.Get(page).Blocks] --> ["Bonjour", "Merci"]
 ```
+
+## In a table
+
+Enter goes to the cell below and, from the last row, to a line under the table; Shift+Enter makes a second line in the cell. Tab and
+Shift+Tab go from cell to cell, and Tab in the last cell adds a row:
+
+```cesia
+cell(id, s) = doc.Block(id, "cell", [doc.Run(s)])
+prices = web.Signal(doc.New([doc.Block("t", "table", kids = [doc.Block("r", "row", kids = [cell("c1", "Tea"), cell("c2", "3")])])]))
+page = headless.Press("tab", headless.Settle(headless.Press("tab", one(web.Editor(prices, "Prices", "me")))))
+page = headless.Type("Milk", headless.Press("tab", page))
+doc.TextOf(web.Get(prices).Blocks[1].Kids[2].Kids[1]) --> "Milk"
+```
