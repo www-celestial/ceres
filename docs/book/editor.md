@@ -229,3 +229,15 @@ text.Contains("option \"A plain link\"", headless.Tree(page)) --> true
 
 Ctrl+K on chosen words makes them a link. When a button of the page has Ctrl+K for its key, the button gets it, unless the
 editor has `linkKey = true`: chosen words then take the key, and the button has it when no word is chosen.
+
+## What changed in a text
+
+To show a page as it was with what a change did to it, give the words it put the mark `"added"`, those it took the mark
+`"removed"`, in a document made for the eye alone: the first are on green, the second struck on red, and a screen reader
+says "(removed: Monday)" and "(added: Tuesday)".
+
+```cesia
+past = web.Signal(doc.New([doc.Block("p", "paragraph", [doc.Run("Come on "), doc.Run("Monday", [doc.Mark("removed")]), doc.Run("Tuesday", [doc.Mark("added")])])]))
+page = headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Editor(past, "Page", "me", readOnly = true))]), width = 700, height = 300))
+text.Contains("(removed: Monday)", headless.Tree(page)) --> true
+```

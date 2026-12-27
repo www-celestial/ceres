@@ -92,6 +92,15 @@ defn readOf(b, faces)
   text.Join("", [if value.IsSome(dict.Get("Atom", r)) dict.GetOr("Label", "", dict.GetOr("Attrs", {}, r)) else r.Text end for r in saidRuns(b.Runs, faces)])
 end
 
+defn heardOf(b, c)
+  (** readOf, where the words of a mark "added" or "removed" are said to be: "on Monday (removed: 11) (added: 12)". *)
+  if not list.Any([not value.IsEmpty([m for m in dict.GetOr("Marks", [], r) if m.Kind in ["added", "removed"]]) for r in b.Runs])
+    return readOf(b, c.Faces)
+  end
+  say = dict.Get("Say", c.U)
+  text.Join("", [(kinds -> if value.IsEmpty(kinds) readOf({Runs: [r]}, c.Faces) else " ($(said(say, kinds[1])): $(readOf({Runs: [r]}, c.Faces))) " end)([m.Kind for m in dict.GetOr("Marks", [], r) if m.Kind in ["added", "removed"]]) for r in b.Runs])
+end
+
 defn placeOf(c, id)
   (** Where the block id is in the window: {X, Y, W, H}; none when it isn't drawn (a closed toggle's). *)
   p = dict.Get(id, c.Places)
@@ -140,7 +149,7 @@ end
 defn semItem(b, lvl, c)
   (** An item of a list at the level lvl: its text, or a check box (a to-do), or a button that opens (a toggle); the
       text area in it when it holds the caret; the blocks under it, a toggle's while it is open. *)
-  words1 = readOf(b, c.Faces)
+  words1 = heardOf(b, c)
   mine = b.Id == c.Caret
   k = b.Kind
   li = semAt(c, "i", b.Id, "listitem", if mine or k == "todo" or k == "toggle" "" else words1 end, extra = {Level: lvl})
@@ -175,7 +184,7 @@ defn semBlock(b, lvl, c)
     a = dict.Get(b.Id, c.Apps)
     return if value.IsSome(a) and a.Box in c.U.Boxes semOf(a.Box, c.X, c.Y, c.U) else [] end
   end
-  words1 = readOf(b, c.Faces)
+  words1 = heardOf(b, c)
   own = if b.Id == c.Caret [c.Area] else if words1 == "" [] else [semAt(c, "b", b.Id, if k == "heading" "heading" else "text" end, words1,
     extra = if k == "heading" {Level: dict.GetOr("Level", 1, b.Attrs)} else {} end)] end
   list.Concat(list.Concat(own, linkNodes(b, c)), semBlocks(b.Kids, lvl, c))
@@ -211,7 +220,7 @@ defn semRow(r, j, c)
       caret. *)
   cells = []
   for cell in r.Kids
-    one = semAt(c, "d", cell.Id, "cell", if cell.Id == c.Caret "" else readOf(cell, c.Faces) end)
+    one = semAt(c, "d", cell.Id, "cell", if cell.Id == c.Caret "" else heardOf(cell, c) end)
     if cell.Id == c.Caret
       one.Kids = [c.Area]
     end
