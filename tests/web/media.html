@@ -131,15 +131,49 @@ const before = seen.files.length
 got = await load(huge)
 check('a PNG of 144 million pixels is refused before it is decoded', got[0] === 'failed' && seen.files.length === before, [got, seen.files.length - before])
 // the head alone says the size, in each format
-const bytes = (...b) => new Uint8Array(b.flatMap(x => typeof x === 'string' ? [...x].map(c => c.charCodeAt(0)) : [x]))
+const bytes = (...b) => new Uint8Array(b.flatMap(x => typeof x === 'string' ? [...x].map(c => c.charCodeAt(0)) : x instanceof Uint8Array ? [...x] : [x]))
 const heads = { gif: bytes('GIF89a', 0, 64, 0, 64), bmp: bytes('BM', ...Array(16).fill(0), 0, 64, 0, 0, 0, 64, 0, 0), jpeg: bytes(0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 1, 0xff, 0xc2, 0, 11, 8, 64, 0, 64, 0, 3), webp: bytes('RIFF', 0, 0, 0, 0, 'WEBPVP8X', 10, 0, 0, 0, 0, 0, 0, 0, 255, 63, 0, 255, 63, 0),
   avif: bytes(0, 0, 0, 24, 'ftypavif', 0, 0, 0, 0, 'ispe', 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 64, 0) }
 for (const k in heads) { const n = seen.files.length; got = await load(new Blob([heads[k], new Uint8Array(200)], { type: 'image/' + k })); check('a ' + k + ' of 16384 by 16384 is refused before it is decoded', got[0] === 'failed' && seen.files.length === n, got) }
 // three of 64 million pixels at once are decoded one after the other
-const large = async () => { const b = new Blob([(await png(8, 8)).slice(0, 16), new Uint8Array([0, 0, 31, 64, 0, 0, 31, 64]), new Uint8Array(200)], { type: 'image/png' }); b.pixels = 64e6; return b }
-const three = await Promise.all([large(), large(), large()])
-got = await Promise.all(three.map(b => load(b)))
+const true64 = await png(8000, 8000), large = () => { const b = true64.slice(0, true64.size, 'image/png'); b.pixels = 64e6; return b }
+got = await Promise.all([large(), large(), large()].map(b => load(b)))
 check('large pictures wait for each other', got.every(g => g[0] === 'loaded') && seen.most <= 110e6, [got, seen.most])
+// files whose head lies: small by its first lines, enormous once decoded. None is even given to be decoded (it would be
+// stood for by a small one: a tab wouldn't outlive the true thing)
+const tile = Uint8Array.from(atob('Cggf8z5/8/6AIDK/BREQABRRRQoAAABV9Mj27IsOfCTvFoNBE2jnqW2XyxWJ3uSR//FB1DiIRzrk+ilXaW9tZpOw5VH5HRBL0U0JqAIACV/tc06WLNICjoSVk1Xnbpwj9r0uxL3jbONMoHUfrN9V9liZARAwKYw2v0DQuDLEsQ7Lw1sLDRdQMw1mLYheKBtRtYpI+loCeXHQHObc27u3/8uLrjFmHO7O9Pu2SC5D4hOLvL80ulNA9CfrmXtu26fXeBf3GfBX9liZARAwKYw2v0DQuDLEsQ7Lw1sLDRdQMw1mLYheKBtRtYpI+loCeXHQHObc2fAm47JkahMdAZmOUZGcgWnZoB4FgCGeFvvIwnuoFjwjmcAf6/WIeybg8FX2WJkBEDApjDa/QNC4MsSxDsvDWwsNF1AzDWYtiF4oG1G1ikj6WgJ5cdAc5tzbu7f/y4uuMWYc7s70+7ZILkPiE4u8vzS6U0D0J+uZe27bp9d4F/cZ8Ff2WJkBEDApjDa/QNC4MsSxDsvDWwsNF1AzDWYtiF4oG1G1ikj6WgJ5cdAc5tzZ8CbjsmRqEx0BmY5RkZyBadmgHgWAIZ4W+8jCe6gWPCOZwB/r9Yh7JuDwVfZYmQEQMCmMNr9A0LgyxLEOy8NbCw0XUDMNZi2IXigbUbWKSPpaAnlx0Bzm3Nu7t//Li64xZhzuzvT7tkguQ+ITi7y/NLpTQPQn65l7btun13gX9xnwU/ZYmQEQMCmMNr9A0LgyxLEOy8NbCw0XUDMNZi2IXigbUbWKSPpaAnlx0Bzm3NnwJuOyZGoTHQGZjlGRnIFp2aAeBYAhnhb7yMJ7qBY8I5nAH+v2aPZYmQEQMCmMNr9A0LgyxLEOy8NbCw0XUDMNZi2IXigbUbWKSPpaAnlx0Bzm3Nu7t//Li64xZhzuzvT7tkguQ+ITi7y/NLpTQPQn65l7btun17w='), c => c.charCodeAt(0)) // AV1, 8000 by 8000
+function avif(cols, rows, w, h, tw, th, pad = 0) {
+  const n16 = n => [n >> 8 & 255, n & 255], n32 = n => [...n16(n >>> 16), ...n16(n)], box = (kind, ...b) => { const d = bytes(...b.flat()); return bytes(...n32(d.length + 8), kind, d) }
+  const n = cols * rows, ids = Array.from({ length: n }, (_, k) => k + 2), size = (w, h) => box('ispe', 0, 0, 0, 0, n32(w), n32(h)), grid = bytes(0, 0, rows - 1, cols - 1, ...n16(w), ...n16(h))
+  const free = pad ? box('free', size(64, 64), new Uint8Array(pad)) : bytes(), type = box('ftyp', 'avif', 0, 0, 0, 0, 'avifmif1miaf')
+  const infe = (id, kind) => box('infe', 2, 0, 0, 0, n16(id), 0, 0, kind, 0)
+  const meta = at => box('meta', 0, 0, 0, 0, box('hdlr', 0, 0, 0, 0, 0, 0, 0, 0, 'pict', new Uint8Array(13)), box('pitm', 0, 0, 0, 0, 0, 1),
+    box('iloc', 0, 0, 0, 0, 0x44, 0, n16(n + 1), [1, ...ids].flatMap(id => [...n16(id), 0, 0, 0, 1, ...n32(id === 1 ? at : at + 8), ...n32(id === 1 ? 8 : tile.length)])),
+    box('iinf', 0, 0, 0, 0, n16(n + 1), infe(1, 'grid'), ...ids.map(id => infe(id, 'av01'))), box('iref', 0, 0, 0, 0, box('dimg', 0, 1, n16(n), ids.flatMap(n16))),
+    box('iprp', box('ipco', size(w, h), box('pixi', 0, 0, 0, 0, 3, 8, 8, 8), size(tw, th), box('av1C', 0x81, 0x1f, 0x0c, 0)), box('ipma', 0, 0, 0, 0, n32(n + 1), 0, 1, 2, 1, 2, ids.flatMap(id => [...n16(id), 3, 3, 2, 0x84]))))
+  const at = type.length + free.length + meta(0).length + 8
+  return bytes(type, free, meta(at), box('mdat', grid, tile))
+}
+{
+  const n16 = n => [n & 255, n >> 8], n24 = n => [...n16(n), n >> 16], n32 = n => [...n16(n), ...n16(n >>> 16)], part = (kind, ...b) => { const d = bytes(...b.flat()); return bytes(kind, ...n32(d.length), d, ...d.length % 2 ? [0] : []) }
+  // WebP without loss, 16000 by 16000 of one colour: no bit for a pixel
+  let line = 15999n | 15999n << 14n | 1n << 28n; for (let k = 0n; k < 5n; k++) line |= 1n << 35n + 4n * k
+  const vp8 = part('VP8L', 0x2f, Array.from({ length: 11 }, (_, k) => Number(line >> BigInt(8 * k) & 255n))), riff = (...b) => { const d = bytes('WEBP', ...b); return bytes('RIFF', ...n32(d.length), d) }
+  const webp = film => riff(part('VP8X', film ? 2 : 0, 0, 0, 0, n24(63), n24(63)), ...film ? [part('ANIM', Array(6).fill(0)), part('ANMF', n24(0), n24(0), n24(15999), n24(15999), n24(100), 0, vp8)] : [vp8])
+  const big = new Uint8Array(await (await png(16000, 16000)).arrayBuffer()), first = new Uint8Array(await (await png(64, 64)).arrayBuffer())
+  const lies = {
+    'a GIF': bytes('GIF89a', 1, 0, 1, 0, 0xf0, 0, 0, 0, 0, 0, 255, 0, 0, 0x2c, 0, 0, 0, 0, ...n16(16000), ...n16(16000), 0, 2, 2, 0x44, 1, 0, 0x3b),
+    'an AVIF whose true size comes late': avif(2, 1, 16000, 8000, 8000, 8000, 70000), 'an AVIF whose tiles say 64 by 64': avif(4, 4, 256, 256, 64, 64),
+    'a WebP': webp(false), 'a WebP that moves': webp(true),
+    'a PNG with two heads': bytes(first.slice(0, 33), big.slice(8)) }
+  for (const k in lies) { const b = new Blob([lies[k]]), n = seen.files.length; b.pixels = 256e6; got = await load(b, '', 300, 200, true, 0); check(k + ' that lies is refused before it is decoded', got[0] === 'failed' && seen.files.length === n, got) }
+  got = await load(new Blob([bytes(0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0, ...n32(big.length), 22, 0, 0, 0, big)]), '', 300, 200, true, 0)
+  check('an ICO that lies is refused, by the browser', got[0] === 'failed', got)
+  // an honest one of two tiles goes on to be decoded
+  const b = new Blob([avif(1, 2, 7000, 9000, 8000, 8000)], { type: 'image/avif' }), n = seen.files.length
+  b.pixels = 63e6; got = await load(b, '', 300, 200, true, 0)
+  check('an AVIF of 63 million pixels shows', got[0] === 'loaded' && seen.files.length === n + 1, got)
+}
 // the photos of a phone, 12000 by 9000: a true JPEG of 8 by 8, whose head says that size, the rest of it grey
 async function jpeg(w, h, turned) {
   const c = new OffscreenCanvas(64, 48); c.getContext('2d').fillRect(0, 0, 9, 9)

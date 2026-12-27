@@ -45,7 +45,8 @@ An app with a `Content-Security-Policy` lets its own through with `img-src 'self
 The photos of a phone, of 108 or 200 million pixels, show: a JPEG of more than 25 million is decoded smaller, as large as its
 box asks, so that it takes 130 MB and not 600. That needs `ImageDecoder`, which Chrome and Edge have, in a page in
 `https`. Elsewhere, and for the other formats, a picture is decoded whole, one at a time, up to 110 million pixels (12,000
-by 9,000 is 108); a larger one is `"failed"`. An SVG of the app is drawn at 4,096 pixels a side at most.
+by 9,000 is 108); a larger one is `"failed"`, one whose file says that it is smaller too. An SVG of the app is drawn at
+4,096 pixels a side at most.
 
 ## Loading
 

@@ -325,7 +325,7 @@ const line = []
 const next = () => { while (line.length && (busy === 0 || busy + line[0][0] <= MOST)) { const [n, go] = line.shift(); busy += n; go(() => { busy -= n; next() }) } }
 const turn = n => new Promise(go => { line.push([n, go]); next() }) // gives the function to call once done
 // The size that the head of a picture's file says, [width, height], read before anything is decoded, and for a JPEG how it is
-// written, "rows" or "passes"; null for a file of another kind than PNG, JPEG, GIF, WebP, BMP and AVIF.
+// written, "rows" or "passes"; null for a file of another kind than PNG, JPEG, GIF, WebP, BMP and AVIF. It may lie: found.
 function sized(b) {
   const v = new DataView(b), at = (i, s) => { for (let k = 0; k < s.length; k++) if (v.getUint8(i + k) !== s.charCodeAt(k)) return false; return true }
   try {
@@ -350,24 +350,117 @@ function sized(b) {
   } catch (e) { }
   return null
 }
+// The size that the browser itself finds in the file b, before it decodes it: [width, height], a photo turned as it shows.
+async function found(b) {
+  const url = URL.createObjectURL(b), img = new Image()
+  try { return await new Promise((ok, no) => { img.onload = () => ok([img.naturalWidth, img.naturalHeight]); img.onerror = no; img.src = url }) } finally { URL.revokeObjectURL(url) }
+}
+// The bytes that the frames of an AVIF may take while it is decoded, by what each one's own first lines say (AV1, 5.5): its
+// head may say small a picture made of large ones, and the browser believes the head until they are decoded. Counted:
+// each of its pictures (tiles, alpha) and the first of each of its films, at the most that its profile takes a pixel.
+function framed(b) {
+  const v = new DataView(b), end = b.byteLength, u = (i, n) => { let k = 0; while (n--) k = k * 256 + v.getUint8(i++); return k }
+  const boxes = (i, to, see) => {
+    while (i + 8 <= to) {
+      let n = u(i, 4), at = i + 8
+      if (n === 1) { n = u(at, 8); at += 8 } else if (n === 0) n = to - i
+      if (n < at - i || i + n > to) throw new Error('box')
+      see(String.fromCharCode(...new Uint8Array(b, i + 4, 4)), at, i + n)
+      i += n
+    }
+  }
+  let sum = 0, steps = 0
+  // the units of a frame, from i to to in the bytes d: a sequence header (1) says the size
+  const units = (d, i, to) => {
+    for (; i < to; ) {
+      if (++steps > 1e5) throw new Error('units')
+      const head = d[i++]
+      if (head & 4) i++
+      let n = to - i
+      if (head & 2) { n = 0; for (let k = 0; ; k++) { const c = d[i++]; n += (c & 127) * 2 ** (7 * k); if (!(c & 128)) break } }
+      if ((head >> 3 & 15) === 1) sum += sequence(d, i)
+      i += n
+    }
+  }
+  const sequence = (d, i) => {
+    let at = i * 8
+    const bits = n => { let k = 0; while (n--) { k = k * 2 + (d[at >> 3] >> (7 - (at & 7)) & 1); at++ } return k }
+    const profile = bits(3)
+    bits(1)
+    if (bits(1)) bits(5)
+    else {
+      let model = 0, delay = 0
+      if (bits(1)) { // how long each lasts
+        bits(64)
+        if (bits(1)) { let z = 0; while (z < 32 && !bits(1)) z++; bits(z) }
+        if (bits(1)) { model = bits(5) + 1; bits(42) }
+      }
+      delay = bits(1)
+      for (let k = bits(5); k >= 0; k--) { bits(12); if (bits(5) > 7) bits(1); if (model && bits(1)) bits(2 * model + 1); if (delay && bits(1)) bits(4) }
+    }
+    const w = bits(4) + 1, h = bits(4) + 1
+    return (bits(w) + 1) * (bits(h) + 1) * (profile ? 6 : 3)
+  }
+  const film = (at, to) => { // the first picture of a film: where its first part begins, and its length
+    let first = 0, long = 0
+    boxes(at, to, (kind, i) => {
+      if (kind === 'stco' && u(i + 4, 4)) first = u(i + 8, 4)
+      if (kind === 'co64' && u(i + 4, 4)) first = u(i + 8, 8)
+      if (kind === 'stsz') long = u(i + 4, 4) || (u(i + 8, 4) ? u(i + 12, 4) : 0)
+    })
+    if (first && long) units(new Uint8Array(b), first, Math.min(end, first + long))
+  }
+  const still = (at, to) => { // the pictures of a file: which are AV1, and the parts that hold each
+    const av1 = new Set(), all = []
+    let data = 0, read = 0
+    boxes(at + 4, to, (kind, i, last) => {
+      if (kind === 'idat') data = i
+      if (kind === 'iinf') boxes(i + (v.getUint8(i) ? 8 : 6), last, (k, j) => { const wide = v.getUint8(j) > 2 ? 4 : 2; if (k === 'infe' && u(j + 6 + wide, 4) === 0x61763031) av1.add(u(j + 4, wide)) })
+      if (kind !== 'iloc') return
+      const kind1 = v.getUint8(i), sizes = u(i + 4, 2), wide = kind1 < 2 ? 2 : 4, take = n => { const k = u(i, n); i += n; return k }
+      i += 6
+      for (let n = take(wide); n > 0; n--) {
+        const id = take(wide), way = kind1 ? take(2) & 15 : 0
+        i += 2
+        const base = take(sizes >> 4 & 15), parts = []
+        for (let k = take(2); k > 0; k--) { if (++steps > 1e5) throw new Error('parts'); if (kind1) i += sizes & 15; const from = base + take(sizes >> 12); parts.push([from, take(sizes >> 8 & 15)]) }
+        all.push([id, way, parts])
+      }
+    })
+    for (const [id, way, parts] of all) if (av1.has(id)) {
+      const from = parts.map(([i, n]) => { i += way ? data : 0; return new Uint8Array(b, i, n || end - i) })
+      let d = from[0]
+      if (from.length > 1) { // one in several parts, as those of a film are
+        const n = from.reduce((a, x) => a + x.length, 0)
+        if ((read += n) > 2 * end) throw new Error('parts')
+        d = new Uint8Array(n)
+        let k = 0
+        for (const x of from) { d.set(x, k); k += x.length }
+      }
+      if (d) units(d, 0, d.length)
+    }
+  }
+  const inside = (kind, i, to) => { if (kind === 'meta') still(i, to); else if (kind === 'stbl') film(i, to); else if (/^(moov|trak|mdia|minf)$/.test(kind)) boxes(i, to, inside) }
+  boxes(0, end, inside)
+  return sum
+}
 // The picture that an <img> makes of an address of the page's own (blob:, data:): no script of an SVG runs in it, and
 // nothing that it names is fetched.
 async function pictured(url) { const img = new Image(); img.src = url; await img.decode(); return img }
 // Is the file b an SVG: by its type, or by what it holds, whatever its type says? No other picture begins with "<".
-const isSvg = async b => b.type.startsWith('image/svg') || /^\s*</.test(await b.slice(0, 256).text())
+// head: the file's first bytes.
+const isSvg = (b, head) => b.type.startsWith('image/svg') || /^\s*</.test(new TextDecoder().decode(new Uint8Array(head, 0, Math.min(256, head.byteLength))))
 // The picture of the file b, decoded: {full, w, h}, w and h its own size, that of full or, for an SVG and a very large
 // photo, not that of what was kept of it. One that asks for too much, and one that a page can't draw, is an error; an
 // SVG too, unless the app vouches for it (svg): it is a program, and nothing says how long one takes to draw.
 async function decoded(b, all, w, h, svg) {
-  if (!await isSvg(b)) {
-    let own = sized(await b.slice(0, 1 << 20).arrayBuffer())
-    if (!own) { // a kind of file whose head isn't read here: the browser says its size, before it decodes it
-      const url = URL.createObjectURL(b), img = new Image()
-      try { own = await new Promise((ok, no) => { img.onload = () => ok([img.naturalWidth, img.naturalHeight]); img.onerror = no; img.src = url }) } finally { URL.revokeObjectURL(url) }
-    }
-    const size = own[0] * own[1]
-    if (own[2] && size > LARGE) { const less = await reduced(b, own, all, w, h).catch(() => null); if (less) return less }
+  const head = await b.slice(0, 1 << 20).arrayBuffer()
+  if (!isSvg(b, head)) {
+    // the larger of what its head says and of what the browser finds: a head may lie
+    const own = sized(head), [fw, fh] = await found(b), real = fw * fh, size = Math.max(real, own ? own[0] * own[1] : 0)
+    if (own && own[2] && size > LARGE && own[0] * own[1] === real) { const less = await reduced(b, own, all, w, h).catch(() => null); if (less) return less }
     if (!(size <= MOST)) throw new Error('large')
+    if (new TextDecoder().decode(head.slice(4, 8)) === 'ftyp' && framed(await b.arrayBuffer()) > 6 * MOST) throw new Error('large')
     const done = await turn(size)
     try { const full = await createImageBitmap(b, all); return { full, w: full.width, h: full.height } } finally { done() }
   }

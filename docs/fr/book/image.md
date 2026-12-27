@@ -49,8 +49,8 @@ les siens avec `img-src 'self' blob: data:`.
 Les photos d'un téléphone, de 108 ou 200 millions de pixels, se montrent : un JPEG de plus de 25 millions est décodé plus
 petit, à la taille que demande sa boîte, si bien qu'il prend 130 Mo et non 600. Il y faut `ImageDecoder`, que Chrome et
 Edge ont, dans une page en `https`. Ailleurs, et pour les autres formats, une image est décodée entière, une à la fois,
-jusqu'à 110 millions de pixels (12 000 sur 9 000 en font 108) ; une plus grande est `"failed"`. Un SVG de l'application est
-dessiné sur 4 096 pixels de côté au plus.
+jusqu'à 110 millions de pixels (12 000 sur 9 000 en font 108) ; une plus grande est `"failed"`, même quand
+son fichier se dit plus petit. Un SVG de l'application est dessiné sur 4 096 pixels de côté au plus.
 
 ## Le chargement
 
