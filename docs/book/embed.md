@@ -22,7 +22,8 @@ web.Embed("http://maps.example/", "Where it is").Is --> "bookmark"
 The site is shut in its frame (`sandbox`): it runs its own programs, but reads nothing of the page, can't send it
 elsewhere and isn't told its address. It has no cookies and keeps nothing either. A site that needs its own to work, as
 many sites of videos do, is `trusted = true`, or the list of the other addresses it goes through,
-`["https://www.videos.example"]`. The app's own site is never trusted, wherever the frame is sent.
+`["https://www.videos.example"]`. What `trusted` gives is that: its own cookies and storage, and the address of your site, not that of the page. The frame then
+shows these addresses alone, never the app's own.
 
 ```cesia
 web.Embed("https://videos.example/embed/12", "The visit", trusted = true).Trusted --> ["https://videos.example/embed/12"]
@@ -42,7 +43,9 @@ Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval
 
 And a file that people sent to the app is served so that it can never act as a page of the app: with
 `Content-Security-Policy: sandbox`, and for a web page or an SVG `Content-Disposition: attachment` too, which has it
-downloaded.
+downloaded. Nothing in a page replaces that header. A trusted site may hold a frame of its own, or open a window at a click, as
+the sites of videos do; were it to show there a web page that somebody sent to your app, without the header, that
+page would read the session and change the page. With it, it runs nothing. A site that isn't trusted can't do this at all.
 
 ## A card
 

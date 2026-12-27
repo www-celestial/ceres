@@ -14,9 +14,7 @@ ne fait que décorer. `width` et `height` sont sa boîte : si l'une manque, elle
 `fit` vaut `"cover"` (elle remplit sa boîte, coupée à ses bords) ou `"contain"` (toute l'image, au milieu de sa boîte) ;
 `radius` arrondit ses coins ; `lazy = false` la charge tout de suite, même loin de la fenêtre. `crop`, `{X, Y, W, H}` en
 fractions de l'image, n'en montre que cette partie ; `at`, `[x, y]` de 0 à 1, dit quelle partie se voit d'une image qui
-dépasse de sa boîte ; `state`, un signal, devient `"loaded"` ou `"failed"`. Un SVG est dessiné comme une image : aucun
-programme qu'il contient ne s'exécute ; une application qui a une `Content-Security-Policy` le laisse passer avec
-`img-src 'self' blob: data:`, sans quoi un SVG, et lui seul, échoue. Pour les outils qui changent tout cela, voir
+dépasse de sa boîte ; `state`, un signal, devient `"loaded"` ou `"failed"`. Pour les outils qui changent tout cela, voir
 [Figure](figure.md).
 
 ```cesia
@@ -29,6 +27,30 @@ Sa boîte fait 160 sur 120, le 4:3 propre de l'image, avant qu'un seul de ses oc
 quand elle arrive.
 
 ![Une image aux couleurs floues, de 240 pixels de large, à côté de la même image coupée en un carré de 120 aux coins arrondis.](../../book/images/elements-image-dark.png)
+
+## Un SVG
+
+Un SVG n'est pas une image mais un programme qui en dessine une, et un fichier de quelques lignes peut demander tant de dessin
+qu'il fige la page pendant des minutes : rien ne le dit d'avance. `web.Image` n'en montre donc pas, quoi que disent son nom ou
+son type : son `state` devient `"failed"`. `svg = true` montre un dessin qui fait partie de votre application, un logo, un
+plan que vous avez fait :
+
+```cesia
+web.Image("/logo.svg", "Celestial", width = 120, svg = true).Svg --> true
+```
+
+**Ne donnez jamais `svg = true` à un fichier que des gens ont envoyé**, ni à une adresse qu'ils ont choisie : un seul de ces
+fichiers figerait la page de tous ceux qui l'ouvrent. Faites-le télécharger, comme [`web.FileKind`](files.md) le dit par
+défaut. De toute façon, aucun script d'un SVG ne s'exécute. Une application qui a une `Content-Security-Policy` laisse passer
+les siens avec `img-src 'self' blob: data:`.
+
+## Les très grandes images
+
+Les photos d'un téléphone, de 108 ou 200 millions de pixels, se montrent : un JPEG de plus de 25 millions est décodé plus
+petit, à la taille que demande sa boîte, si bien qu'il prend 130 Mo et non 600. Il y faut `ImageDecoder`, que Chrome et
+Edge ont, dans une page en `https`. Ailleurs, et pour les autres formats, une image est décodée entière, une à la fois,
+jusqu'à 110 millions de pixels (12 000 sur 9 000 en font 108) ; une plus grande est `"failed"`. Un SVG de l'application est
+dessiné sur 4 096 pixels de côté au plus.
 
 ## Le chargement
 

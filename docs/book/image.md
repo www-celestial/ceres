@@ -14,9 +14,7 @@ BlurHash, Src, Srcset, Sources}`; `alt` is what a screen reader says of it, `""`
 `"cover"` (it fills its box, cut at its edges) or `"contain"` (all of it, in the middle of its box); `radius` rounds its
 corners; `lazy = false` loads it at once, even far from the window. `crop`, `{X, Y, W, H}` in fractions of the picture,
 shows only that part of it; `at`, `[x, y]` from 0 to 1, says which part shows of a picture that overflows its box;
-`state`, a signal, becomes `"loaded"` or `"failed"`. An SVG is drawn as a picture, so no program in it runs; an app
-with a `Content-Security-Policy` lets it through with `img-src 'self' blob: data:`, without which an SVG alone fails. For
-the tools that change these, see [Figure](figure.md).
+`state`, a signal, becomes `"loaded"` or `"failed"`. For the tools that change these, see [Figure](figure.md).
 
 ```cesia
 pic = {Src: "/a.jpg", Width: 1600, Height: 1200, BlurHash: "LRAKa2Olk8n,.jTGk7WA%Kt7ovWA", Srcset: "", Sources: []}
@@ -27,6 +25,27 @@ headless.Tree(page) -->
 Its box is 160 by 120, the picture's own 4:3, before a byte of it came: the page doesn't move when it comes.
 
 ![A picture of blurred colors, 240 pixels wide, beside the same picture cut to a square of 120 with rounded corners.](images/elements-image-dark.png)
+
+## An SVG
+
+An SVG isn't a picture but a program that draws one, and a file of a few lines can ask for so much drawing that it holds the page
+for minutes: nothing tells beforehand. So `web.Image` doesn't show one, whatever its name or its type says: its `state` becomes
+`"failed"`. `svg = true` shows a drawing that is part of your app, a logo, a plan that you made:
+
+```cesia
+web.Image("/logo.svg", "Celestial", width = 120, svg = true).Svg --> true
+```
+
+**Never give `svg = true` to a file that people sent**, nor to an address that they chose: one such file would freeze the page of
+everybody who opens it. Have it downloaded, as [`web.FileKind`](files.md) says by default. No script in an SVG runs, in any case.
+An app with a `Content-Security-Policy` lets its own through with `img-src 'self' blob: data:`.
+
+## Very large pictures
+
+The photos of a phone, of 108 or 200 million pixels, show: a JPEG of more than 25 million is decoded smaller, as large as its
+box asks, so that it takes 130 MB and not 600. That needs `ImageDecoder`, which Chrome and Edge have, in a page in
+`https`. Elsewhere, and for the other formats, a picture is decoded whole, one at a time, up to 110 million pixels (12,000
+by 9,000 is 108); a larger one is `"failed"`. An SVG of the app is drawn at 4,096 pixels a side at most.
 
 ## Loading
 

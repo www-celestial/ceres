@@ -64,13 +64,13 @@ The state is a signal: `"waiting"`, `"sending"`, `"cut"` when the network is los
 `"refused"` or `"stopped"`. A file cut on its way goes on by itself from the bytes that the app has, as
 [Upload](upload.md) says; `web.SendStop(one)` stops it, `web.SendAgain(one)` tries again at once.
 
-An app may have an SVG downloaded, as a web page is, and not shown: `svg = "code"` says of what kind it is, to
-`web.Sends` for the files on their way and to `web.FileKind` for the cards.
+An SVG is a file to download, as a web page is, never a picture of the page: one of a few lines may freeze the page that draws it
+([Image](image.md) says why). An app whose files all come from itself may have them shown, with `svg = "image"`.
 
 ```cesia
-web.FileKind("Plan.svg") --> "image"
-web.FileKind("Plan.svg", svg = "code") --> "code"
-drawings = web.Sends("/api/files", svg = "code")
+web.FileKind("Plan.svg") --> "code"
+web.FileKind("Plan.svg", svg = "image") --> "image"
+drawings = web.Sends("/api/drawings", svg = "image")
 ```
 
 ## Keys

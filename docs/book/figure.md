@@ -22,7 +22,7 @@ app keeps; a plain value shows, and has no tool:
   list of `[label, width over height]`, adds proportions to choose from.
 
 `onReplace` adds a tool that changes the picture, `download` is what its download saves (the picture by default),
-`items` the lines of a menu « … ». `readOnly = true` leaves the download and the view in full, `tools = false` nothing.
+`items` the lines of a menu « … ». `svg = true` shows an SVG of the app's own, never one that people sent ([Image](image.md)). `readOnly = true` leaves the download and the view in full, `tools = false` nothing.
 
 ```cesia
 width = web.Signal(50)

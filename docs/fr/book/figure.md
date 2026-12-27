@@ -22,8 +22,9 @@ l'application garde ; une simple valeur s'affiche, sans outil :
   `aspects`, une liste de `[label, largeur sur hauteur]`, ajoute des proportions au choix.
 
 `onReplace` ajoute un outil qui change l'image, `download` est ce qu'enregistre son téléchargement (l'image par
-défaut), `items` les lignes d'un menu « … ». `readOnly = true` ne laisse que le téléchargement et la vue en grand,
-`tools = false` rien.
+défaut), `items` les lignes d'un menu « … ». `svg = true` montre un SVG de
+l'application elle-même, jamais un fichier que des gens ont envoyé ([Image](image.md)). `readOnly = true` ne laisse que
+le téléchargement et la vue en grand, `tools = false` rien.
 
 ```cesia
 width = web.Signal(50)

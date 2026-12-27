@@ -69,7 +69,9 @@ Un doigt qui glisse déplace la page. Les formulaires d'un PDF ne répondent pas
 ## Ce qu'entend un lecteur d'écran
 
 Les boutons de la barre et le champ "Go to page", décrit par la page lue, puis chaque page proche de celle-ci, une
-région "Page 1", avec ses mots et ses liens. Une copie se dit : "Copied".
+région "Page 1", avec ses mots et ses liens. Après la dernière, un lien "Go to page 6" mène à la suivante et met la lecture
+à son début ; avant la première, un autre ramène à la précédente. On va ainsi d'un bout à l'autre d'un document de dix mille
+pages, dont la page ne tient que quelques-unes à la fois. Une copie se dit : "Copied".
 
 ## Ce que cela coûte, et ce que cela demande à l'application
 

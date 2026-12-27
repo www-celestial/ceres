@@ -22,8 +22,9 @@ web.Embed("http://maps.example/", "Where it is").Is --> "bookmark"
 Le site est enfermé dans son cadre (`sandbox`) : il exécute ses propres programmes, mais ne lit rien de la page, ne peut
 pas l'envoyer ailleurs et n'apprend pas son adresse. Il n'a pas non plus de cookies et ne garde rien. Un site qui a
 besoin des siens pour marcher, comme beaucoup de sites de vidéos, reçoit `trusted = true`, ou la liste des autres
-adresses par lesquelles il passe, `["https://www.videos.example"]`. Le site de l'application, lui, ne reçoit jamais
-cette confiance, où que le cadre soit envoyé.
+adresses par lesquelles il passe, `["https://www.videos.example"]`. `trusted` donne
+cela : ses propres cookies, ce qu'il garde, et l'adresse de votre site, pas celle de la page. Le cadre ne montre alors
+que ces adresses, jamais celle de l'application.
 
 ```cesia
 web.Embed("https://videos.example/embed/12", "The visit", trusted = true).Trusted --> ["https://videos.example/embed/12"]
@@ -44,7 +45,10 @@ Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval
 
 Et un fichier que des gens ont envoyé à l'application est servi de façon à ne jamais agir comme une page de
 l'application : avec `Content-Security-Policy: sandbox`, et pour une page web ou un SVG avec `Content-Disposition:
-attachment` aussi, qui le fait télécharger.
+attachment` aussi, qui le fait télécharger. Rien dans une page ne remplace cet en-tête. Un site de confiance peut contenir
+un cadre à lui, ou ouvrir une fenêtre au clic, comme le font les sites de vidéos ; s'il y montrait une page web que
+quelqu'un a envoyée à votre application, sans l'en-tête, cette page lirait la session et changerait la page. Avec lui, elle
+n'exécute rien. Un site sans cette confiance ne peut rien de tel.
 
 ## Une carte
 

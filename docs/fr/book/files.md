@@ -67,13 +67,14 @@ L'état est un signal : `"waiting"`, `"sending"`, `"cut"` quand le réseau est p
 comme le dit [Envoi de fichiers](upload.md) ; `web.SendStop(one)` l'arrête, `web.SendAgain(one)` réessaie tout de
 suite.
 
-Une application peut faire télécharger un SVG, comme une page web, au lieu de le montrer : `svg = "code"` dit de quel
-genre il est, à `web.Sends` pour les fichiers en chemin et à `web.FileKind` pour les cartes.
+Un SVG est un fichier à télécharger, comme une page web, jamais une image de la page : quelques lignes suffisent à figer la page
+qui le dessine ([Image](image.md) dit pourquoi). Une application dont tous les fichiers viennent d'elle-même peut les faire
+montrer, avec `svg = "image"`.
 
 ```cesia
-web.FileKind("Plan.svg") --> "image"
-web.FileKind("Plan.svg", svg = "code") --> "code"
-drawings = web.Sends("/api/files", svg = "code")
+web.FileKind("Plan.svg") --> "code"
+web.FileKind("Plan.svg", svg = "image") --> "image"
+drawings = web.Sends("/api/drawings", svg = "image")
 ```
 
 ## Touches

@@ -69,7 +69,9 @@ A finger that moves pans the page. The forms of a PDF don't answer: download the
 ## What a screen reader hears
 
 The buttons of the bar and the field "Go to page", described by the page read, then each page near that one as a region
-"Page 1", with its words and its links. A copy is said: "Copied".
+"Page 1", with its words and its links. After the last of them a link, "Go to page 6", goes to the next one and puts the reading at
+its start; before the first, another goes back. So one goes from end to end of a document of ten thousand pages, of which the
+page holds a few at a time. A copy is said: "Copied".
 
 ## What it costs, and what it asks of the app
 

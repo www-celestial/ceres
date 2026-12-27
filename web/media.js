@@ -94,7 +94,11 @@ function trusted(list) {
   return (list || []).map(u => { try { return new URL(u) } catch (e) { return null } })
     .filter(u => u && (u.protocol === 'https:' || u.hostname === 'localhost') && u.origin !== location.origin).map(u => u.origin)
 }
-// The frame f made to show src, a site that never has the rights of the page, wherever it goes from there.
+// The frame f made to show src. A site that isn't trusted never has the rights of the page, wherever it goes from there, nor
+// do the frames it holds and the windows it opens. One that is trusted hasn't them either, sent on or not; but a page of the
+// app's own address, in a frame that this site holds or in a window that it opens, is there what it is anywhere, a page of the app:
+// were it written by a person who sent it as a file, it would have all the rights. No rule of a frame reaches that far:
+// the app serves such a file with Content-Security-Policy: sandbox, which leaves it none.
 // Its sandbox lets it run its programs, take what is typed in it, open a window at a click (shut in the same sandbox) and
 // show itself on another screen; it can't change the address of the page, download, nor open a dialog over it.
 const LETS = 'allow-scripts allow-forms allow-popups allow-presentation'
@@ -109,7 +113,7 @@ function site(f, src, title, origins) {
     return
   }
   // One that the app trusts keeps its own origin (allow-same-origin), its cookies and its storage, without which a site of
-  // videos doesn't play. Sent on to the page's own site, it would then have all its rights: so it is in a frame inside an
+  // videos doesn't play. Sent on to the page's own site, that frame would then have all its rights: so it is in a frame inside an
   // empty document of ours, whose rule (frame-src) lets that frame show those origins only, wherever it is sent.
   f.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; frame-src ' + origins.join(' ') + '">'
   f.addEventListener('load', () => {
