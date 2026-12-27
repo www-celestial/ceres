@@ -658,6 +658,20 @@ export function Emojis(lang) {
   return null
 }
 
+// ---- The icons in two tones of web.IconPack: the files of a pack, which the app serves beside its page, each imported the first
+// time the page asks for it, once what asked is drawn. Pack(file) answers as Emojis does: the text of its Data, false for a file that can't come,
+// null meanwhile; the page is told when it comes (['pack', 0, file]), and asks again. A file is one of the page's own folder, by its name.
+const packs = {}
+export function Pack(file) {
+  const f = textOf(file), had = packs[f]
+  if (had) return had.data !== undefined ? had.data : had.failed ? false : null
+  const got = packs[f] = {}
+  const done = () => tell('pack', 0, f)
+  if (!/^[\w.-]+\.js$/.test(f)) { got.failed = true; return false }
+  requestAnimationFrame(() => setTimeout(() => import('./' + f).then(m => { got.data = m.Data; done() }, () => { got.failed = true; done() })))
+  return null
+}
+
 // ---- The clipboard: a text put there, as Ctrl+C copies a selection of the page.
 export function Copy(t) { try { navigator.clipboard.writeText(textOf(t)).catch(() => { }) } catch (e) { } }
 // Has the browser save the file at url under name, its own when it is empty: an address of the page's site, or the file

@@ -1,0 +1,110 @@
+(* web.IconPack and what is made of it, on the headless back-end: the files of a pack read only once something asks, those of the themes seen alone; the
+   icon drawn in its tint, in another, in two colours; icons found by their words in both languages; the one a title gives; and the planets. *)
+use src/web
+use src/headless
+use std/dict
+use std/io
+use std/list
+use std/text
+use std/value
+
+files = {"small.js": "export const Data = `lang\tfr\ten\ntint\torange\tc2541a\tf8c9a8\ntheme\tshop\tAtelier\tWorkshop
+i\thammer\torange\tMarteau\tmarteau|outil|travail\tHammer\thammer|tool
+i\tkey\tnavy\tClé\tclé|accès\tKey\tkey|access
+i\tcar\tteal\tVoiture\tvoiture|clé de voiture\tCar\tcar
+theme\thome\tMaison\tHome
+i\tpot\trose\tCuisine\tcuisine|four\tKitchen\tkitchen|delivery
+i\tbread\tsand\tPain\tpain|bateau\tBread\tbread|box\n`\n",
+  "small-shop.js": "export const Data = `hammer\tbM1 1H9V9H1Z\taM10 10H19V19H10Z\nkey\taM2 2H18V18H2Z\ncar\taM3 3H9V9H3Z`\n",
+  "small-home.js": "export const Data = `pot\taM4 4H9V9H4Z\nbread\taM5 5H9V9H5Z`\n"}
+
+defn opened(draw, asked)
+  (** A page of what draw() gives, whose files are those of here, their names put in asked as they are read. *)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([draw]))]), width = 400, height = 300)
+  p.Disk = defn (name)
+    web.Set(asked, list.Append(name, web.Get(asked)))
+    dict.Get(name, files)
+  end
+  p
+end
+
+defn settled(pack, asked, lang = "en")
+  (** The pack once its page has it. *)
+  p = opened(() -> web.Text("$(web.PackCame(pack)) here"), asked)
+  _ = headless.Settle(p, until = q -> web.PackCame(pack), timeout = 2)
+  pack
+end
+
+says(name, got, want) = if value.Equal(got, want) true else (_ -> false)(io.Print("$name: $(value.Text(got)) for $(value.Text(want))")) end
+
+defn isDrawnOnceItCame()
+  (** The icon holds its room, then draws its two parts in its tint; only the pack and the theme of what is drawn are read, once. *)
+  pack = web.IconPack("small.js")
+  asked = web.Signal([])
+  before = value.Len(web.Get(asked))
+  p = opened(() -> web.TwoTone("hammer", pack, size = 40), asked)
+  p = headless.Settle(p, until = q -> text.Contains("M10 10H19V19H10Z", headless.Draw(q)), timeout = 2)
+  drawn = headless.Draw(p)
+  list.All([before == 0, says("read", web.Get(asked), ["small.js", "small-shop.js"]), says("two parts", text.Contains("M1 1H9V9H1Z", drawn), true)])
+end
+
+defn isInItsColours()
+  pack = settled(web.IconPack("small.js"), web.Signal([]))
+  asked = web.Signal([])
+  p = opened(() -> web.Vector(web.TwoToneShapes("hammer", pack), 20, 20), asked)
+  _ = headless.Settle(p, until = q -> not value.IsEmpty(web.TwoToneShapes("hammer", pack)), timeout = 2)
+  fills = x -> [s.Fill for s in x]
+  list.All([says("its tint", fills(web.TwoToneShapes("hammer", pack)), [0xf8c9a8, 0xc2541a]), says("another", fills(web.TwoToneShapes("hammer", pack, tint = "blue")), [0xb3cbf6, 0x2559c8]),
+    says("no such tint", fills(web.TwoToneShapes("hammer", pack, tint = "plaid")), [0xf8c9a8, 0xc2541a]),
+    says("given", fills(web.TwoToneShapes("hammer", pack, colors = [1, 2])), [2, 1]), says("no such icon", web.TwoToneShapes("spoon", pack), [])])
+end
+
+defn isFoundInBothLanguages()
+  pack = settled(web.IconPack("small.js"), web.Signal([]))
+  ids = q -> [r.Id for r in web.FindIcons(q, pack, lang = "fr")]
+  list.All([says("french", ids("cle"), ["key", "car"]), says("english", ids("TOOL"), ["hammer"]), says("a part", ids("arte"), ["hammer"]), says("all", value.Len(ids("")), 5), says("none", ids("zebre"), []),
+    says("its name", web.FindIcons("tool", pack, lang = "fr")[1].Name, "Marteau"), says("another language", web.FindIcons("tool", pack, lang = "de")[1].Name, "Marteau"),
+    says("themes", web.PackThemes(pack, lang = "en"), [{Id: "shop", Name: "Workshop"}, {Id: "home", Name: "Home"}])])
+end
+
+defn isGivenByTitle()
+  pack = settled(web.IconPack("small.js"), web.Signal([]))
+  of = t -> web.TitleIcon(t, pack)
+  want = [["Marteaux de l'atelier", "hammer"], ["L’outil", "hammer"], ["Travaux 2027", "hammer"], ["CLES", "key"], ["Clé de voiture", "car"], ["La cuisine et la clé", "pot"], ["Deliveries", "pot"], ["Boxes", "bread"],
+    ["Bateaux", "bread"], ["Outillage", missing], ["Rive droite", missing], ["", missing], ["🌳", missing]]
+  list.All([says(w[1], of(w[1]), w[2]) for w in want])
+end
+
+defn isSomeThemesOnly()
+  pack = settled(web.IconPack("small.js", themes = ["home"]), web.Signal([]))
+  list.All([says("the others", web.TitleIcon("Marteau", pack), missing), says("its own", web.TitleIcon("Cuisine", pack), "pot"), says("themes", value.Len(web.PackThemes(pack)), 1), says("no icon", web.PackIcon("hammer", pack), missing)])
+end
+
+defn isMissingFileQuiet()
+  (** A pack that isn't there draws nothing, stops nothing, and gives no icon. *)
+  pack = web.IconPack("gone.js")
+  asked = web.Signal([])
+  p = opened(() -> web.TwoTone("hammer", pack), asked)
+  for _ in 1..3
+    p = headless.Settle(p, timeout = 0.05)
+  end
+  says("nothing", [web.PackCame(pack), web.FindIcons("", pack), web.TitleIcon("Marteau", pack)], [false, [], missing])
+end
+
+defn isPlanetAlwaysTheSame()
+  (** The planets of these ids are those of the first version, for ever: a page keeps its own. *)
+  short = x -> (q -> "$(q.Form) $(q.Tint) $(q.Tilt)")(web.PlanetOf(x))
+  got = [short(x) for x in ["1", "2", "3", "7-42", "héron"]]
+  all = [web.PlanetOf(k) for k in 1..2000]
+  forms = [list.Count(q -> q.Form == f, all) for f in web.PlanetForms]
+  kinds = value.Len(list.Unique([short(k) for k in 1..2000]))
+  list.All([says("pinned", got, pinned), says("spread", list.All([n > 400 and n < 600 for n in forms]), true), says("many", kinds > 600, true), says("number or text", value.Equal(web.PlanetOf(12), web.PlanetOf("12")), true)])
+end
+
+pinned = ["crescent navy 330", "moons blue 15", "ringed teal -25", "banded green -35", "moons violet 60"]
+
+defn isPlanetDrawn()
+  one = (f, tilt) -> web.PlanetShapes({Form: f, Tint: "blue", Tilt: tilt})
+  p = headless.Open(web.App([web.Route("/", _ -> web.Row([web.Planet({Form: f, Tint: "blue", Tilt: 30}, size = 46, label = f) for f in web.PlanetForms]))]), width = 400, height = 100)
+  list.All([list.All([text.Contains("\"$f\"", headless.Tree(p)) for f in web.PlanetForms]), says("still", one("banded", 0)[2].D, "M3.2 8.3L16.8 8.3A7 7 0 0 1 17 11L3 11A7 7 0 0 1 3.2 8.3Z"), says("turned", one("crescent", 180)[2].D, "M10 17A7 7 0 0 1 10 3A9 9 0 0 0 10 17Z")])
+end
