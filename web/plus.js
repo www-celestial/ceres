@@ -570,7 +570,8 @@ export function Choose(id, accept, multiple) {
 }
 // The picture of the file n cut to the square of its middle, side pixels at most, as a new file of its own (WebP, or PNG where the browser
 // writes no WebP), n forgotten; tells ['squared', id, n, [[n, name, size, type]]], or [] in its place when it is no picture.
-export async function Square(id, n, side) {
+export function Square(id, n, side) { void squared(id, n, side) }
+async function squared(id, n, side) {
   let out = []
   try {
     const f = files.get(n), { full } = await decoded(f, {}, side, side, false)
