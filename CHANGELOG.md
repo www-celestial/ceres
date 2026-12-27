@@ -4,6 +4,8 @@
 
 ### Changed
 
+- The wheel over the popup of `/`, of `@` and of a `suggest` scrolls its options in a browser, and the page under it stays still, at its ends too; a menu higher than the window
+  scrolls by the wheel and follows the arrows, its last rows could not be reached (`tests/know-menus.test.ce`).
 - `web.Editor`: a table or columns put in by an option of `/` takes the caret in its first text; it stayed in the line above (`tests/know-tables.test.ce`).
 - `web.Editor` in columns: Backspace at the start of a column and Shift+Tab on its blocks do nothing, and a selection taken out that ends in another column leaves the columns whole; a
   server refused them, a block being left in no column (`tests/know-tables.test.ce`).

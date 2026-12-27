@@ -469,7 +469,7 @@ defn Submenu(label, items, icon = missing, disabled = missing)
 end
 
 menuFns() = {Lay: layMenu, Sem: semMenu, Down: menuDown, Up: menuUp, Key: menuButtonKey, Hover: menuHover, Modal: menuModal, Typed: menuTyped,
-  Place: placeMenu, Move: menuMoved, Wheel: (id, by, ui) -> ui.Boxes[id].Node.Kind == "layer", Act: menuAct, Open: openContext}   (* The functions of a menu, its button and its layers. *)
+  Place: placeMenu, Move: menuMoved, Wheel: (id, by, ui) -> ui.Boxes[id].Node.Kind == "layer", Scroll: menuScroll, Act: menuAct, Open: openContext}   (* The functions of a menu, its button and its layers. *)
 
 menuLayer(items, owner, level, width = missing, foot = missing, shows = missing) = {Kind: "layer", Is: "menu", Items: if value.IsFunction(items) items() else items end, Width: width, Foot: foot, Shows: shows, Owner: owner, Level: level, Active: Signal(0), Kids: [], Pack: "plus", Kit: plus, Fns: menuFns}   (* The root of a menu's layer. *)
 
@@ -753,7 +753,47 @@ defn openSub(root, i, ui)
   touch(root, u)
 end
 
+menuMost(b, ui) = if b.H > seenHeight(ui) b.H + 8 - seenHeight(ui) else 0 end   (* How far a menu higher than the window scrolls, 4 pixels free at each end; 0 for the others. *)
+
+defn menuSlid(root, slid, ui)
+  (** The page with the menu at root scrolled by slid pixels, no further than its ends; the row active then is kept (Seen), so that only another one is
+      brought in view. *)
+  c = ui.Boxes[root].Cache
+  to = list.Max(0, list.Min(menuMost(ui.Boxes[root], ui), slid))
+  u = ui
+  u.Plus.Layers = [if l.Root == root dict.Merge(l, {Slid: to, Seen: c.Active}) else l end for l in u.Plus.Layers]
+  u
+end
+
+defn menuScroll(id, by, ui)
+  (** The wheel over a menu higher than the window scrolls it; the page under a menu never moves. Missing over a menu's button. *)
+  b = ui.Boxes[id]
+  l = list.FindFirst(x -> x.Root == id, ui.Plus.Layers)
+  if b.Node.Kind != "layer" or value.IsMissing(l)
+    return missing
+  end
+  if menuMost(b, ui) == 0 ui else touch(id, menuSlid(id, dict.GetOr("Slid", 0, l) + by, ui)) end
+end
+
 defn placeMenu(l, ui)
+  (** A menu's layer in its place (menuPlaced); one higher than the window from its top, less what it is scrolled by, the row active in view when it is
+      another than before. *)
+  b = ui.Boxes[l.Root]
+  if menuMost(b, ui) == 0
+    return menuPlaced(l, ui)
+  end
+  c = b.Cache
+  slid = dict.GetOr("Slid", 0, l)
+  if c.Active > 0 and c.Active <= value.Len(c.Spots) and c.Active != dict.GetOr("Seen", 0, l)
+    s = c.Spots[c.Active]
+    slid = list.Min(s.Y, list.Max(slid, s.Y + s.H + 8 - seenHeight(ui)))
+  end
+  u = menuSlid(l.Root, slid, menuPlaced(l, ui))
+  at1 = list.FindFirst(x -> x.Root == l.Root, u.Plus.Layers)
+  place(l.Root, u.Boxes[l.Root].X, 4 - at1.Slid + u.ScrollY, u)
+end
+
+defn menuPlaced(l, ui)
   (** A menu's layer: under its button, at the place of a press for a context menu, at the right of its item for a
       submenu (at its left when there is no room); never out of the window. *)
   n = ui.Boxes[l.Root].Node

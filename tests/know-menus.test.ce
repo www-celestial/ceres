@@ -189,3 +189,46 @@ defn isShortcutWithoutItsButton()
   a = headless.Press("k", headless.Settle(a), ctrl = true)
   web.Get(n) == 2
 end
+
+defn wheels(p)
+  (** The places over the page that take the wheel in a browser which scrolls the page by itself, as web.Encoded says them (its 13s of scroller -1). *)
+  d = web.Encoded(p)
+  f = text.Numbers("f32", text.ByteSlice(9, 8 + 4 * text.Numbers("u32", text.ByteSlice(1, 8, d.Bytes))[1], d.Bytes))
+  [{X: f[k + 2], Y: f[k + 3], W: f[k + 4], H: f[k + 5]} for k in 1..(value.Len(f) - 7) if f[k] == 13 and f[k + 1] == -1]
+end
+
+long(made) = p -> web.Stack(list.Concat([web.Menu("More", [web.MenuItem("Row $k", () -> web.Set(made, k)) for k in 1..30], width = 272)], [web.Text("Line $k") for k in 1..100]), pad = 20)
+
+defn isLongMenuScrolled()
+  (** A menu higher than the window scrolls by the wheel, the page still, to its last row and no further; a click then takes the row under it, and the
+      arrows bring the active row in view. *)
+  made = web.Signal(0)
+  p = headless.ClickOn("More", shown(long(made)))
+  p = headless.Wheel(100, 200, -100, p)
+  bug.Assert(p.ScrollY == 0, "the page moved to $(p.ScrollY)")
+  last = [l for l in drawn("\"Row 30\"", p)]
+  y = text.Number(text.Split(",", text.Split(" ", text.Trim(last[1]))[2])[2])
+  bug.Assert(y > 400 and y < 490, "Row 30 at $y")
+  headless.Click(100, y + 6, p)
+  bug.Assert(web.Get(made) == 30, "took $(web.Get(made))")
+  p = headless.Press("up", headless.ClickOn("More", shown(long(made))))
+  y = text.Number(text.Split(",", text.Split(" ", text.Trim(drawn("\"Row 30\"", p)[1]))[2])[2])
+  bug.Assert(y > 400 and y < 490, "by the keys, Row 30 at $y")
+  true
+end
+
+defn isWheelOfPopupKept()
+  (** The popup of completions takes the wheel where the browser scrolls the page by itself; its options scroll, and the page stays still at their end. *)
+  many = [web.Command("Sort $k", insert = "S$k") for k in 1..30]
+  body = p -> web.Stack(list.Concat([web.TextArea(web.Signal(""), label = "F", rows = 2, suggest = (s, caret) -> if s == "" missing else {From: 0, To: caret, Options: many} end)], [web.Text("Line $k") for k in 1..100]), width = 400)
+  p = web.Start(web.App([web.Route("/", body)], theme = boards), 900, 500, headless.Measure, native = 0)
+  p = web.Painted(headless.Type("S", headless.Press("tab", p)))
+  bug.Assert(value.Len(wheels(p)) == 1, "places $(wheels(p))")
+  r = wheels(p)[1]
+  p = headless.Wheel(r.X + 20, r.Y + 20, -3, p)
+  bug.Assert(value.IsEmpty(drawn("\"Sort 1\"", p)), "the options did not move")
+  for k in 1..40
+    p = headless.Wheel(r.X + 20, r.Y + 20, -3, p)
+  end
+  p.ScrollY == 0 and value.Len(drawn("\"Sort 30\"", p)) == 1
+end
