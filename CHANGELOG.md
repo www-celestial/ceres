@@ -158,6 +158,8 @@
 
 ### Fixed
 
+- `doc.Received`: lines that one person takes away and puts back, while another takes away and puts back one of them, were there twice under one name, on that person's page alone
+  (`src/doc/history.test.ce`).
 - The option active in the popup of `web.Editor` and `web.TextArea` is read on the full color of a desktop's look: its name was in the link's color,
   1.7 to 1 (`tests/know-links.test.ce`).
 - In a browser, keys, letters, pastes and clicks act in the order they were made, in `web.Input`, `web.TextArea` and

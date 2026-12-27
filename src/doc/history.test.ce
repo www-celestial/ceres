@@ -2990,3 +2990,21 @@ defn isOneGroupUndone()
   w = Undo(v.History, v.Doc)
   value.Equal([[TextOf(b) for b in x.Doc.Blocks] for x in [u, v, w]], [["un!?", "deux"], ["un!", "deux"], ["un", "deux"]]) and value.IsMissing(UndoOf(u.History, u.Doc, "group back"))
 end
+
+defn isOneNameEach()
+  (* all taken away then put back by one, told by its steps alone; another takes a line away and puts it back: both are there, and no name is there twice *)
+  base = New([line("a", "un"), line("b", "deux"), line("m", "trois"), line("c", "fin")])
+  put = result.Unwrap(Apply(base, Insert([line("t", "neuf")], after = "c")))
+  gone = result.Unwrap(Apply(put, Remove(["a", "b", "m", "t"])))
+  back = Undo(Record(History(), [list.Last(gone.Log).Step], put, 0), gone)
+  pending = [dict.Drop("Did", s) for s in list.Concat([e.Step for e in gone.Log], back.Steps)]
+  one = Received({Blocks: back.Doc.Blocks, Version: back.Doc.Version, Log: []}, base, pending, [Replace("a", 0, 0, [Run("z")])])
+  two = Received(one.Doc, one.Base, one.Pending, [Remove(["b"]), Insert([line("b", "deux")], after = "a")])
+  same = two.Base
+  for s in two.Pending
+    same = result.Unwrap(Apply(same, s))
+  end
+  ids = [b.Id for b in two.Doc.Blocks]
+  bug.Assert(value.Equal(ids, list.Unique(ids)), "$ids")
+  value.Equal(two.Doc.Blocks, same.Blocks)
+end
