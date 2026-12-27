@@ -98,19 +98,21 @@ defn RouteOf(app, path)
   ""
 end
 
-defn Unsaved(p, changed, save = missing, closing = false)
+defn Unsaved(p, changed, save = missing, closing = false, asks = missing)
   (** Says that the view of the page p has changes that aren't saved while changed() is true (a function, or a signal
       of true or false). Going to another route then asks first, in the band at the bottom of the window: save and
       leave (Ctrl+S, which runs save(), the function that saves them, when there is one), leave without saving
       (Ctrl+D) or stay (Esc); in a browser, closing the tab or loading another address asks too. A page calls it as it
       makes its widgets; it gives nothing to show.
       closing = true asks only as the tab closes or another address is loaded, never on the way to another route: for
-      an app that goes on saving once the view is left.
+      an app that goes on saving once the view is left. asks(leave), a function of the app, is run on the way to another
+      route in place of that band, whatever closing says: it asks in the app's own way, as in a web.Dialog, whose button to
+      leave runs leave(), and gives true; with false the way is free.
 
         Unsaved({Path: "/"}, () -> false) --> missing *)
   r = dict.Get("Router", p)
   if value.IsSome(r)
-    put({Path: p.Path, Changed: changed, Save: save, Closing: closing}, r.Guard)
+    put({Path: p.Path, Changed: changed, Save: save, Closing: closing, Asks: asks}, r.Guard)
   end
   missing
 end
@@ -139,12 +141,29 @@ defn going(r, path, way)
     return Set(r.Held, missing)
   end
   g = peek(r.Guard)
-  if (value.IsMissing(g) or not g.Closing) and value.IsSome(guardOf(r))
+  if value.IsSome(g) and value.IsFunction(g.Asks) and value.IsSome(guardOf(r))
+    if g.Asks(() -> leftFor(r, path, way)) == true
+      return missing
+    end
+  else if (value.IsMissing(g) or not g.Closing) and value.IsSome(guardOf(r))
     return Set(r.Held, {To: path, Way: way})
   end
   put(missing, r.Guard)
   Set(r.Held, missing)
   Set(r.Nav, path)
+end
+
+defn leftFor(r, path, way)
+  (** Goes to path, by that way, once the app's own question said so. *)
+  put(missing, r.Guard)
+  Set(r.Held, missing)
+  Set(r.Nav, path)
+  if way == "back" or way == "forward"
+    arrived(way, r)
+  else if way == "address"
+    went(r)
+  end
+  missing
 end
 
 (* ---- The history of a window: Alt+Left and Alt+Right. A browser keeps its own, which web/ceres.js follows. *)

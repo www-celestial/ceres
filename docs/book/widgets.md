@@ -328,6 +328,20 @@ web.Guarded(page) --> true
 web.Path(headless.ClickOn("Home", page)) --> "/"
 ```
 
+`asks` is the app's own question on the way to another route, in place of the band: a function that gets `leave`, shows a dialog
+whose button runs it, and gives true; false lets the way free.
+
+```cesia
+goes = web.Signal(missing)
+asks = leave -> (_ -> true)(web.Set(goes, leave))
+view = p -> web.Stack([web.Unsaved(p, sending, closing = true, asks = asks), web.Link("Home", "/")])
+app = web.App([web.Route("/", p -> web.Title("Home")), web.Route("/note", view)])
+page = headless.ClickOn("Home", headless.Open(app, path = "/note"))
+web.Path(page) --> "/note"
+web.Get(goes)()
+web.Path(headless.Settle(page)) --> "/"
+```
+
 The view that comes says it too, on every route, for as long as something waits.
 
 ## The band of keys

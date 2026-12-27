@@ -4,6 +4,7 @@
    is a link says where it goes. *)
 use src/web
 use src/headless
+use std/bug
 use std/dict
 use std/io
 use std/list
@@ -103,6 +104,30 @@ defn isClosingAlone()
   there = web.Path(p) == "/two"
   web.Set(kept, false)
   list.All([asks, linked, back, there, not web.Guarded(p)])
+end
+
+defn isUnsavedAskedByTheApp()
+  (** asks: the app asks in its own way, by a link, Back or an address, and leave() goes there; false lets the way free. *)
+  kept = web.Signal(true)
+  goes = web.Signal(missing)
+  view = p -> web.Stack([web.Unsaved(p, kept, closing = true, asks = go -> (_ -> web.Get(kept))(web.Set(goes, go))), web.Title(p.Path), web.Link("One", "/"), web.Link("Two", "/two")])
+  p = headless.Open(web.App([web.Route("/", view), web.Route("/two", view)]))
+  p = headless.ClickOn("Two", p)
+  bug.Assert(web.Path(p) == "/" and web.Guarded(p) and not text.Contains("alert", headless.Tree(p)))
+  web.Get(goes)()
+  p = headless.Settle(p)
+  bug.Assert(web.Path(p) == "/two")
+  p = alt("left", p)
+  bug.Assert(web.Path(p) == "/two")
+  web.Get(goes)()
+  p = headless.Settle(p)
+  bug.Assert(web.Path(p) == "/")
+  p = alt("right", p)
+  web.Get(goes)()
+  p = headless.Settle(p)
+  bug.Assert(web.Path(p) == "/two", "the way back is kept")
+  web.Set(kept, false)
+  web.Path(headless.ClickOn("One", p)) == "/"
 end
 
 defn isLeftWithoutSaving()

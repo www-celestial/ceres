@@ -335,18 +335,19 @@ defn semSentbar(b, x, y, ui, inner)
   [one]
 end
 
-defn SendCard(one, open = missing, items = missing, onStop = missing)
+defn SendCard(one, open = missing, items = missing, onStop = missing, onOther = missing)
   (** A file on its way, on one line, of a web.Send: its name and, with it, that it waits, what was sent of it and a
       button to stop it, then that it is sent, with open and items as web.FileCard's; that it was refused and why, and a
-      button to choose another; that the network is lost, then back. onStop() runs once it was stopped or taken off.
+      button to choose another, sent in its place, or given to onOther(file) when there is one; that the network is lost, then back. onStop() runs once
+      it was stopped or taken off.
 
         SendCard(Send(Sends("/api/files"), {N: 0, Name: "a.txt", Size: 20, Type: "text/plain"})).Is --> "made" *)
   off = () -> both(() -> SendStop(one), () -> if value.IsFunction(onStop) onStop() else missing end)
   how = Memo(() -> Get(one.State).Kind)
-  made(say -> () -> sendRow(one, Get(how), say, off, open, items))
+  made(say -> () -> sendRow(one, Get(how), say, off, open, items, onOther))
 end
 
-defn sendRow(one, how, say, off, open, items)
+defn sendRow(one, how, say, off, open, items, onOther)
   (** The line of a file on its way, for how it goes. *)
   sent = () -> sentOf(Get(one.State).Sent, one.Size, say)
   quiet = (words1, color = "Muted") -> Text(words1, size = 13, color = color)
@@ -369,7 +370,7 @@ defn sendRow(one, how, say, off, open, items)
     why = if how == "failed" say("It couldn't be sent.") else if s.Why == "type" say("This kind of file isn't taken here.")
       else if value.IsNumber(one.To.Biggest) and one.Size > one.To.Biggest "$(say("This file is too big:")) $(FileSize(one.To.Biggest, say = say)) $(say("at most. It has")) $(sizeNumber(one.Size, one.Size, say)) $(say(sizeUnit(one.Size)))."
       else say("This file is too big.") end
-    first = if how == "failed" [say("Try again"), () -> SendAgain(one)] else [say("Choose another"), () -> ChooseFiles(files -> both(off, () -> Send(one.To, files[1])), accept = one.To.Accept)] end
+    first = if how == "failed" [say("Try again"), () -> SendAgain(one)] else [say("Choose another"), () -> ChooseFiles(files -> if value.IsFunction(onOther) onOther(files[1]) else both(off, () -> Send(one.To, files[1])) end, accept = one.To.Accept)] end
     return sendLine(row(mark("warn", "ErrBand", "Danger"), [name, quiet(why), sendActs([first, [say("Remove"), off]])], []), alert = "alert", tone = "Danger")
   else if how == "stopped"
     return missing
@@ -382,20 +383,20 @@ sendLine(item, alert = missing, tone = "") = made(say -> item, extra = {Lit: "Pa
 
 sendActs(acts) = Row([Button(a[1], a[2]) for a in acts], gap = 6, pad = [6, 0, 0, 0])   (* The buttons of a file that didn't go. *)
 
-defn SendPicture(one, alt = "", onStop = missing)
+defn SendPicture(one, alt = "", onStop = missing, onOther = missing)
   (** A picture on its way, in its place in a page, from the file itself: pale until it is sent, a band at its foot with
       its name, what was sent of it and a button to stop it; what stops it, as web.SendCard says it, under it. What is
       no picture shows its web.SendCard alone.
 
         SendPicture(Send(Sends("/api/files"), {N: 0, Name: "a.png", Size: 20, Type: "image/png"})).Is --> "made" *)
   if sendKind(one) != "image"
-    return SendCard(one, onStop = onStop)
+    return SendCard(one, onStop = onStop, onOther = onOther)
   end
   off = () -> both(() -> SendStop(one), () -> if value.IsFunction(onStop) onStop() else missing end)
   how = Memo(() -> Get(one.State).Kind)
   going = Memo(() -> Get(how) in ["waiting", "sending", "resumed"])
   made(say -> Stack([() -> if Get(how) in ["refused", "stopped"] missing else Over(Stack([Image("file:$(one.N)", alt, radius = 3, svg = one.To.Svg == "image")], opacity = () -> if Get(how) == "sent" 1 else 0.45 end),
-    if Get(going) [At(sendBand(one, how, say, off), left = 0, right = 0, bottom = 0)] else [] end) end, () -> if Get(going) or Get(how) == "sent" missing else SendCard(one, onStop = onStop) end], gap = 8))
+    if Get(going) [At(sendBand(one, how, say, off), left = 0, right = 0, bottom = 0)] else [] end) end, () -> if Get(going) or Get(how) == "sent" missing else SendCard(one, onStop = onStop, onOther = onOther) end], gap = 8))
 end
 
 defn sendBand(one, how, say, off)
