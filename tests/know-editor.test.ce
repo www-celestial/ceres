@@ -421,6 +421,24 @@ defn isChangeUndone()
   value.Len(web.Get(d).Blocks) == 2
 end
 
+defn isFigureInEditor()
+  (** A picture of the page in an editor: its caption takes the caret at once, and Escape gives up its cut before it goes back to the editor. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("un")]), picture("b2"), doc.Block("b3", "paragraph", [run("fin")])]))
+  caption = web.Signal("")
+  crop = web.Signal(missing)
+  p = edited(d, render = b -> web.Figure({Src: "/wall.jpg", Width: 4, Height: 3}, "The wall", width = web.Signal(100), caption = caption, crop = crop, onEnter = () -> web.WriteAfter(d, "b2")), live = true)
+  p = headless.Settle(headless.ClickOn("The wall", p))
+  p = headless.Settle(headless.Type("Le mur", headless.Settle(headless.ClickOn("Caption", p))))
+  bug.Assert(web.Get(caption) == "Le mur", web.Get(caption))
+  p = headless.Type("La ", headless.Settle(headless.Press("enter", p)))
+  bug.Assert(doc.TextOf(web.Get(d).Blocks[3]) == "La fin", "$(web.Get(d).Blocks)")
+  p = headless.Settle(headless.ClickOn("The wall", headless.Pass(2, p)))
+  p = headless.Settle(headless.ClickOn("Crop", p))
+  bug.Assert(text.Contains("Whole image", headless.Tree(p)), headless.Tree(p))
+  p = headless.Settle(headless.Press("escape", p))
+  not text.Contains("Whole image", headless.Tree(p)) and text.Contains("View full size", headless.Tree(p))
+end
+
 defn isWrittenAfter()
   (** web.WriteAfter: the caret at the start of the text after a block, one made when what follows holds none. *)
   d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("un")]), picture("b2"), picture("b3"), doc.Block("b4", "paragraph", [run("fin")])]))

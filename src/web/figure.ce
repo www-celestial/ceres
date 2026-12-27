@@ -53,7 +53,7 @@ defn Figure(src, alt = "", width = missing, align = missing, crop = missing, cap
     picture = () -> if Get(failed) lostPicture(src, crop, alt, () -> Set(came, "waiting"), say) else Image(src, alt, crop = () -> if Get(cutting) or value.IsMissing(crop) missing else valueOf(crop) end, radius = 3, state = came, svg = svg) end   (* one picture all along, whole while it is cut: nothing of it is asked again *)
     fetch = () -> if value.IsFunction(save) save() else Download(save, nameOfUrl(save)) end
     bar = if not tools missing else Stack([() -> if not Get(over) or Get(cutting) or Get(failed) and readOnly missing else mediaBar(figureCells({Alt: alt, Align: align, Width: width, Caption: caption, Crop: crop, Readonly: readOnly, Can: can,
-      Failed: Get(failed), Cut: () -> cutStarts(cut), Write: () -> both(() -> Set(writing, true), () -> Set(into, nowOf(into) + 1)), Replace: onReplace, Save: if value.IsSome(save) fetch else missing end, Enlarge: enlarge, Items: items, Open: open1}, say)) end]) end
+      Failed: Get(failed), Cut: () -> cutStarts(cut), Write: () -> both(() -> Set(writing, true), () -> fiber.Send(ui -> later("caption", 0, x -> both(() -> Set(into, nowOf(into) + 1), () -> x), ui), hostAsks)), Replace: onReplace, Save: if value.IsSome(save) fetch else missing end, Enlarge: enlarge, Items: items, Open: open1}, say)) end]) end
     under = if value.IsMissing(caption) missing else if can(caption)
       () -> if Get(writing) or valueOf(caption) != "" and value.IsSome(valueOf(caption)) TextArea(caption, label = say("Caption"), placeholder = say("Write a caption"), rows = 1, grows = 8, bare = true, lineHeight = 1.5,
         focus = into, runs = s -> [{Text: s, Size: 14, Color: "Muted"}], keys = {enter: s -> both(if value.IsFunction(onEnter) onEnter else () -> fiber.Send(figureFocused, hostAsks) end, () -> true)}) else missing end
@@ -394,7 +394,7 @@ end
 defn cutUnder(cut, say)
   (** The buttons under a picture that one cuts: its proportions, all of it, and the one that keeps what stays. *)
   ratios = () -> if value.IsEmpty(cut.Aspects) [] else [Segmented(cut.Shape, list.Prepend([say("Free"), 0], cut.Aspects), a -> a[2], a -> a[1], name = say("Proportions"))] end
-  () -> if not Get(cut.On) missing else Row(list.Concat(ratios(), [Spacer(), Row([Button(say("Whole image"), () -> Set(cut.Part, {X: 0, Y: 0, W: 1, H: 1})), Button(say("Keep"), () -> cutKept(cut), style = "primary")], gap = 8)]), gap = 8, wrap = true) end
+  () -> if not Get(cut.On) missing else Row(list.Concat(ratios(), [Spacer(), Row([Button(say("Whole image"), () -> Set(cut.Part, {X: 0, Y: 0, W: 1, H: 1})), Button(say("Keep"), () -> cutKept(cut), style = "primary")], gap = 8)]), gap = 8, wrap = not value.IsEmpty(cut.Aspects)) end
 end
 
 defn cutStarts(cut)
@@ -405,10 +405,10 @@ defn cutStarts(cut)
   Set(cut.On, true)
 end
 
-cropperFns() = {Lay: layCropper, Sem: semCropper, Down: cropDown, Drag: (d, e, ui) -> cropDrag(d.Box, d, e, ui), Up: (d, e, ui) -> ui, Key: (e, ui) -> cropKey(ui.Focus, missing, e, ui), Hover: cropHover, Act: (id, ui, part = missing) -> ui, Turn: cropTurn}   (* The functions of what cuts a picture. *)
+cropperFns() = {Gives: true, Lay: layCropper, Sem: semCropper, Down: cropDown, Drag: (d, e, ui) -> cropDrag(d.Box, d, e, ui), Up: (d, e, ui) -> ui, Key: (e, ui) -> cropKey(ui.Focus, missing, e, ui), Hover: cropHover, Act: (id, ui, part = missing) -> ui, Turn: cropTurn}   (* The functions of what cuts a picture. *)
 
 (* The functions of a corner of what stays, a control in the one that cuts: its drag and its arrows size it there. *)
-cropHandleFns() = {Lay: layCropHandle, Sem: semCropHandle, Down: cropHandleDown, Drag: (d, e, ui) -> cropDrag(ui.Boxes[d.Box].Parent, d, e, ui), Up: (d, e, ui) -> ui,
+cropHandleFns() = {Gives: true, Lay: layCropHandle, Sem: semCropHandle, Down: cropHandleDown, Drag: (d, e, ui) -> cropDrag(ui.Boxes[d.Box].Parent, d, e, ui), Up: (d, e, ui) -> ui,
   Key: (e, ui) -> cropKey(ui.Boxes[ui.Focus].Parent, ui.Boxes[ui.Focus].Node.Side, e, ui), Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: cropCursor(ui.Boxes[h.Id].Node.Side)}, Act: (id, ui, part = missing) -> ui}
 
 defn cropTurn(id, ui)

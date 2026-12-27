@@ -609,7 +609,7 @@ export function Send(id, n, url, headers) {
     x.open('POST', u)
     for (const [k, v] of hs) x.setRequestHeader(k, v)
     x.setRequestHeader('Idempotency-Key', key)
-    x.setRequestHeader('Content-Type', f.type || 'application/octet-stream')
+    if (!hs.some(([k]) => k.toLowerCase() === 'content-type')) x.setRequestHeader('Content-Type', f.type || 'application/octet-stream')
     x.setRequestHeader('Upload-Length', String(f.size))
     x.setRequestHeader('Upload-Offset', String(offset))
     const from = offset
