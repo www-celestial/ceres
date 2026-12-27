@@ -666,6 +666,36 @@ defn isPdfLong()
   not value.IsEmpty(sheets) and value.Len(sheets) < 60
 end
 
+defn isPdfVast()
+  (** However many pages a file says that it has, none is gone through but those near: a billion are laid as three are. *)
+  at = web.Signal(1)
+  p = opened(shown(web.Pdf("/files/plan.pdf", height = 400, page = at), width = 900), n = 1000000000)
+  p = tell(["pdf", reader(p), "sizes", [[2, 600, 300], [999999999, 300, 200]]], p)
+  regions = q -> [n for n in all(q) if n.Role == "region"]
+  bug.Assert(value.Len(regions(p)) < 20 and regions(p)[2].H == 300, headless.Tree(p))
+  web.Set(at, 1000000000)
+  p = headless.Settle(p)
+  ends = regions(p)
+  last = value.Len(ends)
+  bug.Assert(ends[last].Name == "Page 1000000000" and ends[last - 1].H == 200 and ends[last].Y == ends[last - 1].Y + 212, headless.Tree(p))
+  pageShown(p) == "1000000000 / 1000000000"
+end
+
+defn isPdfSizesLate()
+  (** The size of a page told late: those told before stay, and the page read doesn't move when one above it changes. *)
+  at = web.Signal(1)
+  p = opened(shown(web.Pdf("/files/plan.pdf", height = 400, page = at), width = 900), n = 40)
+  web.Set(at, 20)
+  p = headless.Settle(p)
+  where = (n, q) -> (one -> [one.Y, one.H])(named("Page $n", q))
+  before = where(20, p)
+  p = tell(["pdf", reader(p), "sizes", [[19, 600, 300]]], p)
+  bug.Assert(value.Equal(where(20, p), before) and where(19, p)[2] == 300, "$before $(where(20, p)) $(where(19, p))")
+  p = tell(["pdf", reader(p), "sizes", [[3, 500, 100], [18, 600, 1000], [21, 600, 90]]], p)
+  bug.Assert(value.Equal(where(20, p), before) and web.Get(at) == 20, "$before $(where(20, p)) $(web.Get(at))")
+  value.Equal([where(n, p)[2] for n in 18..21], [1000, 300, 800, 90])
+end
+
 defn served(heard, p)
   (** The browser's part, until it is asked nothing more: the pages painted with their words, and the words read ahead. heard counts
       what was answered. *)

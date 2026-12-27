@@ -79,3 +79,6 @@ The pages are read by [PDF.js](https://mozilla.github.io/pdf.js/) (Apache 2.0), 
 1.7 MB, loaded when the first PDF shows and never before: a page without a PDF loads none of it. The fonts and tables
 that few files need come only for those files. PDF.js runs in a worker, a thread of its own; when the app's
 `Content-Security-Policy` refuses workers, it runs in the page. The programs that a PDF may hold never run.
+
+Only the pages near what shows are drawn, so a long document takes no more than a short one. A file says itself how many
+pages it has, and a few lines may claim millions: beyond 50,000 it stays on its card, "can't be shown here", to download.

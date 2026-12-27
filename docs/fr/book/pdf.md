@@ -80,3 +80,7 @@ Les pages sont lues par [PDF.js](https://mozilla.github.io/pdf.js/) (Apache 2.0)
 Les polices et les tables dont peu de fichiers ont besoin ne viennent que pour ceux-là. PDF.js travaille dans un
 worker, un thread à lui ; quand la `Content-Security-Policy` de l'application refuse les workers, il travaille dans la
 page. Les programmes qu'un PDF peut contenir ne s'exécutent jamais.
+
+Seules les pages proches de ce qui se voit sont dessinées : un long document ne prend pas plus qu'un court. C'est le fichier
+qui dit combien il a de pages, et quelques lignes peuvent en annoncer des millions : au-delà de 50 000, il reste sur sa
+carte, "can't be shown here", à télécharger.

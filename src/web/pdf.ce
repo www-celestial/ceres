@@ -77,7 +77,7 @@ end
 
 defn pdfReader(o, say, wide)
   (** The bar of a PDF and its pages; wide, over the whole window. *)
-  info = Signal({N: 0, W: 794, H: 1123, Other: {}})
+  info = Signal({N: 0, W: 794, H: 1123, Other: []})
   near = Signal(1)
   chosen = Signal(missing)   (* the box of the pages while some of their text is chosen *)
   pages = Scroll({Kind: "control", Is: "pdf", Letters: true, Src: o.Src, Label: o.Label, State: o.State, Pass: o.Pass, Page: o.Page, Zoom: o.Zoom, Info: info, Near: near, Words: o.Words, Chosen: chosen, Kids: [], Pack: "plus", Kit: plus, Fns: pdfFns}, height = list.Max(60, o.Height - bandTop))
@@ -224,13 +224,13 @@ pdfFns() = {Lay: layPdf, Sem: semPdf, Key: pdfKey, Typed: pdfTyped, Liftable: (h
 
 defn pdfOf(id, ui)
   (** What the page keeps of the PDF of the box id: {Open, Shown, Asked, Texts, Said, Left, Near, Runs, Links, Spots, Sel,
-      Read, Told, Heard}: whether the browser has it, the pictures of its pages, {N, W} by page, those on their way, their words, the
+      Read, Told, Heard, Top}: whether the browser has it, the pictures of its pages, {N, W} by page, those on their way, their words, the
       page it last said, how far it is moved to the side, how near it was; of the pages painted, their runs of letters
       and their links as web/pdf.js gives them, and the boxes of these; the text chosen, {From, To}, two places [page,
       run, letters before it]; whether all its words were asked for; the page whose words are asked for ahead of its picture,
-      0 for none; and the page that a screen reader went on to, which has the focus, 0 for none. *)
+      0 for none; and the page that a screen reader went on to, which has the focus, 0 for none; where the top of the page last said is. *)
   got = dict.Get(id, dict.GetOr("Pdfs", dict.Dict(), ui.Plus))
-  if value.IsSome(got) got else {Open: false, Shown: dict.Dict(), Asked: dict.Dict(), Texts: dict.Dict(), Said: 0, Left: 0, Near: 0, Runs: dict.Dict(), Links: dict.Dict(), Spots: dict.Dict(), Sel: missing, Read: false, Told: 0, Heard: 0} end
+  if value.IsSome(got) got else {Open: false, Shown: dict.Dict(), Asked: dict.Dict(), Texts: dict.Dict(), Said: 0, Left: 0, Near: 0, Runs: dict.Dict(), Links: dict.Dict(), Spots: dict.Dict(), Sel: missing, Read: false, Told: 0, Heard: 0, Top: missing} end
 end
 
 defn withPdf(id, m, ui)
@@ -242,15 +242,16 @@ defn withPdf(id, m, ui)
   u
 end
 
-pageSize(info, p) = dict.GetOr("$p", [info.W, info.H], info.Other)   (* The size of the page p at 1. *)
+(* Where the pages are: a file may say that it has thousands, true or not, and nothing here goes through them all. Most have
+   the size of the first; info.Other has the others, [page, width, height] by page, those that web/pdf.js has read. *)
 
 defn pdfWidths(info)
   (** The width of the widest page, and that which the room is to fit: the widest too, but for the pages more than twice
       as wide as most are, a plan among letters, which would make them too small to read. *)
   count = dict.Put("$(info.W)", info.N - value.Len(info.Other), dict.Dict())
   widest = info.W
-  for p in dict.Keys(info.Other)
-    w = info.Other[p][1]
+  for one in info.Other
+    w = one[2]
     widest = list.Max(widest, w)
     count["$w"] = dict.GetOr("$w", 0, count) + 1
   end
@@ -271,19 +272,88 @@ defn pdfWidths(info)
   {Widest: widest, Fit: fit}
 end
 
-defn firstUnder(y, tops)
-  (** The first page whose foot is under y, the last one past them all: found by halves, a document having thousands. *)
-  a = 1
-  b = value.Len(tops)
+defn pagesPlaced(info, k, maxW, left)
+  (** Where the pages are at the zoom k in the width maxW, moved by left to the side: {Count, One, Others, All}, One the place of the
+      first if it has the size of most, [x, y, w, h], Others those of the pages of another size, [x, y, w, h, page], All the height of all. *)
+  side = n -> list.Max(1, math.Div(math.Round(n * k), 1))
+  placed1 = defn (w, h, y)
+    [math.Div(maxW - side(w), 2) + left, y, side(w), side(h)]
+  end
+  tops = {Count: list.Max(1, info.N), One: placed1(info.W, info.H, 10), Others: [], All: 0}
+  y = 10   (* where the page after the last of Others is *)
+  before = 0
+  out = []
+  for one in info.Other
+    if one[1] <= tops.Count
+      y += (one[1] - before - 1) * (tops.One[4] + 12)
+      out = list.Append(list.Append(one[1], placed1(one[2], one[3], y)), out)
+      y += side(one[3]) + 12
+      before = one[1]
+    end
+  end
+  tops.Others = out
+  tops.All = y + (tops.Count - before) * (tops.One[4] + 12) - 2
+  tops
+end
+
+defn othersTo(is, tops)
+  (** How many of the pages of another size are one that is, a function of such a page true up to one of them: found by halves. *)
+  a = 0
+  b = value.Len(tops.Others)
   while a < b
-    k = math.Div(a + b, 2)
-    if tops[k][2] + tops[k][4] > y
-      b = k
+    k = math.Div(a + b + 1, 2)
+    if is(tops.Others[k])
+      a = k
     else
-      a = k + 1
+      b = k - 1
     end
   end
   a
+end
+
+nextTo(i, tops) = if i == 0 [1, 10] else [tops.Others[i][5] + 1, tops.Others[i][2] + tops.Others[i][4] + 12] end   (* The page after the i-th of another size, and its top. *)
+
+defn sheetAt(p, tops)
+  (** Where the page p is: [x, y, w, h]. *)
+  i = othersTo(one -> one[5] <= p, tops)
+  if i > 0 and tops.Others[i][5] == p
+    return tops.Others[i][1..4]
+  end
+  from = nextTo(i, tops)
+  [tops.One[1], from[2] + (p - from[1]) * (tops.One[4] + 12), tops.One[3], tops.One[4]]
+end
+
+defn firstUnder(y, tops)
+  (** The first page whose foot is under y, the last one past them all. *)
+  i = othersTo(one -> one[2] + one[4] <= y, tops)
+  from = nextTo(i, tops)
+  past = y - from[2] - tops.One[4]
+  p = from[1] + (if past < 0 0 else math.Div(past, tops.One[4] + 12) + 1 end)
+  list.Min(if i < value.Len(tops.Others) tops.Others[i + 1][5] else tops.Count end, p)
+end
+
+defn withSizes(some, others)
+  (** The sizes others, [page, width, height] by page, with those of some, by page too. *)
+  if value.IsEmpty(others)
+    return some
+  end
+  out = []
+  i = 1
+  for one in some
+    while i <= value.Len(others) and others[i][1] < one[1]
+      out = list.Append(others[i], out)
+      i += 1
+    end
+    if i <= value.Len(others) and others[i][1] == one[1]
+      i += 1
+    end
+    out = list.Append(one, out)
+  end
+  while i <= value.Len(others)
+    out = list.Append(others[i], out)
+    i += 1
+  end
+  out
 end
 
 defn pagesAround(id, tops, all, ui)
@@ -297,7 +367,7 @@ end
 
 defn layPdf(id, maxW, ui)
   (** Its pages one under the other, 12 apart, each a sheet with its shadow, its picture on it once painted; those near
-      what shows alone, Cache.Drawn the first and the last. Cache.Tops says where each is, [x, y, w, h]. *)
+      what shows alone, Cache.Drawn the first and the last. Cache.Tops says where each is (pagesPlaced). *)
   n = ui.Boxes[id].Node
   got = watched(id, () -> [Get(n.Info), Get(n.Zoom), Get(n.State), if isSignal(n.Words) value.IsSome(Get(n.Words)) else false end], ui)
   u = got.Ui
@@ -308,26 +378,17 @@ defn layPdf(id, maxW, ui)
     u = dueBy("Pdfs", pdfsDue, withPdf(id, m, u))
   end
   k = got.Value[2]
-  count = list.Max(1, info.N)
   widths = pdfWidths(info)
   widest = widths.Widest
   k = if value.IsNumber(k) list.Max(0.1, list.Min(5, k)) else list.Min(1, (maxW - 24) / list.Max(1, widths.Fit)) end
   most = list.Max(0, math.Div(math.Round(widest * k) + 24 - maxW, 2))
   left = list.Max(-most, list.Min(most, m.Left))
-  y = 10
-  tops = []
+  tops = pagesPlaced(info, k, maxW, left)
+  all = tops.All
   out = []
-  for p in 1..count
-    s = pageSize(info, p)
-    w = list.Max(1, math.Div(math.Round(s[1] * k), 1))
-    h = list.Max(1, math.Div(math.Round(s[2] * k), 1))
-    tops = list.Append([math.Div(maxW - w, 2) + left, y, w, h], tops)
-    y += h + 12
-  end
-  all = y - 2
   drawn = pagesAround(id, tops, all, u)
   for p in drawn[1]..drawn[2]
-    s = tops[p]
+    s = sheetAt(p, tops)
     x = s[1]
     y = s[2]
     w = s[3]
@@ -358,7 +419,7 @@ defn semPdf(b, x, y, ui, inner)
   out = []
   if b.Cache.Count > 0
     for p in b.Cache.Drawn[1]..b.Cache.Drawn[2]
-      s = b.Cache.Tops[p]
+      s = sheetAt(p, b.Cache.Tops)
       words1 = dict.GetOr("$p", "", m.Texts)
       out = list.Append({Id: "$(b.Id)p$p", Role: "region", Name: "$(said(say, "Page")) $p", Value: missing, X: x + s[1], Y: y + s[2], W: s[3], H: s[4], Focused: one.Focused and m.Heard == p,
         Kids: list.Concat(if words1 == "" [] else [{Id: "$(b.Id)w$p", Role: "text", Name: words1, Value: missing, X: x + s[1], Y: y + s[2], W: s[3], H: s[4], Focused: false, Kids: []}] end, [one for one in inner if one.Of == p])}, out)
@@ -402,7 +463,7 @@ defn pageRead(id, ui)
   tops = ui.Boxes[id].Cache.Tops
   at1 = v.Top + math.Div(v.H, 3)
   if v.Top > 0 and v.Top >= ui.Boxes[id].H - v.H
-    return value.Len(tops)   (* at the bottom, the last one *)
+    return tops.Count   (* at the bottom, the last one *)
   end
   firstUnder(at1 - 12, tops)
 end
@@ -456,9 +517,15 @@ defn pdfDue(id, m, ui)
     was = m.Near
     m.Near = b.Cache.Near
     if was > 0 and m.Said > 0 and v.Top > 0
+      m.Top = missing
       Set(u.Boxes[v.Box].Node.Offset, list.Max(0, list.Min(b.H - v.H, math.Round(v.Was * m.Near / was))))
       return withPdf(id, m, u)
     end
+  else if m.Said > 0 and v.Top > 0 and value.IsSome(m.Top) and m.Top != sheetAt(m.Said, b.Cache.Tops)[2]
+    (* the size of a page before it is known now: the page read stays where it was *)
+    Set(u.Boxes[v.Box].Node.Offset, list.Max(0, list.Min(b.H - v.H, v.Was + sheetAt(m.Said, b.Cache.Tops)[2] - m.Top)))
+    m.Top = missing
+    return withPdf(id, m, u)
   end
   if b.Cache.Count == 0
     return withPdf(id, m, u)
@@ -471,17 +538,19 @@ defn pdfDue(id, m, ui)
   if want != m.Said
     (* the page was set by the program or by a button: it goes there *)
     m.Said = want
-    Set(u.Boxes[v.Box].Node.Offset, list.Max(0, list.Min(b.H - v.H, b.Cache.Tops[want][2] - 10)))
+    m.Top = sheetAt(want, b.Cache.Tops)[2]
+    Set(u.Boxes[v.Box].Node.Offset, list.Max(0, list.Min(b.H - v.H, sheetAt(want, b.Cache.Tops)[2] - 10)))
     if nowOf(n.Page) != want
       Set(n.Page, want)
     end
     return withPdf(id, m, u)
   end
   read = pageRead(id, u)
-  if read != m.Said and not (list.Max(0, list.Min(b.H - v.H, b.Cache.Tops[m.Said][2] - 10)) == v.Top)
+  if read != m.Said and not (list.Max(0, list.Min(b.H - v.H, sheetAt(m.Said, b.Cache.Tops)[2] - 10)) == v.Top)
     m.Said = read
     Set(n.Page, read)
   end
+  m.Top = sheetAt(m.Said, b.Cache.Tops)[2]
   (* the pages near what shows, and those painted, that may be far by now *)
   first = firstUnder(v.Top - v.H, b.Cache.Tops)
   last = firstUnder(v.Top + 2 * v.H, b.Cache.Tops)
@@ -490,7 +559,7 @@ defn pdfDue(id, m, ui)
   end
   far1 = [k for k in [text.Number(k) for k in dict.Keys(m.Shown)] if k <= b.Cache.Count and (k < first or k > last)]
   for p in list.Concat(first..last, far1)
-    s = b.Cache.Tops[p]
+    s = sheetAt(p, b.Cache.Tops)
     key1 = "$p"
     has = dict.Get(key1, m.Shown)
     far = if s[2] > v.Top + v.H s[2] - v.Top - v.H else v.Top - s[2] - s[4] end
@@ -552,14 +621,10 @@ defn pdfFrom(m, ui)
   end
   what = m[3]
   if what == "open"
-    Set(n.Info, {N: m[4], W: m[5], H: m[6], Other: {}})
+    Set(n.Info, {N: m[4], W: m[5], H: m[6], Other: []})
     Set(n.State, "open")
   else if what == "sizes"
-    others = dict.Dict()
-    for s in m[4]
-      others["$(s[1])"] = [s[2], s[3]]
-    end
-    Set(n.Info, dict.Merge(nowOf(n.Info), {Other: others}))
+    Set(n.Info, dict.Merge(nowOf(n.Info), {Other: withSizes(m[4], nowOf(n.Info).Other)}))
   else if what == "locked"
     Set(n.State, if m[4] == 1 "wrong" else "locked" end)
   else if what == "failed"
@@ -789,8 +854,9 @@ defn letterAtPlace(id, x, y, near, ui)
   if value.IsMissing(runs) or value.IsEmpty(runs)
     return missing
   end
-  px = (x - c.Tops[p][1]) / c.Near
-  py = (y - c.Tops[p][2]) / c.Near
+  s = sheetAt(p, c.Tops)
+  px = (x - s[1]) / c.Near
+  py = (y - s[2]) / c.Near
   best = 0
   far = if near 1000000000 else 1 end
   i = 0
@@ -868,7 +934,7 @@ defn litRuns(m, tops, k, t)
   color = systemOr("Highlight", role("Accent", t), t)
   for key1 in dict.Keys(m.Runs)
     p = text.Number(key1)
-    if p >= a[1] and p <= b[1] and p <= value.Len(tops) and key1 in m.Shown
+    if p >= a[1] and p <= b[1] and p <= tops.Count and key1 in m.Shown
       runs = m.Runs[key1]
       first = if p == a[1] a[2] else 1 end
       last = if p == b[1] list.Min(b[2], value.Len(runs)) else value.Len(runs) end
@@ -887,12 +953,12 @@ defn litRuns(m, tops, k, t)
           if value.IsSome(was) and math.Abs(was[2] - one[2]) < 0.5 and math.Abs(was[4] - one[4]) < 0.5 and math.Abs(was[1] + was[3] - one[1]) < 1.5
             was = [was[1], was[2], one[1] + one[3] - was[1], was[4]]
           else
-            out = if value.IsSome(was) list.Append(litItem(was, tops[p], k, color), out) else out end
+            out = if value.IsSome(was) list.Append(litItem(was, sheetAt(p, tops), k, color), out) else out end
             was = one
           end
         end
       end
-      out = if value.IsSome(was) list.Append(litItem(was, tops[p], k, color), out) else out end
+      out = if value.IsSome(was) list.Append(litItem(was, sheetAt(p, tops), k, color), out) else out end
     end
   end
   out
@@ -947,6 +1013,7 @@ defn linksPlaced(id, m, tops, k, ui)
       spots = dict.Put(key1, {Links: m.Links[key1], Boxes: boxes}, spots)
       u.Boxes[id].Kids = list.Concat(u.Boxes[id].Kids, boxes)
     end
+    s = sheetAt(p, tops)
     for tip in spots[key1].Boxes
       one = u.Boxes[u.Boxes[tip].Kids[1]].Node
       w = list.Max(1, math.Div(math.Round(one.At[3] * k), 1))
@@ -958,7 +1025,7 @@ defn linksPlaced(id, m, tops, k, ui)
         u.Boxes[tip].Dirty = true
       end
       u = layout(tip, w, true, u)
-      u = place(tip, tops[p][1] + math.Div(math.Round(one.At[1] * k), 1), tops[p][2] + math.Div(math.Round(one.At[2] * k), 1), u)
+      u = place(tip, s[1] + math.Div(math.Round(one.At[1] * k), 1), s[2] + math.Div(math.Round(one.At[2] * k), 1), u)
     end
   end
   m1 = pdfOf(id, u)

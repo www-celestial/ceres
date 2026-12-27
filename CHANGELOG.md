@@ -832,7 +832,8 @@
 - An SVG that people send is a file to download, never drawn, for a few lines may freeze a page: `web.FileKind`, `web.Sends`, `web.SendCard`,
   `web.SendPicture` and `web.Cover` say so by default. For an app that vouches for its files, `svg = "image"` in the first two, `svg = true` in
   `web.Image`, `web.Figure` and `web.Cover`, `Svg` in the pictures of `web.Lightbox` (`tests/know-media.test.ce`, `tests/web/media.html`).
-- `web.Image` shows the photos of 108 and 200 million pixels, decoded smaller where the browser can (`tests/web/media.html`).
+- `web.Image` shows the photos of 108 and 200 million pixels, decoded smaller where the browser can; a file that says it is smaller than it
+  is, is refused before it is decoded (`tests/web/media.html`).
 - `web.Pdf`: a screen reader goes through the whole document, by a link to the next page after those near what shows, whose words are read ahead
   (`tests/know-media.test.ce`, `tests/web/media.html`).
 - Fix: a text pasted in a `web.Input` before the browser's focus had followed the page's was lost (`tests/know-media.test.ce`).
@@ -842,7 +843,8 @@
 - A site in a `web.Embed` has no origin, so neither cookies nor storage, unless `trusted`; the app's own site never is. No picture stops the
   painter of a page (`tests/web/media.html`, `tools/mediacheck.sh`).
 - `web.Pdf`: a document of ten thousand pages opens at once, only the pages near what shows being drawn and described; a damaged page says so
-  and the others are read; one enormous page no longer makes the others small (`tests/know-media.test.ce`, `tests/web/media.html`).
+  and the others are read; one enormous page no longer makes the others small; a file that claims more than 50,000 pages stays on its card
+  (`tests/know-media.test.ce`, `tests/web/media.html`).
 - `web.Image(…, crop, at, state)` draws a part of a picture, says how it covers its box and whether it came; it shows
   `"file:N"`, a file of the page not yet sent. `web.MenuItem(…, note)`, a quiet text at its right.
 - Fix: `web.Image` never asked the browser for its picture, one in a `web.Scroll` was drawn in the wrong place, one in a faded stack

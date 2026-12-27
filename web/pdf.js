@@ -46,6 +46,10 @@ export function Act(id, what, x, y, page) {
   else if (what === 'copy') copy(id, d, JSON.parse(x))
   else if (what === 'drop') { docs.delete(id); d.task && d.task.destroy() }
 }
+// How many pages a file is believed to have, whatever it says: one of a few bytes may claim millions, and each that is
+// read keeps some kilobytes. Beyond PAGES it isn't shown; the sizes are read in advance for AHEAD pages, those of the others as they
+// come near; LOST pages in a row that can't be read, and the next ones aren't tried.
+const PAGES = 50000, AHEAD = 10000, LOST = 100
 async function open(id, src, password, page, say) {
   const d = { painting: new Map() }, mine = () => docs.get(id) === d
   const was = docs.get(id)
@@ -62,17 +66,22 @@ async function open(id, src, password, page, say) {
     const pdf = await d.task.promise
     if (!mine()) return
     d.pdf = pdf
-    // the size of the first page that can be read stands for one that can't: a damaged page isn't a damaged document
+    if (pdf.numPages > PAGES) throw new Error('pages')
+    // the size of the first page that can be read stands for one that can't, and for those not read yet: a damaged page
+    // isn't a damaged document
     const sizeOf = p => pdf.getPage(p).then(size, () => null)
     let first = null, from1 = 0
-    while (!first && from1 < pdf.numPages) { first = await sizeOf(++from1); if (!mine()) return }
+    while (!first && from1 < Math.min(pdf.numPages, LOST)) { first = await sizeOf(++from1); if (!mine()) return }
     if (!first) throw new Error('no page')
+    d.first = first; d.ahead = from1
     say('open', pdf.numPages, first[0], first[1])
     const others = []
-    for (let p = from1 + 1; p <= pdf.numPages; p++) {
-      const s = await sizeOf(p)
+    for (let lost = 0; d.ahead < Math.min(pdf.numPages, AHEAD) && lost < LOST;) {
+      const s = await sizeOf(d.ahead + 1)
       if (!mine()) return
-      if (s && (s[0] !== first[0] || s[1] !== first[1])) others.push([p, ...s])
+      d.ahead++
+      lost = s ? 0 : lost + 1
+      if (s && (s[0] !== first[0] || s[1] !== first[1])) others.push([d.ahead, ...s])
     }
     if (others.length) say('sizes', others)
   } catch (e) {
@@ -83,11 +92,15 @@ async function open(id, src, password, page, say) {
 // A page's size at 100 %: a PDF counts in points, 72 an inch, the browser in 96.
 const size = p => { const v = p.getViewport({ scale: 96 / 72 }); return [Math.round(v.width), Math.round(v.height)] }
 
+// Tells the size of the page p, one, when it is far in the document and not that of the first.
+function measured(d, p, one, say) { const s = size(one); if (p > d.ahead && (s[0] !== d.first[0] || s[1] !== d.first[1])) say('sizes', [[p, ...s]]) }
+
 async function paint(id, d, p, n, w, wanted, page, say) {
   const before = d.painting.get(p)
   if (before) before.cancel()
   try {
     const one = await d.pdf.getPage(p), v1 = one.getViewport({ scale: 1 })
+    if (docs.get(id) === d) measured(d, p, one, say)
     // as sharp as the screen, in 16 million pixels and 8192 a side at most: a page seen very near is a little soft
     let k = w * (window.devicePixelRatio || 1) / v1.width
     k = Math.min(k, 8192 / v1.width, 8192 / v1.height, Math.sqrt(16e6 / (v1.width * v1.height)))
@@ -106,6 +119,7 @@ async function paint(id, d, p, n, w, wanted, page, say) {
 async function told(id, d, p, say) {
   const one = await d.pdf.getPage(p), v96 = one.getViewport({ scale: 96 / 72 }), runs = await runsOf(one, v96, 20000)
   if (docs.get(id) !== d) return
+  measured(d, p, one, say)
   say('text', p, tidy(runs.map(r => r[0] + (r[7] ? '\n' : '')).join('')), runs)
   const links = await linksOf(d.pdf, one, v96)
   if (links.length && docs.get(id) === d) say('links', p, links)
@@ -184,7 +198,7 @@ const bytes = s => { let n = 0; for (const c of s) { const k = c.codePointAt(0);
 function start(s, most) { let n = 0, i = 0; for (const c of s) { n += bytes(c); if (n > most) break; i += c.length } return s.slice(0, i) }
 async function words(id, d, say) {
   const pages = []
-  let left = MOST, whole = 1, more = true
+  let left = MOST, whole = 1, more = true, lost = 0
   for (let p = 1; p <= d.pdf.numPages && more; p++) {
     await rest()
     if (docs.get(id) !== d) return
@@ -199,7 +213,8 @@ async function words(id, d, say) {
         return false
       })
       if (!d.painting.has(p)) one.cleanup()
-    } catch (e) { whole = 0 }
+      lost = 0
+    } catch (e) { whole = 0; more = ++lost < LOST }
     const s = tidy(parts.join(''))
     left -= bytes(s)
     pages.push(s.toWellFormed ? s.toWellFormed() : s)
