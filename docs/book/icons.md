@@ -55,6 +55,7 @@ one. The names that start so come first, then the words, then what only holds th
 
 - whole words, singular or plural, whatever the case and the accents: `Travaux`, `travail`;
 - the match of most words wins: `Clé de voiture` is a car before it is a key; else the first in the title;
+- the words of an icon come before the name of another, and an icon without a word is given by no title;
 - a word of two languages (*pain*, in French, is bread) means what it does in the pack's first language.
 
 It depends on the title alone, never on who reads: two people see the same icon.

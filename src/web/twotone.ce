@@ -61,6 +61,7 @@ defn packRead(s, wanted)
   rows = []
   of = dict.Dict()
   words = dict.Dict()
+  called = dict.Dict()
   most = 1
   theme = missing
   for line in text.Split("\n", s)
@@ -68,6 +69,7 @@ defn packRead(s, wanted)
     if f[1] == "lang"
       langs = list.Skip(1, f)
       words = dict.Dict([{Key: l, Value: dict.Dict()} for l in langs])
+      called = words
     else if f[1] == "tint"
       tints = dict.Put(f[2], [hexColor(f[3]), hexColor(f[4])], tints)
     else if f[1] == "theme"
@@ -78,16 +80,22 @@ defn packRead(s, wanted)
     else if f[1] == "i" and (value.IsMissing(wanted) or theme in wanted)
       names = [f[2 * k + 2] for k in 1..value.Len(langs)]
       keys = []
+      given = not value.IsEmpty(list.Flatten([packWords(f[2 * k + 3]) for k in 1..value.Len(langs)]))
       for k in 1..value.Len(langs)
         said = text.Split("|", f[2 * k + 3])
         keys = list.Append(" $(twoFold(names[k])) $(text.Join(" ", [twoFold(w) for w in said])) ", keys)
-        for w in said
-          each = packWords(w)
-          most = list.Max(most, value.Len(each))
-          for key in [text.Join(" ", each), text.Join(" ", [singular(x) for x in each])]
-            if key != "" and not (key in words[langs[k]])
+        for w in if given said else [] end
+          for key in keysOf(w)
+            most = list.Max(most, value.Len(text.Split(" ", key)))
+            if not (key in words[langs[k]])
               words[langs[k]][key] = f[2]
             end
+          end
+        end
+        for key in if given keysOf(names[k]) else [] end
+          most = list.Max(most, value.Len(text.Split(" ", key)))
+          if not (key in called[langs[k]])
+            called[langs[k]][key] = f[2]
           end
         end
       end
@@ -96,7 +104,13 @@ defn packRead(s, wanted)
       of[f[2]] = row
     end
   end
-  {Rows: rows, Of: of, Langs: langs, Themes: themes, Tints: tints, Words: words, Most: most}
+  {Rows: rows, Of: of, Langs: langs, Themes: themes, Tints: tints, Words: words, Called: called, Most: most}
+end
+
+defn keysOf(w)
+  (** What a title is looked up by for some words of an icon: them, folded, and without the marks of their plural. *)
+  each = packWords(w)
+  if value.IsEmpty(each) [] else [text.Join(" ", each), text.Join(" ", [singular(x) for x in each])] end
 end
 
 defn hexColor(s)
@@ -250,7 +264,8 @@ mostTitles = 4000   (* The titles whose icon a pack remembers. *)
 defn TitleIcon(title, pack)
   (** The id of the icon that the words of a title give by themselves, or missing when none of them has one, and until the pack came: whole words of any of
       the pack's languages, singular or plural, whatever the case and the accents. The match of most words wins (« clé de voiture » over
-      « clé »), else the first in the title; a word of two languages means what it does in the pack's first. It depends on the title alone: the
+      « clé »), else the first in the title; the words of an icon come before the name of
+      another; an icon without a word is given by no title; a word of two languages means what it does in the pack's first. It depends on the title alone: the
       same icon for every reader, whatever his language. *)
   known = packKnown(pack)
   if value.IsMissing(known)
@@ -278,10 +293,12 @@ defn TitleIcon(title, pack)
 end
 
 defn wordsIcon(known, words, single)
-  (** The icon that has these words, as they are in one language or another, else without the marks of their plural; or missing. *)
-  for key in [words, single]
-    for l in known.Langs
-      return known.Words[l][key] if key in known.Words[l]
+  (** The icon that has these words among its own, as they are in one language or another, else without the marks of their plural; else the one so named; or missing. *)
+  for by in [known.Words, known.Called]
+    for key in [words, single]
+      for l in known.Langs
+        return by[l][key] if key in by[l]
+      end
     end
   end
   missing

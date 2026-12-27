@@ -56,6 +56,7 @@ même. Les noms qui commencent ainsi viennent d'abord, puis les mots, puis ce qu
 
 - des mots entiers, au singulier ou au pluriel, sans regarder majuscules ni accents : `Travaux`, `travail` ;
 - la correspondance du plus grand nombre de mots l'emporte : `Clé de voiture` est une voiture avant d'être une clé ; sinon la première du titre ;
+- les mots d'une icône passent avant le nom d'une autre, et une icône sans mot n'est donnée par aucun titre ;
 - un mot de deux langues (*pain*, douleur en anglais) veut dire ce qu'il dit dans la première langue du pack.
 
 Elle ne dépend que du titre, jamais de qui lit : deux personnes voient la même icône.
