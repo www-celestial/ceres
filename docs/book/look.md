@@ -130,6 +130,7 @@ changes; none of the two themes here has them.
 | `MenuLit` | the fill of the row active in a menu or a list of hits | `Soft` |
 | `MenuEdge` | the frame of a menu, a dialog, a popover | `Line` |
 | `MenuGap` | the pixels between a button and its menu or its popover; one with no room at the right then ends where the button does | 2 for a menu, 4 for a popover |
+| `FileTiles` | the tiles of the kinds of files, `{pdf, sheet, doc, lock, other}`, each `[icon, background]` | the colours of the palette |
 | `ToastMark` | the button of a `web.Toast` | `ChromeMark` |
 | `PeerFont` | the face of a colleague's name in a `web.Editor`, as `"strong"` | `"body"` |
 | `Veil`, `VeilAt` | the color that dims the page under a dialog, and how much it covers, in percents | near black, 45 |

@@ -26,6 +26,8 @@
 - `web.Command(…, under)`: words under the label of an option, its icon in a box, and `Foot`, a word at the foot of the popup (`tests/know-suggest.test.ce`).
 - Files dragged over `web.Editor` show their number beside the mouse, `web.Dialog(…, first)` names the button that has the focus as it opens, and
   `web.SendPicture` is the picture only while it is sent, its card before (`tests/know-editor.test.ce`, `tests/guard.test.ce`).
+- `web.FileTile(kind)` is the tile of a kind of file, and `FileTiles` in the tokens of a look gives its colours; the menu « … » of a card, a PDF, a sound and a
+  bookmark ends where its button does (`tests/know-media.test.ce`).
 - `web.Unsaved(…, asks)`: an app asks in its own way before a view with changes is left; `onOther` of `web.SendCard` and `web.SendPicture` takes the file chosen
   in place of one refused (`tests/route.test.ce`).
 - `web.Cells(groups, onPick, …)`: things to choose among in rows of cells, icons, colors, covers or emoji, one stop of Tab, the

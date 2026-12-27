@@ -133,6 +133,7 @@ rien ne change ; aucun des deux themes d'ici ne les a.
 | `MenuLit` | le remplissage de la ligne active d'un menu ou d'une liste de résultats | `Soft` |
 | `MenuEdge` | le cadre d'un menu, d'un dialogue, d'un popover | `Line` |
 | `MenuGap` | les pixels entre un bouton et son menu ou son popover ; sans place à droite, celui-ci finit alors où finit le bouton | 2 pour un menu, 4 pour un popover |
+| `FileTiles` | les carrés des sortes de fichiers, `{pdf, sheet, doc, lock, other}`, chacun `[icône, fond]` | les couleurs de la palette |
 | `ToastMark` | le bouton d'un `web.Toast` | `ChromeMark` |
 | `PeerFont` | la font du nom d'un collègue dans un `web.Editor`, comme `"strong"` | `"body"` |
 | `Veil`, `VeilAt` | la couleur qui assombrit la page sous un dialogue, et combien elle en couvre, en pour cent | presque noir, 45 |

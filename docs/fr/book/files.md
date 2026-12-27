@@ -17,13 +17,13 @@ one(w) = headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Stack([w
 `download` est son adresse, ou une fonction qui l'enregistre ; `open` s'exécute quand on appuie sur la carte, qui
 télécharge sans lui ; `items` sont les lignes de son menu « … ». `reason` dit ce qu'on ne peut pas en faire, `note`
 remplace la taille, et `kind = "lock"` est un fichier qu'on ne peut pas avoir. `web.FileKind(name)` donne le genre,
-`web.FileSize(bytes)` les mots de la taille, et `web.Download(url, name)` enregistre un fichier depuis n'importe quel
+`web.FileSize(bytes)` les mots de la taille, `web.FileTile(kind)` le carré seul d'un genre, et `web.Download(url, name)` enregistre un fichier depuis n'importe quel
 bouton.
 
 ```cesia
 opened = web.Signal(false)
 page = one(web.FileCard("Quote.xlsx", size = 46000, open = () -> web.Set(opened, true), download = "/files/12"))
-page = headless.Settle(headless.ClickOn("Quote.xlsx", page))
+page = headless.Settle(headless.ClickOn("Quote.xlsx, Spreadsheet · 45 KB", page))
 web.Get(opened) --> true
 web.FileSize(1234567) --> "1.2 MB"
 web.FileKind("Plan.pdf") --> "pdf"

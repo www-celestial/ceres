@@ -278,7 +278,7 @@ defn FileTile(kind, size = 28)
       background; without a role, muted. It adorns: a screen reader doesn't read it.
 
         FileTile(FileKind("Quote.xlsx"), size = 20).Size --> 20 *)
-  {Kind: "view", Is: "kindtile", Icon: mediaIcon(if kind == "doc" "text" else kind end), Role: kindRole(kind), Size: size, Pack: "plus", Kit: plus, Fns: kindTileFns}
+  {Kind: "view", Is: "kindtile", Icon: mediaIcon(if kind == "doc" "text" else kind end), Role: kindRole(kind), Of: if kind in ["pdf", "sheet", "doc", "lock"] kind else "other" end, Size: size, Pack: "plus", Kit: plus, Fns: kindTileFns}
 end
 
 kindTileFns() = {Lay: layKindTile, Sem: (b, x, y, ui, inner) -> []}   (* The functions of the tile of a kind of file. *)
@@ -289,8 +289,9 @@ defn layKindTile(id, maxW, ui)
   t = ui.Theme
   s = n.Size
   is = tileIconSize(s)
-  ink = roleOf(n.Role, 1, t)
-  back = roleOf(n.Role, 2, t)
+  own = if dict.Get("Forced", t) == true missing else dict.Get(n.Of, dict.GetOr("FileTiles", {}, t)) end   (* the look's own, [icon, background] *)
+  ink = if value.IsSome(own) own[1] else roleOf(n.Role, 1, t) end
+  back = if value.IsSome(own) own[2] else roleOf(n.Role, 2, t) end
   at1 = math.Div(s - is, 2)
   cached(id, s, s, [rect(0, 0, s, s, if value.IsSome(back) back else role("Hover", t) end, 3), iconItem(at1, at1, n.Icon, is, if value.IsSome(ink) ink else t.Muted end)], {Text: ""}, ui)
 end
@@ -331,7 +332,7 @@ defn FileCard(name, size = missing, kind = missing, open = missing, download = m
   end, extra = {Lit: "Well", Press: if can () -> nowOf(act)() else missing end})
 end
 
-defn moreMenu(say, items, chrome = false, open = missing)
-  (** The button « … » of a media widget, which opens a menu of items. *)
-  dict.Put("Lit", if chrome litChrome else litPage end, Menu(say("More actions"), items, face = cellFace("ellipsis", "", missing, chrome), width = 272, open = open))
+defn moreMenu(say, items, chrome = false, open = missing, width = 236)
+  (** The button « … » at the end of the bar of a media widget, which opens a menu of items that ends where it does. *)
+  dict.Merge(Menu(say("More actions"), items, face = cellFace("ellipsis", "", missing, chrome), width = width, open = open), {Lit: if chrome litChrome else litPage end, End: true})
 end
