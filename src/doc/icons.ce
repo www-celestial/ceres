@@ -1,0 +1,253 @@
+(* The icons in two tones of a pack (web.IconPack), without any UI: the texts of its files read, and the icon that the words of a title give. A page and
+   a server read them alike, so that the server can say with a title the icon that the page would find, and the page has no pack to read for it
+   (web.GiveIcons). *)
+use std/dict
+use std/list
+use std/text
+use std/value
+
+(* The letters that the search takes as others: accents aside (é is e, œ is oe), in either case, since text.Lower
+   lowers only A to Z in WebAssembly; the signs between words (an apostrophe, a hyphen, a colon) as spaces. *)
+foldPairs = [["à", "a"], ["â", "a"], ["ä", "a"], ["á", "a"], ["ã", "a"], ["å", "a"], ["ā", "a"], ["À", "a"], ["Â", "a"], ["Ä", "a"],
+  ["Á", "a"], ["Å", "a"], ["æ", "ae"], ["Æ", "ae"], ["ç", "c"], ["Ç", "c"], ["é", "e"], ["è", "e"], ["ê", "e"], ["ë", "e"],
+  ["ē", "e"], ["É", "e"], ["È", "e"], ["Ê", "e"], ["Ë", "e"], ["î", "i"], ["ï", "i"], ["í", "i"], ["ì", "i"], ["ī", "i"],
+  ["ǐ", "i"], ["Î", "i"], ["Ï", "i"], ["Í", "i"], ["ñ", "n"], ["Ñ", "n"], ["ô", "o"], ["ö", "o"], ["ó", "o"], ["ò", "o"],
+  ["õ", "o"], ["ø", "o"], ["ō", "o"], ["Ô", "o"], ["Ö", "o"], ["Ó", "o"], ["Ø", "o"], ["œ", "oe"], ["Œ", "oe"], ["û", "u"],
+  ["ü", "u"], ["ù", "u"], ["ú", "u"], ["ū", "u"], ["Û", "u"], ["Ü", "u"], ["Ù", "u"], ["Ú", "u"], ["ÿ", "y"], ["ý", "y"],
+  ["Ÿ", "y"], ["’", " "], ["'", " "], ["-", " "], [":", " "], [",", " "], [".", " "], ["!", " "], ["(", " "], [")", " "],
+  ["/", " "], ["“", " "], ["”", " "], ["\"", " "]]
+
+defn Folded(s)
+  (** A text as words are compared: lowered, its accents aside, the signs between words made spaces.
+
+        Folded("Été, à l'atelier") --> "ete  a l atelier" *)
+  out = text.Lower(s)
+  for p in foldPairs
+    if text.Contains(p[1], out)
+      out = text.Replace(p[1], p[2], out)
+    end
+  end
+  out
+end
+
+defn ReadIcons(s, themes = missing, tints = {})
+  (** What the text of a pack says, a line each, its fields between tabs: "lang" and its languages; "tint", its name and its two colours; "theme",
+      its id and its name in each language; and an icon of the theme before it, "i", its id, its tint, then in each language its name and its
+      words between |. An answer {Rows, Of, Langs, Themes, Tints, Words, Called, Heads} for doc.IconOf; themes, the ids of those wanted, all by default; tints, those
+      that stand where the text says none, [dark, light] by their names. *)
+  langs = ["en"]
+  wanted = themes
+  themes = []
+  rows = []
+  of = dict.Dict()
+  given = []   (* the icons that a title may give: those with a word *)
+  theme = missing
+  here = true
+  lines = text.Split("\n", s)
+  low = text.Split("\n", signsOff(s, lineSigns))   (* folded at once: a word at a time took ten times as long, while the page has just come *)
+  for at in 1..value.Len(lines)
+    f = text.Split("\t", lines[at])
+    if f[1] == "i"
+      if here
+        g = text.Split("\t", low[at])
+        row = {Id: f[2], Tint: f[3], Theme: theme, Names: [f[2 * k + 2] for k in 1..value.Len(langs)], Low: list.Skip(3, g)}
+        rows = list.Append(row, rows)
+        of[f[2]] = row
+        if list.Any([keyIn(g[2 * k + 3]) != "" for k in 1..value.Len(langs)])
+          given = list.Append(row, given)
+        end
+      end
+    else if f[1] == "lang"
+      langs = list.Skip(1, f)
+    else if f[1] == "tint"
+      tints = dict.Put(f[2], [hexColor(f[3]), hexColor(f[4])], tints)
+    else if f[1] == "theme"
+      theme = f[2]
+      here = value.IsMissing(wanted) or theme in wanted
+      if here
+        themes = list.Append({Id: theme, Names: list.Skip(2, f)}, themes)
+      end
+    end
+  end
+  words = [keysFor(given, 2 * k) for k in 1..value.Len(langs)]
+  called = [keysFor(given, 2 * k - 1) for k in 1..value.Len(langs)]
+  {Rows: rows, Of: of, Langs: langs, Themes: themes, Tints: tints, Words: words, Called: called, Heads: headsOf(list.Concat(words, called))}
+end
+
+defn keysFor(rows, at)
+  (** The id of the icon of each word that a title may hold, among the words of rows in their field at; the first icon that has a word keeps it. *)
+  of = dict.Dict()   (* on its own: one inside another is copied at each word *)
+  for r in rows
+    for w in text.Split("|", r.Low[at])
+      for key in keysOf(w)
+        if not (key in of)
+          of[key] = r.Id
+        end
+      end
+    end
+  end
+  of
+end
+
+defn headsOf(all)
+  (** By the first word of the keys of several words, how many words the longest of them has. *)
+  out = dict.Dict()
+  for of in all
+    for key in dict.Keys(of)
+      if text.Contains(" ", key)
+        words = text.Split(" ", key)
+        out[words[1]] = list.Max(dict.GetOr(words[1], 1, out), value.Len(words))
+      end
+    end
+  end
+  out
+end
+
+keyIn(w) = if text.Contains(" ", w) text.Join(" ", [x for x in text.Split(" ", w) if x != ""]) else w end   (* Folded words, a space between them. *)
+
+defn keysOf(w)
+  (** What a title is looked up by for some folded words of an icon: them, and without the marks of their plural when they have one. *)
+  key = keyIn(w)
+  if key == ""
+    return []
+  end
+  single = if text.Contains(" ", key) text.Join(" ", [singular(x) for x in text.Split(" ", key)]) else singular(key) end
+  if single == key [key] else [key, single] end
+end
+
+defn hexColor(s)
+  (** The colour that six hexadecimal digits write.
+
+        hexColor("c2541a") --> 0xc2541a *)
+  n = 0
+  for c in text.Chars(s)
+    n = n * 16 + text.ByteFind(c, 1, "0123456789abcdef") - 1
+  end
+  n
+end
+
+lineSigns = ["_", "–", "—", "«", "»", "&", "+", "#", "?", ";", "…", "[", "]", "°", "@", "*", "=", " "]   (* The signs between words that emojiFold leaves, but those that part the lines of a pack. *)
+moreSigns = list.Concat(lineSigns, ["|", "\t", "\n"])
+
+defn signsOff(s, signs)
+  (** A text as words are compared: small letters, no accent, a space for each of the signs between words. *)
+  out = Folded(s)
+  for c in signs
+    out = if text.Contains(c, out) text.Replace(c, " ", out) else out end
+  end
+  out
+end
+
+twoFold(s) = signsOff(s, moreSigns)
+
+WordsOf(s) = [w for w in text.Split(" ", twoFold(s)) if w != ""]   (** The words of a text, folded. *)
+
+defn ReadDrawings(s)
+  (** The drawings that the text of a theme says: a line an icon, its id, then its parts between tabs, each its tone, a or b, and its path. *)
+  out = dict.Dict()
+  for line in text.Split("\n", s)
+    f = text.Split("\t", line)
+    if value.Len(f) > 1
+      out[f[1]] = [partIn(x) for x in list.Skip(1, f)]
+    end
+  end
+  out
+end
+
+partIn(x) = [text.ByteSlice(1, 1, x), text.ByteSlice(2, text.ByteLength(x), x)]   (* A part of a drawing, [tone, path], as a pack writes it. *)
+
+defn DrawingOf(id, known, drawn)
+  (** An icon in one text, for who sends it (web.GiveIcons): its id, its tint and its parts between tabs, from what ReadIcons read and drawn, what ReadDrawings
+      read of its theme; or missing. *)
+  row = dict.Get(id, known.Of)
+  parts = dict.Get(id, drawn)
+  if value.IsMissing(row) or value.IsMissing(parts) missing else text.Join("\t", list.Concat([id, row.Tint], ["$(p[1])$(p[2])" for p in parts])) end
+end
+
+defn ReadDrawing(s)
+  (** The icon that a text of DrawingOf says: {Id, Tint, Parts}. *)
+  f = text.Split("\t", s)
+  {Id: f[1], Tint: f[2], Parts: [partIn(x) for x in list.Skip(2, f)]}
+end
+
+defn IconOf(title, known)
+  (** The id of the icon that the words of a title give in what ReadIcons read, or missing when none of them has one: whole words of any of the languages,
+      singular or plural, whatever the case and the accents. The match of most words wins, else the first in the title; the words of an icon come
+      before the name of another. *)
+  IconsOf([title], known)[1]
+end
+
+defn IconsOf(titles, known)
+  (** What IconOf gives for each of many titles, in much less time than one after the other. *)
+  if value.IsEmpty(titles)
+    return []
+  end
+  whole = signsOff(text.Join("\n", [text.Replace("\n", " ", t) for t in titles]), lineSigns)
+  [wordsGive([w for w in text.Split(" ", text.Replace("\t", " ", text.Replace("|", " ", line))) if w != ""], known) for line in text.Split("\n", whole)]
+end
+
+defn wordsGive(each, known)
+  (** The icon that the folded words of a title give, or missing. *)
+  single = [singular(w) for w in each]
+  n = value.Len(each)
+  best = missing
+  size = 0
+  for i in 1..n
+    (* the words that begin a match of several are few: nearly every word is looked up alone *)
+    most = list.Min(n - i + 1, list.Max(dict.GetOr(each[i], 1, known.Heads), dict.GetOr(single[i], 1, known.Heads)))
+    while most > size
+      got = if most == 1 wordsIcon(known, each[i], single[i]) else wordsIcon(known, text.Join(" ", list.Take(most, list.Skip(i - 1, each))), text.Join(" ", list.Take(most, list.Skip(i - 1, single)))) end
+      if value.IsSome(got)
+        best = got
+        size = most
+        break
+      end
+      most -= 1
+    end
+  end
+  best
+end
+
+defn wordsIcon(known, words, single)
+  (** The icon that has these words among its own, as they are in one language or another, else without the marks of their plural; else the one so named; or missing. *)
+  for by in [known.Words, known.Called]
+    for key in [words, single]
+      for one in by
+        return one[key] if key in one
+      end
+    end
+  end
+  missing
+end
+
+defn singular(w)
+  (** A folded word without the mark of its plural, in French and in English: the same for « travail » and « travaux », "box" and "boxes",
+      "delivery" and "deliveries". Not a word one reads: both sides of a search are cut so.
+
+        singular("bateaux") --> singular("bateau")
+        singular("deliveries") --> singular("delivery") *)
+  n = text.ByteLength(w)
+  if n < 4 or not (text.EndsWith("s", w) or text.EndsWith("x", w) or text.EndsWith("l", w) or text.EndsWith("e", w))
+    return w
+  end
+  cut = (k, end1) -> "$(text.ByteSlice(1, n - k, w))$end1"
+  if text.EndsWith("eaux", w)
+    cut(1, "")
+  else if text.EndsWith("aux", w)
+    cut(2, "l")
+  else if text.EndsWith("ail", w)
+    cut(2, "l")
+  else if text.EndsWith("ies", w)
+    cut(3, "y")
+  else if list.Any([text.EndsWith(e, w) for e in ["ches", "shes", "sses", "xes"]])
+    cut(2, "")
+  else if text.EndsWith("ves", w)
+    cut(3, "f")
+  else if text.EndsWith("fe", w)
+    cut(1, "")
+  else if (text.EndsWith("s", w) or text.EndsWith("x", w)) and not text.EndsWith("ss", w)
+    cut(1, "")
+  else
+    w
+  end
+end

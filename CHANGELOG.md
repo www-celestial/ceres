@@ -6,6 +6,9 @@
 
 - `web.IconPack`, `web.TwoTone`: an app's icons in two tones, hundreds of them, as files beside its page, each theme read when one of its icons is first drawn; found by their words
   (`web.FindIcons`), given by a title (`web.TitleIcon`), and `web.Planet`, a drawing for an id that has no word (`docs/book/icons.md`, `tests/twotone.test.ce`).
+- `web.GiveIcons`: a server says with its titles the icons that they give (`doc.ReadIcons`, `doc.IconsOf`, `doc.DrawingOf`), and the page draws them at once without reading
+  the pack; `web.TitleCame` says whether the icon of a title is known.
+- A shadow isn't painted under the middle of its box, where nothing of it shows: large boxes with a shadow cost less to draw.
 - In a page theme a menu, a dialog, a popover and the list of a field come in over 140 ms, clear to whole and up by 4 pixels; they take the keys and the mouse from the first moment, and
   come at once with less motion. `web.Motion(…, "open")` does the same for what a press unfolds (`tests/motion.test.ce`).
 - `web.Editor`: each colour of the menu Colour shows itself before its name, an A in the ink, or on the background, that it gives (`tests/know-editor.test.ce`).

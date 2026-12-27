@@ -688,15 +688,21 @@ export function painter(canvas) {
   function point(x, y) { bx = x; by = y; put(x, y, 0, 0) } // a vertex of a filled triangle
   // A shadow of the box x, y, w, h at the radius rad, moved by ox, oy, blurred by blur, grown by spread, inside the box
   // when inset: a quad over all it shades, the box grown by 1.5 blur (three sigmas), the spread and the offset, or the
-  // box itself when inset; its numbers packed into the corner of its vertices, which the vertex shader unpacks.
+  // box itself when inset; what is under the middle of the box, which the shadow leaves out, isn't painted: a large box would
+  // cost many times its shadow. Its numbers are packed into the corner of its vertices, which the vertex shader unpacks.
   function shade(x, y, w, h, rad, ox, oy, blur, spread, inset) {
-    if (n + 6 * STRIDE > verts.length) grow(6 * STRIDE)
+    if (n + 24 * STRIDE > verts.length) grow(24 * STRIDE)
     const g = inset ? 0 : 1.5 * blur + Math.max(spread, 0) + 1, gx = inset ? 0 : g + Math.abs(ox), gy = inset ? 0 : g + Math.abs(oy)
     const s = Math.max(-255, Math.min(255, Math.round(spread)))
     bx = x + w / 2; by = y + h / 2; bw = w / 2; bh = h / 2; br = -(4 + (inset ? 1 : 0) + 2 * (s + 256) + 1024 * Math.max(0, Math.round(rad))); be = blur
     const x0 = x - gx, y0 = y - gy, x1 = x + w + gx, y1 = y + h + gy
-    put(x0, y0, ox, oy); put(x1, y0, ox, oy); put(x1, y1, ox, oy)
-    put(x0, y0, ox, oy); put(x1, y1, ox, oy); put(x0, y1, ox, oy)
+    const part = (a, b, c, d) => {
+      put(a, b, ox, oy); put(c, b, ox, oy); put(c, d, ox, oy)
+      put(a, b, ox, oy); put(c, d, ox, oy); put(a, d, ox, oy)
+    }
+    const m = Math.max(1, Math.min(rad, w / 2, h / 2)) + 1, l = x + m, t = y + m, r = x + w - m, b = y + h - m   // the middle: whole in the box, its corners too
+    if (inset || r - l < 16 || b - t < 16) { part(x0, y0, x1, y1); return }
+    part(x0, y0, x1, t); part(x0, t, l, b); part(r, t, x1, b); part(x0, b, x1, y1)
   }
   // The parts of a text with emoji at x, y, each at its place in it: its letters from the atlas in the text's color, its
   // emoji from the color atlas in their own, the text's alpha only.

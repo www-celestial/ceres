@@ -60,6 +60,33 @@ one. The names that start so come first, then the words, then what only holds th
 
 It depends on the title alone, never on who reads: two people see the same icon.
 
+`web.TitleCame(title, pack)` says whether that is known, that a title gives none too: ask it first where a planet shown for a moment, before the icon,
+would catch the eye.
+
+## Said by your server
+
+An app whose server knows the titles that its first screen shows can say their icons with them. The page then draws them in its first picture, and reads no
+pack until a title is typed or icons are looked for.
+
+On the server, `doc` reads the same files and finds the same icons, without any UI:
+
+```cesia norun
+use deps/www-celestial/ceres/src/doc
+
+known = doc.ReadIcons(dataOf("two-tone.js"))                (* the text of Data, read once *)
+office = doc.ReadDrawings(dataOf("two-tone-office.js"))
+ids = doc.IconsOf(["Meeting on Monday", "Untitled"], known)   (* ["calendar", missing] *)
+drawn = doc.DrawingOf("calendar", known, office)              (* one text, to send *)
+```
+
+On the page, `web.GiveIcons(pack, titles = {}, icons = [])` takes what came: the icon of each title (`""` for none) and the drawings.
+
+```cesia norun
+web.GiveIcons(pack, titles = {"Meeting on Monday": "calendar", "Untitled": ""}, icons = [drawn])
+```
+
+What isn't given is read of the pack as before. Send each drawing once: a row that shows an icon already sent needs its id alone.
+
 ## A planet for the rest
 
 `web.Planet(id, size = 20, tint = missing, colors = missing, label = "")` draws the planet of an id, a number or a text: its form, its colour and its tilt come from the
@@ -72,8 +99,6 @@ defn mark(row)
   if value.IsSome(icon) web.TwoTone(icon, pack) else web.Planet(row.Id) end
 end
 ```
-
-Ask `web.PackCame(pack)` first where a planet shown for a moment, before the icon, would catch the eye.
 
 ## Your own pack
 
