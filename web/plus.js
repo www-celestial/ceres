@@ -568,6 +568,23 @@ export function Choose(id, accept, multiple) {
   input.addEventListener('change', () => { if (input.files.length) tell('files', id, listed(input.files)) })
   input.click()
 }
+// The picture of the file n cut to the square of its middle, side pixels at most, as a new file of its own (WebP, or PNG where the browser
+// writes no WebP), n forgotten; tells ['squared', id, n, [[n, name, size, type]]], or [] in its place when it is no picture.
+export async function Square(id, n, side) {
+  let out = []
+  try {
+    const f = files.get(n), { full } = await decoded(f, {}, side, side, false)
+    try {
+      const s = Math.min(full.width, full.height), to = Math.max(1, Math.min(side, s)), c = new OffscreenCanvas(to, to)
+      const cut = await createImageBitmap(full, (full.width - s) >> 1, (full.height - s) >> 1, s, s, { resizeWidth: to, resizeHeight: to, resizeQuality: 'high' })
+      c.getContext('2d').drawImage(cut, 0, 0); cut.close()
+      const b = await c.convertToBlob({ type: 'image/webp', quality: 0.92 })
+      out = listed([new File([b], f.name.replace(/\.[^.]*$/, '') + (b.type === 'image/webp' ? '.webp' : '.png'), { type: b.type })])
+    } finally { full.close() }
+  } catch (e) { }
+  files.delete(n)
+  tell('squared', id, n, out)
+}
 let over = null
 function drops(canvas) {
   const at = ev => { const r = canvas.getBoundingClientRect(); return [Math.floor(ev.clientX - r.left), Math.floor(ev.clientY - r.top)] }
