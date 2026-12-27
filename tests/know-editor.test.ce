@@ -1827,3 +1827,21 @@ defn isOneChangeUndone()
   _ = headless.Settle(p)
   web.Get(gone) and value.Equal(texts(d), ["Un!", "Deux"])
 end
+
+cellsOf(blocks) = list.FlatMap(b -> if b.Kind == "cell" [doc.TextOf(b)] else cellsOf(b.Kids) end, blocks)   (* The words of the cells of the tables. *)
+
+defn isSheetPastedAsTable()
+  (** Cells copied from a spreadsheet come with a text and a picture of them: pasted, they are a table, and the app gets no file. A picture that comes with no
+      words of its own goes to the app. *)
+  put = defn (html, words)
+    d = web.Signal(doc.New([doc.Block("p1", "paragraph")]))
+    got = web.Signal([])
+    p = headless.Click(70, 12, page(d, onFiles = (files, at) -> web.Set(got, files)))
+    _ = headless.Settle(headless.Tell(["paste", area(web.Semantics(p)).Id, words, html, "", [[1, "image.png", 900, "image/png"]]], p))
+    [[b.Kind for b in web.Get(d).Blocks], value.Len(web.Get(got)), cellsOf(web.Get(d).Blocks)]
+  end
+  cells = put("<table><tr><td>Bois</td><td>120</td></tr><tr><td>Vis</td><td>8</td></tr></table>", "Bois\t120\nVis\t8")
+  bug.Assert("table" in cells[1] and cells[2] == 0 and value.Equal(cells[3], ["Bois", "120", "Vis", "8"]), "$cells")
+  alone = put("<img src=\"https://a.example/x.png\">", "")
+  alone[2] == 1 and not ("table" in alone[1])
+end
