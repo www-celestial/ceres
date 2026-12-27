@@ -163,9 +163,10 @@ inPlace.delete('harbour.svg')
 window.step = 'files'
 {
   const real = window.XMLHttpRequest, sent = []
-  let held = 0, tries = 0
+  let held = 0, tries = 0, cut = false, asked = 0
   window.XMLHttpRequest = class { constructor() { this.upload = {}; this.h = {} } open(m, u) { this.m = m; this.u = u } setRequestHeader(k, v) { this.h[k] = v } abort() { this.off = true } getResponseHeader(k) { return k === 'Upload-Offset' ? String(held) : null }
     send(b) { setTimeout(() => { if (this.off) return
+      if (cut) { asked++; if (this.m === 'HEAD') this.onloadend(); else this.onerror(); return }
       if (this.m === 'HEAD') { this.status = 200; this.onloadend(); return }
       sent.push([this.h['Upload-Offset'], b.size, this.h['Idempotency-Key']])
       if (++tries === 1) { held = 40; this.upload.onprogress({ loaded: 40 }); this.onerror(); return }
@@ -177,6 +178,19 @@ window.step = 'files'
   await drop(new File(['x'.repeat(100)], 'notes.txt', { type: 'text/plain' }))
   check('a file dropped is sent, cut and resumed', await until(() => words().includes('Sent') && sent.length === 2), [sent, words().slice(-300)])
   check('from what the app has, under the same key', sent.length === 2 && sent[1][0] === '40' && sent[1][1] === 60 && sent[0][2] === sent[1][2], sent)
+  // no network for longer than the thirty tries that an app's failures have, then its return
+  const random = Math.random
+  Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => !cut })
+  cut = true; held = 0; Math.random = () => 0
+  const n = sent.length, last = told.length
+  await drop(new File(['y'.repeat(50)], 'offline.txt', { type: 'text/plain' }))
+  check('a file waits without a network', await until(() => asked > 80, 8000) && !told.slice(last).some(m => m[0] === 'failed'), [asked, told.slice(last).filter(m => m[0] === 'failed')])
+  Math.random = () => 1
+  await wait(300)
+  cut = false; dispatchEvent(new Event('online'))
+  check('it goes at once when the network is back', await until(() => sent.length > n, 1500), sent.slice(n))
+  await until(() => told.slice(last).some(m => m[0] === 'done'))
+  Math.random = random; delete navigator.onLine
   window.XMLHttpRequest = real
 }
 
