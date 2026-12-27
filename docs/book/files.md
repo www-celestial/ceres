@@ -64,13 +64,22 @@ The state is a signal: `"waiting"`, `"sending"`, `"cut"` when the network is los
 `"refused"` or `"stopped"`. A file cut on its way goes on by itself from the bytes that the app has, as
 [Upload](upload.md) says; `web.SendStop(one)` stops it, `web.SendAgain(one)` tries again at once.
 
+An app may have an SVG downloaded, as a web page is, and not shown: `svg = "code"` says of what kind it is, to
+`web.Sends` for the files on their way and to `web.FileKind` for the cards.
+
+```cesia
+web.FileKind("Plan.svg") --> "image"
+web.FileKind("Plan.svg", svg = "code") --> "code"
+drawings = web.Sends("/api/files", svg = "code")
+```
+
 ## Keys
 
 | Key | What it does |
 |---|---|
 | Tab | to the card, its download, its menu |
 | Enter, Space | opens the file, or does what the button says |
-| Ctrl+V | gives the files copied to the place that holds the focus |
+| Ctrl+V | gives the files copied to the place that holds the focus, in one of its text fields too |
 
 ## What a screen reader hears
 

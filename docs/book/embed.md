@@ -20,8 +20,29 @@ web.Embed("http://maps.example/", "Where it is").Is --> "bookmark"
 ```
 
 The site is shut in its frame (`sandbox`): it runs its own programs, but reads nothing of the page, can't send it
-elsewhere and isn't told its address. Some sites refuse to be shown in others. A browser doesn't tell the page so:
+elsewhere and isn't told its address. It has no cookies and keeps nothing either. A site that needs its own to work, as
+many sites of videos do, is `trusted = true`, or the list of the other addresses it goes through,
+`["https://www.videos.example"]`. The app's own site is never trusted, wherever the frame is sent.
+
+```cesia
+web.Embed("https://videos.example/embed/12", "The visit", trusted = true).Trusted --> ["https://videos.example/embed/12"]
+```
+
+Some sites refuse to be shown in others. A browser doesn't tell the page so:
 the app's server reads it (`X-Frame-Options`, `frame-ancestors`), and the app then shows a bookmark.
+
+## What the app's server says
+
+Two headers of the app's server go with a frame. A `Content-Security-Policy`, the list of what a page may load, names
+the sites it may show, or the browser shows none:
+
+```
+Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; frame-src https://maps.example https://videos.example
+```
+
+And a file that people sent to the app is served so that it can never act as a page of the app: with
+`Content-Security-Policy: sandbox`, and for a web page or an SVG `Content-Disposition: attachment` too, which has it
+downloaded.
 
 ## A card
 

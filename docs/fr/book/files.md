@@ -67,13 +67,22 @@ L'état est un signal : `"waiting"`, `"sending"`, `"cut"` quand le réseau est p
 comme le dit [Envoi de fichiers](upload.md) ; `web.SendStop(one)` l'arrête, `web.SendAgain(one)` réessaie tout de
 suite.
 
+Une application peut faire télécharger un SVG, comme une page web, au lieu de le montrer : `svg = "code"` dit de quel
+genre il est, à `web.Sends` pour les fichiers en chemin et à `web.FileKind` pour les cartes.
+
+```cesia
+web.FileKind("Plan.svg") --> "image"
+web.FileKind("Plan.svg", svg = "code") --> "code"
+drawings = web.Sends("/api/files", svg = "code")
+```
+
 ## Touches
 
 | Touche | Ce qu'elle fait |
 |---|---|
 | Tab | à la carte, à son téléchargement, à son menu |
 | Entrée, Espace | ouvre le fichier, ou fait ce que dit le bouton |
-| Ctrl+V | donne les fichiers copiés à l'endroit qui a le focus |
+| Ctrl+V | donne les fichiers copiés à l'endroit qui a le focus, dans un de ses champs de texte aussi |
 
 ## Ce qu'entend un lecteur d'écran
 

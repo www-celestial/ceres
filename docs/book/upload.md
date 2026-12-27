@@ -34,7 +34,7 @@ Each file goes as Centauri's client does (`client.Upload`): a `POST` of its byte
 `Upload-Length` and its `Upload-Offset`. A cut of the network, an error of the server or a 429 waits a while (a random
 time up to a quarter of a second, then twice more each time, 8 seconds at most: the *full jitter* of Brooker, 2015),
 asks the app with `HEAD` how far it got, and sends the rest: a file of a gigabyte cut at its middle sends its second
-half only. The button of its row stops it; after a failure the same button sends it again; once sent, it takes it off
+half only. Without a network it waits as long as it takes, and goes on as soon as the network is back. The button of its row stops it; after a failure the same button sends it again; once sent, it takes it off
 the list.
 
 ## Keys

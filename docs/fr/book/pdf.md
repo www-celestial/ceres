@@ -13,7 +13,8 @@ one(w) = headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Stack([w
 `web.Pdf(src)` prend une adresse, ou un fichier que la page a reçu (`"file:12"`, voir [Fichiers](files.md)). `height` est
 toute sa hauteur, barre comprise ; `name` et `size` s'affichent dans la barre, `download` et `items` sont ceux d'une
 [carte](files.md). `page`, un nombre ou un signal, est la page lue : un signal suit la lecture, et le changer y mène.
-`zoom` vaut 1 pour la taille sur papier ; sans lui, les pages prennent la largeur qu'il y a.
+`zoom` vaut 1 pour la taille sur papier ; sans lui, les pages prennent la largeur qu'il y a, une page bien plus large que
+les autres dépassant du bord. Sans `name`, la barre dit le nom que porte l'adresse, et "PDF" pour un fichier de la page.
 
 ```cesia
 at = web.Signal(1)

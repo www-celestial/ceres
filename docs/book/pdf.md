@@ -13,7 +13,8 @@ one(w) = headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Stack([w
 `web.Pdf(src)` takes an address, or a file that the page was given (`"file:12"`, see [Files](files.md)). `height` is
 all it takes, its bar with it; `name` and `size` show in the bar, `download` and `items` are those of a
 [card](files.md). `page`, a number or a signal, is the page read: a signal follows the reading, and setting it goes
-there. `zoom` is 1 for the size on paper; without it, the pages take the width there is.
+there. `zoom` is 1 for the size on paper; without it, the pages take the width there is, one much wider than the others
+going past the edge. Without a `name`, the bar says the name in the address, and "PDF" for a file of the page.
 
 ```cesia
 at = web.Signal(1)

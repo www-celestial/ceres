@@ -829,6 +829,15 @@
   no longer carries their tables (`tests/know-media.test.ce`).
 - `web.Video(src, …)` and `web.Audio(src, title, …)`: the browser's player under Ceres's own bar and keys, a sound with its shape;
   what it can't play is its file on a card. `web/media.js` comes with the first one shown (`tests/know-media.test.ce`).
+- `web.FileKind(…, svg)` and `web.Sends(…, svg)`: `"code"` for an app that has an SVG downloaded, as a web page, and doesn't show it;
+  without it an SVG is an image, as before (`tests/know-media.test.ce`).
+- Changed: files pasted while a text field has the focus go to the `web.Files` around it, which had no part in them; without one, nothing
+  changes. `web.Upload` counts its tries only while there is a network, so a long cut no longer ends in a failure, and goes on at once when
+  the network is back (`tests/know-media.test.ce`, `tests/web/media.html`).
+- A site in a `web.Embed` has no origin, so neither cookies nor storage, unless `trusted`; the app's own site never is. No picture stops the
+  painter of a page: an SVG with HTML in it is drawn, an enormous one within bounds (`tests/web/media.html`, `tools/mediacheck.sh`).
+- `web.Pdf`: a document of ten thousand pages opens at once, only the pages near what shows being drawn and described; a damaged page says so
+  and the others are read; one enormous page no longer makes the others small (`tests/know-media.test.ce`, `tests/web/media.html`).
 - `web.Image(…, crop, at, state)` draws a part of a picture, says how it covers its box and whether it came; it shows an SVG, and
   `"file:N"`, a file of the page not yet sent. `web.MenuItem(…, note)`, a quiet text at its right.
 - Fix: `web.Image` never asked the browser for its picture, one in a `web.Scroll` was drawn in the wrong place, one in a faded stack

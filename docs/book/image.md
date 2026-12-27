@@ -14,8 +14,9 @@ BlurHash, Src, Srcset, Sources}`; `alt` is what a screen reader says of it, `""`
 `"cover"` (it fills its box, cut at its edges) or `"contain"` (all of it, in the middle of its box); `radius` rounds its
 corners; `lazy = false` loads it at once, even far from the window. `crop`, `{X, Y, W, H}` in fractions of the picture,
 shows only that part of it; `at`, `[x, y]` from 0 to 1, says which part shows of a picture that overflows its box;
-`state`, a signal, becomes `"loaded"` or `"failed"`. An SVG is drawn as a picture, so no program in it runs. For the
-tools that change these, see [Figure](figure.md).
+`state`, a signal, becomes `"loaded"` or `"failed"`. An SVG is drawn as a picture, so no program in it runs; an app
+with a `Content-Security-Policy` lets it through with `img-src 'self' blob: data:`, without which an SVG alone fails. For
+the tools that change these, see [Figure](figure.md).
 
 ```cesia
 pic = {Src: "/a.jpg", Width: 1600, Height: 1200, BlurHash: "LRAKa2Olk8n,.jTGk7WA%Kt7ovWA", Srcset: "", Sources: []}

@@ -20,9 +20,31 @@ web.Embed("http://maps.example/", "Where it is").Is --> "bookmark"
 ```
 
 Le site est enfermé dans son cadre (`sandbox`) : il exécute ses propres programmes, mais ne lit rien de la page, ne peut
-pas l'envoyer ailleurs et n'apprend pas son adresse. Certains sites refusent d'être montrés dans d'autres. Un navigateur
+pas l'envoyer ailleurs et n'apprend pas son adresse. Il n'a pas non plus de cookies et ne garde rien. Un site qui a
+besoin des siens pour marcher, comme beaucoup de sites de vidéos, reçoit `trusted = true`, ou la liste des autres
+adresses par lesquelles il passe, `["https://www.videos.example"]`. Le site de l'application, lui, ne reçoit jamais
+cette confiance, où que le cadre soit envoyé.
+
+```cesia
+web.Embed("https://videos.example/embed/12", "The visit", trusted = true).Trusted --> ["https://videos.example/embed/12"]
+```
+
+Certains sites refusent d'être montrés dans d'autres. Un navigateur
 ne le dit pas à la page : le serveur de l'application le lit (`X-Frame-Options`, `frame-ancestors`), et l'application
 montre alors un signet.
+
+## Ce que dit le serveur de l'application
+
+Deux en-têtes du serveur de l'application vont avec un cadre. Une `Content-Security-Policy`, la liste de ce qu'une page
+peut charger, nomme les sites qu'elle peut montrer, sinon le navigateur n'en montre aucun :
+
+```
+Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; frame-src https://maps.example https://videos.example
+```
+
+Et un fichier que des gens ont envoyé à l'application est servi de façon à ne jamais agir comme une page de
+l'application : avec `Content-Security-Policy: sandbox`, et pour une page web ou un SVG avec `Content-Disposition:
+attachment` aussi, qui le fait télécharger.
 
 ## Une carte
 

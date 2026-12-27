@@ -37,7 +37,8 @@ Chaque fichier part comme avec le client de Centauri (`client.Upload`) : un `POS
 `Idempotency-Key`, son `Upload-Length` et son `Upload-Offset`. Après une coupure du réseau, une erreur du serveur ou un
 429, il attend un moment (un temps au hasard jusqu'à un quart de seconde, puis deux fois plus à chaque fois, 8 secondes
 au plus : le *full jitter* de Brooker, 2015), demande à l'application avec `HEAD` jusqu'où elle en est, et envoie le
-reste : un fichier d'un gigaoctet coupé en son milieu n'envoie que sa seconde moitié. Le bouton de sa ligne l'arrête ;
+reste : un fichier d'un gigaoctet coupé en son milieu n'envoie que sa seconde moitié. Sans réseau, il attend le temps
+qu'il faut, et repart dès que le réseau revient. Le bouton de sa ligne l'arrête ;
 après un échec, le même bouton le renvoie ; une fois l'envoi fini, il le retire de la liste.
 
 ## Touches
