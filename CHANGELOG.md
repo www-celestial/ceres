@@ -4,6 +4,7 @@
 
 ### Changed
 
+- The key beside Delete in the menu of a block is said in the app's language, as Esc is: give "Del" its word in `say` (« Suppr »); a screen reader hears Delete.
 - The wheel over the popup of `/`, of `@` and of a `suggest` scrolls its options in a browser, and the page under it stays still, at its ends too; a menu higher than the window
   scrolls by the wheel and follows the arrows, its last rows could not be reached (`tests/know-menus.test.ce`).
 - `web.Editor`: a table or columns put in by an option of `/` takes the caret in its first text; it stayed in the line above (`tests/know-tables.test.ce`).
