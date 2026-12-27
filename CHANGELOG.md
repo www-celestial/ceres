@@ -31,6 +31,7 @@
 
 ### Added
 
+- `web.Text(…, align = "center")`: each line in the middle of the widest (`tests/text.test.ce`).
 - `web.Editor(…, live, between)` and `web.Change(d, steps, group, unseen)`, `web.WriteAfter(d, block)`: the widget of an app's block follows a signal of it instead of being made again, widgets of the app show
   between two blocks without being in the document, and steps of the app are done as the person's own, undone by Ctrl+Z, also from a button of such a widget; files dropped under or beside the one editor of a scroll go to it; the `insert` of an option that
   is a function may put blocks later (`put({Blocks})`); a text or cells pasted with their picture, as from a spreadsheet, give the text or the table alone (`tests/know-editor.test.ce`).
