@@ -28,6 +28,7 @@
   (`tests/searchbox.test.ce`).
 - The options after `/`, `@` and `[[` in `web.Editor`, and those of `web.TextArea`: as one goes on typing, the option chosen is found again by its `to` or its
   `insert` before its label, so that the second of two options of one label stays the second; it went back to the first (`tests/know-links.test.ce`).
+- `web.Editor`: what is typed after « **bold** » or another shortcut of Markdown inside the text is plain; it carried the mark on (`tests/know-editor.test.ce`).
 
 ### Added
 
