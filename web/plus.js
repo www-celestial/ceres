@@ -73,6 +73,7 @@ function put(el, e, o, host) {
   // a link of a PDF (web/pdf.js): to another site it opens apart; one to a page of its document has no address, so
   // it is made a link that takes the focus here, and a screen reader's click on it is the page's
   if (field(e, 'Away') !== field(o, 'Away')) { if (field(e, 'Away')) { el.target = '_blank'; el.rel = 'noopener noreferrer' } else { el.removeAttribute('target'); el.removeAttribute('rel') } }
+  if (e[8] && role === 'region') el.tabIndex = -1 // the page of a PDF that a screen reader went on to has the focus, at its start
   if (field(e, 'Jump') && !el._acts) { el._acts = true; el.setAttribute('role', 'link'); el.tabIndex = -1; el.addEventListener('click', ev => { if (ev.isTrusted && ev.detail === 0 && !el.target) tell('act', el._id) }) }
   // what the browser alone shows, a video's pictures or another site's frame, is in its node (web/media.js)
   const show = field(e, 'Show')

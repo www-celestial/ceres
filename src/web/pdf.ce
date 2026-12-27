@@ -220,16 +220,17 @@ end
 
 (* ---- Its pages *)
 
-pdfFns() = {Lay: layPdf, Sem: semPdf, Key: pdfKey, Typed: pdfTyped, Liftable: (h, ui) -> value.IsSome(letterOn(h.Id, h.X, h.Y, ui)), Letter: (id, words1, ui) -> pdfTyped(words1, ui), Down: pdfDown, Drag: pdfDrag, Up: (d, e, ui) -> ui, Hover: pdfHover, From: pdfFrom}   (* The functions of the pages of a PDF. *)
+pdfFns() = {Lay: layPdf, Sem: semPdf, Key: pdfKey, Typed: pdfTyped, Liftable: (h, ui) -> value.IsSome(letterOn(h.Id, h.X, h.Y, ui)), Letter: (id, words1, ui) -> pdfTyped(words1, ui), Down: pdfDown, Drag: pdfDrag, Up: (d, e, ui) -> ui, Hover: pdfHover, From: pdfFrom, Act: pdfReadOn}   (* The functions of the pages of a PDF. *)
 
 defn pdfOf(id, ui)
   (** What the page keeps of the PDF of the box id: {Open, Shown, Asked, Texts, Said, Left, Near, Runs, Links, Spots, Sel,
-      Read}: whether the browser has it, the pictures of its pages, {N, W} by page, those on their way, their words, the
+      Read, Told, Heard}: whether the browser has it, the pictures of its pages, {N, W} by page, those on their way, their words, the
       page it last said, how far it is moved to the side, how near it was; of the pages painted, their runs of letters
       and their links as web/pdf.js gives them, and the boxes of these; the text chosen, {From, To}, two places [page,
-      run, letters before it]; and whether all its words were asked for. *)
+      run, letters before it]; whether all its words were asked for; the page whose words are asked for ahead of its picture,
+      0 for none; and the page that a screen reader went on to, which has the focus, 0 for none. *)
   got = dict.Get(id, dict.GetOr("Pdfs", dict.Dict(), ui.Plus))
-  if value.IsSome(got) got else {Open: false, Shown: dict.Dict(), Asked: dict.Dict(), Texts: dict.Dict(), Said: 0, Left: 0, Near: 0, Runs: dict.Dict(), Links: dict.Dict(), Spots: dict.Dict(), Sel: missing, Read: false} end
+  if value.IsSome(got) got else {Open: false, Shown: dict.Dict(), Asked: dict.Dict(), Texts: dict.Dict(), Said: 0, Left: 0, Near: 0, Runs: dict.Dict(), Links: dict.Dict(), Spots: dict.Dict(), Sel: missing, Read: false, Told: 0, Heard: 0} end
 end
 
 defn withPdf(id, m, ui)
@@ -347,7 +348,9 @@ defn layPdf(id, maxW, ui)
 end
 
 defn semPdf(b, x, y, ui, inner)
-  (** A document named by its label, and in it a region for each page near what shows, with the words of those that were painted. *)
+  (** A document named by its label, and in it a region for each page near what shows, with its words, then a link to the
+      page after them, and before them one to the page before: a screen reader goes through all the document by these,
+      which put it at the start of that page, while a document of ten thousand pages has the nodes of a few. *)
   one = node("document", b.Cache.Text, b, x, y, ui)
   one.Keys = "PageUp PageDown Home End"
   m = pdfOf(b.Id, ui)
@@ -357,12 +360,33 @@ defn semPdf(b, x, y, ui, inner)
     for p in b.Cache.Drawn[1]..b.Cache.Drawn[2]
       s = b.Cache.Tops[p]
       words1 = dict.GetOr("$p", "", m.Texts)
-      out = list.Append({Id: "$(b.Id)p$p", Role: "region", Name: "$(said(say, "Page")) $p", Value: missing, X: x + s[1], Y: y + s[2], W: s[3], H: s[4], Focused: false,
+      out = list.Append({Id: "$(b.Id)p$p", Role: "region", Name: "$(said(say, "Page")) $p", Value: missing, X: x + s[1], Y: y + s[2], W: s[3], H: s[4], Focused: one.Focused and m.Heard == p,
         Kids: list.Concat(if words1 == "" [] else [{Id: "$(b.Id)w$p", Role: "text", Name: words1, Value: missing, X: x + s[1], Y: y + s[2], W: s[3], H: s[4], Focused: false, Kids: []}] end, [one for one in inner if one.Of == p])}, out)
+    end
+    go = p -> {Id: "$(b.Id)g$p", Role: "link", Name: "$(said(say, "Go to page")) $p", Value: missing, X: 0, Y: 0, W: 0, H: 0, Focused: false, Kids: [], Jump: true}
+    if b.Cache.Drawn[1] > 1
+      out = list.Prepend(go(b.Cache.Drawn[1] - 1), out)
+    end
+    if b.Cache.Drawn[2] < b.Cache.Count
+      out = list.Append(go(b.Cache.Drawn[2] + 1), out)
+    end
+    if m.Heard >= b.Cache.Drawn[1] and m.Heard <= b.Cache.Drawn[2]
+      one.Focused = false
     end
   end
   one.Kids = out
   [one]
+end
+
+defn pdfReadOn(id, ui, p = missing)
+  (** The page p gone to by the link of a screen reader: the focus is at its start, for the reading to go on from there. *)
+  if value.IsMissing(p)
+    return ui
+  end
+  m = pdfOf(id, ui)
+  m.Heard = p
+  Set(ui.Boxes[id].Node.Page, p)
+  touch(id, withPdf(id, m, ui))
 end
 
 defn viewOf(id, ui)
@@ -484,6 +508,21 @@ defn pdfDue(id, m, ui)
       m.Links = dict.Drop(key1, m.Links)
     end
   end
+  for key1 in dict.Keys(m.Runs)
+    (* those of a page read ahead and never painted, once it is far *)
+    if not (key1 in m.Shown) and (text.Number(key1) < b.Cache.Drawn[1] or text.Number(key1) > b.Cache.Drawn[2])
+      m.Runs = dict.Drop(key1, m.Runs)
+      m.Links = dict.Drop(key1, m.Links)
+    end
+  end
+  if near and m.Told == 0 and value.IsEmpty(m.Asked)
+    (* at rest, the words of the pages around, one page at a time: a screen reader has them before one sees them *)
+    todo = [p for p in b.Cache.Drawn[1]..b.Cache.Drawn[2] if not ("$p" in m.Texts)]
+    if not value.IsEmpty(todo)
+      m.Told = todo[1]
+      u = askPage("Pdf", [id, "text", json.Text(m.Told)], u)
+    end
+  end
   withPdf(id, m, u)
 end
 
@@ -527,6 +566,9 @@ defn pdfFrom(m, ui)
     Set(n.State, "failed")
   else if what == "text"
     d.Texts["$(m[4])"] = m[5]
+    if d.Told == m[4]
+      d.Told = 0
+    end
     if value.Len(m) >= 6
       d.Runs["$(m[4])"] = m[6]
     end
@@ -573,7 +615,16 @@ defn zoomStep(now1, by)
   if value.IsEmpty(some) now1 else if by > 0 some[1] else list.Last(some) end
 end
 
-pdfKey(e, ui) = pdfKeyOf(ui.Focus, e, ui)   (* The keys of the pages of a PDF. *)
+defn pdfKey(e, ui)
+  (** The keys of the pages of a PDF; the focus goes back from the page that a screen reader went on to, to them all. *)
+  id = ui.Focus
+  m = pdfOf(id, ui)
+  if m.Heard == 0
+    return pdfKeyOf(id, e, ui)
+  end
+  m.Heard = 0
+  pdfKeyOf(id, e, touch(id, withPdf(id, m, ui)))
+end
 
 defn pdfKeyOf(id, e, ui)
   (** A key for the pages of the PDF id, which has the focus, or one of its links. *)

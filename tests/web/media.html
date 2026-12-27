@@ -260,6 +260,38 @@ for (const [what, pages] of [['second', ['The first', null, 'The third']], ['fir
   for (let k = 0; k < 2; k++) await click(named('Next page'))
   check('and the page after it', await until(() => region(3) && region(3).textContent.includes('The third')), words().slice(0, 200))
 }
+// the damaged page, seen nearer: asked for once more, and never again at rest
+{
+  const tries = () => told.filter(m => m[0] === 'pdf' && m[2] === 'unpainted').length
+  await click(named('Previous page')); await click(named('Previous page'))
+  await wait(300)
+  const before = tries()
+  await click(named('Zoom in'))
+  await wait(900)
+  check('a damaged page is tried once at each size', tries() - before === 1, [before, tries()])
+}
+// a document of 40 pages read to its end by what the page tells a screen reader alone: the pages near, then the link to the next
+inPlace.set('sample.pdf', answer(pdf(Array.from({ length: 40 }, (_, k) => 'Words of ' + (k + 1) + '.')), 'application/pdf'))
+await go('/', 'Know gallery')
+await go('/pdf', 'Plan of the kitchen')
+{
+  const near = () => [...document.querySelectorAll('[aria-label^="Page "]')].map(e => [Number(e.getAttribute('aria-label').slice(5)), e.textContent])
+  const read = [], onward = () => [...document.querySelectorAll('[role=link][aria-label^="Go to page "]')].pop()
+  for (let step = 0; step < 40; step++) {
+    if (!await until(() => near().length && near().every(([n, t]) => t.includes('Words of ' + n + '.')), 5000)) break
+    for (const [n] of near()) if (n === read.length + 1) read.push(n)
+    const to = onward(), next = to && Number(to.getAttribute('aria-label').slice(11))
+    if (!next || next <= read.length) break
+    if (!to._acts) break
+    more.tell(['act', to._id]) // what a screen reader's click on it tells, which no script may play
+    if (!await until(() => document.activeElement.getAttribute('aria-label') === 'Page ' + next, 2000)) break
+  }
+  check('a screen reader goes through the 40 pages', read.length === 40, [read.length, near().map(([n]) => n), document.activeElement.getAttribute('aria-label')])
+}
+inPlace.set('sample.pdf', answer(pdf(['The first', 'The second']), 'application/pdf'))
+await go('/', 'Know gallery')
+await go('/pdf', 'Plan of the kitchen')
+await until(() => document.querySelector('a[href*="house"]'))
 const links = [...document.querySelectorAll('a[href]')].filter(a => /house|script/.test(a.href))
 check('its links to the web alone, opened apart', links.length > 0 && links.every(a => a.href === 'https://house.example/' && a.target === '_blank' && a.rel.includes('noopener')), links.map(a => a.outerHTML))
 inPlace.delete('sample.pdf')

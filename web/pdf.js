@@ -28,7 +28,7 @@ let reader = null // the one worker, for all the files
 const docs = new Map() // the widget's node -> {task, pdf, painting: Map(page -> its render)}
 
 // Does what the page asks of the PDF of the node id: "open" [src, password], "paint" [page, number of the
-// picture, width in css pixels, 1 for its words too], "words" (all of the document's), "copy" [page, run, letter, page,
+// picture, width in css pixels, 1 for its words too], "words" (all of the document's), "text" page (the words of one not painted yet), "copy" [page, run, letter, page,
 // run, letter] (what is between the two, on the clipboard), "away" address (opened apart), "drop". Tells ['pdf', id,
 // what, ...]: "open" how many pages and the size of the first in css pixels, "sizes" [page, width, height] of those of
 // another size, "locked" 1 when a password was wrong, "painted" page, number, "text" page, words, runs (runsOf),
@@ -42,6 +42,7 @@ export function Act(id, what, x, y, page) {
   if (!d) return
   if (what === 'paint') { const [p, n, w, words] = JSON.parse(x); paint(id, d, p, n, w, words, page, say) }
   else if (what === 'words') words(id, d, say)
+  else if (what === 'text') rest().then(() => { if (docs.get(id) === d) return told(id, d, Number(x), say) }).catch(() => { if (docs.get(id) === d) say('text', Number(x), '') })
   else if (what === 'copy') copy(id, d, JSON.parse(x))
   else if (what === 'drop') { docs.delete(id); d.task && d.task.destroy() }
 }

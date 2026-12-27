@@ -666,6 +666,56 @@ defn isPdfLong()
   not value.IsEmpty(sheets) and value.Len(sheets) < 60
 end
 
+defn served(heard, p)
+  (** The browser's part, until it is asked nothing more: the pages painted with their words, and the words read ahead. heard counts
+      what was answered. *)
+  asks = [g for g in dict.GetOr("Glue", [], p.Plus) if g[1] == "Pdf" and g[2][2] in ["paint", "text"]]
+  from = web.Get(heard)
+  if from == value.Len(asks)
+    return p
+  end
+  web.Set(heard, value.Len(asks))
+  for g in asks[from + 1..value.Len(asks)]
+    t = json.Parse(g[2][3]).Value
+    n = if g[2][2] == "paint" t[1] else t end
+    if g[2][2] == "paint"
+      p = tell(["pdf", reader(p), "painted", n, t[2]], p)
+    end
+    p = tell(["pdf", reader(p), "text", n, "Words of $n.", []], p)
+  end
+  served(heard, p)
+end
+
+defn isPdfReadThrough()
+  (** A screen reader goes through a whole document by the tree alone: the pages near with their words, painted or not, then a link
+      to the next one, which puts the focus at its start; and back by the link before them. *)
+  heard = web.Signal(0)
+  onward = p -> [n for n in all(p) if n.Role == "link" and text.StartsWith("Go to page", n.Name)]
+  number = n -> text.Number(list.Last(text.Split(" ", n.Name)))
+  told = p -> [number(n) for n in all(p) if n.Role == "region" and not value.IsEmpty(n.Kids) and n.Kids[1].Name == "Words of $(number(n))."]
+  regions = p -> [number(n) for n in all(p) if n.Role == "region"]
+  p = served(heard, opened(shown(plan(), width = 900), n = 24))
+  read = told(p)
+  bug.Assert(value.Equal(read, regions(p)) and read[1] == 1 and value.Len(onward(p)) == 1, headless.Tree(p))
+  steps = 0
+  while list.Last(read) < 24 and steps < 24
+    next = list.Last(onward(p))
+    bug.Assert(number(next) == list.Last(read) + 1, "$(next.Name) after $(list.Last(read))")
+    p = served(heard, tell(["act", next.Id], p))
+    bug.Assert(value.Equal(focused(p), ["Page $(number(next))"]), "$(focused(p))")
+    bug.Assert(value.Equal(told(p), regions(p)), headless.Tree(p))
+    read = list.Concat(read, [n for n in told(p) if n > list.Last(read)])
+    steps += 1
+  end
+  bug.Assert(value.Equal(read, [n for n in 1..24]), "$read")
+  back = onward(p)
+  bug.Assert(value.Len(back) == 1 and number(back[1]) == regions(p)[1] - 1)
+  p = tell(["act", back[1].Id], p)
+  bug.Assert(value.Equal(focused(p), ["Page $(number(back[1]))"]), "$(focused(p))")
+  (* a key of its pages gives them the focus again *)
+  value.Equal([n.Role for n in all(key("pagedown", p)) if n.Focused], ["document"])
+end
+
 defn isPdfFitUsual()
   (** The pages take the width there is by the size most of them have, not by one enormous page; a page across fits too. *)
   p = opened(shown(plan(), width = 900), n = 12)
