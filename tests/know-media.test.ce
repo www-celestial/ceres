@@ -113,6 +113,19 @@ defn isFigureTools()
   value.IsMissing(named("Crop", read)) and value.IsSome(named("Download", read)) and value.IsMissing(named("Width", read))
 end
 
+defn isFigureToolsOver()
+  (** The frame and the marks of a small picture chosen are drawn under its tools, and its marks below them. *)
+  p = came(shown(figureOf(wall(width = 60)), width = 390))
+  p = headless.Settle(headless.Click(195, 40, p))
+  out = text.Split("\n", headless.Draw(p))
+  has = part -> [k for k in 1..value.Len(out) if text.Contains(part, out[k])]
+  marks = has(" 6x46 ")
+  bar = has("x34 r4 0,6")[1]   (* the shadow of the tools, the first of what they draw *)
+  bug.Assert(value.Len(marks) == 6 and list.Last(marks) < bar and list.Last(has("#2559c8")) < bar, headless.Draw(p))
+  foot = k -> (at1 -> text.Number(text.Split(",", at1)[2]))(text.Split(" ", out[k])[2])
+  foot(marks[1]) >= foot(bar) - 6 + 34 + 6
+end
+
 defn isAltChip()
   (** The ALT tool is in the theme's Warn while the picture has no description; its card writes it. *)
   s = wall()
@@ -339,6 +352,19 @@ defn isSendRefusedByTheApp()
   p = tell(["failed", 0, 9, 413, "too large"], shown(web.SendCard(one)))
   bug.Assert(value.IsSome(named("This file is too big.", p)), headless.Tree(p))
   value.IsEmpty([n for n in all(p) if text.Contains("at most", n.Name)])
+end
+
+defn isDrawingNotShown()
+  (** An app that shows no SVG says of what kind it is: its line has the tile of that kind, sent as a picture too; other
+      pictures are shown, and an app that says nothing shows them all. *)
+  svg = n -> {N: n, Name: "Plan.SVG", Size: 700, Type: "image/svg+xml"}
+  bug.Assert(web.FileKind("a.svg") == "image" and web.FileKind("a.svg", svg = "code") == "code" and web.FileKind("a", type = "image/svg+xml", svg = "code") == "code"
+    and web.FileKind("a.png", svg = "code") == "image" and web.FileKind("Plan.svg", type = "image/png", svg = "code") == "code")
+  to = web.Sends("/api/files", svg = "code")
+  images = (item) -> value.Len(pictures(shown(item)))
+  bug.Assert(images(web.SendPicture(web.Send(to, svg(9)))) == 0 and images(web.SendCard(web.Send(to, svg(10)))) == 0)
+  bug.Assert(images(web.SendPicture(web.Send(to, file("a.png", n = 11)))) == 1)
+  images(web.SendPicture(web.Send(web.Sends("/api/files"), svg(12)))) == 1
 end
 
 defn isUploadInFiles()

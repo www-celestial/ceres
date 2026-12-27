@@ -4,6 +4,7 @@
    description behind an « ALT » button is that of Mastodon's and Bluesky's composers; the roles are HTML's <figure>
    and, for the full view, the Dialog (Modal) of the ARIA Authoring Practices (W3C). *)
 use std/dict
+use std/encode
 use std/fiber
 use std/list
 use std/math
@@ -58,7 +59,7 @@ defn Figure(src, alt = "", width = missing, align = missing, crop = missing, cap
         focus = into, runs = s -> [{Text: s, Size: 14, Color: "Muted"}], keys = {enter: s -> both(if value.IsFunction(onEnter) onEnter else () -> fiber.Send(figureFocused, hostAsks) end, () -> true)}) else missing end
     else () -> if value.IsMissing(valueOf(caption)) or valueOf(caption) == "" missing else Text(caption, size = 14, lineHeight = 1.5, color = "Muted") end end
     {Kind: "control", Is: "figure", Alt: alt, Width: width, Align: align, Over: over, Cutting: cutting, Failed: failed, Free: can(width), ReadOnly: readOnly, On: enlarge, Src: src, Crop: crop, Pull: Signal(missing),
-      Kids: kids([picture, cutOver(cut, say), cutUnder(cut, say), if value.IsSome(bar) bar else Stack([]) end, if value.IsSome(under) Stack([under], gap = 0) else Stack([]) end, Lightbox(among, at)]), Pack: "plus", Kit: plus, Fns: figureFns}
+      Kids: kids([picture, cutOver(cut, say), cutUnder(cut, say), {Kind: "area", Is: "figuremarks", Marks: [], Kids: [], Pack: "plus", Kit: plus, Fns: figureMarksFns}, if value.IsSome(bar) bar else Stack([]) end, if value.IsSome(under) Stack([under], gap = 0) else Stack([]) end, Lightbox(among, at)]), Pack: "plus", Kit: plus, Fns: figureFns}
   end)
 end
 
@@ -74,7 +75,17 @@ defn figureFocused(ui)
   if a != 0 focus(a, ui, ring = ui.Ring) else ui end
 end
 
-nameOfUrl(url) = if not value.IsText(url) "" else (parts -> text.Split("?", parts[value.Len(parts)])[1])(text.Split("/", url)) end   (* The name of the file of an address: its last part. *)
+defn nameOfUrl(url)
+  (** The name of the file of an address: its last part, read back as it was written; "" for a file that the page has
+      ("file:12") and for one written in its address (data:, blob:), whose addresses say no name. *)
+  if not value.IsText(url) or list.Any([text.StartsWith(s, url) for s in ["file:", "data:", "blob:"]])
+    return ""
+  end
+  path = text.Split("?", text.Split("#", url)[1])[1]
+  last = list.Last(text.Split("/", path))
+  read = encode.UrlDecode(text.Replace("+", "%2B", last))
+  if text.IsUtf8(read) read else last end
+end
 
 defn enlarged(src, all)
   (** The place of the picture src in a list of pictures, 1 when it isn't there. *)
@@ -168,6 +179,8 @@ end
 
 leastFigure = 80   (* The least width of a picture one drags, in pixels. *)
 
+figureMarksFns() = {Lay: (id, maxW, ui) -> boxed(id, 0, 0, ui.Boxes[id].Node.Marks, missing, ui), Sem: (b, x, y, ui, inner) -> []}   (* What is drawn over the picture of a figure and under its tools: its frame and its marks; the mouse goes through it. *)
+
 defn layFigure(id, maxW, ui)
   (** The picture at its width and its place in the column, its tools over its top right, the marks one drags at its
       sides while it is chosen or under the mouse, what it takes of the column while it is dragged, its caption under
@@ -198,30 +211,33 @@ defn layFigure(id, maxW, ui)
   if u.Boxes[ks[3]].H > 0
     h += 12 + u.Boxes[ks[3]].H
   end
-  u = layout(ks[4], maxW, true, u)
-  bar = u.Boxes[ks[4]].W
+  u = layout(ks[5], maxW, true, u)
+  bar = u.Boxes[ks[5]].W
   gap = if n.ReadOnly 8 else 10 end
-  u = place(ks[4], list.Max(0, list.Min(x + room - gap - bar, maxW - bar)), list.Min(gap, list.Max(0, math.Div(h - u.Boxes[ks[4]].H, 2))), u)
-  u = layout(ks[5], room, false, u)
-  below = u.Boxes[ks[5]].H
-  u = place(ks[5], x, h + 8, u)
-  u = layout(ks[6], maxW, false, u)
-  u = place(ks[6], 0, 0, u)
+  u = place(ks[5], list.Max(0, list.Min(x + room - gap - bar, maxW - bar)), list.Min(gap, list.Max(0, math.Div(h - u.Boxes[ks[5]].H, 2))), u)
+  u = layout(ks[6], room, false, u)
+  below = u.Boxes[ks[6]].H
+  u = place(ks[6], x, h + 8, u)
+  u = layout(ks[7], maxW, false, u)
+  u = place(ks[7], 0, 0, u)
+  marks = []   (* over the picture, under its tools *)
   over = []
   chosen = u.Focus == id and not n.ReadOnly
   if chosen and not s.Cutting
     paper = role("Panel", t)
     ink = tok("Focus", t, "Accent")
-    over = [frame(x - k, -k, room + 2 * k, h + 2 * k, if k < 3 paper else ink end, 3 + k) for k in 1..4]
+    marks = [frame(x - k, -k, room + 2 * k, h + 2 * k, if k < 3 paper else ink end, 3 + k) for k in 1..4]
   else if u.Focus == id and u.Ring
-    over = [moved1(one, x, 0) for one in ringItems(room, h, t, r = 3)]
+    marks = [moved1(one, x, 0) for one in ringItems(room, h, t, r = 3)]
   end
   grips = n.Free and not s.Cutting and not s.Failed and (chosen or s.Over or value.IsSome(s.Pull))
   if grips
     gh = list.Min(46, list.Max(16, h - 12))
+    (* in the middle of the sides; lower on a small picture, whose tools would cover them *)
+    top = if u.Boxes[ks[5]].H > 0 u.Boxes[ks[5]].Y + u.Boxes[ks[5]].H + 6 else 0 end
+    gy = list.Max(math.Div(h - gh, 2), list.Min(top, h - gh - 6))
     for gx in [x + 7, x + w - 13]
-      gy = math.Div(h - gh, 2)
-      over = list.Concat(over, [{Kind: "rect", X: gx, Y: gy + 1, W: 6, H: gh, Color: 0x000000, Radius: 3, Alpha: 60}, rect(gx, gy, 6, gh, role("Panel", t), 3), frame(gx, gy, 6, gh, role("Faint", t), 3)])
+      marks = list.Concat(marks, [{Kind: "rect", X: gx, Y: gy + 1, W: 6, H: gh, Color: 0x000000, Radius: 3, Alpha: 60}, rect(gx, gy, 6, gh, role("Panel", t), 3), frame(gx, gy, 6, gh, role("Faint", t), 3)])
     end
   end
   if value.IsSome(s.Pull)
@@ -235,6 +251,12 @@ defn layFigure(id, maxW, ui)
     ty = math.Div(h - th, 2)
     over = list.Concat(over, [rect(tx, ty, tw, th, dark.Back, 4), words(tx + 10, ty + 5, words1, size, systemOr("CanvasText", dark.Ink, t), "medium")])
   end
+  if not value.Equal(u.Boxes[ks[4]].Node.Marks, marks)
+    u.Boxes[ks[4]].Node.Marks = marks
+    u = touch(ks[4], u)
+  end
+  u = layout(ks[4], maxW, true, u)
+  u = place(ks[4], 0, 0, u)
   boxed(id, maxW, h + (if below > 0 below + 8 else 0 end), list.Concat(kidGroups(u.Boxes[id], u), over),
     {X: x, W: room, H: h, Part: part, Align: s.Align, Grips: grips, Alt: textOf(nowOf1(n.Alt)), Column: maxW, Text: textOf(nowOf1(n.Alt))}, u, over = value.Len(over))
 end
