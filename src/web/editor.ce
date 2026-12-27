@@ -471,7 +471,7 @@ defn layEditor(id, maxW, ui)
   tl = selectionTold(id, n, focused, st, u)
   u = withEd(id, tl.St, tl.Ui)
   h = list.Max(lineOf(paraSize, u), math.Round(math.Ceil(c.Y - 0.001)))   (* whole pixels, as every box: its lines may be 27.2 high *)
-  items = list.Concat(list.Concat(under, c.Items), list.Concat(kidGroups(asidesShown(u.Boxes[id], c), u), over))
+  items = list.Concat(list.Concat(under, c.Items), list.Concat(asidesShown(kidGroups(u.Boxes[id], u), c), over))
   (* the items over its widgets (an app's blocks) come after their groups: the box says how many (boxed's over) *)
   u = boxed(id, left + w, h, items, {Spots: spots, Places: c.Places, W: w, Left: left, Text: shown(n.Label), Value: ""}, u, over = value.Len(over))
   (* what a copy of the browser takes (clipOf), made again only when the document, the selection or the words of its atoms
@@ -498,12 +498,11 @@ defn asidesLit(id, u)
   if value.IsText(part) and text.Contains("|", part) list.Append(text.Split("|", part)[2], out) else out end
 end
 
-defn asidesShown(b, c)
-  (** The box b of an editor with only the widgets that are drawn now among its Kids: the asides not lit are left out. *)
-  if value.IsArray(c.Lit)
-    b.Kids = [c.Kids[k].Box for k in dict.Keys(c.Kids) if not text.StartsWith("aside ", k) or c.Kids[k].Block.Id in c.Lit]
-  end
-  b
+defn asidesShown(groups, c)
+  (** The groups of the widgets of an editor, one for each of its Kids in their order, those of the asides not lit with nothing in them. *)
+  return groups if not value.IsArray(c.Lit)
+  keys = dict.Keys(c.Kids)
+  [if text.StartsWith("aside ", keys[i]) and not (c.Kids[keys[i]].Block.Id in c.Lit) groupOwn(groups[i].X, groups[i].Y, groups[i].W, groups[i].H, []) else groups[i] end for i in 1..value.Len(groups)]
 end
 
 defn saidMissed(n, why)
@@ -1663,6 +1662,26 @@ defn Change(d, steps, group = missing, unseen = missing)
       return ui
     end
     seenSoon(k, edApply(k, steps, if value.IsText(group) "group $group" else "other" end, ui))
+  end, hostAsks)
+  missing
+end
+
+defn Undo(d, group, otherwise = missing)
+  (** Undoes the last Change of this group in the document of the signal d, by the web.Editor that shows it, whatever was written since: that stays, and so
+      does what others wrote. For the « Undo » of a message that says what was done. otherwise() runs when nothing of it can be undone any more, or no editor
+      shows d.
+
+        Undo(Signal(doc.New()), "back") --> missing *)
+  fiber.Send(defn (ui)
+    k = list.FindFirst(k -> dict.Get("Is", ui.Boxes[k].Node) == "editor" and ui.Boxes[k].Node.Doc == d, dict.Keys(ui.Boxes))
+    got = if value.IsMissing(k) missing else doc.UndoOf(edOf(k, ui).History, docOf(ui.Boxes[k].Node), "group $group") end
+    if value.IsMissing(got) or doc.IsFault(got)
+      if value.IsFunction(otherwise)
+        otherwise()
+      end
+      return ui
+    end
+    turnedBack(k, got, ui)
   end, hostAsks)
   missing
 end

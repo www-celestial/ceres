@@ -2976,3 +2976,17 @@ defn isDeletedBesideMovedBack()
   events = list.Concat(events, list.Concat(list.Append({Who: "a", Do: "check"}, meet), list.Concat([{Who: "b", Do: "undo"}], list.Append({Who: "a", Do: "check"}, meet))))
   scripted(base, events, seen = true) == "b1:{b3:z x:abcdB}"
 end
+
+defn isOneGroupUndone()
+  (* a change of the app undone after more was typed: the typing stays, and is undone in its turn *)
+  d = New([line("a", "un"), line("b", "deux")])
+  h = History()
+  go = (d, h, s, at, kind) -> (now -> [now, Record(h, [s], d, at, kind = kind)])(result.Unwrap(Apply(d, s)))
+  one = go(d, h, Replace("a", 2, 2, [Run("!")]), 1, "type")
+  two = go(one[1], one[2], Remove(["b"]), 5, "group back")
+  three = go(two[1], two[2], Replace("a", 3, 3, [Run("?")]), 9, "type")
+  u = UndoOf(three[2], three[1], "group back")
+  v = Undo(u.History, u.Doc)
+  w = Undo(v.History, v.Doc)
+  value.Equal([[TextOf(b) for b in x.Doc.Blocks] for x in [u, v, w]], [["un!?", "deux"], ["un!", "deux"], ["un", "deux"]]) and value.IsMissing(UndoOf(u.History, u.Doc, "group back"))
+end

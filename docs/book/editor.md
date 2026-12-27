@@ -146,6 +146,8 @@ text.Contains("Picture: Garden", headless.Draw(page)) --> true
 ```
 
 `web.Change(d, steps)` does the steps of a button of the app as the person's own: `onSteps` is told and Ctrl+Z undoes them.
+With a name, `web.Change(d, steps, group = "back")`, `web.Undo(d, "back")` undoes that change alone, whatever was written since: the
+« Undo » of a message that says what was done.
 Changes of one `group` less than a second apart are undone together. `web.WriteAfter(d, block)` puts the caret in the text after a
 block, as Enter does at the end of a caption.
 

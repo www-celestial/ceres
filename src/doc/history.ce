@@ -231,6 +231,25 @@ defn Undo(h, d)
   guarded(() -> moved(h, d, "Undo", "Redo"))
 end
 
+defn UndoOf(h, d, kind)
+  (** Undo, of the last group of h of this kind (Record's) whatever was done after it, which stays: {Doc, History, Steps}, or missing when
+      there is none, or nothing of it is left to undo. For a button that takes back one act of the app, as going back to a version.
+
+        UndoOf(History(), New(), "back") --> missing *)
+  items = h.Undo.Items
+  i = list.Max(list.Concat([0], [k for k in 1..value.Len(items) if items[k].Kind == kind]))
+  if i == 0
+    return missing
+  end
+  guarded(defn ()
+    out = caughtUp(h)
+    items = out.Undo.Items
+    out.Undo.Items = list.Append(items[i], [items[k] for k in 1..value.Len(items) if k != i])
+    out.Last = {}
+    moved(out, d, "Undo", "Redo", only = true)
+  end)
+end
+
 defn Redo(h, d)
   (** The last group undone, done again on the document d: {Doc, History, Steps}, or missing when there is none.
 
@@ -238,9 +257,9 @@ defn Redo(h, d)
   guarded(() -> moved(h, d, "Redo", "Undo"))
 end
 
-defn moved(h, d, from, to)
+defn moved(h, d, from, to, only = false)
   (** The last group of h's branch from that still changes something undone on d, those passed over too, what undoes
-      them put on the branch to. *)
+      them put on the branch to; only, the last group alone, missing when nothing of it is left. *)
   if h[from].Groups == 0
     return missing
   end
@@ -250,6 +269,9 @@ defn moved(h, d, from, to)
   way = if from == "Undo" "Off" else "On" end
   items = h[from].Items
   got = turnedAll(z, items, way)
+  if only and (got.Count != 1 or value.IsEmpty(got.Acts))
+    return missing
+  end
   (* the groups passed over go with the one that changed the page: done again, they give the page back *)
   taken = list.Skip(value.Len(items) - got.Count, items)
   if from == "Redo"
