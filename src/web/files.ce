@@ -164,14 +164,15 @@ end
 
 (* ---- Files on their way *)
 
-defn Sends(url, done = missing, headers = [], biggest = missing, accept = "")
+defn Sends(url, done = missing, headers = [], biggest = missing, accept = "", svg = "image")
   (** Where files go: the address of an upload endpoint of the app (api.Upload), or a function of a file that gives it.
       done(file) runs once the app has one, its answer in it: {N, Name, Size, Type, Status, Body}. headers go with each
       request, [[name, value]], the session's cookie by itself. A file of more than biggest bytes, or that accept
-      doesn't let in, is refused here. web.Send sends to it.
+      doesn't let in, is refused here. svg is the kind of an SVG, as web.FileKind's: "code" shows it as a file on its
+      way, not as a picture. web.Send sends to it.
 
         Sends("/api/files", biggest = 100000000).Url --> "/api/files" *)
-  {Is: "sends", Url: url, Done: done, Headers: headers, Biggest: biggest, Accept: accept, All: Signal([])}
+  {Is: "sends", Url: url, Done: done, Headers: headers, Biggest: biggest, Accept: accept, Svg: svg, All: Signal([])}
 end
 
 defn onWay(n, one, ui)
@@ -275,6 +276,8 @@ end
 
 (* ---- What they show *)
 
+sendKind(one) = FileKind(one.Name, type = one.Type, svg = one.To.Svg)   (* The kind of a file on its way, for its web.Sends. *)
+
 defn progressBar(one, height = 4)
   (** The bar of a file on its way. *)
   {Kind: "area", Is: "sentbar", One: one, High: height, Kids: [], Pack: "plus", Kit: plus, Fns: sentbarFns}
@@ -319,8 +322,8 @@ defn sendRow(one, how, say, off, open, items)
   sent = () -> sentOf(Get(one.State).Sent, one.Size, say)
   quiet = (words1, color = "Muted") -> Text(words1, size = 13, color = color)
   name = Text(one.Name, size = 14, font = "medium", lines = 1)
-  picture = FileKind(one.Name, type = one.Type) == "image"
-  thumb = if picture and how != "refused" Stack([Image("file:$(one.N)", "", width = 28, height = 28, fit = "cover", radius = 3)], opacity = if how == "sent" 1 else 0.45 end) else kindTile(FileKind(one.Name, type = one.Type)) end
+  kind = sendKind(one)
+  thumb = if kind == "image" and how != "refused" Stack([Image("file:$(one.N)", "", width = 28, height = 28, fit = "cover", radius = 3)], opacity = if how == "sent" 1 else 0.45 end) else kindTile(kind) end
   mark = (icon, back, ink) -> (t -> dict.Merge(t, {Back: back, Ink: ink}))(IconTile(mediaIcon(icon), size = 28))
   stop = barCell("$(say("Stop sending")) $(one.Name)", "x", off, tip = false)
   row = (tile, words1, after) -> Row(list.Concat([tile, Grow(Stack(words1, gap = 2))], after), gap = 10, pad = [9, 8, 9, 10], align = "center")
@@ -342,7 +345,7 @@ defn sendRow(one, how, say, off, open, items)
   else if how == "stopped"
     return missing
   end
-  FileCard(one.Name, size = one.Size, kind = FileKind(one.Name, type = one.Type), open = open, items = items, note = say("Sent"))
+  FileCard(one.Name, size = one.Size, kind = kind, open = open, items = items, note = say("Sent"))
 end
 
 (* A line in its card, which says itself when alert says how. *)
@@ -356,7 +359,7 @@ defn SendPicture(one, alt = "", onStop = missing)
       no picture shows its web.SendCard alone.
 
         SendPicture(Send(Sends("/api/files"), {N: 0, Name: "a.png", Size: 20, Type: "image/png"})).Is --> "made" *)
-  if FileKind(one.Name, type = one.Type) != "image"
+  if sendKind(one) != "image"
     return SendCard(one, onStop = onStop)
   end
   off = () -> both(() -> SendStop(one), () -> if value.IsFunction(onStop) onStop() else missing end)
