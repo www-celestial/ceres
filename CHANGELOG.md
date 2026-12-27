@@ -5,6 +5,7 @@
 ### Changed
 
 - `web.Editor`: one shown again on the same document, after something else took its place, has its undo and its selection back (`tests/know-editor.test.ce`).
+- `web.Toasts` in forced colors: the words in the color of the texts, with an edge; they were white on any ground (`tests/know-menus.test.ce`).
 - `web.Undo(d, group)` and `doc.UndoOf(h, d, kind)`: one change of the app undone, whatever was written since (`tests/know-editor.test.ce`, `src/doc/history.test.ce`).
 - `web.Editor(…, aside)`: a widget at the right end of a line, shown under the mouse or with the focus in it, as « Put back » (`tests/know-editor.test.ce`).
 - `web.Switch(…, before = true)`: its label before it, muted, and the token `SwitchOn`, its track when it is on (`tests/controls.test.ce`).
