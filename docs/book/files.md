@@ -34,7 +34,7 @@ web.FileKind("Plan.pdf") --> "pdf"
 
 `web.Files(item, onFiles)` makes any part of a page a place where files are dropped, or pasted while the focus is in it:
 `onFiles(files)` gets `{N, Name, Size, Type}` for each. `accept` says which it takes (`"image/*,.pdf"`), the others go
-to `refused(files)`; `words` and `icon` show over it while files are above. `web.Squared(file, side, then)` cuts a picture to the square of its middle before it is sent, for a portrait or an icon. `web.ChooseFiles(onFiles)` opens the
+to `refused(files)`; `words` and `icon` show over it while files are above. `web.Squared(file, side, done)` cuts a picture to the square of its middle before it is sent, for a portrait or an icon. `web.ChooseFiles(onFiles)` opens the
 system's dialog from a button.
 
 ```cesia
