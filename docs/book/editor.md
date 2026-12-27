@@ -146,7 +146,8 @@ text.Contains("Picture: Garden", headless.Draw(page)) --> true
 ```
 
 `web.Change(d, steps)` does the steps of a button of the app as the person's own: `onSteps` is told and Ctrl+Z undoes them.
-Changes of one `group` less than a second apart are undone together.
+Changes of one `group` less than a second apart are undone together. `web.WriteAfter(d, block)` puts the caret in the text after a
+block, as Enter does at the end of a caption.
 
 What isn't in the document yet, as a file on its way, shows between two blocks with `between`, a signal of a list: a widget,
 a key that names it, and where it stands. The others don't see it, and nothing of it is saved.

@@ -1531,6 +1531,35 @@ defn Change(d, steps, group = missing, unseen = missing)
   missing
 end
 
+defn WriteAfter(d, block)
+  (** Puts the caret of the web.Editor that shows the signal d at the start of the text that follows the block of this id, an empty paragraph made there when
+      none does, as Enter does at the end of a picture's caption.
+
+        WriteAfter(Signal(doc.New()), "b1") --> missing *)
+  fiber.Send(defn (ui)
+    k = list.FindFirst(k -> dict.Get("Is", ui.Boxes[k].Node) == "editor" and ui.Boxes[k].Node.Doc == d, dict.Keys(ui.Boxes))
+    if value.IsMissing(k) or ui.Boxes[k].Node.ReadOnly or value.IsMissing(doc.Find(docOf(ui.Boxes[k].Node), block))
+      return ui
+    end
+    now = docOf(ui.Boxes[k].Node)
+    p = doc.Place(now, block)
+    beside = if value.IsMissing(p.Parent) now.Blocks else doc.Find(now, p.Parent).Kids end
+    i = list.IndexOf(block, [b.Id for b in beside])
+    next = if i < value.Len(beside) beside[i + 1] else missing end
+    if value.IsSome(next) and doc.HoldsText(next)
+      at = {Block: next.Id, Offset: 0}
+      st = edOf(k, ui)
+      st.Anchor = at
+      st.Head = at
+      return focus(k, touch(k, withEd(k, st, ui)))
+    end
+    got = freshIds(k, now, 1, ui)
+    at = {Block: got.Ids[1], Offset: 0}
+    focus(k, edApply(k, [doc.Insert([doc.Block(got.Ids[1], "paragraph")], parent = p.Parent, after = block)], "other", got.Ui, sel = [at, at]))
+  end, hostAsks)
+  missing
+end
+
 defn putStep(n, runs, was)
   (** The step that puts the runs in place of the letters was, {Step, From, To}: where they were or, the text having changed before them, where
       they are now in their block of the document of the node n; missing once they are there no more, or when it is only read. *)
