@@ -51,12 +51,25 @@ As the [ARIA Authoring Practices' tree](https://www.w3.org/WAI/ARIA/apg/patterns
 
 | Key | What it does |
 |---|---|
-| Up, Down | the row before, after |
+| Up, Down | the row before, after, which is chosen |
 | Right | opens the row, or goes to the first row under it |
 | Left | closes the row, or goes to the row over it |
 | Home, End | the first, the last row |
 | Enter | chooses the row |
 | Space, on a row that moves | lifts it: the arrows then choose its place, from a tree to the next of its group, Space or Enter drops it, Escape puts it back |
+
+With `walk = true` the arrows, Home and End choose nothing: a ring goes from row to row, and Enter alone chooses the one it is
+at. It is for rows that each open a page, which one goes through without opening them all. The focus comes on the row
+chosen, or on the first.
+
+```cesia
+opened = web.Signal("")
+page = headless.Press("tab", one(web.Tree([web.Item("Clients", on = () -> web.Set(opened, "Clients")), web.Item("Quotes", on = () -> web.Set(opened, "Quotes"))], label = "Pages", walk = true)))
+page = headless.Press("down", page)
+web.Get(opened) --> ""
+page = headless.Press("enter", page)
+web.Get(opened) --> "Quotes"
+```
 
 Each place is said to a screen reader as the row goes, with the words of `hint`.
 

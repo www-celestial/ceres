@@ -238,7 +238,7 @@ defn Item(label, icon = missing, kids = [], on = missing, count = missing, key =
   {Label: label, Icon: icon, Kids: kids, On: on, Count: count, Key: if value.IsMissing(key) label else key end, To: to, Tone: tone, Mark: mark, Actions: actions, Tail: tail}
 end
 
-defn Tree(items, chosen = missing, closed = [], label = "", indent = missing, move = missing, group = missing, hint = missing, key = missing, alone = false)
+defn Tree(items, chosen = missing, closed = [], label = "", indent = missing, move = missing, group = missing, hint = missing, key = missing, alone = false, walk = false)
   (** An outliner: rows of web.Item under rows, each under its parent and further in; a triangle opens or closes a
       row that has some, and a click anywhere else on a row chooses it, which runs its on() (one with neither on nor to
       opens or closes too). A label too long ends with « … ». items is a list, a signal of one or a
@@ -261,6 +261,9 @@ defn Tree(items, chosen = missing, closed = [], label = "", indent = missing, mo
       between two others, the row it would go into on the soft fill in a frame, on the fill of an error where it is
       refused; and a row goes into another at once, the hold of 600 ms only opening it.
       alone = true: while an action of a row has its menu open, the row shows that action and no other.
+      walk = true: the keys go from row to row without choosing any, a ring around the row they are at, and Enter alone
+      chooses it, as the tree of the ARIA Authoring Practices whose selection doesn't follow the focus: for rows that each open
+      a page. The focus comes on the row chosen, or on the first; a tree without a row takes none.
       In a page look a row is 28 high and a pixel under the one before, its arrow of 12 in the faint ink, the row chosen
       on the soft fill.
 
@@ -273,6 +276,9 @@ defn Tree(items, chosen = missing, closed = [], label = "", indent = missing, mo
   out = {Kind: "tree", Items: items, Chosen: Signal(chosen), Closed: Signal(shut), Label: label, Indent: indent, Move: move, Group: group, Hint: hint, Key: if value.IsMissing(key) label else key end, Kit: kit}
   if alone
     out.Alone = true
+  end
+  if walk
+    out.Walk = true
   end
   out
 end
@@ -1241,6 +1247,9 @@ defn layTree(id, maxW, ui)
   end
   keyed = dict.Get("At", u.Boxes[id])
   keyed = if value.IsSome(keyed) and list.Any([r.Item.Key == keyed for r in rows]) keyed else chosen end
+  if walks(n) and not value.IsEmpty(rows) and not list.Any([r.Item.Key == keyed for r in rows])
+    keyed = rows[1].Item.Key
+  end
   ci = indexWhere(r -> r.Item.Key == keyed, rows)
   lift = dict.Get("Lift", u.Boxes[id])
   aim = treeLit(id, u)
@@ -1258,7 +1267,7 @@ defn layTree(id, maxW, ui)
     list.Concat(if holdsFocus(id, u) and value.IsSome(ci) and ci != hov [ci] else [] end, list.Concat(if value.IsSome(fr) [fr] else [] end, if value.IsSome(mr) [mr] else [] end))) end
   u = treeKidsMounted(id, rows, acts, u)
   kids = u.Boxes[id].Cache0
-  items = if page treePaged(id, maxW, rows, chosen, ci, hov, kids, indent, rh, u) else treeDesk(id, maxW, rows, chosen, kids, indent, rh, u) end
+  items = if page treePaged(id, maxW, rows, chosen, ci, hov, kids, indent, rh, u) else treeDesk(id, maxW, rows, chosen, kids, indent, rh, u, keyed) end
   u = items.Ui
   h = list.Max(rh, value.Len(rows) * rh)
   own = treeFaded(items.Own, items.Rows, id, u)
@@ -1282,6 +1291,8 @@ defn layTree(id, maxW, ui)
     else group(u.Boxes[c].X, u.Boxes[c].Y, u.Boxes[c].W, u.Boxes[c].H, false, u.Boxes[c].Items) end for c in u.Boxes[id].Kids]
   boxed(id, maxW, h, list.Concat(list.Concat(own, marks), over), cache, u, over = value.Len(over))
 end
+
+walks(n) = dict.GetOr("Walk", false, n) == true   (* Do the keys of the tree n go from row to row without choosing one? *)
 
 treeIndent(n, t) = if value.IsNumber(dict.Get("Indent", n)) n.Indent else if value.IsNumber(dict.Get("TreeIndent", t)) t.TreeIndent else 14 end   (* The pixels a level of the tree n goes in. *)
 
@@ -1366,7 +1377,7 @@ defn treeKidsMounted(id, rows, acts, ui)
   u
 end
 
-defn treeDesk(id, maxW, rows, chosen, kids, indent, rh, ui)
+defn treeDesk(id, maxW, rows, chosen, kids, indent, rh, ui, keyed)
   (** The rows of a tree in a desktop theme: {Own, Rows, Ring, Ui}, Own its items, Rows the place of each row's in
       them, Ring the frame of the focus. *)
   u = ui
@@ -1417,7 +1428,8 @@ defn treeDesk(id, maxW, rows, chosen, kids, indent, rh, ui)
     end
     spans = list.Append([first, value.Len(items)], spans)
   end
-  ring = if u.Focus == id and u.Ring [frame(0, 0, maxW, list.Max(rh, value.Len(rows) * rh), t.Accent)] else [] end
+  at1 = if walks(u.Boxes[id].Node) indexWhere(r -> r.Item.Key == keyed, rows) else missing end
+  ring = if u.Focus != id or not u.Ring [] else if value.IsSome(at1) [frame(0, (at1 - 1) * rh, maxW, rh, t.Accent)] else [frame(0, 0, maxW, list.Max(rh, value.Len(rows) * rh), t.Accent)] end
   {Own: items, Rows: spans, Ring: ring, Ui: u}
 end
 
@@ -1761,14 +1773,19 @@ end
 
 defn reveal(id, u)
   (** Scrolls each panel that holds the box id, from the nearest out, so that it shows the box, as the focus moves
-      there by the keyboard: the least that brings it in sight. *)
+      there by the keyboard: the least that brings it in sight. Of a tree whose keys walk, the row they are at. *)
+  row = {Y: 0, H: u.Boxes[id].H}
+  if walks(u.Boxes[id].Node) and value.IsDict(u.Boxes[id].Cache)
+    i = indexWhere(r -> r.Item.Key == treeKeyed(u.Boxes[id]), u.Boxes[id].Cache.Rows)
+    row = if value.IsSome(i) {Y: (i - 1) * u.Boxes[id].Cache.Row, H: u.Boxes[id].Cache.Row} else row end
+  end
   s = above(u.Boxes[id].Parent, "scroll", u)
   while s != 0
     c = u.Boxes[s].Cache
     if value.IsDict(c) and c.Most > 0
       top = at(s, u).Y
-      y = at(id, u).Y
-      h = list.Min(u.Boxes[id].H, c.Seen)
+      y = at(id, u).Y + row.Y
+      h = list.Min(row.H, c.Seen)
       want = if y < top c.Offset - (top - y) else if y + h > top + c.Seen c.Offset + (y + h - top - c.Seen) else c.Offset end
       want = list.Max(0, list.Min(c.Most, want))
       if want != c.Offset
@@ -1900,9 +1917,22 @@ defn chooseRow(id, r, ui)
   u
 end
 
+defn walkedTo(id, r, ui)
+  (** The page with the keys of the tree id at its row r: chosen, but in a tree whose keys walk (Tree's walk), which only
+      rings it and shows it. *)
+  if not walks(ui.Boxes[id].Node)
+    return chooseRow(id, r, ui)
+  end
+  u = ui
+  u.Boxes[id].At = r.Item.Key
+  u.Ring = true
+  u.Kit.Reveal(id, touch(id, u))
+end
+
 defn treeKey(e, ui)
   (** The keys of a tree in focus: Up and Down choose the row above or under, Home and End the first and the last,
-      Right opens a row or goes into it, Left closes it or goes to its parent, Enter and Space run it. In a tree that
+      Right opens a row or goes into it, Left closes it or goes to its parent, Enter and Space run it; a tree whose keys walk
+      chooses none before Enter (walkedTo). In a tree that
       moves its rows, Space lifts the row chosen, and the keys move it while it is lifted (treeLiftKey). *)
   b = ui.Boxes[ui.Focus]
   n = b.Node
@@ -1927,13 +1957,13 @@ defn treeKey(e, ui)
   if k == "down" or k == "up" or k == "home" or k == "end"
     j = if k == "down" list.Min(value.Len(rows), i + 1) else if k == "up" list.Max(1, i - 1) else if k == "home" 1 else value.Len(rows) end
     if j != i
-      return chooseRow(ui.Focus, rows[j], ui)
+      return walkedTo(ui.Focus, rows[j], ui)
     end
   else if value.IsMissing(r)
     return ui
   else if k == "right" and r.Kids
     if r.Open
-      return chooseRow(ui.Focus, rows[i + 1], ui)
+      return walkedTo(ui.Focus, rows[i + 1], ui)
     end
     toggleRow(n, r)
   else if k == "left"
@@ -1947,7 +1977,7 @@ defn treeKey(e, ui)
         end
       end
       if up > 0
-        return chooseRow(ui.Focus, rows[up], ui)
+        return walkedTo(ui.Focus, rows[up], ui)
       end
     end
   else if k == "enter" or k == "space"
@@ -2013,6 +2043,13 @@ defn semDesk(b, x, y, ui, inner)
   end
 end
 
+defn treeActive(b, ui)
+  (** The row that the keys of a tree in focus are at, by its element's id (aria-activedescendant), for a tree whose keys
+      walk; missing for the others, whose row chosen says it. *)
+  i = if ui.Focus == b.Id and walks(b.Node) indexWhere(r -> r.Item.Key == b.Cache.Keyed, b.Cache.Rows) else missing end
+  if value.IsSome(i) "ceres-$(b.Id)t$i" else missing end
+end
+
 defn treeSem(b, x, y, ui, inner = [])
   (** The semantics of a tree: a node of each row in sight, with its level, whether it is open and whether chosen, and
       in it the nodes of its actions shown (inner holds them); a mark says nothing, the label names the row. *)
@@ -2038,7 +2075,11 @@ defn treeSem(b, x, y, ui, inner = [])
     end
     rows = list.Append(one, rows)
   end
-  node("tree", b.Node.Label, b, x, y, ui, kids = rows)
+  one = node("tree", b.Node.Label, b, x, y, ui, kids = rows)
+  if value.IsSome(treeActive(b, ui))
+    one.Active = treeActive(b, ui)
+  end
+  one
 end
 
 defn tabsSem(b, x, y, ui, inner)
@@ -2110,7 +2151,8 @@ defn treePatch(id, b, ex, ey, x, y, f, ax, ay, at, since, ui)
   n = b.Node
   old = b.Sem
   had = value.IsSome(old)
-  e = json.Text([id, "tree", n.Label, missing, ex, ey, b.W, b.H, f, missing])
+  act = treeActive(b, ui)
+  e = json.Text([id, "tree", n.Label, missing, ex, ey, b.W, b.H, f, if value.IsSome(act) {Active: act} else missing end])
   sent(e, if had old.Node else missing end)
   nax = x if b.W > 0 else ax
   nay = y if b.W > 0 else ay

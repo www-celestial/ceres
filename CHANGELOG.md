@@ -18,6 +18,8 @@
   key, a paste, a selection over several cells, a shortcut of Markdown or a choice of `/`, whose block goes under the table; Escape selects the table. A server refused
   those changes, and what was typed after them. `doc.PasteSteps` in a cell gives lines of it, `doc.Rules` the shortcuts inside the text alone (`tests/know-tables.test.ce`).
 - `web.Input`, and the fields made of it (a password's, `web.SearchBox`'s): its text can be selected, by `Ctrl+A`, `Shift` or `Ctrl+Shift` with the arrows, `Home`, `End`, a double or a
+- `web.Tree(…, walk = true)`: the arrows, Home and End go from row to row without choosing any, a ring around the row they are at, which a screen reader says; Enter alone
+  chooses it. For rows that each open a page (`tests/know-tree.test.ce`).
 - `web.Input`, and the fields made of it (a password's, `web.SearchBox`'s), and the field of a link of `web.Editor` (`Ctrl+K`): its text can be selected, by `Ctrl+A`, `Shift` or `Ctrl+Shift` with the arrows, `Home`, `End`, a double or a
   triple click, a drag; what is typed or pasted takes the place of what is selected, `Ctrl+C` and `Ctrl+X` copy and cut it (never a password's); `Ctrl` with an arrow,
   Backspace or Delete goes by words, an emoji is one letter. Before, `Ctrl+A` did nothing there and the new text went after the old one. On a Mac, Cmd and Option do so in fields

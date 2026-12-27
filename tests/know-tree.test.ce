@@ -5,6 +5,8 @@
 use examples/notes/look
 use src/web
 use src/headless
+use std/bug
+use std/dict
 use std/list
 use std/math
 use std/text
@@ -294,4 +296,48 @@ defn isHeadingCut()
   (* a heading too long ends with an ellipsis; without actions it is a heading alone *)
   p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.TreeHead(text.Repeat(12, "Shared "))], width = 160))], theme = look.Light), width = 1000, height = 400)
   count("…\"", drawn(p)) == 1
+end
+
+defn walking(went, chosen = missing)
+  (** A tree whose keys walk: A, B (B1 under it, shut) and C, each going to its route; went keeps the routes gone to. *)
+  row = (name, kids) -> web.Item(name, to = "/$name", on = () -> web.Set(went, list.Append(name, web.Get(went))), kids = kids)
+  tree = web.Tree([row("A", []), row("B", [row("B1", [])]), row("C", [])], chosen = chosen, closed = ["B"], label = "Pages", walk = true)
+  empty = web.Tree([], label = "Team", walk = true)
+  shown = _ -> web.Stack([empty, tree], width = 260, pad = 8)
+  web.App([web.Route("/", shown), web.Route("/:page", shown)], theme = look.Light)
+end
+
+defn rowAt(p)
+  (** The name of the row that the keys are at, as a screen reader hears it, or "". *)
+  tree = spot("Pages", web.Semantics(p))
+  for k in 1..value.Len(tree.Kids)
+    if dict.Get("Active", tree) == "ceres-$(tree.Kids[k].Id)"
+      return tree.Kids[k].Name
+    end
+  end
+  ""
+end
+
+defn isWalked()
+  (** The arrows go from row to row, right and left unfold and fold, and no page opens before Enter; the focus comes on the first
+      row, ringed, a tree without a row passed. *)
+  went = web.Signal([])
+  p = headless.Press("tab", headless.Open(walking(went), width = 1000, height = 400))
+  bug.Assert(rowAt(p) == "A" and p.Ring, "arrival: $(rowAt(p))")
+  at = keys -> rowAt(list.Reduce((q, k) -> headless.Press(k, q), headless.Press("tab", headless.Open(walking(went), width = 1000, height = 400)), keys))
+  bug.Assert(at(["down"]) == "B" and at(["down", "down"]) == "C" and at(["end", "up"]) == "B" and at(["end", "home"]) == "A", "the arrows")
+  bug.Assert(at(["down", "right"]) == "B" and at(["down", "right", "right"]) == "B1" and at(["down", "right", "down", "left"]) == "B", "right and left")
+  bug.Assert(at(["down", "right", "left", "down"]) == "C", "folded again")
+  bug.Assert(value.IsEmpty(web.Get(went)) and web.Get(p.Nav) == "/", "opened: $(web.Get(went)) $(web.Get(p.Nav))")
+  p = headless.Press("tab", headless.Open(walking(went), width = 1000, height = 400))
+  _ = headless.Press("enter", headless.Press("down", headless.Press("down", p)))
+  value.Equal(web.Get(went), ["C"]) and web.Get(p.Nav) == "/C"
+end
+
+defn isWalkedRowDrawn()
+  (** The ring of the focus is around the row the keys are at, and goes with them. *)
+  p = headless.Press("tab", headless.Open(walking(web.Signal([])), width = 1000, height = 400))
+  q = headless.Press("down", p)
+  still = headless.Open(walking(web.Signal([])), width = 1000, height = 400)
+  not value.Equal(drawn(p), drawn(q)) and not value.Equal(drawn(p), drawn(still))
 end

@@ -62,10 +62,10 @@ function put(el, e, o, host) {
     const v = field(e, f)
     if (v !== field(o, f)) { if (v === undefined || v === null) el.removeAttribute(ARIA[f]); else el.setAttribute(ARIA[f], v) }
   }
-  // a search box's list and its hits have ids, which its field's aria-controls and aria-activedescendant name; the
+  // a search box's list and its hits, and the rows of a tree, have ids, which its field's (or the tree's) aria-controls and aria-activedescendant name; the
   // field takes no suggestion of the browser's own; its status is told by its text, which a screen reader reads as it
   // changes (a live region, polite); one without words of its own is read by what it holds
-  if (role === 'listbox' || role === 'option') { if (el.id !== 'ceres-' + e[0]) el.id = 'ceres-' + e[0] }
+  if (role === 'listbox' || role === 'option' || role === 'treeitem') { if (el.id !== 'ceres-' + e[0]) el.id = 'ceres-' + e[0] }
   if (role === 'combobox' && el.tagName === 'INPUT' && role !== o[1]) el.setAttribute('autocomplete', 'off')
   if (role === 'status' && (e[2] || o[2])) { el.removeAttribute('aria-label'); if (el.textContent !== (e[2] || '')) el.textContent = e[2] || '' }
   if (el.tagName === 'TEXTAREA') area(el, e, host)
