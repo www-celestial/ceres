@@ -35,8 +35,8 @@ const KEYS = { Enter: 'enter', Escape: 'escape', Backspace: 'backspace', Tab: 't
 // An editor (web.Editor) takes more: Ctrl+U, E, K, D and /, Ctrl+Shift+S, and the menu key, which opens the menu of its
 // blocks; while its node says SpaceKey (blocks selected whole, or one lifted by the keys), Space too, which lifts and
 // drops.
-function keyOf(ev, editor, space) {
-  if (ev.isComposing || ev.keyCode === 229) return null
+function keyOf(ev, editor, space, ended) {
+  if (ev.isComposing && !ended || ev.keyCode === 229) return null
   let k = KEYS[ev.key] || (/^F\d\d?$/.test(ev.key) ? ev.key.toLowerCase() : null) || (editor && ev.key === 'ContextMenu' ? 'menu' : null)
   if (!k && space && ev.key === ' ' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) k = 'space'
   const l = ev.key.length === 1 ? ev.key.toLowerCase() : ''
@@ -168,12 +168,17 @@ function area(el, e, host) {
       ev.preventDefault()
       pasted(el._id, ev.clipboardData)
     })
-    el.addEventListener('compositionend', () => { el._composing = false; sent('composed') })
+    const end = () => { if (el._composing) { el._composing = false; sent('composed') } }
+    el.addEventListener('compositionend', end)
     el.addEventListener('keydown', ev => {
       ev.stopPropagation()
       // a plain area: the keys of a Mac that move by words and to the ends (an editor has its own)
+      // a Tab or an Enter that the IME lets through (its own are 229) ends what it composes: its text goes to the page
+      // before the key. The browser would leave the element without a word, that text and what is typed next lost
+      const ends = ev.isComposing && ev.keyCode !== 229 && (ev.key === 'Tab' || ev.key === 'Enter')
+      if (ends) { el.blur(); end(); el.focus() }
       const own = el._editor || ev.isComposing || ev.keyCode === 229 ? null : macKey(KEYS[ev.key] || (ev.key.length === 1 ? ev.key.toLowerCase() : null), ev)
-      const k = own || keyOf(ev, el._editor, el._space)
+      const k = own || keyOf(ev, el._editor, el._space, ends)
       if (k) { ev.preventDefault(); host.event(k) }
     })
     // the focus that the page gives (a click on the area, its focus option) comes after the frame that says where its

@@ -158,6 +158,8 @@
 
 ### Fixed
 
+- `web.Editor` and `web.TextArea`: Tab or Enter while an input method composes (an accent, a Japanese word) puts what is composed in the text, then does its work; in Chrome, Tab lost it and what
+  was typed next (`tests/web/glue.js`).
 - `web.Editor`: `Ctrl+B` and the like in a page left without a line do nothing; they were an inner fault (`tests/know-editor.test.ce`).
 - `doc.Received`: lines that one person takes away and puts back, while another takes away and puts back one of them, were there twice under one name, on that person's page alone
   (`src/doc/history.test.ce`).

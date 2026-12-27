@@ -105,5 +105,27 @@ check('copied routes', [copiedOf(null, page)('/users/42'), copiedOf('', page)('/
 for (const raw of ['https://exemple.fr/a', 'http://exemple.fr', 'mailto:ana@exemple.fr'])
   check('copied ' + raw, copiedOf(null, page)(raw), raw)
 
+// area (web/plus.js): a Tab that the IME lets through while it composes sends what it composes, once, then the key, whether the
+// browser says that the composition ends or not; the IME's own keys (229) send nothing
+const plus = fs.readFileSync(path.join(__dirname, '../../web/plus.js'), 'utf8')
+const cutPlus = (re, name) => { const m = plus.match(re); if (!m) { console.log('FAILED: ' + name + ' not found'); process.exit(1) } return m[0] }
+function composed(key, code, says) {
+  const sent = [], on = {}
+  const el = { style: {}, value: 'bb', selectionStart: 2, selectionEnd: 2, classList: { toggle: () => { } }, addEventListener: (n, f) => { on[n] = f },
+    blur: () => { if (says) on.compositionend({}) }, focus: () => { }, setSelectionRange: () => { } }
+  const area = new Function('tell', 'field', 'document', 'macKey', [cutPlus(/^function units.*$/m, 'units'), cutPlus(/^function points[\s\S]*?^\}$/m, 'points'), cutPlus(/^const KEYS = [\s\S]*?\}$/m, 'KEYS'),
+    cutPlus(/^const HOW = .*$/m, 'HOW'), cutPlus(/^function keyOf[\s\S]*?^\}$/m, 'keyOf'), cutPlus(/^function selected[\s\S]*?^\}$/m, 'selected'), cutPlus(/^function area[\s\S]*?^\}$/m, 'area')].join('\n') + '; return area')(
+    (...m) => sent.push(m[0] + ' ' + (m[0] === 'edit' ? m[2] + ' ' + m[6] : '')), (e, name) => name === 'Editor' ? true : undefined, { activeElement: null }, () => null)
+  const ev = { key, keyCode: code, isComposing: true, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, stopPropagation: () => { }, preventDefault: () => sent.push('held') }
+  area(el, [7, 'textarea', '', 'bb'], { event: k => sent.push('key ' + k.Key) })
+  on.compositionstart({}); el.value = 'bb\u00ea'; el.selectionStart = el.selectionEnd = 3
+  on.keydown(ev)
+  return sent
+}
+for (const says of [true, false]) for (const [key, code] of [['Tab', 9], ['Enter', 13]])
+  check('composed then ' + key + ' ' + says, composed(key, code, says), ['edit bb\u00ea composed', 'held', 'key ' + key.toLowerCase()])
+check('the IME\'s own key', composed('Tab', 229, false), [])
+check('an arrow in what is composed', composed('ArrowLeft', 37, false), [])
+
 console.log(bad ? 'FAILED' : 'ok ' + count)
 process.exit(bad ? 1 : 0)
