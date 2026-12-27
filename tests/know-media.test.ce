@@ -2,6 +2,7 @@
    cover moved in its band, videos and sounds, PDFs, frames of other sites and bookmarks (src/web/cards.ce, figure.ce,
    files.ce, cover.ce, media.ce, pdf.ce). *)
 use examples/notes/look
+use src/doc
 use src/headless
 use src/web
 use std/bug
@@ -395,11 +396,23 @@ defn isUploadInFiles()
 end
 
 defn isPasteFilesInField()
-  (** Files pasted in a field that no web.Files holds change nothing of what is written there, chosen or not. *)
-  v = web.Signal("kept")
-  p = headless.ClickOn("Name", shown(web.Input(v, label = "Name")))
-  p = tell(["paste", 0, "", "", "", [[1, "wall.jpg", 1000, "image/jpeg"]]], ctrl("a", p))
-  web.Get(v) == "kept"
+  (** Files pasted in a field that no web.Files holds, a picture of the screen alone, change nothing of what is written there, chosen or
+      not: a field, a text area, a search box, an editor. *)
+  paste = p -> tell(["paste", 0, "", "", "", [[1, "wall.jpg", 1000, "image/jpeg"]]], p)
+  for make in [v -> web.Input(v, label = "Name"), v -> web.TextArea(v, label = "Name"), v -> web.SearchBox(q -> [], query = v, label = "Name")]
+    v = web.Signal("kept")
+    p = headless.ClickOn("Name", shown(web.Stack([make(v), web.FileCard("Plan.pdf")])))   (* the card brings the kit, which hears a paste *)
+    _ = paste(p)
+    bug.Assert(web.Get(v) == "kept")
+    _ = paste(ctrl("a", p))
+    bug.Assert(web.Get(v) == "kept", "$(web.Get(v))")
+    _ = tell(["paste", 0, "!", "", "", []], key("end", p))
+    bug.Assert(text.Contains("!", web.Get(v)), "$(web.Get(v))")   (* a text still goes in *)
+  end
+  page = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("kept")])]))
+  p = headless.Settle(headless.Click(60, 35, shown(web.Editor(page, "Page", "me", width = 600))))
+  _ = paste(ctrl("a", p))
+  doc.TextOf(web.Get(page).Blocks[1]) == "kept"
 end
 
 (* ---- A cover *)
@@ -606,6 +619,29 @@ defn isPageTooLate()
   bug.Assert(late != now1 and value.Equal(dropped, [late]), "$late $now1 $dropped")
   p = tell(["pdf", reader(p), "painted", 1, now1], p)
   value.Equal([g[2][1] for g in p.Plus.Glue if g[1] == "Drop"], [late])
+end
+
+defn isPageDamagedOnce()
+  (** A damaged page is asked for once at each size, not again at rest, nor as one comes back to a size or to the page. *)
+  tries = p -> [json.Parse(g[3]).Value for g in asked("paint", p)]
+  bad = p -> [t for t in tries(p) if t[1] == 1]
+  fail = defn (p)
+    for t in tries(p)
+      p = tell(["pdf", reader(p), if t[1] == 1 "unpainted" else "painted" end, t[1], t[2]], p)
+    end
+    p
+  end
+  rest = p -> headless.Settle(headless.Settle(headless.Settle(p)))
+  p = fail(opened(shown(plan(), width = 900), n = 40))
+  p = headless.Settle(web.Handle({Kind: "focus", Id: reader(p)}, p))
+  before = value.Len(bad(p))
+  bug.Assert(before == 1 and value.IsSome(named("This page can't be shown.", p)), "$(tries(p))")
+  p = rest(fail(letter("+", p)))
+  bug.Assert(value.Len(bad(p)) == 2, "$(tries(p))")
+  p = rest(fail(letter("-", p)))
+  p = rest(fail(key("home", rest(fail(key("end", p))))))
+  bug.Assert(value.Len(bad(p)) == 2, "$(tries(p))")
+  value.IsSome(named("This page can't be shown.", p))
 end
 
 defn isPdfNamed()

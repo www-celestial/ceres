@@ -391,7 +391,7 @@ defn pdfsDue(ui)
     m = u.Plus.Pdfs[id]
     if not (id in u.Boxes)
       for p in dict.Keys(m.Shown)
-        u = askPage("Drop", [m.Shown[p].N], u)
+        u = if m.Shown[p].N > 0 askPage("Drop", [m.Shown[p].N], u) else u end
       end
       if m.Open
         u = askPage("Pdf", [id, "drop", ""], u)
@@ -472,12 +472,12 @@ defn pdfDue(id, m, ui)
     far = if s[2] > v.Top + v.H s[2] - v.Top - v.H else v.Top - s[2] - s[4] end
     if near and far < v.H
       waits = dict.Get(key1, m.Asked)
-      if (value.IsMissing(has) or has.W != s[3]) and (value.IsMissing(waits) or waits.W != s[3])
+      if (value.IsMissing(has) or has.W != s[3] and not (s[3] in dict.GetOr("Bad", [], has))) and (value.IsMissing(waits) or waits.W != s[3])
         u.Plus.Seq += 1
         m.Asked[key1] = {N: u.Plus.Seq, W: s[3]}
         u = askPage("Pdf", [id, "paint", json.Text([p, u.Plus.Seq, s[3], 0 if key1 in m.Runs else 1])], u)
       end
-    else if value.IsSome(has) and (not near or far > 3 * v.H)
+    else if value.IsSome(has) and has.N > 0 and (not near or far > 3 * v.H)   (* a damaged page has nothing to let go, and isn't tried again *)
       u = touch(id, askPage("Drop", [has.N], u))
       m.Shown = dict.Drop(key1, m.Shown)
       m.Runs = dict.Drop(key1, m.Runs)
@@ -553,9 +553,12 @@ defn pdfFrom(m, ui)
         u = askPage("Drop", [was.N], u)
       end
       d.Shown[key1] = waits
-    else if value.IsMissing(was)
-      d.Shown[key1] = {N: 0, W: waits.W, Bad: true}   (* a damaged page, white, says so *)
-      d.Texts[key1] = said(dict.Get("Say", ui), "This page can't be shown.")
+    else
+      (* tried once at each width; what was painted of it before stays, else it is white and says so *)
+      d.Shown[key1] = dict.Merge(if value.IsSome(was) was else {N: 0, W: waits.W} end, {Bad: list.Append(waits.W, if value.IsSome(was) dict.GetOr("Bad", [], was) else [] end)})
+      if d.Shown[key1].N == 0
+        d.Texts[key1] = said(dict.Get("Say", ui), "This page can't be shown.")
+      end
     end
     return touch(id, withPdf(id, d, u))
   end
