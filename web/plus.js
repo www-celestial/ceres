@@ -4,7 +4,7 @@
 // paste happen; pictures drawn by the page's WebGL; files chosen or dropped, and sent to a Centauri app with their
 // progress, resumed after a cut; the emoji of web.Emojis, fetched at the first ask. What happens comes to the page as
 // [kind, node, ...] on the channel that Link gives, and wakes it.
-import { more, TAGS, EXTRAS } from './ceres.js'
+import { more, TAGS, EXTRAS, macKey } from './ceres.js'
 
 const tell = (...m) => { if (more.tell) more.tell(m) }
 const textOf = b => typeof b === 'string' ? b : new TextDecoder().decode(b)
@@ -171,7 +171,9 @@ function area(el, e, host) {
     el.addEventListener('compositionend', () => { el._composing = false; sent('composed') })
     el.addEventListener('keydown', ev => {
       ev.stopPropagation()
-      const k = keyOf(ev, el._editor, el._space)
+      // a plain area: the keys of a Mac that move by words and to the ends (an editor has its own)
+      const own = el._editor || ev.isComposing || ev.keyCode === 229 ? null : macKey(KEYS[ev.key] || (ev.key.length === 1 ? ev.key.toLowerCase() : null), ev)
+      const k = own || keyOf(ev, el._editor, el._space)
       if (k) { ev.preventDefault(); host.event(k) }
     })
     // the focus that the page gives (a click on the area, its focus option) comes after the frame that says where its

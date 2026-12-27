@@ -1,0 +1,158 @@
+(* The text of a field of one line (web.Input): its caret, what is selected of it, and the keys, the letters and the mouse
+   that change them, as a field of a browser or of a desktop has them. Ctrl+A selects all, Shift with a key that moves the
+   caret extends the selection, Ctrl+Left and Right move by words, a double click selects a word, a third the whole, a
+   drag what it goes over; what is typed or pasted takes the place of what is selected. A field of a password says
+   nothing of its words: there a word is the whole. *)
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn fieldText(n)
+  (** The text of the field of the node n. *)
+  v = Get(n.Value)
+  if value.IsMissing(v) "" else value.Text(v) end
+end
+
+defn fieldSel(s, ui)
+  (** What is selected of the text s of the field in focus: {C, A, Lo, Hi}, the caret, the other end of the selection (the
+      letters before each), and the two in order. The other end is kept with the text it was in (Anchor): the page that
+      set another text let the selection go. *)
+  m = value.Len(s)
+  c = list.Max(0, list.Min(ui.Caret, m))
+  kept = dict.Get("Anchor", ui)
+  a = if value.IsSome(kept) and kept.Of == s list.Min(kept.At, m) else c end
+  {C: c, A: a, Lo: list.Min(a, c), Hi: list.Max(a, c)}
+end
+
+defn fieldPut(a, c, s, ui)
+  (** The field in focus, of the text s, with its caret at c and the other end of its selection at a. *)
+  u = ui
+  u.Caret = c
+  u.Anchor = if a == c missing else {At: a, Of: s} end
+  touch(u.Focus, u)
+end
+
+defn fieldChanged(lo, hi, words, s, ui)
+  (** The letters of the text s of the field in focus after lo and up to hi replaced by words, the caret after them. *)
+  Set(ui.Boxes[ui.Focus].Node.Value, "$(head(s, lo))$words$(tail(s, hi + 1))")
+  at = lo + value.Len(words)
+  fieldPut(at, at, "", ui)
+end
+
+isSecret(n) = dict.GetOr("Secret", false, n) == true   (* Is a field the one of a password? *)
+wordBack(s, c, n) = if isSecret(n) 0 else wordLeft(s, c) end   (* Where Ctrl+Left goes from c in the text s of the field n. *)
+wordOn(s, c, n) = if isSecret(n) value.Len(s) else wordRight(s, c) end   (* Where Ctrl+Right goes. *)
+
+defn edited(e, ui)
+  (** The keys that edit the text of an input in focus. *)
+  n = ui.Boxes[ui.Focus].Node
+  s = fieldText(n)
+  g = fieldSel(s, ui)
+  k = e.Key
+  ctrl = dict.GetOr("Ctrl", false, e)
+  shift = dict.GetOr("Shift", false, e)
+  if k == "a" and ctrl and not dict.GetOr("Alt", false, e)
+    return fieldPut(0, value.Len(s), s, ui)
+  end
+  if k == "backspace" or k == "delete"
+    lo = if g.Hi > g.Lo or k == "delete" g.Lo else if ctrl wordBack(s, g.C, n) else clusterStart(s, g.C) end
+    hi = if g.Hi > g.Lo or k == "backspace" g.Hi else if ctrl wordOn(s, g.C, n) else clusterEnd(s, g.C) end
+    return if hi > lo fieldChanged(lo, hi, "", s, ui) else touch(ui.Focus, ui) end
+  end
+  to = if k == "left"
+    if g.Hi > g.Lo and not shift and not ctrl g.Lo else if ctrl wordBack(s, g.C, n) else clusterStart(s, g.C) end
+  else if k == "right"
+    if g.Hi > g.Lo and not shift and not ctrl g.Hi else if ctrl wordOn(s, g.C, n) else clusterEnd(s, g.C) end
+  else if k == "home"
+    0
+  else if k == "end"
+    value.Len(s)
+  else
+    missing
+  end
+  if value.IsSome(to)
+    return fieldPut(if shift g.A else to end, to, s, ui)
+  end
+  if k == "enter" and value.IsFunction(n.OnEnter)
+    n.OnEnter()
+  end
+  touch(ui.Focus, ui)
+end
+
+defn typed(words, ui)
+  (** A text typed or pasted goes into the input in focus, in the place of what is selected there, else at its caret. *)
+  u = ui
+  if u.Focus == 0 or not (u.Focus in u.Boxes) or u.Boxes[u.Focus].Node.Kind != "input"
+    return if u.Focus in u.Boxes and u.Boxes[u.Focus].Node.Kind in ["control", "layer"] u.Kit.Typed(words, u) else u end
+  end
+  s = fieldText(u.Boxes[u.Focus].Node)
+  g = fieldSel(s, u)
+  fieldChanged(g.Lo, g.Hi, words, s, u)
+end
+
+defn caretAt(x, id, ui)
+  (** The place of the caret nearest x pixels into the text of an input. *)
+  s = value.Text(dict.GetOr("Text", "", ui.Boxes[id].Cache))
+  size = dict.GetOr("Size", ui.Theme.Size, ui.Boxes[id].Cache)   (* a palette's head has its own (layInput) *)
+  font = fieldFont(ui.Theme)
+  for k in 0..value.Len(s)
+    w = widthOf(head(s, k), size, font, ui)
+    next = widthOf(head(s, k + 1), size, font, ui)
+    return wholeAt(s, k) if x < (w + next) / 2
+  end
+  value.Len(s)
+end
+
+caretUnderX(x, id, ui) = caretAt(x - dict.GetOr("Left", 6, ui.Boxes[id].Cache) + dict.GetOr("Shift", 0, ui.Boxes[id].Cache), id, ui)   (* The same, x from the left of the field. *)
+
+defn fieldWord(s, at1, n)
+  (** The word of the text s of the field n at the place at1: [where it starts, where it ends]. *)
+  [wordBack(s, list.Min(value.Len(s), at1 + 1), n), wordOn(s, at1, n)]
+end
+
+defn fieldDown(h, e, ui)
+  (** A press on a field: the focus, and the caret under the mouse (with Shift, the other end of the selection stays); a
+      second press in a row selects the word, a third the whole. The mouse then drags the end of the selection. *)
+  id = h.Id
+  had = ui.Focus == id
+  u = focus(id, ui)
+  s = fieldText(u.Boxes[id].Node)
+  now = clock(u)
+  last = dict.Get("Presses", u)
+  again = value.IsSome(last) and last.Box == id and now - last.At < 0.5 and math.Abs(e.X - last.X) <= 4 and math.Abs(e.Y - last.Y) <= 4
+  count = if again last.N + 1 else 1 end
+  u.Presses = {Box: id, At: now, X: e.X, Y: e.Y, N: count}
+  at1 = caretUnderX(h.X, id, u)
+  from = if count == 1 [at1, at1] else if count == 2 fieldWord(s, at1, u.Boxes[id].Node) else [0, value.Len(s)] end
+  u.Drag = {Kind: "field", Box: id, X: e.X, Y: e.Y, Clicks: count, From: from}
+  if count == 1 and had and dict.GetOr("Shift", false, e)
+    a = fieldSel(s, u).A
+    u.Drag.From = [a, a]
+    return fieldPut(a, at1, s, u)
+  end
+  fieldPut(from[1], from[2], s, u)
+end
+
+defn fieldDrag(d, e, ui)
+  (** The mouse drags the end of the selection of the field pressed: by letters, by words after a double click; after a
+      third press the whole stays. *)
+  if d.Clicks > 2 or ui.Focus != d.Box
+    return ui
+  end
+  s = fieldText(ui.Boxes[d.Box].Node)
+  at1 = caretUnderX(e.X - at(d.Box, ui).X, d.Box, ui)
+  over = if d.Clicks == 2 fieldWord(s, at1, ui.Boxes[d.Box].Node) else [at1, at1] end
+  if at1 < d.From[1] fieldPut(d.From[2], list.Min(over[1], d.From[1]), s, ui) else fieldPut(d.From[1], list.Max(over[2], d.From[2]), s, ui) end
+end
+
+defn picked1(id, ui)
+  (** The words selected in the field id, which Ctrl+C copies, or missing: none selected, or a password's, never said. *)
+  if ui.Focus != id or isSecret(ui.Boxes[id].Node)
+    return missing
+  end
+  s = value.Text(dict.GetOr("Text", "", ui.Boxes[id].Cache))
+  g = fieldSel(s, ui)
+  if g.Hi > g.Lo text.Slice(g.Lo + 1, g.Hi, s) else missing end
+end

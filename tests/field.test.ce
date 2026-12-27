@@ -1,0 +1,125 @@
+(* What is selected in a field of one line (web.Input), by the keys and the mouse, and what typing, pasting, copying and
+   erasing do to it; the field of a password and the one of a search box too. *)
+use src/headless
+use src/web
+use std/bug
+use std/list
+use std/text
+use std/value
+
+opened(widget) = headless.Open(web.App([web.Route("/", _ -> widget)]), width = 600, height = 300)
+ctrl(k, p, shift = false) = headless.Press(k, p, ctrl = true, shift = shift)
+shift(k, p) = headless.Press(k, p, shift = true)
+
+defn under(n, role)
+  (** The first node of a role in the semantics tree n, or missing. *)
+  if n.Role == role
+    return n
+  end
+  for c in n.Kids
+    got = under(c, role)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+defn chosen(p, role = "textbox")
+  (** The words selected in the field, as Ctrl+C takes them, or "". *)
+  n = under(web.Semantics(p), role)
+  if "Picked" in n n.Picked else "" end
+end
+
+defn field(words, secret = false)
+  (** A field that holds words, in focus, its caret at the end: {V, P}. *)
+  v = web.Signal(words)
+  {V: v, P: headless.Press("tab", opened(web.Stack([web.Input(v, label = "Name", width = 300, secret = secret)], pad = 20)))}
+end
+
+defn after(words, keys, secret = false)
+  (** What a field of words holds once keys(page) ran and X was typed. *)
+  f = field(words, secret = secret)
+  _ = headless.Type("X", keys(f.P))
+  web.Get(f.V)
+end
+
+defn isAllReplaced()
+  (** Ctrl+A selects the whole: a letter typed takes its place, Backspace and Delete take it out. *)
+  bug.Assert(after("court", p -> ctrl("a", p)) == "X", after("court", p -> ctrl("a", p)))
+  bug.Assert(after("court", p -> ctrl("a", p), secret = true) == "X", "a password")
+  bug.Assert(after("court", p -> headless.Press("backspace", ctrl("a", p))) == "X", "Backspace")
+  f = field("Ana Rabe")
+  bug.Assert(chosen(f.P) == "" and chosen(ctrl("a", f.P)) == "Ana Rabe", chosen(ctrl("a", f.P)))
+  after("court", p -> headless.Press("delete", ctrl("a", p))) == "X"
+end
+
+defn isExtendedByShift()
+  (** Shift with Home, End and the arrows extends the selection from where the caret was, with Ctrl by words. *)
+  f = field("Ana Rabe Solo")
+  bug.Assert(chosen(shift("home", f.P)) == "Ana Rabe Solo", "Shift+Home")
+  bug.Assert(chosen(shift("end", headless.Press("home", f.P))) == "Ana Rabe Solo", "Shift+End")
+  bug.Assert(chosen(shift("left", shift("left", f.P))) == "lo", "Shift+Left")
+  bug.Assert(chosen(shift("right", shift("left", shift("left", f.P)))) == "o", "back by Shift+Right")
+  bug.Assert(chosen(ctrl("left", ctrl("left", f.P, shift = true), shift = true)) == "Rabe Solo", chosen(ctrl("left", ctrl("left", f.P, shift = true), shift = true)))
+  bug.Assert(chosen(ctrl("right", headless.Press("home", f.P), shift = true)) == "Ana", "Ctrl+Shift+Right")
+  bug.Assert(after("Ana Rabe", p -> ctrl("left", p, shift = true)) == "Ana X", "typed over a word")
+  true
+end
+
+defn isLetGo()
+  (** An arrow lets the selection go at its end on that side; a text that the page set lets it go too. *)
+  bug.Assert(after("abc", p -> headless.Press("left", ctrl("a", p))) == "Xabc", "Left")
+  bug.Assert(after("abc", p -> headless.Press("right", ctrl("a", p))) == "abcX", "Right")
+  f = field("abc")
+  p = ctrl("a", f.P)
+  web.Set(f.V, "other")
+  p = headless.Type("X", headless.Press("end", web.Update(p)))
+  web.Get(f.V) == "otherX"
+end
+
+defn isWordOfKeys()
+  (** Ctrl with the arrows goes by words, with Backspace and Delete takes one out; an emoji is one letter. *)
+  bug.Assert(after("Ana Rabe", p -> ctrl("left", p)) == "Ana XRabe", "Ctrl+Left")
+  bug.Assert(after("Ana Rabe", p -> ctrl("backspace", p)) == "Ana X", "Ctrl+Backspace")
+  bug.Assert(after("Ana Rabe", p -> ctrl("delete", headless.Press("home", p))) == "X Rabe", "Ctrl+Delete")
+  after("a👩‍🚀", p -> headless.Press("backspace", p)) == "aX"
+end
+
+defn isPasswordUntold()
+  (** The words of a password aren't told apart, and what is selected of it isn't copied. *)
+  f = field("correct horse", secret = true)
+  bug.Assert(chosen(ctrl("a", f.P)) == "", "copied")
+  after("correct horse", p -> ctrl("left", p), secret = true) == "Xcorrect horse"
+end
+
+defn isByMouse()
+  (** A double click selects a word, even as the hand moves a pixel, a third press the whole, a drag what it goes over, Shift
+      and a click up to there. *)
+  f = field("Ana Rabe Solo")
+  y = 33
+  twice = headless.Click(42, y, headless.Click(42, y, f.P))
+  bug.Assert(chosen(twice) == "Ana", "double click: $(chosen(twice))")
+  bug.Assert(chosen(headless.Drag(42, y, 43, y, headless.Click(42, y, f.P))) == "Ana", "a pixel further")
+  bug.Assert(chosen(headless.Click(42, y, twice)) == "Ana Rabe Solo", "triple click")
+  bug.Assert(chosen(headless.Drag(34, y, 310, y, f.P)) == "Ana Rabe Solo", "drag")
+  bug.Assert(chosen(headless.Drag(310, y, 34, y, f.P)) == "Ana Rabe Solo", "drag back")
+  bug.Assert(chosen(headless.Click(42, y, headless.Pass(2, headless.Click(42, y, f.P)))) == "", "two clicks apart")
+  p = headless.Pass(2, headless.Click(34, y, f.P))
+  p = web.Handle({Kind: "mouse", Action: "down", X: 310, Y: y, Button: 1, Amount: 0, Shift: true}, p)
+  chosen(p) == "Ana Rabe Solo"
+end
+
+defn isDrawn()
+  (** What is selected is drawn under the letters. *)
+  f = field("abc")
+  value.Text(web.Frame(ctrl("a", f.P))) != value.Text(web.Frame(f.P))
+end
+
+defn isInSearchBox()
+  (** The field of a search box, whose own keys are few. *)
+  v = web.Signal("reno")
+  p = headless.Press("tab", opened(web.SearchBox(q -> [], label = "Find", query = v)))
+  p = ctrl("a", p)
+  bug.Assert(chosen(p, role = "combobox") == "reno", chosen(p, role = "combobox"))
+  _ = headless.Type("toit", p)
+  web.Get(v) == "toit"
+end

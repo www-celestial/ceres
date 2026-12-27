@@ -17,6 +17,10 @@
 - `web.Editor` in a table: Enter goes to the cell below, and from the last row to a line under the table; a cell is no longer cut, joined, turned nor taken alone by a
   key, a paste, a selection over several cells, a shortcut of Markdown or a choice of `/`, whose block goes under the table; Escape selects the table. A server refused
   those changes, and what was typed after them. `doc.PasteSteps` in a cell gives lines of it, `doc.Rules` the shortcuts inside the text alone (`tests/know-tables.test.ce`).
+- `web.Input`, and the fields made of it (a password's, `web.SearchBox`'s): its text can be selected, by `Ctrl+A`, `Shift` or `Ctrl+Shift` with the arrows, `Home`, `End`, a double or a
+  triple click, a drag; what is typed or pasted takes the place of what is selected, `Ctrl+C` and `Ctrl+X` copy and cut it (never a password's); `Ctrl` with an arrow,
+  Backspace or Delete goes by words, an emoji is one letter. Before, `Ctrl+A` did nothing there and the new text went after the old one. On a Mac, Cmd and Option do so in fields
+  and text areas as they do elsewhere (`tests/field.test.ce`).
 - `web.Editor`: one shown again on the same document, after something else took its place, has its undo and its selection back (`tests/know-editor.test.ce`).
 - The names of the media widgets are those of before again; an app that wants others asks for them: `web.Audio(…, play = "Listen")`, `web.Figure(…, places = {full: "Whole column"})`,
   `web.Sends(…, unitOnce = true)`; the kind and the size of a file describe its card, whose name is the file's alone, by `web.Button(…, about)` (`tests/know-media.test.ce`).

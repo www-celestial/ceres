@@ -340,6 +340,7 @@ defn focus(id, ui, ring = false)
     n = u.Boxes[id].Node
     if n.Kind == "input"
       v = Get(n.Value)
+      u.Anchor = missing
       u.Caret = if value.IsMissing(v) 0 else value.Len(value.Text(v)) end
     end
     u = touch(id, u)
@@ -515,9 +516,7 @@ defn mouseOn(e, ui)
   else if k in ["split", "tabs", "tree", "scroll", "nav", "chips", "picks", "asked", "vtabs", "date", "control", "area", "layer"]
     return u.Kit.Down(h, e, u)
   else if k == "input"
-    u = focus(h.Id, u)
-    u.Caret = caretAt(h.X - dict.GetOr("Left", 6, u.Boxes[h.Id].Cache) + dict.GetOr("Shift", 0, u.Boxes[h.Id].Cache), h.Id, u)
-    return touch(h.Id, u)
+    return fieldDown(h, e, u)
   else if k == "select"
     return opened(h.Id, focus(h.Id, u))
   else if k == "table"
@@ -822,6 +821,9 @@ defn dragged(e, ui)
   if dict.Get("Kind", d) in ["split", "tab", "plus", "tree"]
     return ui.Kit.Drag(d, e, ui)
   end
+  if dict.Get("Kind", d) == "field"
+    return fieldDrag(d, e, ui)
+  end
   if dict.Get("Kind", d) == "scrollbar"
     (* the thumb of a scroll follows the mouse *)
     if not (d.Box in ui.Boxes)
@@ -845,19 +847,6 @@ defn dragged(e, ui)
   moved = e.Y - p.Y - d.Y
   Set(b.Node.Offset, list.Max(0, list.Min(c.Most, d.Offset + math.Div(moved * c.Most, list.Max(1, body - thumb)))))
   ui
-end
-
-defn caretAt(x, id, ui)
-  (** The place of the caret nearest x pixels into the text of an input. *)
-  s = value.Text(dict.GetOr("Text", "", ui.Boxes[id].Cache))
-  size = dict.GetOr("Size", ui.Theme.Size, ui.Boxes[id].Cache)   (* a palette's head has its own (layInput) *)
-  font = fieldFont(ui.Theme)
-  for k in 0..value.Len(s)
-    w = widthOf(head(s, k), size, font, ui)
-    next = widthOf(head(s, k + 1), size, font, ui)
-    return k if x < (w + next) / 2
-  end
-  value.Len(s)
 end
 
 defn focusables(id, ui)
@@ -1125,47 +1114,6 @@ defn selectKey(e, ui)
     Set(n.Value, keys[j])
   end
   u
-end
-
-defn edited(e, ui)
-  (** The keys that edit the text of an input in focus. *)
-  u = ui
-  n = u.Boxes[u.Focus].Node
-  v = Get(n.Value)
-  s = if value.IsMissing(v) "" else value.Text(v) end
-  c = list.Min(u.Caret, value.Len(s))
-  if e.Key == "backspace" and c > 0
-    Set(n.Value, "$(head(s, c - 1))$(tail(s, c + 1))")
-    u.Caret = c - 1
-  else if e.Key == "delete" and c < value.Len(s)
-    Set(n.Value, "$(head(s, c))$(tail(s, c + 2))")
-  else if e.Key == "left"
-    u.Caret = list.Max(0, c - 1)
-  else if e.Key == "right"
-    u.Caret = list.Min(value.Len(s), c + 1)
-  else if e.Key == "home"
-    u.Caret = 0
-  else if e.Key == "end"
-    u.Caret = value.Len(s)
-  else if e.Key == "enter" and value.IsFunction(n.OnEnter)
-    n.OnEnter()
-  end
-  touch(u.Focus, u)
-end
-
-defn typed(words, ui)
-  (** A text typed goes into the input in focus, at its caret. *)
-  u = ui
-  if u.Focus == 0 or not (u.Focus in u.Boxes) or u.Boxes[u.Focus].Node.Kind != "input"
-    return if u.Focus in u.Boxes and u.Boxes[u.Focus].Node.Kind in ["control", "layer"] u.Kit.Typed(words, u) else u end
-  end
-  n = u.Boxes[u.Focus].Node
-  v = Get(n.Value)
-  s = if value.IsMissing(v) "" else value.Text(v) end
-  c = list.Min(u.Caret, value.Len(s))
-  Set(n.Value, "$(head(s, c))$words$(tail(s, c + 1))")
-  u.Caret = c + value.Len(words)
-  touch(u.Focus, u)
 end
 
 root(ui) = ui.Boxes[ui.Root]   (* The box of the page. *)

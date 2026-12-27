@@ -25,6 +25,18 @@ const cases = [
   ['Caps Lock Ctrl+Shift+I', k('i', { ctrlKey: 1, shiftKey: 1 }), 1], ['Caps Lock Ctrl+K', k('K', { ctrlKey: 1 }), 0],
 ]
 let bad = 0
+// the keys of a Mac that edit a text, as the fields know them (macKey); null for every other, and on another system
+const macKey = new Function('const MAC = false; ' + src.match(/^export function macKey[\s\S]*?^\}$/m)[0].replace('export ', '') + '; return macKey')()
+const macs = [
+  ['Cmd+Left', 'left', k('ArrowLeft', { metaKey: true }), 'home'], ['Cmd+Shift+Right', 'right', k('ArrowRight', { metaKey: true, shiftKey: true }), 'Shift end'],
+  ['Cmd+Up', 'up', k('ArrowUp', { metaKey: true }), 'Ctrl home'], ['Option+Left', 'left', k('ArrowLeft', { altKey: true }), 'Ctrl left'],
+  ['Option+Shift+Right', 'right', k('ArrowRight', { altKey: true, shiftKey: true }), 'Ctrl Shift right'], ['Option+Backspace', 'backspace', k('Backspace', { altKey: true }), 'Ctrl backspace'],
+  ['Ctrl+A', 'a', k('a', { ctrlKey: true }), 'home'], ['Ctrl+E', 'e', k('e', { ctrlKey: true }), 'end'], ['Cmd+A', 'a', k('a', { metaKey: true }), ''],
+  ['Left', 'left', k('ArrowLeft'), ''], ['Shift+Home', 'home', k('Home', { shiftKey: true }), ''],
+]
+const named = e => e ? (e.Ctrl ? 'Ctrl ' : '') + (e.Shift ? 'Shift ' : '') + e.Key : ''
+for (const [name, key, ev, want] of macs) if (named(macKey(key, ev, true)) !== want) { bad++; console.log('FAIL', name, named(macKey(key, ev, true))) }
+if (macKey('left', k('ArrowLeft', { metaKey: true })) !== null) { bad++; console.log('FAIL not a Mac') }
 for (const [name, ev, want] of cases) if (!!browsers(ev) !== !!want) { bad++; console.log('FAIL', name) }
-console.log(bad ? 'FAILED' : 'ok ' + cases.length)
+console.log(bad ? 'FAILED' : 'ok ' + (cases.length + macs.length + 1))
 process.exit(bad ? 1 : 0)

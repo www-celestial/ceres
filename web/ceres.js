@@ -1016,12 +1016,12 @@ export function painter(canvas) {
 // (update.patch(json), web.Patch's), and writes only the elements, the attributes and the places that changed: a frame
 // that moves rows moves their elements, and the rest of the DOM stays as it is. A node of the patch is [Id, Role, Name,
 // Value, X, Y, W, H, Focused, Extra], Extra its other fields ({Href}, {Invalid, Secret}, {Expanded}, {Count}, {Index},
-// {Level}, {Selected}, {Pressed}, {Current}, {Disabled}, {Busy}) or null, X and Y those of the tree less those of the
+// {Level}, {Selected}, {Pressed}, {Current}, {Disabled}, {Busy}, {Picked}) or null, X and Y those of the tree less those of the
 // nearest node above it that has a width (an element sits in the element of that node), as they are when W is 0; a list
 // of kids is [Id, [Ids of its kids, in order]], and a kid that leaves it leaves the tree, with its own kids.
 export const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li', article: 'article', region: 'section', navigation: 'nav' }
 const NAMED = { text: true, heading: true, cell: true, columnheader: true } // roles whose element holds its name as text
-export const EXTRAS = ['Href', 'Parts', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current', 'Disabled', 'Skip', 'Busy']
+export const EXTRAS = ['Href', 'Parts', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current', 'Disabled', 'Skip', 'Busy', 'Picked']
 const FOCUSED = { tree: true, tablist: true, table: true } // roles of widgets that take the focus, on a <div>
 // Where a node stands, by its role: a row among its table's rows (aria-rowindex) and a table's number of rows
 // (aria-rowcount); an item of a set (a radio, an option, a tab...) its place in it and the set's size (aria-posinset,
@@ -1055,8 +1055,17 @@ export function mirror(layer, host) {
       el.addEventListener('keydown', ev => {
         // a keydown without a key (some an autofill or an extension sends) is none of the page's
         if (typeof ev.key !== 'string') return
-        const k = keyName(ev, true); if (k && !ev.isComposing && !browsers(ev)) { ev.preventDefault(); host.event(keyOf(k, ev)) }
+        const k = keyName(ev, true), own = macKey(k, ev); if (k && !ev.isComposing && (own || !browsers(ev))) { ev.preventDefault(); host.event(own || keyOf(k, ev)) }
       })
+      // the element holds no text of its own: what is selected in the page's field (Picked) goes to the clipboard, and a
+      // cut then takes it out; a password's never does, as in every browser
+      const copied = ev => {
+        const t = el._kept && el._kept.e ? field(el._kept.e, 'Picked') : undefined
+        if (t === undefined || !ev.clipboardData) return false
+        ev.preventDefault(); ev.clipboardData.setData('text/plain', t); return true
+      }
+      el.addEventListener('copy', copied)
+      el.addEventListener('cut', ev => { if (copied(ev)) host.event({ Kind: 'key', Key: 'delete', Ctrl: false, Alt: false, Shift: false }) })
     }
     return el
   }
@@ -1223,6 +1232,18 @@ export function mirror(layer, host) {
 
 const KEYS = { Enter: 'enter', Escape: 'escape', Backspace: 'backspace', Tab: 'tab', ' ': 'space', Delete: 'delete', Home: 'home', End: 'end', PageUp: 'pageup', PageDown: 'pagedown', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
 const keyOf = (k, ev) => ({ Kind: 'key', Key: k, Ctrl: ev.ctrlKey || ev.metaKey, Alt: ev.altKey, Shift: ev.shiftKey })
+// The keys that edit a text on a Mac, as the page's fields and text areas know them (Home, End, Ctrl for a word), or null
+// for the others: Cmd with an arrow goes to an end of the line or of the text, Option with an arrow, Backspace or Delete
+// takes a word, Ctrl+A and Ctrl+E go to the ends of the line. Cmd+A, C, V and X come as Ctrl's (keyOf).
+const MAC = typeof navigator === 'object' && /^(Mac|iP)/.test(navigator.platform || '')
+export function macKey(k, ev, mac = MAC) {
+  if (!mac || !k) return null
+  const key = (Key, Ctrl) => ({ Kind: 'key', Key, Ctrl, Alt: false, Shift: ev.shiftKey })
+  if (ev.metaKey && !ev.ctrlKey && !ev.altKey) return k === 'left' ? key('home', false) : k === 'right' ? key('end', false) : k === 'up' ? key('home', true) : k === 'down' ? key('end', true) : null
+  if (ev.altKey && !ev.ctrlKey && !ev.metaKey) return ['left', 'right', 'backspace', 'delete'].includes(k) ? key(k, true) : null
+  if (ev.ctrlKey && !ev.metaKey && !ev.altKey) return k === 'a' ? key('home', false) : k === 'e' ? key('end', false) : null
+  return null
+}
 // The name of a key as Ceres takes it ('enter', 'f5', 's' with Ctrl...), or null for a key that types. In an input the
 // space types, and Ctrl-C, Ctrl-V and Ctrl-X stay the browser's; AltGr types too.
 function keyName(ev, typing) {

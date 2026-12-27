@@ -146,6 +146,17 @@ page = headless.Type("Ana", headless.ClickOn("Name", one(web.Input(name, label =
 web.Get(name) --> "Ana"
 ```
 
+Its text is selected as in any field: `Ctrl+A` takes the whole, `Shift` with an arrow, `Home` or `End` goes on from the caret, by
+words with `Ctrl` too; a double click takes a word, a third the whole, a drag what it goes over. What is typed or pasted
+takes the place of what is selected.
+
+```cesia
+name = web.Signal("Ana")
+page = headless.Press("a", headless.ClickOn("Name", one(web.Input(name, label = "Name"))), ctrl = true)
+page = headless.Type("Bo", page)
+web.Get(name) --> "Bo"
+```
+
 `unit`, a short text as `€`, stands muted at its right: the unit of the amount typed. `secret = true` makes it the field
 of a password: it shows a dot for each character, the tree of semantics (what a
 screen reader and a test read) holds the dots only, and in a browser its hidden input is of the type `password`, which
