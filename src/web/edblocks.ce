@@ -497,6 +497,12 @@ defn topmost(d, ids)
   [k for k in t.Order if k in ids and not list.Any([a in ids for a in ancestors(t, k)])]
 end
 
+defn pickedIn(d, st)
+  (** The blocks selected whole of an editor of state st that are still in its document d (topmost): an undo, or another's step, may have taken some. *)
+  picked = dict.GetOr("Picked", [], st)
+  if value.IsEmpty(picked) [] else topmost(d, picked) end
+end
+
 defn edPickedKey(e, ui)
   (** A key while blocks are selected whole: Escape lets them go back to the text, Enter too, at the end of the first
       (in an app's block, Enter puts the focus in its widget); Up and Down select the block before or after, with Shift
@@ -515,7 +521,11 @@ defn edPickedKey(e, ui)
   shift = dict.GetOr("Shift", false, e)
   k = e.Key
   d = docOf(n)
-  ids = topmost(d, picked)
+  ids = pickedIn(d, st)
+  if value.IsEmpty(ids)
+    (* they went since, by an undo or another's step: the key is for the text *)
+    return missing
+  end
   order = [p.Id for p in blockRows(dict.GetOr("Places", [], ui.Boxes[id].Cache))]
   if k == "enter" and not value.IsEmpty(ids)
     (* an app's block: the focus into its widget, Escape back (appLeft) *)
@@ -606,6 +616,7 @@ end
 defn blocksDuplicated(id, ids, ui)
   (** The blocks ids copied after the last of them, with new ids; the copies selected, or the caret in the copy of
       its block. *)
+  return ui if value.IsEmpty(ids)
   n = ui.Boxes[id].Node
   d = docOf(n)
   got = freshIds(id, d, 1, ui)
@@ -630,6 +641,7 @@ end
 defn blocksShifted(id, ids, up, ui)
   (** Ctrl+Shift+Up or Down: the blocks ids, one beside the other under the same block, past the block before them or
       after them: one step that moves that block to their other side; where they went is said (movedSaid). *)
+  return ui if value.IsEmpty(ids)
   d = docOf(ui.Boxes[id].Node)
   t = treeOf(d)
   sibs = t.Kids[t.Parent[ids[1]]]
@@ -730,6 +742,7 @@ end
 defn menuByKey(id, ids, ui)
   (** Ctrl+/, the menu key or Shift+F10 in the editor id: the menu of the blocks ids (the caret's, or those selected
       whole) opened under the grip of the first, the focus in it. *)
+  return ui if value.IsEmpty(ids)
   sp = list.FindFirst(q -> q.Id == ids[1], blockRows(dict.GetOr("Places", [], ui.Boxes[id].Cache)))
   if value.IsMissing(sp)
     return ui
