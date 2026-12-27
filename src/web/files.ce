@@ -164,7 +164,7 @@ end
 
 (* ---- Files on their way *)
 
-defn Sends(url, done = missing, headers = [], biggest = missing, accept = "", svg = "code", together = missing)
+defn Sends(url, done = missing, headers = [], biggest = missing, accept = "", svg = "code", together = missing, unitOnce = false)
   (** Where files go: the address of an upload endpoint of the app (api.Upload), or a function of a file that gives it.
       done(file) runs once the app has one, its answer in it: {N, Name, Size, Type, Status, Body}. headers go with each
       request, [[name, value]], the session's cookie by itself; a content-type among them is said in place of each file's own, for an app that tells
@@ -172,9 +172,10 @@ defn Sends(url, done = missing, headers = [], biggest = missing, accept = "", sv
       doesn't let in, is refused here. svg is the kind of an SVG, as web.FileKind's: it is shown as a file on its way,
       and as a picture only with "image", in an app that vouches for its files. together, a number, is how many go at a time,
       in the order they were given, the others waiting: with 1, ten pictures come one after the other. web.Send sends to it.
+      unitOnce = true says the unit of the two sizes once, of a file too big, when it is the same: « 100 MB at most. It has 340. »
 
         Sends("/api/files", biggest = 100000000).Url --> "/api/files" *)
-  {Is: "sends", Url: url, Done: done, Headers: headers, Biggest: biggest, Accept: accept, Svg: svg, Together: together, All: Signal([])}
+  {Is: "sends", Url: url, Done: done, Headers: headers, Biggest: biggest, Accept: accept, Svg: svg, Together: together, UnitOnce: unitOnce, All: Signal([])}
 end
 
 defn onWay(n, one, ui)
@@ -369,7 +370,7 @@ defn sendRow(one, how, say, off, open, items, onOther)
   else if how == "refused" or how == "failed"
     s = nowOf(one.State)
     why = if how == "failed" say("It couldn't be sent.") else if s.Why == "type" say("This kind of file isn't taken here.")
-      else if value.IsNumber(one.To.Biggest) and one.Size > one.To.Biggest "$(say("This file is too big:")) $(FileSize(one.To.Biggest, say = say)) $(say("at most. It has")) $(if sizeUnit(one.Size) == sizeUnit(one.To.Biggest) sizeNumber(one.Size, one.Size, say) else FileSize(one.Size, say = say) end)."
+      else if value.IsNumber(one.To.Biggest) and one.Size > one.To.Biggest "$(say("This file is too big:")) $(FileSize(one.To.Biggest, say = say)) $(say("at most. It has")) $(if one.To.UnitOnce and sizeUnit(one.Size) == sizeUnit(one.To.Biggest) sizeNumber(one.Size, one.Size, say) else FileSize(one.Size, say = say) end)."
       else say("This file is too big.") end
     first = if how == "failed" [say("Try again"), () -> SendAgain(one)] else [say("Choose another"), () -> ChooseFiles(files -> if value.IsFunction(onOther) onOther(files[1]) else both(off, () -> Send(one.To, files[1])) end, accept = one.To.Accept)] end
     return sendLine(row(mark("warn", "ErrBand", "Danger"), [name, quiet(why), sendActs([first, [say("Remove"), off]])], []), alert = "alert", tone = "Danger")

@@ -41,15 +41,15 @@ defn Video(src, poster = missing, width = missing, height = missing, label = "",
   playerOf("video", src, {Poster: poster, Width: width, Height: height, Label: label, Name: name, Size: size, Download: download, Items: items, Peaks: missing})
 end
 
-defn Audio(src, title = "", label = missing, peaks = missing, size = missing, download = missing, items = missing)
+defn Audio(src, title = "", label = missing, peaks = missing, size = missing, download = missing, items = missing, play = "Play")
   (** A sound on one line: a button that plays and pauses, its title, its shape as bars, those played in the ink of the
       bar of modules, which a press or a drag moves in, where it is and how long it lasts, its speed, that a press raises,
       and a menu « … » of items. peaks, a list of loudnesses from 0 to 1, gives its shape; without one the browser
       reads it from a file of 4 MB and ten minutes at most, and a longer one has a plain bar. label, for a screen
-      reader, is title by default; the keys, size, download and what can't be played are web.Video's.
+      reader, is title by default; the keys, size, download and what can't be played are web.Video's. play is the name of the button that plays it, as « Listen ».
 
         Audio("/call.ogg", "The call with the mason").Is --> "made" *)
-  playerOf("audio", src, {Poster: missing, Width: missing, Height: missing, Label: if value.IsSome(label) label else title end, Name: if title == "" missing else title end, Size: size, Download: download, Items: items, Peaks: peaks})
+  playerOf("audio", src, {Poster: missing, Width: missing, Height: missing, Label: if value.IsSome(label) label else title end, Name: if title == "" missing else title end, Size: size, Download: download, Items: items, Peaks: peaks, Play: play})
 end
 
 defn playerOf(kind, src, o)
@@ -60,7 +60,7 @@ defn playerOf(kind, src, o)
     failed = Memo(() -> Get(state) == "failed")
     menu = if value.IsSome(o.Items) and kind == "audio" [moreMenu(say, o.Items)] else [] end
     () -> if Get(failed) FileCard(name, size = o.Size, kind = kind, reason = say("doesn't play here"), download = if value.IsSome(o.Download) o.Download else src end, items = o.Items)
-      else {Kind: "control", Is: "player", Letters: true, Media: kind, Src: src, Name: name, Poster: o.Poster, Label: o.Label, Width: o.Width, Height: o.Height, Shape: o.Peaks, State: state,
+      else {Kind: "control", Is: "player", Letters: true, Media: kind, Src: src, Name: name, Poster: o.Poster, Label: o.Label, Width: o.Width, Height: o.Height, Shape: o.Peaks, State: state, Play: dict.GetOr("Play", "Play", o),
         Now: Signal({Time: 0, Long: 0, Loaded: 0, W: 0, H: 0, On: false, Wait: false, Begun: false, Rate: 1, Volume: 1, Muted: false, Peaks: if value.IsArray(o.Peaks) o.Peaks else [] end}),
         Kids: if value.IsSome(o.Poster) and kind == "video" [Image(o.Poster, "", fit = "contain")] else menu end, Pack: "plus", Kit: plus, Fns: playerFns} end
   end)
@@ -224,7 +224,7 @@ defn semPlayer(b, x, y, ui, inner)
   s = c.S
   say = dict.Get("Say", ui)
   part = (k, role1, name) -> {Id: "$(b.Id)p$(partNumber(k))", Role: role1, Name: name, Value: missing, X: x + c.Spots[k][1], Y: y + c.Spots[k][2], W: c.Spots[k][3], H: c.Spots[k][4], Focused: false, Kids: []}
-  play = part("play", "button", said(say, if s.On "Pause" else if n.Media == "audio" "Listen" else "Play" end))
+  play = part("play", "button", said(say, if s.On "Pause" else n.Play end))
   play.Focused = ui.Focus == b.Id
   play.Keys = "Space K"
   if unplayable(ui)

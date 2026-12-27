@@ -54,7 +54,7 @@ Un test donne ce que dirait le navigateur, ici un fichier déposé en 100, 50. U
 donne ; `done(file)` s'exécute quand l'application en a un, sa réponse dans `file.Body` ; `biggest` et `accept`
 refusent un fichier avant qu'il parte. `web.Send(to, file)` en envoie un, et `web.SendCard(one)` ou
 `web.SendPicture(one)` le montre en chemin.
-`together = 1` les envoie l'un après l'autre, dans leur ordre ; les autres attendent et le disent.
+`together = 1` les envoie l'un après l'autre, dans leur ordre ; les autres attendent et le disent. `unitOnce = true` dit "100 MB at most. It has 340." d'un fichier trop gros.
 
 ```cesia
 to = web.Sends("/api/files", biggest = 5000000)
@@ -88,5 +88,5 @@ drawings = web.Sends("/api/drawings", svg = "image")
 
 ## Ce qu'entend un lecteur d'écran
 
-Une carte est un `button` nommé par le fichier, son téléchargement "Download Quote.xlsx". Un fichier en chemin dit son
+Une carte est un `button` nommé par le fichier et décrit par la ligne du dessous, sa sorte et sa taille ; son téléchargement "Download Quote.xlsx". Un fichier en chemin dit son
 nom et où il en est, et annonce quand il est envoyé, coupé ou refusé.

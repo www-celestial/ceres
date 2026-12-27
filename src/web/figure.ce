@@ -12,7 +12,7 @@ use std/text
 use std/value
 
 defn Figure(src, alt = "", width = missing, align = missing, crop = missing, caption = missing, images = missing, download = missing, onReplace = missing, items = missing,
-  readOnly = false, onEnter = missing, aspects = [], tools = true, svg = false)
+  readOnly = false, onEnter = missing, aspects = [], tools = true, svg = false, places = {})
   (** A picture in a page's column. src is a picture as web.Image takes it. Each of the others may be a signal that the
       app keeps, which the figure's tools then change, or a plain value, which they leave as it is:
 
@@ -31,7 +31,8 @@ defn Figure(src, alt = "", width = missing, align = missing, crop = missing, cap
       file, or a function; src's own by default. Enter, a double click, or a click on a picture already chosen or
       readOnly, opens the view in full, on images, the list of the page's pictures (web.Lightbox's) or a function of
       it, else on this one alone. A picture that doesn't come leaves its place, its description in it and a button to
-      try again. svg = true shows an SVG, one of the app's own, as web.Image's.
+      try again. svg = true shows an SVG, one of the app's own, as web.Image's. places names the places of align in place
+      of « Left », « Center », « Right » and « Full width »: {full: "Whole column"}.
 
         Figure("/wall.jpg", "The wall", width = Signal(68)).Is --> "made" *)
   over = Signal(false)
@@ -53,7 +54,7 @@ defn Figure(src, alt = "", width = missing, align = missing, crop = missing, cap
     picture = () -> if Get(failed) lostPicture(src, crop, alt, () -> Set(came, "waiting"), say) else Image(src, alt, crop = () -> if Get(cutting) or value.IsMissing(crop) missing else valueOf(crop) end, radius = 3, state = came, svg = svg) end   (* one picture all along, whole while it is cut: nothing of it is asked again *)
     fetch = () -> if value.IsFunction(save) save() else Download(save, nameOfUrl(save)) end
     bar = if not tools missing else Stack([() -> if not Get(over) or Get(cutting) or Get(failed) and readOnly missing else mediaBar(figureCells({Alt: alt, Align: align, Width: width, Caption: caption, Crop: crop, Readonly: readOnly, Can: can,
-      Failed: Get(failed), Cut: () -> cutStarts(cut), Write: () -> captionAsked(writing, into), Replace: onReplace, Save: if value.IsSome(save) fetch else missing end, Enlarge: enlarge, Items: items, Open: open1}, say)) end]) end
+      Failed: Get(failed), Cut: () -> cutStarts(cut), Write: () -> captionAsked(writing, into), Replace: onReplace, Save: if value.IsSome(save) fetch else missing end, Enlarge: enlarge, Items: items, Open: open1, Places: places}, say)) end]) end
     under = if value.IsMissing(caption) missing else captionUnder(caption, can(caption), writing, into, if value.IsFunction(onEnter) onEnter else () -> fiber.Send(figureFocused, hostAsks) end, say) end
     {Kind: "control", Is: "figure", Alt: alt, Width: width, Align: align, Over: over, Cutting: cutting, Failed: failed, Free: can(width), ReadOnly: readOnly, On: enlarge, Src: src, Crop: crop, Pull: Signal(missing),
       Kids: kids([picture, cutOver(cut, say), cutUnder(cut, say), {Kind: "area", Is: "figuremarks", Marks: [], Kids: [], Pack: "plus", Kit: plus, Fns: figureMarksFns}, if value.IsSome(bar) bar else Stack([]) end, if value.IsSome(under) Stack([under], gap = 0) else Stack([]) end, Lightbox(among, at)]), Pack: "plus", Kit: plus, Fns: figureFns}
@@ -109,7 +110,7 @@ defn figureCells(o, say)
   if o.Readonly
     return [c for c in view if value.IsSome(c)]
   end
-  places = if o.Can(o.Align) [alignMenu(o.Align, o.Width, say)] else [] end
+  places = if o.Can(o.Align) [alignMenu(o.Align, o.Width, o.Places, say)] else [] end
   said1 = if o.Can(o.Caption) [barCell(say("Caption"), mediaIcon("text"), o.Write, words = say("Caption"))] else [] end
   if o.Can(o.Alt)
     said1 = list.Append(altButton(o.Alt, say), said1)
@@ -126,13 +127,13 @@ defn figureCells(o, say)
   out
 end
 
-placeNames() = [["left", "Left"], ["center", "Center"], ["right", "Right"], ["full", "Whole column"]]   (* The places of a picture in its column. *)
+placeNames() = [["left", "Left"], ["center", "Center"], ["right", "Right"], ["full", "Full width"]]   (* The places of a picture in its column. *)
 
-defn alignMenu(align, width, say)
+defn alignMenu(align, width, places, say)
   (** The tool of a picture's place: a menu of the four, a mark on its own. *)
   now = () -> (v -> if v in ["left", "center", "right", "full"] v else "center" end)(valueOf(align))
   pick = k -> () -> Set(align, k)
-  dict.Put("Lit", litPage, Menu(say("Align"), [MenuItem(say(one[2]), pick(one[1]), icon = mediaIcon(if one[1] == "full" "wide" else one[1] end), note = () -> if now() == one[1] "✓" else "" end) for one in placeNames()],
+  dict.Put("Lit", litPage, Menu(say("Align"), [MenuItem(say(dict.GetOr(one[1], one[2], places)), pick(one[1]), icon = mediaIcon(if one[1] == "full" "wide" else one[1] end), note = () -> if now() == one[1] "✓" else "" end) for one in placeNames()],
     face = Row([() -> Icon(mediaIcon(if now() == "full" "wide" else now() end), size = 16, color = "Muted"), Icon("chevron-down", size = 12, color = "Muted")], gap = 3, pad = [0, 6], height = 28, radius = 3, align = "center"), width = 184))
 end
 

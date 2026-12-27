@@ -14,7 +14,7 @@ one(w) = headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Stack([w
 `web.Video(src)` prend toute la largeur qu'elle a, ou `width`, aux proportions de son fichier. `poster` est l'image
 montrée jusqu'à la lecture, `label` ce qu'elle montre, pour un lecteur d'écran. `web.Audio(src, title)` tient sur une
 ligne : son titre, sa forme en barres, sa vitesse et, avec `items`, un menu « … ». Le navigateur trouve la forme d'un son
-de 4 Mo et dix minutes au plus ; `peaks`, une liste de volumes de 0 à 1, donne celle d'un son plus long.
+de 4 Mo et dix minutes au plus ; `peaks`, une liste de volumes de 0 à 1, donne celle d'un son plus long. `play = "Listen"` nomme son bouton.
 
 ```cesia
 page = one(web.Stack([web.Video("/visit.webm", poster = "/visit.jpg", label = "The visit", width = 480),

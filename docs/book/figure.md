@@ -19,7 +19,8 @@ app keeps; a plain value shows, and has no tool:
 - `alt`: its description, `""` while nobody wrote one: its tool then has the color of a warning;
 - `caption`: the text under it; `onEnter` runs when Enter is pressed in it;
 - `crop`: the part shown, `{X, Y, W, H}` in fractions of the picture, or `missing`; the file stays whole. `aspects`, a
-  list of `[label, width over height]`, adds proportions to choose from.
+  list of `[label, width over height]`, adds proportions to choose from;
+- `places`: other names for the places of `align`, `{full: "Whole column"}`.
 
 `onReplace` adds a tool that changes the picture, `download` is what its download saves (the picture by default),
 `items` the lines of a menu « … ». `svg = true` shows an SVG of the app's own, never one that people sent ([Image](image.md)). `readOnly = true` leaves the download and the view in full, `tools = false` nothing.

@@ -51,7 +51,7 @@ A test gives what the browser would tell, here a file dropped at 100, 50. A pict
 
 `web.Sends(url)` says where files go, an upload endpoint of the app, or a function of a file that gives it; `done(file)`
 runs once the app has one, its answer in `file.Body`; `biggest` and `accept` refuse a file before it leaves.
-`together = 1` sends them one after the other, in their order; the others wait and say so.
+`together = 1` sends them one after the other, in their order; the others wait and say so. `unitOnce = true` says "100 MB at most. It has 340." of a file too big.
 `web.Send(to, file)` sends one, and `web.SendCard(one)` or `web.SendPicture(one)` shows it on its way.
 
 ```cesia
@@ -84,5 +84,5 @@ drawings = web.Sends("/api/drawings", svg = "image")
 
 ## What a screen reader hears
 
-A card is a `button` named by the file, its download "Download Quote.xlsx". A file on its way says its name and how it
+A card is a `button` named by the file and described by the line under it, its kind and its size; its download "Download Quote.xlsx". A file on its way says its name and how it
 goes, and says when it is sent, cut or refused.

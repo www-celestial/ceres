@@ -19,7 +19,8 @@ l'application garde ; une simple valeur s'affiche, sans outil :
 - `alt` : sa description, `""` tant que personne n'en a écrit : son outil prend alors la couleur d'un avertissement ;
 - `caption` : le texte sous elle ; `onEnter` s'exécute quand on y appuie sur Entrée ;
 - `crop` : la partie montrée, `{X, Y, W, H}` en fractions de l'image, ou `missing` ; le fichier reste entier.
-  `aspects`, une liste de `[label, largeur sur hauteur]`, ajoute des proportions au choix.
+  `aspects`, une liste de `[label, largeur sur hauteur]`, ajoute des proportions au choix ;
+- `places` : d'autres noms pour les places de `align`, `{full: "Whole column"}`.
 
 `onReplace` ajoute un outil qui change l'image, `download` est ce qu'enregistre son téléchargement (l'image par
 défaut), `items` les lignes d'un menu « … ». `svg = true` montre un SVG de

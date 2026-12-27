@@ -5,6 +5,8 @@
 ### Changed
 
 - `web.Editor`: one shown again on the same document, after something else took its place, has its undo and its selection back (`tests/know-editor.test.ce`).
+- The names of the media widgets are those of before again; an app that wants others asks for them: `web.Audio(…, play = "Listen")`, `web.Figure(…, places = {full: "Whole column"})`,
+  `web.Sends(…, unitOnce = true)`; the kind and the size of a file describe its card, whose name is the file's alone, by `web.Button(…, about)` (`tests/know-media.test.ce`).
 - `web.Toasts` in forced colors: the words in the color of the texts, with an edge; they were white on any ground (`tests/know-menus.test.ce`).
 - `web.Undo(d, group)` and `doc.UndoOf(h, d, kind)`: one change of the app undone, whatever was written since (`tests/know-editor.test.ce`, `src/doc/history.test.ce`).
 - `web.Editor(…, aside)`: a widget at the right end of a line, shown under the mouse or with the focus in it, as « Put back » (`tests/know-editor.test.ce`).
@@ -31,7 +33,7 @@
 
 - `web.Editor(…, live, between)` and `web.Change(d, steps, group, unseen)`, `web.WriteAfter(d, block)`: the widget of an app's block follows a signal of it instead of being made again, widgets of the app show
   between two blocks without being in the document, and steps of the app are done as the person's own, undone by Ctrl+Z, also from a button of such a widget; files dropped under or beside the one editor of a scroll go to it; the `insert` of an option that
-  is a function may put blocks later (`put({Blocks})`); a text pasted with its picture, as from a spreadsheet, gives the text alone (`tests/know-editor.test.ce`).
+  is a function may put blocks later (`put({Blocks})`); a text or cells pasted with their picture, as from a spreadsheet, give the text or the table alone (`tests/know-editor.test.ce`).
 - `web.Sends(…, together)` sends so many files at a time, in their order; `Else` of a picture is asked when its own address gives nothing (`tests/know-media.test.ce`).
 - `web.Command(…, under)`: words under the label of an option, its icon in a box, and `Foot`, a word at the foot of the popup (`tests/know-suggest.test.ce`).
 - Files dragged over `web.Editor` show their number beside the mouse, `web.Dialog(…, first)` names the button that has the focus as it opens, and
