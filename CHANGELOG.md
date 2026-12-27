@@ -4,6 +4,7 @@
 
 ### Changed
 
+- `web.Editor`: a table or columns put in by an option of `/` takes the caret in its first text; it stayed in the line above (`tests/know-tables.test.ce`).
 - `web.Editor` in columns: Backspace at the start of a column and Shift+Tab on its blocks do nothing, and a selection taken out that ends in another column leaves the columns whole; a
   server refused them, a block being left in no column (`tests/know-tables.test.ce`).
 - `web.Editor`: Enter on an empty item under another goes out one level each time, to the margin, and so does an empty line under a text, what followed it still after it; they

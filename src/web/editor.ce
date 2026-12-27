@@ -1610,7 +1610,8 @@ end
 
 defn edTake(id, o, ui)
   (** The option o of the completions of the editor id taken: the trigger and what was typed after it out, then its
-      insert put in: runs (a mention, a link to a page) or a text at their place, {Blocks} after the block, {Kind,
+      insert put in: runs (a mention, a link to a page) or a text at their place, {Blocks} after the block, the caret in the first text of a table or of
+      columns, {Kind,
       Attrs} the block turned that kind (its colours kept; a kind without text goes after a block that has some, any kind after the table of a cell); a function gets put, what is typed
       staying until it is called, in the document, whatever page is shown by then (putLater); or, without one, its on() run, as the palette's (the app
       has at, where the trigger was, from suggest). *)
@@ -1646,7 +1647,12 @@ defn edTake(id, o, ui)
     got = freshIds(id, d, 1, u)
     u = got.Ui
     after = wholeBlock(d, b.Id)
-    steps = list.Append(doc.Insert(renumbered(ins.Blocks, got.Ids[1]).Blocks, parent = doc.Place(d, after).Parent, after = after), steps)
+    made = renumbered(ins.Blocks, got.Ids[1]).Blocks
+    steps = list.Append(doc.Insert(made, parent = doc.Place(d, after).Parent, after = after), steps)
+    first = if not value.IsEmpty(made) and made[1].Kind in ["table", "columns"] firstText(made[1]) else missing end
+    if value.IsSome(first)
+      caret = {Block: first.Id, Offset: 0}
+    end
   else if value.IsDict(ins) and value.IsText(dict.Get("Kind", ins))
     turned = turnedAttrs(b, dict.GetOr("Attrs", {}, ins))
     if b.Kind != "cell" and (doc.HoldsText(doc.Block("", ins.Kind)) or doc.Length(b) == to - from and value.IsEmpty(b.Kids))
@@ -1670,6 +1676,18 @@ defn edTake(id, o, ui)
     _ = o.On()
   end
   u
+end
+
+defn firstText(b)
+  (** The first block of text in b, itself or under it, or missing. *)
+  if doc.HoldsText(b)
+    return b
+  end
+  for k in b.Kids
+    got = firstText(k)
+    return got if value.IsSome(got)
+  end
+  missing
 end
 
 defn putLater(id, n, was)
