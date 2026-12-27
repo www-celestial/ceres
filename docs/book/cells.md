@@ -31,7 +31,7 @@ draws a ring around its cell.
 
 `columns` is how many cells a row holds (8), `cell` their width and height (`[36, 36]`), `gap` what is between two
 columns and between two rows. A width of 0 shares the room among the columns, for covers as wide as their card. A group
-may have its own `Columns` and `Cell`.
+may have its own `Columns` and `Cell`, and a `Title`, on a line `titleHeight` high (26 by default).
 
 ```cesia
 covers = [{Key: "sky", Label: "Sky", Face: web.Stack([], height = 52, fill = 0x14213d)}, {Key: "sand", Label: "Sand", Face: web.Stack([], height = 52, fill = 0xf2e8d5)}]

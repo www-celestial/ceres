@@ -4,6 +4,7 @@
 
 ### Changed
 
+- `web.Cells(…, titleHeight)`: the room of the line of a title over its cells.
 - `web.Cover(…, tools, onPlace)`: the app's own buttons over a cover, in place of Ceres's; `onPlace` hears of the place kept; its `src` may be a widget, a plain colour or a drawing; the picture on its way is seen already, pale, what was sent of it at the foot (`tests/know-media.test.ce`).
 - The handles of a block of `web.Editor` show with the mouse over an app's widget in it too; a video without a poster shows its first picture; a sound has its waveform where the server gives no length; a video or a site no longer blanks a part of the page where the browser draws without a graphics card.
 - `doc`: undo and redo by several people at once are rebuilt on facts (see `doc.History`). Changed by it: text typed in
