@@ -24,6 +24,8 @@
   is a function may put blocks later (`put({Blocks})`); a text pasted with its picture, as from a spreadsheet, gives the text alone (`tests/know-editor.test.ce`).
 - `web.Sends(…, together)` sends so many files at a time, in their order; `Else` of a picture is asked when its own address gives nothing (`tests/know-media.test.ce`).
 - `web.Command(…, under)`: words under the label of an option, its icon in a box, and `Foot`, a word at the foot of the popup (`tests/know-suggest.test.ce`).
+- Files dragged over `web.Editor` show their number beside the mouse, `web.Dialog(…, first)` names the button that has the focus as it opens, and
+  `web.SendPicture` is the picture only while it is sent, its card before (`tests/know-editor.test.ce`, `tests/guard.test.ce`).
 - `web.Unsaved(…, asks)`: an app asks in its own way before a view with changes is left; `onOther` of `web.SendCard` and `web.SendPicture` takes the file chosen
   in place of one refused (`tests/route.test.ce`).
 - `web.Cells(groups, onPick, …)`: things to choose among in rows of cells, icons, colors, covers or emoji, one stop of Tab, the

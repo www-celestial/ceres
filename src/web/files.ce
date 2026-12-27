@@ -357,13 +357,13 @@ defn sendRow(one, how, say, off, open, items, onOther)
   thumb = if kind == "image" and how != "refused" Stack([Image("file:$(one.N)", "", width = 28, height = 28, fit = "cover", radius = 3, svg = one.To.Svg == "image")], opacity = if how == "sent" 1 else 0.45 end) else kindTile(kind) end
   mark = (icon, back, ink) -> (t -> dict.Merge(t, {Back: back, Ink: ink}))(IconTile(mediaIcon(icon), size = 28))
   stop = barCell("$(say("Stop sending")) $(one.Name)", "x", off, tip = false)
-  row = (tile, words1, after) -> Row(list.Concat([tile, Grow(Stack(words1, gap = 2))], after), gap = 10, pad = [9, 8, 9, 10], align = "center")
+  row = (tile, words1, after) -> Row(list.Concat([tile, Grow(Stack(words1, gap = 2))], after), gap = 10, pad = [9, 8, 9, 10], align = if how in ["cut", "refused", "failed"] "start" else "center" end)
   if how == "waiting"
     return sendLine(row(thumb, [name, quiet("$(say("Waiting")) · $(FileSize(one.Size, say = say))")], [stop]))
   else if how == "sending"
     return sendLine(row(thumb, [Row([Grow(name), Text(sent, size = 12.5, color = "Faint", figures = "tabular", lines = 1)], gap = 8), Stack([progressBar(one)], pad = [4, 0, 2, 0])], [stop]))
   else if how == "resumed"
-    return sendLine(row(mark("replace", "Soft", "Link"), [name, Text(() -> "$(say("The connection is back")) · $(sent())", size = 13, color = "Muted", figures = "tabular"), Stack([progressBar(one)], pad = [4, 0, 2, 0])], [stop]), alert = "status")
+    return sendLine(row(mark("replace", "Mention", "MentionInk"), [name, Text(() -> "$(say("The connection is back")) · $(sent())", size = 13, color = "Muted", figures = "tabular"), Stack([progressBar(one)], pad = [4, 0, 2, 0])], [stop]), alert = "status")
   else if how == "cut"
     return sendLine(row(mark("offline", "Mention", "MentionInk"), [name, quiet(say("Connection lost. It will start again by itself.")), sendActs([[say("Try again"), () -> SendAgain(one)], [say("Remove"), off]])], []), alert = "status")
   else if how == "refused" or how == "failed"
@@ -385,9 +385,9 @@ sendLine(item, alert = missing, tone = "") = made(say -> item, extra = {Lit: "Pa
 sendActs(acts) = Row([Button(a[1], a[2]) for a in acts], gap = 6, pad = [6, 0, 0, 0])   (* The buttons of a file that didn't go. *)
 
 defn SendPicture(one, alt = "", onStop = missing, onOther = missing)
-  (** A picture on its way, in its place in a page, from the file itself: pale until it is sent, a band at its foot with
-      its name, what was sent of it and a button to stop it; what stops it, as web.SendCard says it, under it. What is
-      no picture shows its web.SendCard alone.
+  (** A picture on its way, in its place in a page, from the file itself: pale while it is sent, a band at its foot with
+      its name, what was sent of it and a button to stop it. While it waits its turn, or the network is lost, or it is
+      refused, it is its web.SendCard, as what is no picture always is.
 
         SendPicture(Send(Sends("/api/files"), {N: 0, Name: "a.png", Size: 20, Type: "image/png"})).Is --> "made" *)
   if sendKind(one) != "image"
@@ -395,14 +395,13 @@ defn SendPicture(one, alt = "", onStop = missing, onOther = missing)
   end
   off = () -> both(() -> SendStop(one), () -> if value.IsFunction(onStop) onStop() else missing end)
   how = Memo(() -> Get(one.State).Kind)
-  going = Memo(() -> Get(how) in ["waiting", "sending", "resumed"])
-  made(say -> Stack([() -> if Get(how) in ["refused", "stopped"] missing else Over(Stack([Image("file:$(one.N)", alt, radius = 3, svg = one.To.Svg == "image")], opacity = () -> if Get(how) == "sent" 1 else 0.45 end),
-    if Get(going) [At(sendBand(one, how, say, off), left = 0, right = 0, bottom = 0)] else [] end) end, () -> if Get(going) or Get(how) == "sent" missing else SendCard(one, onStop = onStop, onOther = onOther) end], gap = 8))
+  made(say -> Stack([() -> if not (Get(how) in ["sending", "sent"]) missing else Over(Stack([Image("file:$(one.N)", alt, radius = 3, svg = one.To.Svg == "image")], opacity = () -> if Get(how) == "sent" 1 else 0.45 end),
+    if Get(how) == "sending" [At(sendBand(one, say, off), left = 0, right = 0, bottom = 0)] else [] end) end, () -> if Get(how) in ["sending", "sent"] missing else SendCard(one, onStop = onStop, onOther = onOther) end], gap = 8))
 end
 
-defn sendBand(one, how, say, off)
+defn sendBand(one, say, off)
   (** The band at the foot of a picture on its way. *)
-  sent = () -> if Get(how) == "waiting" "$(say("Waiting")) · $(FileSize(one.Size, say = say))" else sentOf(Get(one.State).Sent, one.Size, say) end
+  sent = () -> sentOf(Get(one.State).Sent, one.Size, say)
   Row([Grow(Stack([Row([Grow(Text(one.Name, size = 13, font = "medium", lines = 1)), Text(sent, size = 12.5, color = "Faint", figures = "tabular", lines = 1)], gap = 8), progressBar(one)], gap = 5)),
     barCell("$(say("Stop sending")) $(one.Name)", "x", off, tip = false)], gap = 6, pad = [8, 6, 9, 12], fill = "Panel", border = "Edge", radius = 3, align = "center")
 end

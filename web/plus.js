@@ -565,7 +565,9 @@ let over = null
 function drops(canvas) {
   const at = ev => { const r = canvas.getBoundingClientRect(); return [Math.floor(ev.clientX - r.left), Math.floor(ev.clientY - r.top)] }
   const has = ev => ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes('Files')
-  canvas.addEventListener('dragover', ev => { if (has(ev)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; const p = at(ev); if (!over || over[0] !== p[0] || over[1] !== p[1]) { over = p; tell('over', 0, p[0], p[1]) } } })
+  // the media types of what is dragged, all a browser says of files before they are dropped
+  const kinds = ev => Array.from(ev.dataTransfer.items || []).filter(i => i.kind === 'file').map(i => i.type)
+  canvas.addEventListener('dragover', ev => { if (has(ev)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; const p = at(ev); if (!over || over[0] !== p[0] || over[1] !== p[1]) { over = p; tell('over', 0, p[0], p[1], kinds(ev)) } } })
   canvas.addEventListener('dragleave', () => { over = null; tell('over', 0, -1, -1) })
   canvas.addEventListener('drop', ev => { if (has(ev)) { ev.preventDefault(); over = null; const p = at(ev); tell('dropped', 0, p[0], p[1], listed(ev.dataTransfer.files)) } })
 }

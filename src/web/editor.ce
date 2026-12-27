@@ -413,7 +413,7 @@ defn layEditor(id, maxW, ui)
   end
   if value.IsSome(st.Drop)
     (* where files dragged over it would go: a line between two blocks *)
-    over = list.Append(rect(st.Drop.X, st.Drop.Y - 1, st.Drop.W, 2, role("Accent", t), 1), over)
+    over = list.Concat(over, fileLines(st.Drop, u))
   end
   (* the handles of the block under the mouse; while one is lifted, where it would go *)
   l0 = liftOf(u)
@@ -1282,7 +1282,7 @@ defn edDropped(m, id, ui)
   p = at(id, ui)
   spot = edDropAt(id, m[4] - p.Y, ui)
   if m[1] == "over"
-    st.Drop = spot
+    st.Drop = if value.IsSome(spot) dict.Merge(spot, {MouseX: m[3] - p.X, MouseY: m[4] - p.Y, Types: if value.Len(m) >= 5 m[5] else [] end, Most: ui.Boxes[id].W}) else missing end
     return touch(id, withEd(id, st, ui))
   end
   st.Drop = missing
@@ -1291,6 +1291,27 @@ defn edDropped(m, id, ui)
     n.OnFiles(filesOf(m[5]), spot.At)
   end
   u
+end
+
+defn fileLines(drop, u)
+  (** Where files dragged over an editor would go: a line of 2 with a ring at its start, and beside the mouse how many
+      they are, as a browser tells it: "3 images", "1 file". *)
+  t = u.Theme
+  color = role("Chosen", t)
+  out = [rect(drop.X, drop.Y - 1, drop.W, 2, color, 1), rect(drop.X - 4, drop.Y - 4, 8, 8, color, 4), rect(drop.X - 2, drop.Y - 2, 4, 4, role("Panel", t), 2)]
+  n = value.Len(drop.Types)
+  if n == 0
+    return out
+  end
+  say = dict.Get("Say", u)
+  images = list.All([text.StartsWith("image/", x) for x in drop.Types])
+  s = "$n $(said(say, if images (if n == 1 "image" else "images" end) else if n == 1 "file" else "files" end))"
+  size = grownBy(14, t)
+  w = widthOf(s, size, "medium", u) + 8 + 16 + 8 + 12
+  x = list.Max(0, list.Min(drop.MouseX + 10, drop.Most - w))
+  y = drop.MouseY + 12
+  list.Concat(out, [group(x, y, w, 30, false, list.Concat(lifted("Menu", w, 30, 4, t, []), [rect(0, 0, w, 30, role("Panel", t), 4),
+    iconItem(8, 7, mediaIcon(if images "image" else "other" end), 16, role("Muted", t)), words(32, math.Div(30 - lineOf(size, u), 2), s, size, t.Ink, "medium")]))])
 end
 
 defn dropsLeft(keep, ui)
