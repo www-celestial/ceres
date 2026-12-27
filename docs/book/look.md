@@ -251,7 +251,7 @@ headless.Prefs({Colors: missing}, forced).Theme.Back == web.PageDark.Back --> tr
 
 ## Less motion and a larger text
 
-The page look moves little: a message fades in, a panel slides, a reaction pops. With less motion, the person's
+The page look moves little: a message fades in, a panel slides, a menu, a dialog or a popover comes up by 4 pixels in 140 ms (it takes the keys at once), a reaction pops. With less motion, the person's
 (`web.SetLook(p, motion = "less")`) or the system's (`prefers-reduced-motion`, followed as it changes), nothing moves
 and the spinners stand; `motion = "full"` moves even when the system asks for less.
 

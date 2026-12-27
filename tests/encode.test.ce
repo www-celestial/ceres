@@ -270,3 +270,29 @@ defn isEncodedPaintsAnEditorsAppBlock()
   end
   value.IsEmpty(bad)
 end
+
+defn isOpeningPaintedTheSame()
+  (** A dialog and a menu that come in are painted the same by both, at each step of the way and at the end. *)
+  open = web.Signal(false)
+  body = web.Stack([web.Text("The new name"), web.Button("Go", () -> missing)])
+  item = web.Stack([web.Menu("More", [web.MenuItem("One", () -> missing)]), web.Dialog(open, "Rename", body)])
+  bad = []
+  for name in ["More", ""]
+    ui = headless.Open(web.App([web.Route("/", _ -> item)], theme = web.PageLight), motion = true)
+    if name == ""
+      web.Set(open, true)
+      ui = web.Update(ui)
+    else
+      ui = headless.ClickOn(name, ui)
+    end
+    for k in 1..4
+      got = web.Encoded(ui)
+      if not value.Equal(painted(got.Bytes), painted(web.Encode(web.Frame(got.Ui), theme = web.PageLight)))
+        bad = list.Append("$name $k", bad)
+      end
+      ui = headless.Pass(0.05, web.Painted(got.Ui))
+    end
+  end
+  bug.Assert(value.IsEmpty(bad), "$bad")
+  true
+end

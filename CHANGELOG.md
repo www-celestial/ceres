@@ -6,6 +6,9 @@
 
 - `web.IconPack`, `web.TwoTone`: an app's icons in two tones, hundreds of them, as files beside its page, each theme read when one of its icons is first drawn; found by their words
   (`web.FindIcons`), given by a title (`web.TitleIcon`), and `web.Planet`, a drawing for an id that has no word (`docs/book/icons.md`, `tests/twotone.test.ce`).
+- In a page theme a menu, a dialog, a popover and the list of a field come in over 140 ms, clear to whole and up by 4 pixels; they take the keys and the mouse from the first moment, and
+  come at once with less motion. `web.Motion(…, "open")` does the same for what a press unfolds (`tests/motion.test.ce`).
+- `web.Editor`: each colour of the menu Colour shows itself before its name, an A in the ink, or on the background, that it gives (`tests/know-editor.test.ce`).
 - `web.Cells`: `Draw`, a drawing in place of a `Face`, made for the cells in sight alone (`docs/book/cells.md`, `tests/know-cells.test.ce`).
 - `web.Squared`: a picture cut to a small square in the browser before it is sent (`docs/book/files.md`, `tests/know-media.test.ce`).
 - The key beside Delete in the menu of a block is said in the app's language, as Esc is: give "Del" its word in `say` (« Suppr »); a screen reader hears Delete.

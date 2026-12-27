@@ -1,6 +1,6 @@
 (* Motion: what moves on a page, driven by the frame clock. A move belongs to a box, ui.Moves by its id, {Kind, Start,
    Ms, ...}: "colors", the colors of a box of a page theme going from what it showed to what it shows now; "fade",
-   "pop" and "shimmer", the moves that web.Motion asks of a widget. Each frame draws a box that moves as it stands at
+   "open", "pop" and "shimmer", the moves that web.Motion asks of a widget; a menu, a dialog or a popover opens with "open" in a page theme. Each frame draws a box that moves as it stands at
    that frame's time (the page's clock), and while any box moves the page asks for the next frame (web.Painted keeps
    Changed); a move that ended is dropped. A page where nothing moves holds no move and asks for no frame: nothing
    costs anything at start-up or at rest. With the system's setting of less motion (ui.Still), no move is made: every
@@ -12,18 +12,22 @@ use std/math
 use std/value
 
 colorMs = 0.12   (* The colors of a box of a page theme change in 120 ms (states: colour changes, ease-out). *)
+openRise = 4     (* How far under its place what opens starts, in pixels. *)
 mostItems = 40   (* A box that draws more than this of its own (a text, a table) is content, not a control: it never fades its colors. *)
 
 (* The moves that web.Motion names, each its length in seconds; a shimmer is a cycle that runs while its box is there. *)
-motionKinds = {fade: 0.12, panel: 0.18, pop: 0.16, shimmer: 1.2}
+motionKinds = {fade: 0.12, open: 0.14, panel: 0.18, pop: 0.16, shimmer: 1.2}
 
 defn Motion(item, kind)
   (** item, moving as kind says, driven by the frame clock: "fade", it comes in from clear to whole over 120 ms, as a
       message sent that shows at once, before the server answers; "panel", the same over 180 ms, as a panel that opens
-      beside the page (a conversation's details); "pop", it grows from 0.8 of its size to its size over
+      beside the page (a conversation's details); "open", it comes in over 140 ms and up by 4 pixels, as what a press unfolds; "pop", it grows from 0.8 of its size to its size over
       160 ms as it comes, as a new reaction; "shimmer", a light goes across it every 1.2 s while it is there, as the
       rows of a list that is coming. A widget comes when it is first laid out, so make it again, or a new one, to play
-      "fade", "panel" or "pop" once more. With the system's setting of less motion nothing moves: it shows whole, at once.
+      "fade", "panel", "open" or "pop" once more. With the system's setting of less motion nothing moves: it shows whole, at once.
+
+      In a page theme a menu, a dialog, a popover and the list of a field open as "open" does, with no call: drawn so, they are there from the first moment, and take
+      the keys and the mouse at once.
 
       In a page theme (web.PageDark, web.PageLight), the colors of every widget change in 120 ms, easing out, with no
       call: a row or a button under the mouse, a chip chosen, « Send » turned on. Nothing moves in a page where nothing
@@ -32,7 +36,7 @@ defn Motion(item, kind)
         Motion(Text("Sent"), "fade").Motion --> "fade"
         Motion(Text("👍 2"), "pop").Kind --> "text" *)
   if not (value.IsText(kind) and kind in motionKinds)
-    bug.Panic("web.Motion knows \"fade\", \"panel\", \"pop\" and \"shimmer\", not $kind.")
+    bug.Panic("web.Motion knows \"fade\", \"panel\", \"open\", \"pop\" and \"shimmer\", not $kind.")
   end
   w = kid(item)
   w.Motion = kind
@@ -199,6 +203,11 @@ defn scaled(items, s, cx, cy)
   out
 end
 
+defn lowered(items, by)
+  (** The items by pixels lower. *)
+  [if one.Kind == "line" or one.Kind == "tris" dict.Put("Points", [if math.Mod(j, 2) == 1 one.Points[j] else one.Points[j] + by end for j in 1..value.Len(one.Points)], one) else dict.Put("Y", dict.GetOr("Y", 0, one) + by, one) end for one in items]
+end
+
 defn shimmered(items, phase, w, ink)
   (** The items with a light going across them: each fill lit toward ink as the light passes its middle, the light at
       phase of its way from the left of the box, w wide, to its right. *)
@@ -293,6 +302,9 @@ defn wholeMoved(items, m, b, now, t)
   if m.Kind == "fade" or m.Kind == "panel"
     return faded(items, e)
   end
+  if m.Kind == "open"
+    return lowered(faded(items, e), math.Round(openRise * (1 - e)))
+  end
   if m.Kind == "pop"
     return scaled(items, 0.8 + 0.2 * e, b.W / 2, b.H / 2)
   end
@@ -313,7 +325,8 @@ defn itemsNow(id, hot, now, ui)
     wrap = b.Items[own + 1]
     inner = [dict.Put("Items", itemsNow(b.Kids[j], hot, now, ui), wrap.Items[j]) for j in 1..value.Len(b.Kids)]
     inner = if value.IsSome(dict.Get("Opacity", b.Node)) faded(inner, b.Node.Opacity) else inner end
-    return list.Concat(list.Append(dict.Put("Items", inner, wrap), list.Take(own, b.Items)), list.Skip(own + 1, b.Items))
+    all = list.Concat(list.Append(dict.Put("Items", inner, wrap), list.Take(own, b.Items)), list.Skip(own + 1, b.Items))
+    return if value.IsSome(m) and m.Kind != "colors" wholeMoved(all, m, b, now, ui.Theme) else all end
   end
   kids = []
   for j in 1..value.Len(b.Kids)
