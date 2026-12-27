@@ -18,7 +18,7 @@ blinkHalf = 0.53   (* The caret blinks 530 ms on and 530 off, as the systems' ca
 
 defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
   readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, focus = missing, onMissed = missing,
-  onSelection = missing, show = missing, atom = missing, atomCard = missing, linkKey = false, live = false, between = missing, addresses = false, aside = missing)
+  onSelection = missing, show = missing, atom = missing, atomCard = missing, linkKey = false, live = false, between = missing, addresses = false, aside = missing, below = false)
   (** An editor of the document in the signal d (doc.New's), named label for a screen reader; client prefixes the ids
       of the blocks it makes ("client-1", "client-2"...), so that two people editing one document never make the same.
       Its blocks are drawn as a page's: paragraphs, headings 1 to 3, lists bulleted, numbered and to check, toggles,
@@ -64,6 +64,8 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       aside(b) gives what stands at the right end of the first line of a block of text, or missing for none, as a button that puts back
       a line taken away: it shows while the mouse is on the block, which is then on Hover, or the focus in it, and always
       where there is no mouse; Tab and a screen reader reach it after the text.
+      below = true: a click in the empty space of its scroll (of the page without one) under it, where no word nor other widget is, writes there: the
+      caret goes in its last line when that one is empty, else in a new paragraph after it. A drag from there selects, as from the text.
       onFiles(files, at) takes the files pasted or dropped. A selection of text shows the format bar over it: Turn into,
       bold, italic, underline, strikethrough, code, link, Colour (the roles of the theme's Palette, marks color and
       highlight) and, when comment is given, Comment, which runs comment({From, To}); Alt+F10 puts the keys on it. A
@@ -135,12 +137,12 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
         doc.TextOf(Get(d).Blocks[1]) --> "1, un!"
         got.Pending[1].From --> 5 *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
-    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Card: atomCard, LinkKey: linkKey, Live: live, Between: between, Addresses: addresses, Aside: aside, Pack: "plus",
+    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Card: atomCard, LinkKey: linkKey, Live: live, Between: between, Addresses: addresses, Aside: aside, Below: below, Pack: "plus",
     Kit: plus, Fns: editorFns}
 end
 
 editorFns() = {Lay: layEditor, Sem: semEditor, Down: edDown, Liftable: edLiftable, Drag: edDrag, Up: edUp, Key: edKey, Typed: edTyped,
-  Hover: edHover, Act: edAct, From: edFrom, Tab: edTab, Open: openSuggest, SugOf: edSugOf, SugSet: edSugSet, SugAgain: edSugAgain, SugTake: edTake, SugAt: edSugAt, Lift: edLiftFns()}   (* The
+  Hover: edHover, Act: edAct, From: edFrom, Tab: edTab, Open: openSuggest, SugOf: edSugOf, SugSet: edSugSet, SugAgain: edSugAgain, SugTake: edTake, SugAt: edSugAt, Lift: edLiftFns(), Below: edBelow}   (* The
   functions of an editor. *)
 
 (* ---- What an editor keeps *)
@@ -706,6 +708,7 @@ defn edDown(h, e, ui)
   st0.Grip = missing
   st0.Sweep = missing
   st0.Press = missing
+  st0.Below = missing
   ui1 = withEd(id, st0, ui)
   cache = ui.Boxes[id].Cache
   if (h.X < cache.Left or h.X >= cache.Left + cache.W) and not n.ReadOnly and not dict.GetOr("Shift", false, e)
@@ -759,6 +762,75 @@ defn edDown(h, e, ui)
   touch(id, withEd(id, st, u))
 end
 
+(* ---- Under the text *)
+
+bareKinds = ["scroll", "stack", "row", "spacer", "margin", "over", "live", "each", "narrow"]   (* The kinds of boxes that are only room where no child is. *)
+
+defn groundOf(k, ui)
+  (** The scroll that holds the box k, or the topmost box over it when none does. *)
+  while ui.Boxes[k].Node.Kind != "scroll" and ui.Boxes[k].Parent in ui.Boxes
+    k = ui.Boxes[k].Parent
+  end
+  k
+end
+
+defn edBelow(id, e, ui)
+  (** A press at e where no widget takes the mouse: the page once the editor id (below = true) took it, its caret at the nearest letter until the button
+      comes up (belowUp); missing when e isn't in the empty space under it, or it is read only. *)
+  n = ui.Boxes[id].Node
+  if not n.Below or n.ReadOnly or dict.GetOr("Button", 1, e) != 1 or e.Y < at(id, ui).Y + ui.Boxes[id].H
+    return missing
+  end
+  k = deepest(e.X, e.Y, ui)
+  if k == 0 and value.IsEmpty(ui.Plus.Layers)
+    k = ui.Root   (* under the end of a page shorter than its window *)
+  end
+  if not (k in ui.Boxes) or not (ui.Boxes[k].Node.Kind in bareKinds) or groundOf(k, ui) != groundOf(id, ui)
+    return missing
+  end
+  p = at(id, ui)
+  pos = hitAt(id, e.X - p.X, e.Y - p.Y, ui)
+  if value.IsMissing(pos)
+    return missing
+  end
+  shift = dict.GetOr("Shift", false, e)
+  u = pressed(id, e, ui)
+  st = edOf(id, u)
+  if not shift or value.IsMissing(st.Head)
+    st.Anchor = pos
+  end
+  st = dict.Merge(st, {Head: pos, Goal: missing, Comp: missing, Off: false, Picked: [], Grip: missing, Sweep: missing, Press: missing, Below: if shift missing else {X: e.X, Y: e.Y} end})
+  touch(id, withEd(id, st, u))
+end
+
+defn lastLine(blocks)
+  (** The block of the last line of these blocks: the last one, or the last under it where they show as lines of their own; missing for none. *)
+  b = missing
+  while not value.IsEmpty(blocks)
+    b = list.Last(blocks)
+    blocks = if b.Kind in ["table", "columns"] or b.Kind == "toggle" and not dict.GetOr("Open", false, b.Attrs) [] else b.Kids end
+  end
+  b
+end
+
+defn belowUp(id, ui)
+  (** The press under the editor id came up where it went down: the caret in the last line, a new one when that one isn't empty. *)
+  d = docOf(ui.Boxes[id].Node)
+  b = lastLine(d.Blocks)
+  if value.IsMissing(b)
+    return seenSoon(id, ui)   (* no block yet: the caret is in the first *)
+  end
+  if doc.HoldsText(b) and doc.Length(b) == 0
+    st = edOf(id, ui)
+    st.Head = {Block: b.Id, Offset: 0}
+    st.Anchor = st.Head
+    return seenSoon(id, touch(id, withEd(id, st, ui)))
+  end
+  got = freshIds(id, d, 1, ui)
+  pos = {Block: got.Ids[1], Offset: 0}
+  seenSoon(id, edApply(id, [doc.Insert([doc.Block(got.Ids[1], "paragraph")], after = list.Last(d.Blocks).Id)], "other", got.Ui, sel = [pos, pos]))
+end
+
 defn linkAt(sp, x, y, ui)
   (** The address of the link under x, y in the text of spot, or missing. *)
   l = sp.Lines[lineAtY(sp.Lines, y - sp.Y)]
@@ -783,6 +855,10 @@ defn edDrag(d, e, ui)
   if value.IsSome(press) and math.Abs(e.X - press.X) <= 4 and math.Abs(e.Y - press.Y) <= 4
     return ui   (* a press on an atom that leads somewhere: the hand that shakes selects nothing *)
   end
+  low = dict.Get("Below", s0)
+  if value.IsSome(low) and math.Abs(e.X - low.X) <= 4 and math.Abs(e.Y - low.Y) <= 4
+    return ui
+  end
   p = at(d.Box, ui)
   pos = hitAt(d.Box, e.X - p.X, e.Y - p.Y, ui)
   if value.IsMissing(pos)
@@ -791,6 +867,7 @@ defn edDrag(d, e, ui)
   st = edOf(d.Box, ui)
   st.Head = pos
   st.Press = missing
+  st.Below = missing
   st.Goal = missing
   touch(d.Box, withEd(d.Box, st, ui))
 end
@@ -1778,7 +1855,7 @@ end
 
 defn edUp(d, e, ui)
   (** The button comes up: a block lifted by its handle goes where it shows, or its menu opens; a drag from the margin
-      ends, its blocks selected; a press on an atom that leads somewhere opens it (chipUp). *)
+      ends, its blocks selected; a press on an atom that leads somewhere opens it (chipUp); one under the text writes there (belowUp). *)
   st = edOf(d.Box, ui)
   if value.IsSome(dict.Get("Grip", st))
     return edLiftUp(d, e, ui)
@@ -1796,6 +1873,9 @@ defn edUp(d, e, ui)
     press = st.Press
     st.Press = missing
     return chipUp(d.Box, press, e, touch(d.Box, withEd(d.Box, st, ui)))
+  else if value.IsSome(dict.Get("Below", st))
+    st.Below = missing
+    return belowUp(d.Box, withEd(d.Box, st, ui))
   end
   ui
 end

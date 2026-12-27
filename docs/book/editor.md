@@ -254,3 +254,15 @@ page = headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Editor(pas
 _ = headless.Settle(headless.ClickOn("Put back", headless.Settle(headless.Move(200, 12, page))))
 web.Get(puts) --> 1
 ```
+
+## A click under the text
+
+With `below = true`, a click in the empty space under the text writes there, as on a sheet of paper: in the last line when it
+is empty, else in a new line after it. A drag from there selects.
+
+```cesia
+page = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("Bonjour")])]))
+shown = headless.Open(web.App([web.Route("/", _ -> web.Editor(page, "Page", "me", below = true))]), width = 700, height = 300)
+_ = headless.Type("Merci", headless.Click(300, 200, shown))
+[doc.TextOf(b) for b in web.Get(page).Blocks] --> ["Bonjour", "Merci"]
+```
