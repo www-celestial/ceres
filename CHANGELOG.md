@@ -4,6 +4,7 @@
 
 ### Changed
 
+- The handles of a block of `web.Editor` show with the mouse over an app's widget in it too; a video without a poster shows its first picture; a sound has its waveform where the server gives no length; a video or a site no longer blanks a part of the page where the browser draws without a graphics card.
 - `doc`: undo and redo by several people at once are rebuilt on facts (see `doc.History`). Changed by it: text typed in
   a line that a colleague turned to a divider or an image is a paragraph after it, no longer dropped, and the divider
   holds; a block put or moved just under a divider goes after it, one put just after a divider goes after the paragraph

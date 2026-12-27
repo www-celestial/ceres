@@ -60,8 +60,11 @@ async function peaks(id, p, n, tell) {
   try {
     if (p.duration > 600) throw 0
     const r = await fetch(p.currentSrc || p.src, { credentials: 'same-origin' }), size = Number(r.headers.get('Content-Length'))
-    if (!r.ok || !size || size > 4e6) { if (r.body) r.body.cancel(); throw 0 }
-    const sound = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await r.arrayBuffer()), d = sound.getChannelData(0), each = Math.max(1, Math.floor(d.length / n))
+    if (!r.ok || !r.body || size > 4e6) { if (r.body) r.body.cancel(); throw 0 }
+    // (a server that sends it as it reads it gives no length: it is counted as it comes)
+    const parts = [], from = r.body.getReader()
+    for (let all = 0, one; !(one = await from.read()).done;) { all += one.value.length; if (all > 4e6) { from.cancel(); throw 0 } parts.push(one.value) }
+    const sound = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await new Blob(parts).arrayBuffer()), d = sound.getChannelData(0), each = Math.max(1, Math.floor(d.length / n))
     p._long = sound.duration
     if (players.get(id) === p) tell('media', id, 'size', 0, 0, sound.duration)
     let top = 0
@@ -87,6 +90,9 @@ export function Show(el, spec) {
     el._frame = f
     el.appendChild(f)
   }
+  // (a filter that changes nothing: the element is then no opaque layer, under which Chromium, where it draws without a
+  // graphics card, leaves out another part of the canvas than the one covered)
+  el.style.filter = 'brightness(1)'
   cut(el, spec.Cut)
 }
 // The origins of a list that a site shown may keep: those of the web in https (or of this machine), never the page's own.
