@@ -1791,3 +1791,20 @@ defn isAsideShown()
   _ = headless.Settle(headless.Press("enter", q))
   web.Get(back) == 2
 end
+
+defn isUndoKeptAway()
+  (** The editor taken off the page, then shown again on the same signal: Ctrl+Z still undoes, what others did meanwhile stays. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Un")]), doc.Block("b2", "paragraph", [run("Deux")])]))
+  on = web.Signal(true)
+  p = headless.Settle(headless.Open(web.App([web.Route("/", _ -> () -> if web.Get(on) web.Editor(d, "Page", "me") else web.Text("Something else") end)]), width = 700, height = 300))
+  p = headless.Settle(headless.Type("!", headless.Press("end", headless.Click(70, 12, p))))
+  bug.Assert(texts(d)[1] == "Un!", texts(d)[1])
+  web.Set(on, false)
+  p = headless.Settle(p)
+  web.Set(d, doc.Apply(web.Get(d), doc.Replace("b2", 4, 4, [doc.Run(" bis")])).Value)
+  p = headless.Settle(p)
+  web.Set(on, true)
+  p = headless.Settle(headless.Click(70, 12, headless.Settle(p)))
+  _ = headless.Settle(headless.Press("z", p, ctrl = true))
+  value.Equal(texts(d), ["Un", "Deux bis"]) or bug.Assert(false, "$(texts(d))")
+end

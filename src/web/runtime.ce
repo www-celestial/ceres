@@ -189,13 +189,21 @@ askedAnew = ["Sug", "Face", "RunsOf", "Runs"]   (* What it asked of its function
 defn fieldsBack(id, had, ui)
   (** The page with what its fields kept (had, of fieldsKept) given to the fields on the same signals that the part id
       made anew, the first to the first when several are on one. *)
-  if value.IsEmpty(had)
+  away = if value.IsSome(ui.Plus) dict.GetOr("Away", [], ui.Plus) else [] end
+  if value.IsEmpty(had) and value.IsEmpty(away)
     return ui
   end
   u = ui
   taken = dict.Dict()
   for k in boxesIn(id, u)
     of = fieldOf(u.Boxes[k].Node)
+    back = if value.IsSome(of) list.FindFirst(x -> x.Of == of, away) else missing end
+    if value.IsSome(back)
+      away = [x for x in away if x.Of != of]
+      if not list.Any([h.Of == of for h in had])
+        u.Plus.Editors = dict.Put(k, stateBack(back.State), dict.GetOr("Editors", dict.Dict(), u.Plus))
+      end
+    end
     i = if value.IsSome(of) list.FindFirst(j -> had[j].Of == of and not (j in taken), list.Range(1, value.Len(had))) else missing end
     if value.IsSome(i)
       h = had[i]
@@ -203,13 +211,7 @@ defn fieldsBack(id, had, ui)
       if value.IsSome(h.In)
         u = cancel("left$(h.Id)", u)   (* the caret goes on in the new editor: nothing to tell *)
         all = dict.GetOr(h.In, dict.Dict(), u.Plus)
-        st = list.Reduce((e, x) -> dict.Drop(x, e), h.State, askedAnew)
-        for x in dict.Keys(passing)
-          if x in st
-            st[x] = passing[x]
-          end
-        end
-        all[k] = st
+        all[k] = stateBack(h.State)
         u.Plus = dict.Put(h.In, all, u.Plus)
       end
       if h.Focus and not off(u.Boxes[k].Node)
@@ -219,7 +221,27 @@ defn fieldsBack(id, had, ui)
       end
     end
   end
+  if value.IsSome(u.Plus)
+    left = [{Of: had[j].Of, State: had[j].State} for j in 1..value.Len(had) if had[j].In == "Editors" and not (j in taken)]
+    away = list.TakeLast(mostAway, list.Concat([x for x in away if not (x.Of in [y.Of for y in left])], left))
+    if not value.IsEmpty(away) or "Away" in u.Plus
+      u.Plus.Away = away
+    end
+  end
   u
+end
+
+mostAway = 2   (* The editors taken off the page whose selection and history are kept, for one shown again on the same document, as after a look at an old version. *)
+
+defn stateBack(state)
+  (** What a field kept, as the widget made anew takes it: nothing of its popups, nor of what the old one asked. *)
+  st = list.Reduce((e, x) -> dict.Drop(x, e), state, askedAnew)
+  for x in dict.Keys(passing)
+    if x in st
+      st[x] = passing[x]
+    end
+  end
+  st
 end
 
 defn remounted(id, ui)

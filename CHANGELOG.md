@@ -4,6 +4,7 @@
 
 ### Changed
 
+- `web.Editor`: one shown again on the same document, after something else took its place, has its undo and its selection back (`tests/know-editor.test.ce`).
 - `web.Editor(…, aside)`: a widget at the right end of a line, shown under the mouse or with the focus in it, as « Put back » (`tests/know-editor.test.ce`).
 - `web.Switch(…, before = true)`: its label before it, muted (`tests/controls.test.ce`).
 - `web.Editor` draws the marks `"added"` and `"removed"`, the words that a change put and took, on `Added` and `Removed` of the theme's tokens, `RemovedInk` the ink of
