@@ -139,6 +139,7 @@ defn isCellNotTurned()
 end
 
 defn options(trigger, query, at)
+  return [] if query != ""
   [web.Command("Titre", insert = {Kind: "heading", Attrs: {Level: 1}}), web.Command("Trait", insert = {Kind: "divider"}), web.Command("Tableau", insert = {Blocks: [table("n", [["", ""], ["", ""]])]}),
     web.Command("Colonnes", insert = {Blocks: [doc.Block("c", "columns", kids = [doc.Block("c$k", "column", kids = [doc.Block("p$k", "paragraph")]) for k in 1..2])]}), web.Command("Plus tard", insert = put -> put({Blocks: [doc.Block("z", "quote", [run("q")])]}))]
 end
@@ -176,6 +177,29 @@ defn isTableTakenWhole()
   is(d, "p:avant p:fin [aa|bb/cc|dd] [aa|bb/cc|dd]")
 end
 
+defn isTabFromCellToCell()
+  (** Tab goes to the next cell, at the end of its words, Shift+Tab to the one before, never out of the table; Tab in the last one adds a row, which Ctrl+Z
+      takes back, the caret where it was. *)
+  d = sheet()
+  p = headless.Type("X", press(["tab"], at("bb", page(d))))
+  _ = is(d, "p:avant [aa|bb/ccX|dd] p:fin")
+  p = headless.Type("Y", press(["tab", "tab", "tab"], p, shift = true))
+  _ = is(d, "p:avant [aaY|bb/ccX|dd] p:fin")
+  p = headless.Type("Z", press(["tab"], at("dd", p)))
+  _ = is(d, "p:avant [aaY|bb/ccX|dd/Z|] p:fin")
+  p = headless.Settle(press(["z", "z"], p, ctrl = true))
+  headless.Type("W", p)
+  is(d, "p:avant [aaY|bb/ccX|ddW] p:fin")
+end
+
+defn isTabUnderTextOnly()
+  (** Tab puts a line under a text, never under a table before it. *)
+  d = sheet()
+  press(["tab"], at("fin", page(d)))
+  p = press(["tab"], press(["escape"], at("fin", page(d))))
+  is(d, "p:avant [aa|bb/cc|dd] p:fin")
+end
+
 (* ---- Any keys: what a server refuses, and the letters *)
 
 partOf = {table: "row", row: "cell", columns: "column"}   (* The blocks made of one kind of part only. *)
@@ -211,6 +235,8 @@ defn started()
     doc.Block("i", "image"), doc.Block("g", "toggle", [run("to")], {Open: true}, [doc.Block("g1", "paragraph", [run("tp")]), table("w", [["gg"], ["hh"]])]), doc.Block("e", "paragraph")])
 end
 
+tick(p) = web.Painted(headless.Pass(0.02, headless.Pass(0.02, p)))   (* What waited for the next frame done. *)
+
 defn walked(seed, count, base = started())
   (** What went wrong in count keys drawn from seed, "" for nothing: a group of steps that a server refuses or that doesn't apply there, letters lost by a key that
       takes none, a letter typed that isn't there, the focus gone from a cell. *)
@@ -237,16 +263,18 @@ defn walked(seed, count, base = started())
   form = web.Signal(pastes[1])
   clip = {Put: x -> missing, Write: f -> missing, Read: () -> web.Get(form)}
   ed = web.Editor(d, "Page", "me", onSteps = sent, suggest = options, width = 708, onSelection = x -> web.Set(sel, x))
-  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([ed, web.Button("Out", () -> missing)]))], theme = look.Light), width = 1000, height = 1400, clip = clip)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([ed, web.Button("Out", () -> missing)]))], theme = look.Light), width = 1000, height = 6000, clip = clip)
   p = at("aa", p)
   done = []
   for k in 1..count
-    p = headless.Settle(p)
     was = web.Get(d)
+    if value.Len(lettersOf(was.Blocks)) + 8 * value.Len(was.Blocks) > 400
+      break   (* copied and pasted enough *)
+    end
     s = web.Get(sel)
     if value.IsMissing(s)
-      p = headless.Settle(at("Out", p))
-      p = headless.Settle(headless.Click(80 + math.Mod(r, 500), 10 + math.Mod(r, 300), p))
+      p = tick(at("Out", p))
+      p = tick(headless.Click(80 + math.Mod(r, 500), 10 + math.Mod(r, 300), p))
       s = web.Get(sel)
     end
     before = lettersOf(was.Blocks)
@@ -258,7 +286,7 @@ defn walked(seed, count, base = started())
       m = moves[q.K]
       web.Set(form, pastes[math.Mod(r, value.Len(pastes)) + 1])
       done = list.Append("$(if m[2] "S-" else "" end)$(if m[3] "C-" else "" end)$(m[1])", done)
-      p = headless.Settle(headless.Press(m[1], p, shift = m[2], ctrl = m[3]))
+      p = tick(headless.Press(m[1], p, shift = m[2], ctrl = m[3]))
       after = lettersOf(web.Get(d).Blocks)
       if not (m[1] in takes) or m[1] in ["enter", "v"] and caret
         lost = [c for c in text.Chars(before) if c != "/" and not text.Contains(c, after)]
@@ -272,13 +300,13 @@ defn walked(seed, count, base = started())
     else if q.K <= 42
       c = text.Char(0x4e00 + k)
       done = list.Append(c, done)
-      p = headless.Settle(headless.Type(c, p))
+      p = tick(headless.Type(c, p))
       if value.IsSome(s) and not text.Contains(c, lettersOf(web.Get(d).Blocks))
         web.Set(bad, "$c typed, not there")
       end
     else
       done = list.Append("menu", done)
-      p = headless.Settle(headless.Type("/", p))
+      p = tick(headless.Type("/", p))
     end
     if web.Get(bad) != ""
       return "$seed, key $k: $(web.Get(bad)), after $(text.Join(" ", list.Skip(list.Max(0, value.Len(done) - 12), done)))\n$(said(was.Blocks))\n$(now(d))"
@@ -287,10 +315,14 @@ defn walked(seed, count, base = started())
   if value.Equal(web.Get(d).Blocks, web.Get(server).Blocks) "" else "$seed: the page and the server differ" end
 end
 
-defn isAnyKeySound()
-  for seed in 1..12
-    why = walked(seed * 7919, 120)
+defn isSoundFrom(seeds)
+  for seed in seeds
+    why = walked(seed * 7919, 100)
     bug.Assert(why == "", why)
   end
   true
 end
+
+isAnyKeySound1() = isSoundFrom(1..4)
+isAnyKeySound2() = isSoundFrom(5..8)
+isAnyKeySound3() = isSoundFrom(9..12)

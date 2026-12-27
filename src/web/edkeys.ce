@@ -307,12 +307,28 @@ defn belowCell(id, cell, ui)
   edApply(id, [doc.Insert([doc.Block(got.Ids[1], "paragraph")], parent = p.Parent, after = c.Table)], "other", got.Ui, sel = [pos, pos])
 end
 
+defn besideCell(id, cell, back, ui)
+  (** Tab in the cell of the editor id: the caret at the end of the next one (back: of the one before, the first keeping it); in the last, a new row
+      under it, as many cells as it has, the caret in its first. *)
+  d = docOf(ui.Boxes[id].Node)
+  c = tableCell(d, cell)
+  cells = list.FlatMap(r -> r.Kids, c.Rows)
+  k = list.IndexOf(cell, [x.Id for x in cells]) + (-1 if back else 1)
+  if k <= value.Len(cells)
+    return caretShown(id, if k < 1 ui else caretSet(id, endOf(cells[k]), false, ui) end)
+  end
+  got = freshIds(id, d, 1, ui)
+  row = renumbered([doc.Block("", "row", kids = [doc.Block("", "cell") for _ in c.Rows[c.Row].Kids])], got.Ids[1]).Blocks
+  pos = {Block: row[1].Kids[1].Id, Offset: 0}
+  seenSoon(id, edApply(id, [doc.Insert(row, parent = c.Table, after = c.Rows[c.Row].Id)], "other", got.Ui, sel = [pos, pos]))
+end
+
 (* ---- Keys *)
 
 defn edTab(back, ui)
   (** Tab and Shift+Tab in the editor in focus: the block of the caret under the one before it, after those under it,
-      or out after the block it is under; in code, two spaces. A read-only editor, a block with none before it to go
-      under (Tab) or under none (Shift+Tab), lets the focus go on. *)
+      or out after the block it is under; in code, two spaces; in a cell, besideCell. A read-only editor, a block with
+      no text before it to go under (Tab) or under none (Shift+Tab), lets the focus go on. *)
   id = ui.Focus
   picked = dict.GetOr("Picked", [], edOf(id, ui))
   if not value.IsEmpty(picked) and not ui.Boxes[id].Node.ReadOnly
@@ -333,6 +349,8 @@ defn edTab(back, ui)
   end
   if b.Kind == "code" and not back
     return typedAt(id, "  ", ui)
+  else if value.IsSome(tableCell(d, b.Id))
+    return besideCell(id, b.Id, back, ui)
   end
   t = treeOf(d)
   up = parentId(t, b.Id)
@@ -343,6 +361,9 @@ defn edTab(back, ui)
       return missing
     end
     prev = sibs[i - 1]
+    if not doc.HoldsText(doc.Find(d, prev))
+      return missing   (* nothing goes under a table, columns, a divider or a picture *)
+    end
     under = t.Kids[prev]
     return edApply(id, [doc.Move(b.Id, parent = prev, after = if value.IsEmpty(under) missing else list.Last(under) end)], "other", ui)
   end
@@ -562,6 +583,7 @@ defn turnedBack(id, got, ui)
     return withEd(id, st, ui)
   end
   st.History = got.History
+  was = st.Head
   for s in got.Steps
     if s.Step == "replace"
       st.Head = {Block: s.Block, Offset: s.From + list.Sum([if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end for r in s.Runs])}
@@ -570,6 +592,10 @@ defn turnedBack(id, got, ui)
       st.Head = doc.MapPos(st.Head, s)
       st.Anchor = st.Head
     end
+  end
+  if value.IsMissing(st.Head) and value.IsSome(was)
+    st.Head = besideGone(was.Block, got.Doc, edSpots(id, ui))
+    st.Anchor = st.Head
   end
   st.Seen = got.Doc
   st.Goal = missing
@@ -580,6 +606,19 @@ defn turnedBack(id, got, ui)
     n.OnSteps(got.Steps)
   end
   u
+end
+
+defn besideGone(block, d, spots)
+  (** Where the caret goes in d once its block is no longer there: the end of the text that was before it, else the start of the one after; missing
+      for none. *)
+  i = spotIndex(spots, block)
+  here = s -> value.IsSome(doc.Find(d, s.Id))
+  before = list.FindFirst(here, list.Reverse(list.Take(list.Max(0, i - 1), spots)))
+  if value.IsSome(before)
+    return endOf(doc.Find(d, before.Id))
+  end
+  after = list.FindFirst(here, list.Skip(i, spots))
+  if value.IsSome(after) {Block: after.Id, Offset: 0} else missing end
 end
 
 defn edMarked(id, kind, ui)
