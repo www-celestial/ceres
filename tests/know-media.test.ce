@@ -6,6 +6,7 @@ use src/headless
 use src/web
 use std/bug
 use std/dict
+use std/json
 use std/list
 use std/math
 use std/text
@@ -332,6 +333,34 @@ defn isSendStopped()
   web.SendState(one).Kind == "stopped" and list.Last(p.Plus.Glue)[1] == "Forget"
 end
 
+defn isSendRefusedByTheApp()
+  (** The limit is named only for a file over it: one under it that the app refuses all the same is too big, without a size. *)
+  one = web.Send(web.Sends("/api/files", biggest = 5000000), file("Plan.pdf", size = 700000, n = 9))
+  p = tell(["failed", 0, 9, 413, "too large"], shown(web.SendCard(one)))
+  bug.Assert(value.IsSome(named("This file is too big.", p)), headless.Tree(p))
+  value.IsEmpty([n for n in all(p) if text.Contains("at most", n.Name)])
+end
+
+defn isUploadInFiles()
+  (** Files dropped on a web.Upload that is inside a web.Files go to the upload, those beside it to the web.Files. *)
+  took = web.Signal(0)
+  p = shown(web.Files(web.Stack([web.Upload("/api/files", label = "Papers"), web.Text("Beside")]), fs -> web.Set(took, web.Get(took) + 1)))
+  drop = (n, q) -> tell(["dropped", 0, n.X + math.Div(n.W, 2), n.Y + math.Div(n.H, 2), [[1, "wall.jpg", 1000, "image/jpeg"]]], q)
+  up = list.FindFirst(id -> dict.GetOr("Is", "", p.Boxes[id].Node) == "upload", dict.Keys(p.Boxes))
+  p = drop(list.FindFirst(n -> n.Id == up, all(p)), p)
+  bug.Assert(web.Get(took) == 0, "$(web.Get(took))")
+  _ = drop(named("Beside", p), p)
+  web.Get(took) == 1
+end
+
+defn isPasteFilesInField()
+  (** Files pasted in a field that no web.Files holds change nothing of what is written there, chosen or not. *)
+  v = web.Signal("kept")
+  p = headless.ClickOn("Name", shown(web.Input(v, label = "Name")))
+  p = tell(["paste", 0, "", "", "", [[1, "wall.jpg", 1000, "image/jpeg"]]], ctrl("a", p))
+  web.Get(v) == "kept"
+end
+
 (* ---- A cover *)
 
 defn isCoverMoved()
@@ -463,6 +492,22 @@ defn isVideoCut()
   text.Contains("\"Cut\":\"all\"", show(q))
 end
 
+defn isPlayerLetGo()
+  (** A player whose page goes is dropped by the browser, once. *)
+  on = web.Signal(true)
+  p = shown(web.Stack([() -> if web.Get(on) web.Video("/visit.webm") else web.Text("Gone") end]))
+  id = player(p)
+  web.Set(on, false)
+  p = headless.Settle(headless.Settle(p))
+  value.Len([g for g in dict.GetOr("Glue", [], p.Plus) if value.Equal(list.Take(2, g[2]), [id, "drop"])]) == 1
+end
+
+defn isVideoBarForced()
+  (** In forced colors the bar of where a video is has an outline in the color of the texts, before anything was played. *)
+  bar = f -> value.Len(lines("frame", headless.Prefs(if f {Colors: {Canvas: 0x000000, CanvasText: 0xffff00, LinkText: 0x00ffff, Highlight: 0x00ff00, HighlightText: 0x000000, ButtonFace: 0x000000, ButtonText: 0xffff00, GrayText: 0x7f7f7f}} else {} end, shown(web.Video("/visit.webm")))))
+  bar(true) > bar(false)
+end
+
 (* ---- PDFs *)
 
 reader(p) = list.FindFirst(id -> dict.GetOr("Is", "", p.Boxes[id].Node) == "pdf", dict.Keys(p.Boxes))
@@ -507,6 +552,59 @@ defn isPageNav()
   bug.Assert(web.Get(at) == 4, "$(web.Get(at))")
   p = key("home", p)
   web.Get(at) == 1
+end
+
+defn isPageTooLate()
+  (** A page painted at a width that is no longer the one asked for is let go as it comes, the other kept. *)
+  p = opened(shown(plan(), width = 900))
+  late = json.Parse(asked("paint", p)[1][3]).Value[2]
+  p = letter("+", headless.Settle(web.Handle({Kind: "focus", Id: reader(p)}, p)))
+  now1 = json.Parse(list.Last(asked("paint", p))[3]).Value[2]
+  p = tell(["pdf", reader(p), "painted", 1, late], p)
+  dropped = [g[2][1] for g in p.Plus.Glue if g[1] == "Drop"]
+  bug.Assert(late != now1 and value.Equal(dropped, [late]), "$late $now1 $dropped")
+  p = tell(["pdf", reader(p), "painted", 1, now1], p)
+  value.Equal([g[2][1] for g in p.Plus.Glue if g[1] == "Drop"], [late])
+end
+
+defn isPdfNamed()
+  (** The name is the file's, its address read back as it was written; a file of the page has no address, and keeps its own name. *)
+  p = shown(web.Pdf("/files/Plan%20de%20la%20cuisine.pdf?v=2#page=2"))
+  bug.Assert(drawn("\"Plan de la cuisine.pdf\"", p), headless.Draw(p))
+  q = shown(web.Pdf("file:12"))
+  bug.Assert(not drawn("file:12", q) and drawn("\"PDF\"", q), headless.Draw(q))
+  value.Equal(click("Download", q).Plus.Saved, {Url: "file:12", Name: ""})
+end
+
+defn isPdfLong()
+  (** Of ten thousand pages, those near what shows are drawn and described; the others come as one goes to them. *)
+  at = web.Signal(1)
+  p = opened(shown(web.Pdf("/files/plan.pdf", height = 400, page = at), width = 900), n = 10000)
+  told = q -> [n.Name for n in all(q) if n.Role == "region"]
+  bug.Assert(value.Len(told(p)) < 20 and told(p)[1] == "Page 1", "$(value.Len(told(p)))")
+  web.Set(at, 7000)
+  p = headless.Settle(p)
+  bug.Assert("Page 7000" in told(p) and not ("Page 1" in told(p)) and value.Len(told(p)) < 20, "$(told(p))")
+  sheets = [l for l in lines("rect", p) if text.Contains("ffffff", text.Lower(l))]
+  not value.IsEmpty(sheets) and value.Len(sheets) < 60
+end
+
+defn isPdfFitUsual()
+  (** The pages take the width there is by the size most of them have, not by one enormous page; a page across fits too. *)
+  p = opened(shown(plan(), width = 900), n = 12)
+  p = tell(["pdf", reader(p), "sizes", [[7, 2000000, 800]]], p)
+  bug.Assert(drawn("\"100 %\"", p), headless.Draw(p))
+  p = tell(["pdf", reader(p), "sizes", [[7, 1200, 600]]], p)
+  not drawn("\"100 %\"", p)
+end
+
+defn isPdfSizeWhole()
+  (** The size of a PDF is in its bar whole, or not at all. *)
+  at = w -> shown(web.Pdf("/files/plan.pdf", name = "Plan of the kitchen.pdf", size = 1200000, height = 400), width = w)
+  bug.Assert(drawn("\"1.2 MB\"", at(900)))
+  cut = [w for w in 380..760 if math.Mod(w, 20) == 0 and not value.IsEmpty([l for l in lines("…\"", at(w)) if not text.Contains("Plan", l)])]
+  bug.Assert(value.IsEmpty(cut), "$cut")
+  true
 end
 
 defn isPasswordAsks()
@@ -656,6 +754,10 @@ defn isPdfLinks()
   bug.Assert(value.Equal([a[3] for a in asked("away", p)], ["https://house.example/"]), "$(asked("away", p))")
   p = click("Rooms", p)
   bug.Assert(web.Get(at) == 3, "$(web.Get(at))")
+  (* with the focus on a link too, Ctrl+A and Ctrl+C are for the text *)
+  p = headless.Settle(web.Handle({Kind: "focus", Id: [n for n in all(p) if n.Role == "link"][1].Id}, p))
+  p = ctrl("c", ctrl("a", p))
+  bug.Assert(value.Equal(copied(p), ["[1,1,0,3,1000000,0]"]), "$(copied(p)) $(chosen(p))")
   (* a page let go takes its links *)
   p = tell(["pdf", reader(p), "links", 1, []], p)
   value.IsEmpty([n for n in all(p) if n.Role == "link"])

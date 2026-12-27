@@ -39,8 +39,9 @@ defn Pdf(src, page = missing, zoom = missing, height = 600, label = "", name = m
       read is its card alone, with why. A window without a browser shows the card.
 
         Pdf("/files/plan.pdf").Is --> "made" *)
-  named1 = if value.IsSome(name) name else nameOfUrl(src) end
-  o = {Src: src, Name: named1, Size: size, Height: height, Label: if label == "" named1 else label end, Download: if value.IsSome(download) download else src end, Items: items, Words: onWords,
+  file = if value.IsSome(name) name else nameOfUrl(src) end
+  named1 = if file == "" "PDF" else file end   (* a file of the page whose name the app doesn't give *)
+  o = {Src: src, Name: named1, File: file, Size: size, Height: height, Label: if label == "" named1 else label end, Download: if value.IsSome(download) download else src end, Items: items, Words: onWords,
     Page: if isSignal(page) page else Signal(if value.IsNumber(page) page else 1 end) end, Zoom: if isSignal(zoom) zoom else Signal(zoom) end,
     State: Signal("waiting"), Pass: Signal(""), Asked: Signal(false), Wide: Signal(false)}
   made(defn (say)
@@ -82,7 +83,7 @@ defn pdfReader(o, say, wide)
   pages = Scroll({Kind: "control", Is: "pdf", Letters: true, Src: o.Src, Label: o.Label, State: o.State, Pass: o.Pass, Page: o.Page, Zoom: o.Zoom, Info: info, Near: near, Words: o.Words, Chosen: chosen, Kids: [], Pack: "plus", Kit: plus, Fns: pdfFns}, height = list.Max(60, o.Height - bandTop))
   go = by -> () -> Set(o.Page, list.Max(1, list.Min(list.Max(1, nowOf(info).N), nowOf(o.Page) + by)))
   zoomBy = by -> () -> Set(o.Zoom, zoomStep(nowOf(near), by))
-  save = () -> if value.IsFunction(o.Download) o.Download() else Download(o.Download, o.Name) end
+  save = () -> if value.IsFunction(o.Download) o.Download() else Download(o.Download, o.File) end
   line = () -> Row([Stack([], width = 1, height = 16, fill = "Line")], pad = [0, 4])
   cell = (words, icon, on, off) -> barCell(say(words), if icon == "copy" icon else mediaIcon(icon) end, on, disabled = off)
   tools = [cell("Previous page", "prev", go(-1), () -> Get(o.Page) <= 1), pageField(o, info, say), Text(() -> " / $(if Get(info).N > 0 Get(info).N else "–" end)", size = 13.5, figures = "tabular"),
@@ -92,11 +93,12 @@ defn pdfReader(o, say, wide)
   if value.IsSome(o.Items) and not wide
     acts = list.Append(moreMenu(say, o.Items), acts)
   end
+  fits = Signal(true)
   names = [kindTile("pdf", size = 22), Text(o.Name, size = 13.5, font = "medium", lines = 1)]
   if value.IsNumber(o.Size)
-    names = list.Append(Text(FileSize(o.Size, say = say), size = 13, color = "Faint", lines = 1), names)
+    names = list.Append(() -> if Get(fits) Text(FileSize(o.Size, say = say), size = 13, color = "Faint", lines = 1) else missing end, names)
   end
-  {Kind: "area", Is: "pdfbox", Wide: wide, Kids: kids([Row(names, gap = 8, align = "center"), Row(tools, gap = 2, align = "center"), Row(acts, gap = 2, align = "center"), pages]), Pack: "plus", Kit: plus, Fns: pdfBoxFns}
+  {Kind: "area", Is: "pdfbox", Wide: wide, Name: o.Name, Size: o.Size, Fits: fits, Kids: kids([Row(names, gap = 8, align = "center"), Row(tools, gap = 2, align = "center"), Row(acts, gap = 2, align = "center"), pages]), Pack: "plus", Kit: plus, Fns: pdfBoxFns}
 end
 
 (* ---- The number of the page, a field *)
@@ -179,8 +181,17 @@ defn layPdfBox(id, maxW, ui)
   tools = u.Boxes[ks[2]]
   acts = u.Boxes[ks[3]]
   two = maxW < tools.W + acts.W + 150
-  u = layout(ks[1], list.Max(20, maxW - acts.W - 26 - (0 if two else tools.W + 18)), true, u)
-  row = bandTop - 1
+  row = list.Max(list.Max(bandTop - 1, acts.H + 2), if two 0 else tools.H + 4 end)   (* a narrow window has taller fields *)
+  room = list.Max(20, maxW - acts.W - 26 - (0 if two else tools.W + 18))
+  u = layout(ks[1], room, true, u)
+  if value.IsNumber(u.Boxes[id].Node.Size)
+    (* the size of the file, whole or not at all: not at the cost of its name *)
+    told = "$(u.Boxes[id].Node.Name) $(FileSize(u.Boxes[id].Node.Size, say = words1 -> said(dict.Get("Say", u), words1)))"
+    fits = math.Ceil(widthOf(told, 13.5, "medium", u)) + 22 + 24 <= room
+    if nowOf(u.Boxes[id].Node.Fits) != fits
+      Set(u.Boxes[id].Node.Fits, fits)
+    end
+  end
   under = if two list.Max(row - 8, tools.H + 6) else row end   (* the height of the line of the page and the zoom *)
   top = if two row + under else row end
   u = place(ks[1], 10, math.Div(row - u.Boxes[ks[1]].H, 2), u)
@@ -232,9 +243,60 @@ end
 
 pageSize(info, p) = dict.GetOr("$p", [info.W, info.H], info.Other)   (* The size of the page p at 1. *)
 
+defn pdfWidths(info)
+  (** The width of the widest page, and that which the room is to fit: the widest too, but for the pages more than twice
+      as wide as most are, a plan among letters, which would make them too small to read. *)
+  count = dict.Put("$(info.W)", info.N - value.Len(info.Other), dict.Dict())
+  widest = info.W
+  for p in dict.Keys(info.Other)
+    w = info.Other[p][1]
+    widest = list.Max(widest, w)
+    count["$w"] = dict.GetOr("$w", 0, count) + 1
+  end
+  usual = info.W
+  most = 0
+  for w in dict.Keys(count)
+    if count[w] > most
+      most = count[w]
+      usual = text.Number(w)
+    end
+  end
+  fit = 0
+  for w in dict.Keys(count)
+    if text.Number(w) <= 2.1 * usual
+      fit = list.Max(fit, text.Number(w))
+    end
+  end
+  {Widest: widest, Fit: fit}
+end
+
+defn firstUnder(y, tops)
+  (** The first page whose foot is under y, the last one past them all: found by halves, a document having thousands. *)
+  a = 1
+  b = value.Len(tops)
+  while a < b
+    k = math.Div(a + b, 2)
+    if tops[k][2] + tops[k][4] > y
+      b = k
+    else
+      a = k + 1
+    end
+  end
+  a
+end
+
+defn pagesAround(id, tops, all, ui)
+  (** The first and the last page to draw: those within five heights of what shows. pdfDue has them drawn again before what
+      shows comes to their end; a page is painted and let go well inside. *)
+  s = ui.Boxes[id].Parent
+  h = ui.Boxes[s].Node.Height
+  top = list.Max(0, list.Min(nowOf(ui.Boxes[s].Node.Offset), all - h))
+  [firstUnder(top - 5 * h, tops), firstUnder(top + 6 * h, tops)]
+end
+
 defn layPdf(id, maxW, ui)
-  (** Its pages one under the other, 12 apart, each a sheet with its shadow, its picture on it once painted. Cache.Tops
-      says where each is, [x, y, w, h]. *)
+  (** Its pages one under the other, 12 apart, each a sheet with its shadow, its picture on it once painted; those near
+      what shows alone, Cache.Drawn the first and the last. Cache.Tops says where each is, [x, y, w, h]. *)
   n = ui.Boxes[id].Node
   got = watched(id, () -> [Get(n.Info), Get(n.Zoom), Get(n.State), if isSignal(n.Words) value.IsSome(Get(n.Words)) else false end], ui)
   u = got.Ui
@@ -246,11 +308,9 @@ defn layPdf(id, maxW, ui)
   end
   k = got.Value[2]
   count = list.Max(1, info.N)
-  widest = info.W
-  for p in dict.Keys(info.Other)
-    widest = list.Max(widest, info.Other[p][1])
-  end
-  k = if value.IsNumber(k) list.Max(0.1, list.Min(5, k)) else list.Min(1, (maxW - 24) / list.Max(1, widest)) end
+  widths = pdfWidths(info)
+  widest = widths.Widest
+  k = if value.IsNumber(k) list.Max(0.1, list.Min(5, k)) else list.Min(1, (maxW - 24) / list.Max(1, widths.Fit)) end
   most = list.Max(0, math.Div(math.Round(widest * k) + 24 - maxW, 2))
   left = list.Max(-most, list.Min(most, m.Left))
   y = 10
@@ -260,7 +320,17 @@ defn layPdf(id, maxW, ui)
     s = pageSize(info, p)
     w = list.Max(1, math.Div(math.Round(s[1] * k), 1))
     h = list.Max(1, math.Div(math.Round(s[2] * k), 1))
-    x = math.Div(maxW - w, 2) + left
+    tops = list.Append([math.Div(maxW - w, 2) + left, y, w, h], tops)
+    y += h + 12
+  end
+  all = y - 2
+  drawn = pagesAround(id, tops, all, u)
+  for p in drawn[1]..drawn[2]
+    s = tops[p]
+    x = s[1]
+    y = s[2]
+    w = s[3]
+    h = s[4]
     out = list.Append({Kind: "shadow", X: x, Y: y, W: w, H: h, Radius: 0, DX: 0, DY: 1, Blur: 3, Spread: 0, Color: 0x14213d, Alpha: 51, Inset: false}, out)
     out = list.Append(rect(x, y, w, h, 0xffffff), out)   (* paper is white in every theme *)
     pic = dict.Get("$p", m.Shown)
@@ -270,24 +340,21 @@ defn layPdf(id, maxW, ui)
       bad = cutText(said(dict.Get("Say", u), "This page can't be shown."), list.Max(10, w - 20), t.Size, "body", u)
       out = list.Append(words(x + math.Div(w - math.Ceil(widthOf(bad, t.Size, "body", u)), 2), y + math.Div(h - lineOf(t.Size, u), 2), bad, t.Size, 0x545b61), out)
     end
-    tops = list.Append([x, y, w, h], tops)
-    y += h + 12
   end
-  all = y - 2
   out = list.Concat(out, litRuns(m, tops, k, t))
   u = linksPlaced(id, m, tops, k, u)
-  cached(id, maxW, all, list.Concat(out, kidGroups(u.Boxes[id], u)), {Tops: tops, Near: k, Left: left, Most: most, Count: info.N, Text: shown(n.Label)}, u)
+  cached(id, maxW, all, list.Concat(out, kidGroups(u.Boxes[id], u)), {Tops: tops, Drawn: drawn, Near: k, Left: left, Most: most, Count: info.N, Text: shown(n.Label)}, u)
 end
 
 defn semPdf(b, x, y, ui, inner)
-  (** A document named by its label, and in it a region for each page, with the words of those that were painted. *)
+  (** A document named by its label, and in it a region for each page near what shows, with the words of those that were painted. *)
   one = node("document", b.Cache.Text, b, x, y, ui)
   one.Keys = "PageUp PageDown Home End"
   m = pdfOf(b.Id, ui)
   say = dict.Get("Say", ui)
   out = []
   if b.Cache.Count > 0
-    for p in 1..b.Cache.Count
+    for p in b.Cache.Drawn[1]..b.Cache.Drawn[2]
       s = b.Cache.Tops[p]
       words1 = dict.GetOr("$p", "", m.Texts)
       out = list.Append({Id: "$(b.Id)p$p", Role: "region", Name: "$(said(say, "Page")) $p", Value: missing, X: x + s[1], Y: y + s[2], W: s[3], H: s[4], Focused: false,
@@ -313,8 +380,7 @@ defn pageRead(id, ui)
   if v.Top > 0 and v.Top >= ui.Boxes[id].H - v.H
     return value.Len(tops)   (* at the bottom, the last one *)
   end
-  p = indexWhere(s -> s[2] + s[4] + 12 > at1, tops)
-  if value.IsMissing(p) value.Len(tops) else p end
+  firstUnder(at1 - 12, tops)
 end
 
 defn pdfsDue(ui)
@@ -392,7 +458,14 @@ defn pdfDue(id, m, ui)
     m.Said = read
     Set(n.Page, read)
   end
-  for p in 1..b.Cache.Count
+  (* the pages near what shows, and those painted, that may be far by now *)
+  first = firstUnder(v.Top - v.H, b.Cache.Tops)
+  last = firstUnder(v.Top + 2 * v.H, b.Cache.Tops)
+  if firstUnder(v.Top - 3 * v.H, b.Cache.Tops) < b.Cache.Drawn[1] or firstUnder(v.Top + 4 * v.H, b.Cache.Tops) > b.Cache.Drawn[2]
+    u = touch(id, u)
+  end
+  far1 = [k for k in [text.Number(k) for k in dict.Keys(m.Shown)] if k <= b.Cache.Count and (k < first or k > last)]
+  for p in list.Concat(first..last, far1)
     s = b.Cache.Tops[p]
     key1 = "$p"
     has = dict.Get(key1, m.Shown)
@@ -497,9 +570,10 @@ defn zoomStep(now1, by)
   if value.IsEmpty(some) now1 else if by > 0 some[1] else list.Last(some) end
 end
 
-defn pdfKey(e, ui)
-  (** The keys of the pages of a PDF. *)
-  id = ui.Focus
+pdfKey(e, ui) = pdfKeyOf(ui.Focus, e, ui)   (* The keys of the pages of a PDF. *)
+
+defn pdfKeyOf(id, e, ui)
+  (** A key for the pages of the PDF id, which has the focus, or one of its links. *)
   n = ui.Boxes[id].Node
   k = e.Key
   c = ui.Boxes[id].Cache
@@ -656,8 +730,7 @@ defn letterAtPlace(id, x, y, near, ui)
   if not value.IsDict(c) or c.Count == 0
     return missing
   end
-  p = indexWhere(s -> y < s[2] + s[4] + 6, c.Tops)
-  p = if value.IsMissing(p) value.Len(c.Tops) else p end
+  p = firstUnder(y - 6, c.Tops)
   runs = dict.Get("$p", pdfOf(id, ui).Runs)
   if value.IsMissing(runs) or value.IsEmpty(runs)
     return missing
@@ -845,7 +918,15 @@ defn linkName(one, runs)
 end
 
 pdfLinkFns() = {Lay: layPdfLink, Sem: semPdfLink, Down: (h, e, ui) -> pressed(h.Id, e, ui), Drag: (d, e, ui) -> ui, Up: (d, e, ui) -> if isOver(d.Box, e, ui) pdfLinkOn(d.Box, ui) else ui end,
-  Key: (e, ui) -> if e.Key == "enter" pdfLinkOn(ui.Focus, ui) else ui end, Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "pointer"}, Act: (id, ui, part = missing) -> pdfLinkOn(id, ui)}   (* The functions of a link of a PDF. *)
+  Key: pdfLinkKey, Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "pointer"}, Act: (id, ui, part = missing) -> pdfLinkOn(id, ui)}   (* The functions of a link of a PDF. *)
+
+defn pdfLinkKey(e, ui)
+  (** Enter follows a link; Ctrl+A and Ctrl+C are for the text of its document, as with the focus on the pages. *)
+  if e.Key == "enter"
+    return pdfLinkOn(ui.Focus, ui)
+  end
+  if dict.GetOr("Ctrl", false, e) and e.Key in ["a", "c"] pdfKeyOf(ui.Boxes[ui.Focus].Node.Pdf, e, ui) else ui end
+end
 
 defn layPdfLink(id, maxW, ui)
   (** Its place, which the PDF draws; a tint under the mouse, the ring of the focus. *)
