@@ -5,6 +5,7 @@
 use examples/notes/look
 use src/web
 use src/headless
+use std/bug
 use std/list
 use std/text
 use std/value
@@ -102,6 +103,20 @@ defn isAboutPane()
   about = lineOf("\"Additionne des nombres.\"", lines)
   xOf = l -> text.Number(text.Split(",", text.Split(" ", text.Trim(l))[2])[1])
   row != "" and about != "" and xOf(about) >= xOf(row) - 40 + 320
+end
+
+defn isUnderShown()
+  (** An option with words under its label is as tall as the two, a click on them takes it, a screen reader reads both, and a word at the popup's foot is read after. *)
+  offered = (s, caret) -> {From: 0, To: caret, Foot: "Or drop it here", Options: [web.Command("Image", insert = "I", icon = "file-text", under = "From this computer"), web.Command("Film", insert = "F")]}
+  v = web.Signal("")
+  p = headless.Type("S", headless.Press("tab", page(web.TextArea(v, label = "Formule", rows = 2, suggest = offered))))
+  tree = headless.Tree(p)
+  lines = drawn(p)
+  yOf = l -> text.Number(text.Split(",", text.Split(" ", text.Trim(l))[2])[2])
+  two = [yOf(lineOf("\"$w\"", lines)) for w in ["Image", "From this computer"]]
+  bug.Assert(has("option \"Image, From this computer\"", text.Split("\n", tree)) and has("Or drop it here", text.Split("\n", tree)) and has("\"Or drop it here\"", lines) and two[1] < two[2], "$two $tree")
+  _ = headless.ClickOn("Image, From this computer", p)
+  web.Get(v) == "I"
 end
 
 defn isClickTakes()

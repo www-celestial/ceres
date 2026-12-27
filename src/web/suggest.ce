@@ -33,17 +33,17 @@ defn suggestGot(x)
     return missing
   end
   opts = [o for o in dict.GetOr("Options", [], x) if value.IsDict(o) and value.IsText(dict.Get("Label", o))]
-  if value.IsEmpty(opts) missing else {From: x.From, To: x.To, Options: opts, Width: dict.Get("Width", x)} end
+  if value.IsEmpty(opts) missing else {From: x.From, To: x.To, Options: opts, Width: dict.Get("Width", x), Foot: dict.Get("Foot", x)} end
 end
 
 defn offersOf(x)
-  (** What an editor's suggest function gave: {Options, Width}, from a list of options, or a dictionary of the two; no options for anything else. *)
+  (** What an editor's suggest function gave: {Options, Width, Foot}, from a list of options, or a dictionary of the three; no options for anything else. *)
   if value.IsArray(x)
-    return {Options: x, Width: missing}
+    return {Options: x, Width: missing, Foot: missing}
   end
   own = value.IsDict(x) and value.IsArray(dict.Get("Options", x))
   w = if own dict.Get("Width", x) else missing end
-  {Options: if own x.Options else [] end, Width: if value.IsNumber(w) list.Max(160, w) else missing end}
+  {Options: if own x.Options else [] end, Width: if value.IsNumber(w) list.Max(160, w) else missing end, Foot: if own and value.IsText(dict.Get("Foot", x)) x.Foot else missing end}
 end
 
 defn offersRead(x)
@@ -182,16 +182,27 @@ defn suggestLayer(st, w, aboutW, least, ui, under = false)
     end
     group0 = g
     lit = i == st.Active
+    high = if value.IsText(dict.Get("Under", o)) list.Max(rowH, lh + lineOf(grownBy(12.5, t), ui) + 14) else rowH end
     if lit
-      out = list.Append(rect(sugIn, y, w - 2 * sugIn, rowH, pickFill(t), shape("RRow", t, r)), out)
+      out = list.Append(rect(sugIn, y, w - 2 * sugIn, high, pickFill(t), shape("RRow", t, r)), out)
     end
-    out = list.Concat(out, optionItems(o, sugIn + 8, w - sugIn - 8, y, rowH, lit, ui))
-    spots = list.Append({Y: y, H: rowH, I: i}, spots)
-    y += rowH
+    out = list.Concat(out, optionItems(o, sugIn + 8, w - sugIn - 8, y, high, lit, ui))
+    spots = list.Append({Y: y, H: high, I: i}, spots)
+    y += high
     shown1 += 1
     i += 1
   end
   h = y + sugIn
+  foot = dict.Get("Foot", st.Got)
+  if value.IsSome(foot)
+    fs = grownBy(12.5, t)
+    ls = wrapped(foot, w - 2 * sugIn - 16, fs, "body", ui)
+    out = list.Append(rect(1, y + 5, w - 2, 1, liftEdge(t)), out)
+    for k in 1..value.Len(ls)
+      out = list.Append(words(sugIn + 8, y + 14 + (k - 1) * lineOf(fs, ui), ls[k], fs, role("Faint", t)), out)
+    end
+    h = y + 17 + value.Len(ls) * lineOf(fs, ui) + sugIn
+  end
   if value.Len(opts) > sugMost
     (* the bar of a list that scrolls *)
     bar = list.Max(16, math.Div((h - 2 * sugIn) * sugMost, value.Len(opts)))
@@ -235,6 +246,18 @@ defn optionItems(o, x, right, y, rowH, lit, ui)
   quiet = if bare ink else role("Faint", t) end
   out = []
   mark = optionMark(dict.Get("Icon", o), if lit and not own ink else if own dict.GetOr("MenuIcon", role("Faint", t), t) else role("Faint", t) end, ui)
+  under = dict.Get("Under", o)
+  if value.IsText(under)
+    if value.IsSome(mark)
+      box = 30
+      out = [rect(x, y + 7, box, box, role("Raised", t), 3), frame(x, y + 7, box, box, role("Edge", t), 3), group(x + math.Div(box - mark.W, 2), y + 7 + math.Div(box - mark.H, 2), mark.W, mark.H, false, mark.Items)]
+      x += box + 10
+    end
+    lh = lineOf(size, ui)
+    us = grownBy(12.5, t)
+    room = list.Max(0, right - x)
+    return list.Append(group(x, y, room, rowH, true, [words(0, 7, cutText(o.Label, room, size, "body", ui), size, ink), words(0, 7 + lh, cutText(under, room, us, "body", ui), us, if bare ink else t.Muted end)]), out)
+  end
   if value.IsSome(mark)
     out = [group(x, y + math.Div(rowH - mark.H, 2), mark.W, mark.H, false, mark.Items)]
     x += mark.W + (if own 10 else 8 end)
@@ -327,7 +350,7 @@ defn laySuggest(id, maxW, ui)
   end
   drawn1 = suggestLayer(st, w, aboutW, least, u, under = under)
   (* a screen reader hears how many options there are each time they change (the focus stays in the field) *)
-  names = [o.Label for o in opts]
+  names = [if value.IsText(dict.Get("Under", o)) "$(o.Label), $(o.Under)" else o.Label end for o in opts]
   if not (value.IsDict(b.Cache) and value.Equal(dict.Get("Names", b.Cache), names))
     n1 = value.Len(names)
     _ = Announce(u, "$n1 $(said(dict.Get("Say", u), if n1 == 1 "suggestion" else "suggestions" end))")
@@ -337,7 +360,7 @@ defn laySuggest(id, maxW, ui)
   end
   label = if value.IsDict(u.Boxes[a].Cache) dict.GetOr("Text", "", u.Boxes[a].Cache) else "" end
   cached(id, if under w else w + aboutW end, drawn1.H, list.Concat(drawn1.Items, kidGroups(u.Boxes[id], u)), {Spots: drawn1.Spots, Names: names, Active: st.Active,
-    Count: value.Len(opts), Pane: key, Label: label}, u)
+    Count: value.Len(opts), Pane: key, Label: label, Foot: dict.Get("Foot", st.Got)}, u)
 end
 
 defn placeSuggest(l, ui)
@@ -378,7 +401,9 @@ defn semSuggest(b, x, y, ui, inner)
   one = node("listbox", c.Label, b, x, y, ui)
   one.Focused = false
   one.Kids = kids
-  list.Prepend(one, inner)
+  foot = dict.Get("Foot", c)
+  said1 = if value.IsMissing(foot) [] else [{Id: "$(b.Id)f", Role: "text", Name: foot, Value: missing, X: x, Y: y, W: b.W, H: b.H, Focused: false, Kids: []}] end
+  list.Prepend(one, list.Concat(said1, inner))
 end
 
 sugSpotAt(c, y) = list.FindFirst(s -> y >= s.Y and y < s.Y + s.H, c.Spots)   (* The option at y in the popup, or missing. *)

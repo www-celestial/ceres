@@ -173,6 +173,17 @@ page = headless.Settle(headless.Press("enter", page))
 doc.TextOf(web.Get(d3).Blocks[1]) == "See $(doc.AtomSign)" --> true
 ```
 
+`under` puts a few words under an option's label, and its icon in a box, as in a list of what a page may hold; `Foot`, beside
+`Options`, is a word at the foot of the popup.
+
+```cesia
+kinds = [web.Command("Image", insert = [doc.Run("[image]")], icon = "file-text", under = "From this computer")]
+offers = (trigger, query, at) -> {Options: kinds, Foot: "Or drop it in the page"}
+page = headless.Press("end", headless.Settle(headless.Press("tab", one(web.Editor(d3, "Notes", "me", suggest = offers)))))
+page = headless.Settle(headless.Type(" /", page))
+text.Contains("option \"Image, From this computer\"", headless.Tree(page)) --> true
+```
+
 ![A line that holds [[bu, and under it the popup of its options: Budget, in Projects at its right, Building, then under a line Make the page bu.](images/elements-editor-links-light.png)
 
 `icon` is a name of `web.Icons`, a drawing, an emoji or a face; `note` stands faint at the right, as where a page is;
