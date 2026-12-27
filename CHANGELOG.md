@@ -6,6 +6,7 @@
 
 - `web.IconPack`, `web.TwoTone`: an app's icons in two tones, hundreds of them, as files beside its page, each theme read when one of its icons is first drawn; found by their words
   (`web.FindIcons`), given by a title (`web.TitleIcon`), and `web.Planet`, a drawing for an id that has no word (`docs/book/icons.md`, `tests/twotone.test.ce`).
+- `web.Cells`: `Draw`, a drawing in place of a `Face`, made for the cells in sight alone (`docs/book/cells.md`, `tests/know-cells.test.ce`).
 - `web.Squared`: a picture cut to a small square in the browser before it is sent (`docs/book/files.md`, `tests/know-media.test.ce`).
 - The key beside Delete in the menu of a block is said in the app's language, as Esc is: give "Del" its word in `say` (« Suppr »); a screen reader hears Delete.
 - The wheel over the popup of `/`, of `@` and of a `suggest` scrolls its options in a browser, and the page under it stays still, at its ends too; a menu higher than the window

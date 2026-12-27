@@ -41,7 +41,9 @@ text.Contains("option \"Sky\"", headless.Tree(page)) --> true
 
 With texts for faces, `height` is the most it shows: the wheel and the arrows go to the rest, and the cells out of sight
 cost nothing. That is how thousands of emoji fit in a small card. `groups` may be a function, read again as its signals
-change, for a field that filters them; `none` is the line shown when nothing is left.
+change, for a field that filters them; `none` is the line shown when nothing is left. For drawings by the hundred, give
+`Draw` in place of `Face`, a function that gives a `web.Vector`: it runs for the cells in sight alone, so that
+[icons in two tones](icons.md) are read theme by theme as one scrolls to them.
 
 ## Keys
 

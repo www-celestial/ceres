@@ -11,12 +11,13 @@ defn Cells(groups, onPick, label = "", columns = 8, cell = [36, 36], gap = [0, 0
       Space on the one active. groups is a list, or a function of one read again as its signals change, of {Title, Items,
       Columns, Cell}: Title, a line over its cells, and Columns and Cell, its own in place of the widget's, may be left
       out; titleHeight is the room of a title's line, in pixels. An item is {Key, Label, Face}: Label what a screen reader says of it, Face a widget, or a text drawn at size
-      pixels, as an emoji.
+      pixels, as an emoji. Draw, a function that gives a drawing (web.Vector), stands for Face where there are hundreds: it runs for the cells in sight alone, and again as a
+      signal that it reads changes, so that icons brought as data (web.TwoToneShapes) come theme by theme as one scrolls to them.
 
       cell is [width, height]; a width of 0 shares the room among the columns, gap[1] apart; cells of a width stand from
       edge to edge of the room. gap[2] is what is between two rows. chosen, a function of a key's signal or a signal of a
       key, is the cell chosen, ringed, unless ring is false: a Face may then draw it. none is the line shown when there is
-      no item. With texts for faces, height, in pixels, is the most it shows, the wheel and the arrows going to the rest,
+      no item. With texts or drawings for faces, height, in pixels, is the most it shows, the wheel and the arrows going to the rest,
       and the cells out of sight cost nothing: the thousands of emoji.
 
       The widget is one stop of Tab, at the cell chosen or the first: the arrows go to the cell beside, over or under, Home
@@ -24,19 +25,21 @@ defn Cells(groups, onPick, label = "", columns = 8, cell = [36, 36], gap = [0, 0
 
         Cells([{Items: [{Key: "sun", Label: "Sun", Face: "☀️"}]}], k -> missing, label = "Emoji").Is --> "cells" *)
   first = if value.IsFunction(groups) [] else groups end
-  widgets = [one.Face for one in list.FlatMap(g -> g.Items, first) if not value.IsText(one.Face)]
+  widgets = [one.Face for one in list.FlatMap(g -> g.Items, first) if not isLight(one)]
   {Kind: "control", Is: "cells", Groups: groups, On: onPick, Label: label, Columns: columns, Cell: cell, Gap: gap, Chosen: chosen, Height: height, Size: size, None: none, Ring: ring, TitleHeight: titleHeight,
     Active: Signal(0), Off: Signal(0), Kids: kids(widgets), Pack: "plus", Kit: plus, Fns: cellsFns}
 end
 
 cellsFns() = {Lay: layCells, Sem: semCells, Key: cellsKey, Down: cellsDown, Up: cellsUp, Hover: cellsHover, Wheel: cellsWheel, Act: cellsAct}   (* The functions of a web.Cells. *)
 
+isLight(one) = "Draw" in one or value.IsText(one.Face)   (* Is a cell drawn by the widget itself, without a widget of its own? *)
+
 defn layCells(id, maxW, ui)
   (** The titles and the cells in sight: the one under the mouse lit, the one chosen ringed, the one active ringed while the
       keyboard has the focus there, each face in the middle of its cell; a bar at the right when it holds more than it shows. *)
   n = ui.Boxes[id].Node
-  got = watched(id, () -> {Groups: if value.IsFunction(n.Groups) n.Groups() else n.Groups end, Chosen: if value.IsSome(n.Chosen) valueOf(n.Chosen) else missing end, Active: Get(n.Active), Off: Get(n.Off)}, ui)
-  u = got.Ui
+  got = trackBox(id, () -> {Groups: if value.IsFunction(n.Groups) n.Groups() else n.Groups end, Chosen: if value.IsSome(n.Chosen) valueOf(n.Chosen) else missing end, Active: Get(n.Active), Off: Get(n.Off)})
+  u = if value.IsEmpty(got.Reads) unfollow(id, ui) else follow(id, "box", got.Reads, ui) end
   t = u.Theme
   faces = u.Boxes[id].Kids
   th = n.TitleHeight   (* the line of a title: by default 18 of a small line, 4 over it and under *)
@@ -66,11 +69,11 @@ defn layCells(id, maxW, ui)
         y += c[2] + n.Gap[2]
       end
       x = wholeOf(j * step)
-      if not value.IsText(one.Face)
+      if not isLight(one)
         face += 1
       end
       items = list.Append(one, items)
-      spots = list.Append({X: x, Y: y, W: wholeOf(j * step + w) - x, H: c[2], Face: if value.IsText(one.Face) 0 else face end}, spots)
+      spots = list.Append({X: x, Y: y, W: wholeOf(j * step + w) - x, H: c[2], Face: if isLight(one) 0 else face end}, spots)
     end
     if count > 0
       y += c[2]
@@ -96,13 +99,18 @@ defn layCells(id, maxW, ui)
       inside = list.Append(words(0, l.Y - off + math.Div(th - lineOf(small, u), 2), l.Title, small, role("Faint", t), "strong"), inside)
     end
   end
+  sight = [k for k in 1..m if spots[k].Y - off + spots[k].H > 0 and spots[k].Y - off < view]
+  drawn = if list.Any(["Draw" in items[k] for k in sight]) trackBox(id, () -> dict.Dict([{Key: k, Value: items[k].Draw()} for k in sight if "Draw" in items[k]])) else {Value: {}, Reads: []} end
+  if not value.IsEmpty(drawn.Reads)
+    u = follow(id, "box", list.Unique(list.Concat(got.Reads, drawn.Reads)), u)
+  end
   seen = []
   for k in 1..m
     s = spots[k]
     sy = s.Y - off
     if sy + s.H > 0 and sy < view
       seen = list.Append(k, seen)
-      if hover == k and (n.Ring or value.IsText(items[k].Face))
+      if hover == k and (n.Ring or isLight(items[k]))
         inside = list.Append(rect(s.X, sy, s.W, s.H, role("Hover", t), r), inside)
       end
       if chosen == k and n.Ring
@@ -111,7 +119,10 @@ defn layCells(id, maxW, ui)
       if focused and u.Ring and active == k
         inside = list.Concat(inside, [moved1(one, s.X, sy) for one in ringItems(s.W, s.H, t, r = r)])
       end
-      if s.Face == 0
+      if "Draw" in items[k]
+        v = drawn.Value[k]
+        inside = list.Append(iconItem(s.X + math.Div(s.W - v.Width, 2), sy + math.Div(s.H - v.Height, 2), v, v.Width, t.Ink), inside)
+      else if s.Face == 0
         e = items[k].Face
         inside = list.Append(words(s.X + math.Div(s.W - widthOf(e, n.Size, "body", u), 2), sy + math.Div(s.H - lineOf(n.Size, u), 2), e, n.Size, t.Ink), inside)
       else
