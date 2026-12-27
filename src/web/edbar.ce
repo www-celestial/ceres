@@ -479,7 +479,7 @@ end
 
 (* ---- The popover of a link: Ctrl+K *)
 
-linkFns() = {Lay: layLinkPop, Sem: semLink, Place: (l, ui) -> placedNear(l, ui, below = true), Down: linkDown, Up: linkUp, Hover: linkHover, Act: linkAct}   (* The functions of the popover of a link. *)
+linkFns() = {Lay: layLinkPop, Sem: semLink, Place: (l, ui) -> placedNear(l, ui, below = true), Down: linkDown, Up: linkUp, Hover: linkHover, Drag: linkDrag, Act: linkAct}   (* The functions of the popover of a link. *)
 
 isAddress(s) = text.Contains("://", s) or text.StartsWith("www.", s) or text.StartsWith("mailto:", s) or text.StartsWith("/", s) or text.StartsWith("#", s)   (* Is what was typed an address rather than words to find a page by? *)
 
@@ -546,6 +546,21 @@ defn linkRows(lk)
   list.Concat(out, 1..value.Len(lk.Got))
 end
 
+linkSel(lk) = selKept(lk.Text, lk.Caret, dict.Get("Back", lk))   (* What is selected in the field of the popover lk of a link. *)
+
+defn linkPut(n, lk, got)
+  (** The popover lk of a link of the editor n with its field as got says it (lineKey, lineOver): what it offers asked
+      again when its text changed. *)
+  out = lk
+  out.Caret = got.C
+  out.Back = anchorAt(got.A, got.C, got.S)
+  if got.S == lk.Text
+    return out
+  end
+  out.Text = got.S
+  linkFresh(n, out)
+end
+
 defn edLinkKey(e, ui)
   (** A key of the editor in focus while the popover of a link is open: Escape shuts it, Enter sets the link (or takes
       it away when the field was emptied), Up and Down go from row to row, the others edit the field. missing when
@@ -559,8 +574,6 @@ defn edLinkKey(e, ui)
   end
   k = e.Key
   ctrl = dict.GetOr("Ctrl", false, e)
-  s = lk.Text
-  c = lk.Caret
   if k == "escape"
     st.Link = missing
     return touch(id, withEd(id, st, ui))
@@ -574,23 +587,14 @@ defn edLinkKey(e, ui)
       m = value.Len(rows)
       lk.Active = rows[if k == "down" math.Mod(j, m) + 1 else math.Mod(j - 2 + m, m) + 1 end]
     end
-  else if k == "left"
-    lk.Caret = list.Max(0, c - 1)
-  else if k == "right"
-    lk.Caret = list.Min(value.Len(s), c + 1)
-  else if k == "home"
-    lk.Caret = 0
-  else if k == "end"
-    lk.Caret = value.Len(s)
-  else if k == "backspace" and c > 0
-    lk.Text = text.Str(text.Slice(1, c - 1, s), text.Slice(c + 1, value.Len(s), s))
-    lk.Caret = c - 1
-    lk = linkFresh(n, lk)
-  else if k == "delete" and c < value.Len(s)
-    lk.Text = text.Str(text.Slice(1, c, s), text.Slice(c + 2, value.Len(s), s))
-    lk = linkFresh(n, lk)
   else if ctrl and k == "v"
     return fromClip(id, ui)
+  else
+    got = lineKey(e, lk.Text, linkSel(lk), false)
+    if value.IsMissing(got)
+      return touch(id, ui)
+    end
+    lk = linkPut(n, lk, got)
   end
   lk.New = true
   st.Link = lk
@@ -598,14 +602,13 @@ defn edLinkKey(e, ui)
 end
 
 defn linkTyped(id, words, ui)
-  (** words typed, or pasted (its first line), in the field of the popover of a link of the editor id, at its caret. *)
+  (** words typed, or pasted (its first line), in the field of the popover of a link of the editor id, in the place of
+      what is selected there, else at its caret. *)
   st = edOf(id, ui)
   lk = st.Link
   w = text.Split("\n", text.Replace("\r", "", words))[1]
-  s = lk.Text
-  lk.Text = text.Str(text.Slice(1, lk.Caret, s), w, text.Slice(lk.Caret + 1, value.Len(s), s))
-  lk.Caret += value.Len(w)
-  st.Link = linkFresh(ui.Boxes[id].Node, lk)
+  g = linkSel(lk)
+  st.Link = linkPut(ui.Boxes[id].Node, lk, lineOver(lk.Text, g.Lo, g.Hi, w))
   touch(id, withEd(id, st, ui))
 end
 
@@ -698,7 +701,10 @@ defn layLinkPop(id, maxW, ui)
   if lk.Text == ""
     out = list.Append(words(fx + lead, ty, said(say, "Paste a link, or search pages"), size, role("Faint", t)), out)
   else
-    out = list.Append(group(fx + lead, ty, fw - lead - 10, lh, true, [words(0, 0, lk.Text, size, t.Ink)]), out)
+    g = linkSel(lk)
+    x0 = widthOf(head(lk.Text, g.Lo), size, "body", ui)
+    behind = if g.Hi > g.Lo [{Kind: "rect", X: x0, Y: 0, W: widthOf(head(lk.Text, g.Hi), size, "body", ui) - x0, H: lh, Color: role("Chosen", t), Radius: 0, Alpha: 110}] else [] end
+    out = list.Append(group(fx + lead, ty, fw - lead - 10, lh, true, list.Append(words(0, 0, lk.Text, size, t.Ink), behind)), out)
   end
   cx = fx + lead + widthOf(text.Slice(1, lk.Caret, lk.Text), size, "body", ui)
   out = list.Append(rect(list.Min(cx, fx + fw - 8), ty, 1.5, lh, t.Ink), out)
@@ -720,7 +726,7 @@ defn layLinkPop(id, maxW, ui)
     y += lr
   end
   h = y + (if value.IsEmpty(rows) 2 else 6 end)
-  cached(id, lw, h, carded(out, lw, h, ui), {Rows: rows, Label: said(say, "Link"), Text: lk.Text, Names: names, Active: lk.Active, FieldH: lr}, ui)
+  cached(id, lw, h, carded(out, lw, h, ui), {Rows: rows, Label: said(say, "Link"), Text: lk.Text, Names: names, Active: lk.Active, FieldH: lr, Lead: fx + lead, Size: size, Picked: linkSel(lk)}, ui)
 end
 
 defn semLink(b, x, y, ui, inner)
@@ -732,6 +738,10 @@ defn semLink(b, x, y, ui, inner)
   end
   (* the field has the browser's focus while the popover is open, so that a screen reader hears what is typed there *)
   box = {Id: "$(b.Id)f", Role: "textbox", Name: c.Label, Value: c.Text, X: x + 8, Y: y + 8, W: b.W - 16, H: dict.GetOr("FieldH", linkRow, c), Focused: true, Kids: []}
+  g = dict.Get("Picked", c)
+  if value.IsSome(g) and g.Hi > g.Lo
+    box.Picked = text.Slice(g.Lo + 1, g.Hi, c.Text)   (* what Ctrl+C copies *)
+  end
   opts = [linkOption(b, c, r, x, y) for r in c.Rows]
   kids = [box]
   if not value.IsEmpty(opts)
@@ -749,11 +759,44 @@ linkOption(b, c, r, x, y) = {Id: "$(b.Id)r$(r.R)", Role: "option", Name: c.Names
 linkRowAt(c, y) = list.FindFirst(r -> y >= r.Y and y < r.Y + r.H, dict.GetOr("Rows", [], c))   (* The row at y in the popover of a link, or missing. *)
 
 defn linkDown(h, e, ui)
-  (** A press in the popover of a link: on a row, held until the button comes up; the focus stays in the editor. *)
-  r = linkRowAt(ui.Boxes[h.Id].Cache, h.Y)
+  (** A press in the popover of a link: on a row, held until the button comes up; in its field, the caret there, a word
+      by a double click, the whole by a third, as in a web.Input; the focus stays in the editor. *)
+  c = ui.Boxes[h.Id].Cache
+  r = linkRowAt(c, h.Y)
   u = ui
   u.Drag = {Kind: "plus", Box: h.Id, Part: if value.IsSome(r) r.R else missing end, X: e.X, Y: e.Y, Clicks: 1}
-  u
+  if value.IsSome(r) or h.Y > 8 + dict.GetOr("FieldH", linkRow, c) or not ("Lead" in c)
+    return u
+  end
+  n = clicks(e, h.Id, u)
+  u.Plus.Clicks = {At: clock(u), X: e.X, Y: e.Y, N: n, Box: h.Id}
+  at1 = lineAtX(c.Text, h.X - c.Lead, c.Size, "body", u)
+  kept1 = n == 1 and dict.GetOr("Shift", false, e)
+  from = if kept1 [c.Picked.A, c.Picked.A] else if n == 1 [at1, at1] else if n == 2 lineWord(c.Text, at1, false) else [0, value.Len(c.Text)] end
+  u.Drag = dict.Merge(u.Drag, {Field: true, Clicks: n, From: from})
+  linkPicked(h.Id, from[1], if kept1 at1 else from[2] end, u)
+end
+
+defn linkPicked(id, a, c, ui)
+  (** The popover id of a link, the selection of its field from a to the caret c. *)
+  owner = ui.Boxes[id].Node.Owner
+  st = edOf(owner, ui)
+  if value.IsMissing(dict.Get("Link", st))
+    return ui
+  end
+  st.Link = linkPut(ui.Boxes[owner].Node, st.Link, {S: st.Link.Text, C: c, A: a})
+  touch(id, touch(owner, withEd(owner, st, ui)))
+end
+
+defn linkDrag(d, e, ui)
+  (** The mouse drags the end of the selection of the field of the popover of a link. *)
+  if not dict.GetOr("Field", false, d) or d.Clicks > 2
+    return ui
+  end
+  c = ui.Boxes[d.Box].Cache
+  at1 = lineAtX(c.Text, e.X - at(d.Box, ui).X - c.Lead, c.Size, "body", ui)
+  to = lineDragged(d.From, if d.Clicks == 2 lineWord(c.Text, at1, false) else [at1, at1] end)
+  linkPicked(d.Box, to[1], to[2], ui)
 end
 
 defn linkUp(d, e, ui)
@@ -770,9 +813,9 @@ defn linkUp(d, e, ui)
 end
 
 defn linkHover(h, ui)
-  (** The mouse over the popover of a link: a pointer over a row. *)
+  (** The mouse over the popover of a link: a pointer over a row, the one of a text over its field. *)
   r = linkRowAt(ui.Boxes[h.Id].Cache, h.Y)
-  {Id: h.Id, Part: missing, Cursor: if value.IsSome(r) "pointer" else "default" end}
+  {Id: h.Id, Part: missing, Cursor: if value.IsSome(r) "pointer" else if h.Y <= 8 + dict.GetOr("FieldH", linkRow, ui.Boxes[h.Id].Cache) "text" else "default" end}
 end
 
 defn linkAct(id, ui, part = missing)

@@ -15,67 +15,81 @@ defn fieldText(n)
   if value.IsMissing(v) "" else value.Text(v) end
 end
 
-defn fieldSel(s, ui)
-  (** What is selected of the text s of the field in focus: {C, A, Lo, Hi}, the caret, the other end of the selection (the
-      letters before each), and the two in order. The other end is kept with the text it was in (Anchor): the page that
-      set another text let the selection go. *)
+defn selKept(s, caret, kept)
+  (** What is selected of the text s of a field whose caret is at caret: {C, A, Lo, Hi}, the caret, the other end of the
+      selection (the letters before each), and the two in order. The other end, kept, {At, Of}, is kept with the text it
+      was in: the page that set another text let the selection go. *)
   m = value.Len(s)
-  c = list.Max(0, list.Min(ui.Caret, m))
-  kept = dict.Get("Anchor", ui)
+  c = list.Max(0, list.Min(caret, m))
   a = if value.IsSome(kept) and kept.Of == s list.Min(kept.At, m) else c end
   {C: c, A: a, Lo: list.Min(a, c), Hi: list.Max(a, c)}
 end
+
+anchorAt(a, c, s) = if a == c missing else {At: a, Of: s} end   (* The other end a of a selection of the text s whose caret is at c, as selKept takes it. *)
+fieldSel(s, ui) = selKept(s, ui.Caret, dict.Get("Anchor", ui))   (* What is selected of the text s of the field in focus. *)
+
+defn lineKey(e, s, g, secret)
+  (** What the key e makes of the text s of one line whose selection is g (selKept's): {S, C, A}, its text, its caret and
+      the other end of its selection; missing for a key that is none of a text's. In a secret a word is the whole. *)
+  k = e.Key
+  m = value.Len(s)
+  ctrl = dict.GetOr("Ctrl", false, e)
+  shift = dict.GetOr("Shift", false, e)
+  back = () -> if not ctrl clusterStart(s, g.C) else if secret 0 else wordLeft(s, g.C) end
+  on = () -> if not ctrl clusterEnd(s, g.C) else if secret m else wordRight(s, g.C) end
+  some = g.Hi > g.Lo
+  if k == "a" and ctrl and not dict.GetOr("Alt", false, e)
+    return {S: s, C: m, A: 0}
+  end
+  if k == "backspace" or k == "delete"
+    lo = if some or k == "delete" g.Lo else back() end
+    hi = if some or k == "backspace" g.Hi else on() end
+    return lineOver(s, lo, hi, "")
+  end
+  to = if k == "left"
+    if some and not shift and not ctrl g.Lo else back() end
+  else if k == "right"
+    if some and not shift and not ctrl g.Hi else on() end
+  else if k == "home"
+    0
+  else if k == "end"
+    m
+  else
+    missing
+  end
+  if value.IsMissing(to) missing else {S: s, C: to, A: if shift g.A else to end} end
+end
+
+(* The text s with its letters after lo and up to hi replaced by words, the caret after them: {S, C, A}. *)
+lineOver(s, lo, hi, words) = {S: "$(head(s, lo))$words$(tail(s, hi + 1))", C: lo + value.Len(words), A: lo + value.Len(words)}
 
 defn fieldPut(a, c, s, ui)
   (** The field in focus, of the text s, with its caret at c and the other end of its selection at a. *)
   u = ui
   u.Caret = c
-  u.Anchor = if a == c missing else {At: a, Of: s} end
+  u.Anchor = anchorAt(a, c, s)
   touch(u.Focus, u)
 end
 
-defn fieldChanged(lo, hi, words, s, ui)
-  (** The letters of the text s of the field in focus after lo and up to hi replaced by words, the caret after them. *)
-  Set(ui.Boxes[ui.Focus].Node.Value, "$(head(s, lo))$words$(tail(s, hi + 1))")
-  at = lo + value.Len(words)
-  fieldPut(at, at, "", ui)
+defn fieldNow(got, s, ui)
+  (** The field in focus, of the text s, as got says it (lineKey, lineOver). *)
+  if got.S != s
+    Set(ui.Boxes[ui.Focus].Node.Value, got.S)
+  end
+  fieldPut(got.A, got.C, got.S, ui)
 end
 
 isSecret(n) = dict.GetOr("Secret", false, n) == true   (* Is a field the one of a password? *)
-wordBack(s, c, n) = if isSecret(n) 0 else wordLeft(s, c) end   (* Where Ctrl+Left goes from c in the text s of the field n. *)
-wordOn(s, c, n) = if isSecret(n) value.Len(s) else wordRight(s, c) end   (* Where Ctrl+Right goes. *)
 
 defn edited(e, ui)
   (** The keys that edit the text of an input in focus. *)
   n = ui.Boxes[ui.Focus].Node
   s = fieldText(n)
-  g = fieldSel(s, ui)
-  k = e.Key
-  ctrl = dict.GetOr("Ctrl", false, e)
-  shift = dict.GetOr("Shift", false, e)
-  if k == "a" and ctrl and not dict.GetOr("Alt", false, e)
-    return fieldPut(0, value.Len(s), s, ui)
+  got = lineKey(e, s, fieldSel(s, ui), isSecret(n))
+  if value.IsSome(got)
+    return fieldNow(got, s, ui)
   end
-  if k == "backspace" or k == "delete"
-    lo = if g.Hi > g.Lo or k == "delete" g.Lo else if ctrl wordBack(s, g.C, n) else clusterStart(s, g.C) end
-    hi = if g.Hi > g.Lo or k == "backspace" g.Hi else if ctrl wordOn(s, g.C, n) else clusterEnd(s, g.C) end
-    return if hi > lo fieldChanged(lo, hi, "", s, ui) else touch(ui.Focus, ui) end
-  end
-  to = if k == "left"
-    if g.Hi > g.Lo and not shift and not ctrl g.Lo else if ctrl wordBack(s, g.C, n) else clusterStart(s, g.C) end
-  else if k == "right"
-    if g.Hi > g.Lo and not shift and not ctrl g.Hi else if ctrl wordOn(s, g.C, n) else clusterEnd(s, g.C) end
-  else if k == "home"
-    0
-  else if k == "end"
-    value.Len(s)
-  else
-    missing
-  end
-  if value.IsSome(to)
-    return fieldPut(if shift g.A else to end, to, s, ui)
-  end
-  if k == "enter" and value.IsFunction(n.OnEnter)
+  if e.Key == "enter" and value.IsFunction(n.OnEnter)
     n.OnEnter()
   end
   touch(ui.Focus, ui)
@@ -89,14 +103,11 @@ defn typed(words, ui)
   end
   s = fieldText(u.Boxes[u.Focus].Node)
   g = fieldSel(s, u)
-  fieldChanged(g.Lo, g.Hi, words, s, u)
+  fieldNow(lineOver(s, g.Lo, g.Hi, words), s, u)
 end
 
-defn caretAt(x, id, ui)
-  (** The place of the caret nearest x pixels into the text of an input. *)
-  s = value.Text(dict.GetOr("Text", "", ui.Boxes[id].Cache))
-  size = dict.GetOr("Size", ui.Theme.Size, ui.Boxes[id].Cache)   (* a palette's head has its own (layInput) *)
-  font = fieldFont(ui.Theme)
+defn lineAtX(s, x, size, font, ui)
+  (** The place of the caret nearest x pixels into the text s of one line. *)
   for k in 0..value.Len(s)
     w = widthOf(head(s, k), size, font, ui)
     next = widthOf(head(s, k + 1), size, font, ui)
@@ -105,11 +116,19 @@ defn caretAt(x, id, ui)
   value.Len(s)
 end
 
+(* The place of the caret nearest x pixels into the text of an input; the head of a palette has a size of its own (layInput). *)
+caretAt(x, id, ui) = lineAtX(value.Text(dict.GetOr("Text", "", ui.Boxes[id].Cache)), x, dict.GetOr("Size", ui.Theme.Size, ui.Boxes[id].Cache), fieldFont(ui.Theme), ui)
 caretUnderX(x, id, ui) = caretAt(x - dict.GetOr("Left", 6, ui.Boxes[id].Cache) + dict.GetOr("Shift", 0, ui.Boxes[id].Cache), id, ui)   (* The same, x from the left of the field. *)
 
-defn fieldWord(s, at1, n)
-  (** The word of the text s of the field n at the place at1: [where it starts, where it ends]. *)
-  [wordBack(s, list.Min(value.Len(s), at1 + 1), n), wordOn(s, at1, n)]
+defn lineWord(s, at1, secret)
+  (** The word of the text s of one line at the place at1: [where it starts, where it ends]; a secret's is the whole. *)
+  if secret [0, value.Len(s)] else [wordLeft(s, list.Min(value.Len(s), at1 + 1)), wordRight(s, at1)] end
+end
+
+defn lineDragged(from, over)
+  (** The selection of a line whose press took from, [its start, its end], once the mouse is over over: [the other end,
+      the caret]. *)
+  if over[1] < from[1] [from[2], over[1]] else [from[1], list.Max(over[2], from[2])] end
 end
 
 defn fieldDown(h, e, ui)
@@ -125,7 +144,7 @@ defn fieldDown(h, e, ui)
   count = if again last.N + 1 else 1 end
   u.Presses = {Box: id, At: now, X: e.X, Y: e.Y, N: count}
   at1 = caretUnderX(h.X, id, u)
-  from = if count == 1 [at1, at1] else if count == 2 fieldWord(s, at1, u.Boxes[id].Node) else [0, value.Len(s)] end
+  from = if count == 1 [at1, at1] else if count == 2 lineWord(s, at1, isSecret(u.Boxes[id].Node)) else [0, value.Len(s)] end
   u.Drag = {Kind: "field", Box: id, X: e.X, Y: e.Y, Clicks: count, From: from}
   if count == 1 and had and dict.GetOr("Shift", false, e)
     a = fieldSel(s, u).A
@@ -143,8 +162,8 @@ defn fieldDrag(d, e, ui)
   end
   s = fieldText(ui.Boxes[d.Box].Node)
   at1 = caretUnderX(e.X - at(d.Box, ui).X, d.Box, ui)
-  over = if d.Clicks == 2 fieldWord(s, at1, ui.Boxes[d.Box].Node) else [at1, at1] end
-  if at1 < d.From[1] fieldPut(d.From[2], list.Min(over[1], d.From[1]), s, ui) else fieldPut(d.From[1], list.Max(over[2], d.From[2]), s, ui) end
+  to = lineDragged(d.From, if d.Clicks == 2 lineWord(s, at1, isSecret(ui.Boxes[d.Box].Node)) else [at1, at1] end)
+  fieldPut(to[1], to[2], s, ui)
 end
 
 defn picked1(id, ui)

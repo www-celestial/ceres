@@ -1,5 +1,6 @@
 (* What is selected in a field of one line (web.Input), by the keys and the mouse, and what typing, pasting, copying and
    erasing do to it; the field of a password and the one of a search box too. *)
+use src/doc
 use src/headless
 use src/web
 use std/bug
@@ -123,3 +124,22 @@ defn isInSearchBox()
   _ = headless.Type("toit", p)
   web.Get(v) == "toit"
 end
+
+defn isInLinkOfEditor()
+  (** The field of the popover of a link (Ctrl+K in web.Editor) selects as the others. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [doc.Run("ici")])]))
+  p = headless.ClickOn("ici", opened(web.Editor(d, "Page", "me")))
+  p = headless.Type("example.com/abc", ctrl("k", ctrl("a", p)))
+  p = headless.Press("end", ctrl("a", p))
+  bug.Assert(linkField(p).Value == "example.com/abc" and not ("Picked" in linkField(p)), "$(linkField(p))")
+  whole = ctrl("a", p)
+  bug.Assert(linkField(whole).Picked == "example.com/abc", "Ctrl+A")
+  bug.Assert(linkField(ctrl("left", p, shift = true)).Picked == "abc", "Ctrl+Shift+Left")
+  b = linkField(p)
+  twice = headless.Click(b.X + 14, b.Y + 10, headless.Click(b.X + 14, b.Y + 10, p))
+  bug.Assert(linkField(twice).Picked == "example", "double click: $(linkField(twice))")
+  bug.Assert(linkField(headless.Click(b.X + 14, b.Y + 10, twice)).Picked == "example.com/abc", "triple click")
+  linkField(headless.Type("ceres.dev", whole)).Value == "ceres.dev"
+end
+
+linkField(p) = under(under(web.Semantics(p), "dialog"), "textbox")   (* The field of the popover of a link. *)
