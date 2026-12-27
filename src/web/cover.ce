@@ -7,14 +7,17 @@ use std/list
 use std/math
 use std/value
 
-defn Cover(src, at = missing, height = 200, alt = "", onFiles = missing, onChange = missing, onRemove = missing, sending = missing, items = missing, readOnly = false, svg = false)
-  (** The picture src, as web.Image takes it or a signal of one, across the width given, height high, its overflow cut.
+defn Cover(src, at = missing, height = 200, alt = "", onFiles = missing, onChange = missing, onRemove = missing, sending = missing, items = missing, readOnly = false, svg = false, tools = missing, onPlace = missing)
+  (** The picture src, as web.Image takes it or a signal of one, across the width given, height high, its overflow cut; or a widget, a plain colour
+      or a drawing, which is not moved.
       at, a signal of [x, y], each from 0 to 1, says which part of what overflows shows ([0.5, 0.5], the middle, when it
       is missing or unset). Over it, while the mouse or the focus is in it: to change it, onChange(), or without one the
       system's dialog, whose picture goes to onFiles(files) (web.Files'); to move it, when at is a signal: a drag or
       the arrows, Enter or its button keeps the place, Escape gives it up; to take it off, onRemove(); and a menu of
-      items. A picture dropped on it goes to onFiles, anything else says that it is no picture. sending, a signal of a
-      web.Send or missing, veils it with what was sent of the next one. src missing draws nothing but the place where
+      items. tools(move), when given, is what stands there in place of these buttons, move() starting to move the picture: the app shows and hides it.
+      onPlace([x, y]) hears of a place once it is kept.
+      A picture dropped on it goes to onFiles, anything else says that it is no picture. sending, a signal of a
+      web.Send or missing, shows the next picture from its file, pale, with what was sent of it. src missing draws nothing but the place where
       one is dropped, when height keeps it. An SVG is no picture here, unless svg = true, as web.Image's.
 
         Cover("/wall.jpg", at = Signal([0.5, 0.3])).Is --> "made" *)
@@ -37,18 +40,29 @@ defn Cover(src, at = missing, height = 200, alt = "", onFiles = missing, onChang
     keep = defn ()
       Set(at, nowOf(draft))
       leave()
+      if value.IsFunction(onPlace)
+        onPlace(nowOf(at))
+      end
     end
+    going = Memo(defn ()
+      one = if value.IsSome(sending) valueOf(sending) else missing end
+      if value.IsMissing(one) or Get(one.State).Kind in ["sent", "stopped"] missing else one end
+    end)
     base = defn ()
-      s = valueOf(src)
-      if value.IsMissing(s) or s == "" Stack([], height = height) else Image(src, alt, width = 100000, height = height, at = held, svg = svg) end
+      one = Get(going)
+      s = if value.IsSome(one) and FileKind(one.Name, type = one.Type) == "image" "file:$(one.N)" else valueOf(src) end
+      if value.IsDict(s) and "Kind" in s s else if value.IsMissing(s) or value.IsText(s) and s == "" Stack([], height = height) else Image(s, alt, width = 100000, height = height, at = held, svg = svg) end
     end
     mover = () -> if Get(moving) {Kind: "control", Is: "coverer", At: draft, High: height, Keep: keep, Stop: leave, Hint: say("Drag the image, or arrows ↑ ↓"), Kids: [], Pack: "plus", Kit: plus, Fns: covererFns} else missing end
-    tools = defn ()
+    acts = defn ()
       if Get(moving)
         return Row([Stack([Button(say("Cancel"), leave)], fill = "Panel", radius = 4), Button(say("Keep"), keep, style = "primary")], gap = 6)
       end
-      going = value.IsSome(sending) and value.IsSome(valueOf(sending)) and not (Get(valueOf(sending).State).Kind in ["sent", "stopped"])
-      if readOnly or going or not Get(over)
+      if readOnly or value.IsSome(Get(going))
+        return missing
+      else if value.IsFunction(tools)
+        return tools(move)
+      else if not Get(over)
         return missing
       end
       cells = [if value.IsFunction(onFiles) or value.IsFunction(onChange) barCell(say("Change"), mediaIcon("image"), choose, words = say("Change")) else missing end,
@@ -58,10 +72,10 @@ defn Cover(src, at = missing, height = 200, alt = "", onFiles = missing, onChang
       cells = [c for c in cells if value.IsSome(c)]
       if value.IsEmpty(cells) missing else mediaBar(cells) end
     end
-    veil = () -> (one -> if value.IsMissing(one) or Get(one.State).Kind in ["sent", "stopped"] missing else made(say -> coverSending(one, say), extra = {Fills: true}) end)(if value.IsSome(sending) valueOf(sending) else missing end)
+    veil = () -> (one -> if value.IsMissing(one) missing else made(say -> coverSending(one, say), extra = {Fills: true}) end)(Get(going))
     said1 = () -> if Get(wrong) == "" missing else made(say -> Row([Icon(mediaIcon("warn"), size = 16, color = "Danger"), Grow(Text("« $(Get(wrong)) » $(say("isn't an image."))", size = 13, lines = 1)),
       Button(say("Choose"), choose), barCell(say("Close"), "x", () -> Set(wrong, ""), tip = false)], gap = 8, pad = [2, 4, 2, 12], align = "center", fill = "Panel"), extra = {Alert: "alert", Lit: "Panel", Tone: "Danger"}) end
-    whole = Hovered(Over(base, [At(mover, left = 0, right = 0, top = 0), At(veil, left = 0, right = 0, top = 0, bottom = 0), At(said1, left = 10, right = 10, top = 10), At(tools, right = 24, bottom = 14)]), over)
+    whole = Hovered(Over(base, [At(mover, left = 0, right = 0, top = 0), At(veil, left = 0, right = 0, top = 0, bottom = 0), At(said1, left = 10, right = 10, top = 10), At(acts, right = 24, bottom = 14)]), over)
     if value.IsFunction(onFiles) and not readOnly Files(whole, took, accept = "image/*", refused = bad, words = "Make it the cover", icon = "image") else whole end
   end)
 end
@@ -88,12 +102,12 @@ end
 coverveilFns() = {Lay: layCoverveil}   (* The functions of what veils a cover. *)
 
 defn layCoverveil(id, maxW, ui)
-  (** The veil over the whole cover, what it says in its middle. *)
+  (** The veil over the whole cover, what it says at its foot, where its tools are. *)
   b = ui.Boxes[id]
   h = if value.IsSome(b.Gh) b.Gh else 60 end
   k = b.Kids[1]
   u = layout(k, list.Max(20, maxW - 16), true, ui)
-  u = place(k, math.Div(maxW - u.Boxes[k].W, 2), math.Div(h - u.Boxes[k].H, 2), u)
+  u = place(k, list.Max(8, maxW - u.Boxes[k].W - 24), list.Max(0, h - u.Boxes[k].H - 14), u)
   boxed(id, maxW, h, list.Concat([{Kind: "rect", X: 0, Y: 0, W: maxW, H: h, Color: role("Panel", ui.Theme), Radius: 0, Alpha: 140}], kidGroups(u.Boxes[id], u)), missing, u)
 end
 
