@@ -4,6 +4,8 @@
 
 ### Changed
 
+- `web.Editor`: Enter on an empty item under another goes out one level each time, to the margin, and so does an empty line under a text, what followed it still after it; they
+  stayed inside for ever (`tests/know-tables.test.ce`).
 - `web.Editor` in a table: Tab and Shift+Tab go from cell to cell and never leave it, Tab in the last cell adds a row. Tab no longer puts a block under a table, columns or a
   picture, which a server refused; an undo that takes away the block of the caret puts it in the text before, no longer at the top (`tests/know-tables.test.ce`).
 - `web.Editor` in a table: Enter goes to the cell below, and from the last row to a line under the table; a cell is no longer cut, joined, turned nor taken alone by a
