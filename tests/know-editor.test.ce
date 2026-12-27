@@ -1724,3 +1724,34 @@ defn isLinkOffersOnlyPagesWithAddress()
   lines = drawn(q)
   has("\"Ordinateurs\"", lines) and not has("\"Orphelin\"", lines) and not has("\"Ornière\"", lines)
 end
+
+defn isAddressOffered()
+  (** An address pasted alone is a link, and what it may become is asked; an option taken takes its place, Escape or a letter typed leaves the link. *)
+  url = "https://shop.example/hinges"
+  asked1 = web.Signal([])
+  offers = defn (trigger, q, at)
+    web.Set(asked1, list.Append([trigger, q, at.Offset], web.Get(asked1)))
+    if trigger == "address" [web.Command("A plain link", insert = [doc.Run(q, [doc.Mark("link", {Href: q})])]), web.Command("A card", insert = {Blocks: [doc.Block("x", "divider")]})] else [web.Command("Other", insert = "x")] end
+  end
+  at = (d, on) -> headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Editor(d, "Page", "me", suggest = offers, addresses = on))]), width = 700, height = 500))
+  paste = (s, p) -> headless.Settle(headless.Tell(["paste", area(web.Semantics(p)).Id, s, "", "", []], p))
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Voir ")])]))
+  p = paste(" $url\n", headless.Press("end", headless.Click(70, 20, at(d, true))))
+  b = web.Get(d).Blocks[1]
+  bug.Assert(value.Equal(web.Get(asked1), [["address", url, 5]]) and texts(d)[1] == "Voir $url" and b.Runs[2].Marks[1].Attrs.Href == url, "$(web.Get(asked1)) $b")
+  bug.Assert(text.Contains("option \"A card\"", headless.Tree(p)), headless.Tree(p))
+  q = headless.Settle(headless.Press("enter", headless.Press("down", p)))
+  bug.Assert(value.Equal([x.Kind for x in web.Get(d).Blocks], ["paragraph", "divider"]) and texts(d)[1] == "Voir ", "$(web.Get(d).Blocks)")
+  q = headless.Settle(headless.Press("z", q, ctrl = true))
+  bug.Assert(texts(d)[1] == "Voir $url", texts(d)[1])
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph")]))
+  p = headless.Settle(headless.Type(" ", paste(url, headless.Click(70, 20, at(d, true)))))
+  bug.Assert(not text.Contains("option", headless.Tree(p)) and texts(d)[1] == "$url ", headless.Tree(p))
+  (* two words are a text, and an editor that wants no address is asked nothing *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph")]))
+  p = paste("$url et", headless.Click(70, 20, at(d, true)))
+  bug.Assert(not text.Contains("option", headless.Tree(p)))
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph")]))
+  p = paste(url, headless.Click(70, 20, at(d, false)))
+  not text.Contains("option", headless.Tree(p)) and texts(d)[1] == url
+end

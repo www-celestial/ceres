@@ -53,11 +53,8 @@ defn Figure(src, alt = "", width = missing, align = missing, crop = missing, cap
     picture = () -> if Get(failed) lostPicture(src, crop, alt, () -> Set(came, "waiting"), say) else Image(src, alt, crop = () -> if Get(cutting) or value.IsMissing(crop) missing else valueOf(crop) end, radius = 3, state = came, svg = svg) end   (* one picture all along, whole while it is cut: nothing of it is asked again *)
     fetch = () -> if value.IsFunction(save) save() else Download(save, nameOfUrl(save)) end
     bar = if not tools missing else Stack([() -> if not Get(over) or Get(cutting) or Get(failed) and readOnly missing else mediaBar(figureCells({Alt: alt, Align: align, Width: width, Caption: caption, Crop: crop, Readonly: readOnly, Can: can,
-      Failed: Get(failed), Cut: () -> cutStarts(cut), Write: () -> both(() -> Set(writing, true), () -> fiber.Send(ui -> later("caption", 0, x -> both(() -> Set(into, nowOf(into) + 1), () -> x), ui), hostAsks)), Replace: onReplace, Save: if value.IsSome(save) fetch else missing end, Enlarge: enlarge, Items: items, Open: open1}, say)) end]) end
-    under = if value.IsMissing(caption) missing else if can(caption)
-      () -> if Get(writing) or valueOf(caption) != "" and value.IsSome(valueOf(caption)) TextArea(caption, label = say("Caption"), placeholder = say("Write a caption"), rows = 1, grows = 8, bare = true, lineHeight = 1.5,
-        focus = into, runs = s -> [{Text: s, Size: 14, Color: "Muted"}], keys = {enter: s -> both(if value.IsFunction(onEnter) onEnter else () -> fiber.Send(figureFocused, hostAsks) end, () -> true)}) else missing end
-    else () -> if value.IsMissing(valueOf(caption)) or valueOf(caption) == "" missing else Text(caption, size = 14, lineHeight = 1.5, color = "Muted") end end
+      Failed: Get(failed), Cut: () -> cutStarts(cut), Write: () -> captionAsked(writing, into), Replace: onReplace, Save: if value.IsSome(save) fetch else missing end, Enlarge: enlarge, Items: items, Open: open1}, say)) end]) end
+    under = if value.IsMissing(caption) missing else captionUnder(caption, can(caption), writing, into, if value.IsFunction(onEnter) onEnter else () -> fiber.Send(figureFocused, hostAsks) end, say) end
     {Kind: "control", Is: "figure", Alt: alt, Width: width, Align: align, Over: over, Cutting: cutting, Failed: failed, Free: can(width), ReadOnly: readOnly, On: enlarge, Src: src, Crop: crop, Pull: Signal(missing),
       Kids: kids([picture, cutOver(cut, say), cutUnder(cut, say), {Kind: "area", Is: "figuremarks", Marks: [], Kids: [], Pack: "plus", Kit: plus, Fns: figureMarksFns}, if value.IsSome(bar) bar else Stack([]) end, if value.IsSome(under) Stack([under], gap = 0) else Stack([]) end, Lightbox(among, at)]), Pack: "plus", Kit: plus, Fns: figureFns}
   end)
@@ -67,6 +64,19 @@ defn both(f, g)
   (** f() then g(), whose value it gives. *)
   _ = f()
   g()
+end
+
+captionAsked(writing, into) = both(() -> Set(writing, true), () -> fiber.Send(ui -> later("caption", 0, x -> both(() -> Set(into, nowOf(into) + 1), () -> x), ui), hostAsks))   (* The field of a caption shown, then given the caret. *)
+
+defn captionUnder(caption, writes, writing, into, enter, say)
+  (** The text under a picture or a video, nothing while it is empty; where it is written (writes), a field from writing on, a signal, which takes the caret
+      as into changes, and Enter runs enter(). *)
+  empty = () -> value.IsMissing(valueOf(caption)) or valueOf(caption) == ""
+  if not writes
+    return () -> if empty() missing else Text(caption, size = 14, lineHeight = 1.5, color = "Muted") end
+  end
+  () -> if not Get(writing) and empty() missing else TextArea(caption, label = say("Caption"), placeholder = say("Write a caption"), rows = 1, grows = 8, bare = true, lineHeight = 1.5,
+    focus = into, runs = s -> [{Text: s, Size: 14, Color: "Muted"}], keys = {enter: s -> both(enter, () -> true)}) end
 end
 
 defn figureFocused(ui)

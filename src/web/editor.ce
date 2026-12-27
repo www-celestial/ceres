@@ -18,7 +18,7 @@ blinkHalf = 0.53   (* The caret blinks 530 ms on and 530 off, as the systems' ca
 
 defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
   readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, focus = missing, onMissed = missing,
-  onSelection = missing, show = missing, atom = missing, atomCard = missing, linkKey = false, live = false, between = missing)
+  onSelection = missing, show = missing, atom = missing, atomCard = missing, linkKey = false, live = false, between = missing, addresses = false)
   (** An editor of the document in the signal d (doc.New's), named label for a screen reader; client prefixes the ids
       of the blocks it makes ("client-1", "client-2"...), so that two people editing one document never make the same.
       Its blocks are drawn as a page's: paragraphs, headings 1 to 3, lists bulleted, numbered and to check, toggles,
@@ -58,6 +58,9 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       or a function insert(put), for what takes time, as a page to make: the letters typed stay until put(runs) puts the runs in
       their place, wherever they are by then (nowhere once they changed); put({Blocks}) takes them out and puts blocks after their
       paragraph, or in its place when it held nothing else; call it from a fiber, then wake the page.
+      addresses = true: an address of the web pasted alone is a link in the text, and suggest is asked with the trigger "address", its query the
+      address, for what else it may become, as a card or the site itself; what the option taken inserts takes its place. The popup closes as one goes
+      on writing.
       onFiles(files, at) takes the files pasted or dropped. A selection of text shows the format bar over it: Turn into,
       bold, italic, underline, strikethrough, code, link, Colour (the roles of the theme's Palette, marks color and
       highlight) and, when comment is given, Comment, which runs comment({From, To}); Alt+F10 puts the keys on it. A
@@ -128,7 +131,7 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
         doc.TextOf(Get(d).Blocks[1]) --> "1, un!"
         got.Pending[1].From --> 5 *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
-    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Card: atomCard, LinkKey: linkKey, Live: live, Between: between, Pack: "plus",
+    Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Card: atomCard, LinkKey: linkKey, Live: live, Between: between, Addresses: addresses, Pack: "plus",
     Kit: plus, Fns: editorFns}
 end
 
@@ -1161,6 +1164,10 @@ defn pasted(id, forms, ui)
   if value.IsMissing(part) or value.IsEmpty(part.Blocks)
     return ui
   end
+  address = if n.Addresses pastedAddress(part.Blocks) else missing end
+  if value.IsSome(address)
+    part = {Blocks: [doc.Block("x", "paragraph", [doc.Run(address, [doc.Mark("link", {Href: address})])])]}
+  end
   d = docOf(n)
   got = freshIds(id, d, 2, ui)
   empty = value.IsEmpty(d.Blocks)   (* a document without a block: its first paragraph is made, then pasted in *)
@@ -1182,7 +1189,23 @@ defn pasted(id, forms, ui)
       caret = {Block: one.Block, Offset: one.From + list.Sum([if value.IsSome(dict.Get("Atom", r)) 1 else value.Len(r.Text) end for r in one.Runs])}
     end
   end
-  edApply(id, list.Concat(steps, more), "other", got.Ui, sel = [caret, caret])
+  u = edApply(id, list.Concat(steps, more), "other", got.Ui, sel = [caret, caret])
+  if value.IsSome(address) and doc.Find(docOf(n), lo.Block).Kind != "code"
+    st = edOf(id, u)
+    st.Address = {Block: lo.Block, From: lo.Offset, Text: address}
+    st.Sug = missing
+    u = touch(id, withEd(id, st, u))
+  end
+  u
+end
+
+defn pastedAddress(blocks)
+  (** The address of the web that is all these blocks pasted say, or missing. *)
+  if value.Len(blocks) != 1 or not doc.HoldsText(blocks[1]) or not value.IsEmpty(blocks[1].Kids)
+    return missing
+  end
+  s = text.Trim(doc.TextOf(blocks[1]))
+  if (text.StartsWith("https://", s) or text.StartsWith("http://", s)) and not text.Contains(" ", s) and not text.Contains("\n", s) and value.IsSome(doc.Href(s)) s else missing end
 end
 
 defn edCopied(id, cut, ui)
@@ -1399,6 +1422,15 @@ defn edTriggerAt(s, c)
   missing
 end
 
+defn edAddressAt(st, b)
+  (** The address just pasted alone in the block b, as a trigger: {Trigger: "address", From, Query}, while the caret stands at its end; missing otherwise. *)
+  a = dict.Get("Address", st)
+  if value.IsMissing(a) or a.Block != b.Id or st.Head.Offset != a.From + value.Len(a.Text) or text.Slice(a.From + 1, st.Head.Offset, doc.TextOf(b)) != a.Text
+    return missing
+  end
+  {Trigger: "address", From: a.From, Query: a.Text}
+end
+
 defn edSuggested(n, d, st, mine, was)
   (** The state of the completions of an editor (suggest.ce's, with Key, the block and the offset of its trigger, and
       Seen, its query): asked again when the query changed; shut by Escape, or once two words found no option, until
@@ -1411,7 +1443,8 @@ defn edSuggested(n, d, st, mine, was)
   if value.IsMissing(b) or not doc.HoldsText(b) or b.Kind == "code"
     return none
   end
-  tr = edTriggerAt(doc.TextOf(b), st.Head.Offset)
+  tr = edAddressAt(st, b)
+  tr = if value.IsSome(tr) tr else edTriggerAt(doc.TextOf(b), st.Head.Offset) end
   if value.IsMissing(tr)
     return none
   end
@@ -1431,7 +1464,7 @@ end
 defn edOffers(got, key, query, was)
   (** What suggest gave (got, offersRead's) for a trigger, key its [block, offset, trigger], and the query after it, as the state of the completions, the option
       active of was kept; with Live and Reads, the function it gave and the signals that one read, and New, that the popup is still to follow them (edSugAgain). *)
-  out = suggestFresh(suggestGot(dict.Merge(got.Offers, {From: key[2], To: key[2] + value.Len(key[3]) + value.Len(query)})), was)
+  out = suggestFresh(suggestGot(dict.Merge(got.Offers, {From: key[2], To: key[2] + (if key[3] == "address" 0 else value.Len(key[3]) end) + value.Len(query)})), was)
   dict.Merge(out, {Key: key, Seen: query, Live: got.Live, Reads: got.Reads, New: true})
 end
 

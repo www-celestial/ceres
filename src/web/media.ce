@@ -10,7 +10,8 @@ use std/math
 use std/text
 use std/value
 
-defn Video(src, poster = missing, width = missing, height = missing, label = "", name = missing, size = missing, download = missing, items = missing)
+defn Video(src, poster = missing, width = missing, height = missing, label = "", name = missing, size = missing, download = missing, items = missing, caption = missing,
+  readOnly = false, write = missing, onEnter = missing)
   (** A video, src an address: as wide as the room it has, or width, at its own proportions once the browser knows them
       (16:9 until then, or height), a bar of 36 under its pictures: a button that plays and pauses, the time, a bar
       that a press or a drag moves in, how long it lasts, and the whole screen, where the browser's own buttons take
@@ -23,7 +24,20 @@ defn Video(src, poster = missing, width = missing, height = missing, label = "",
       The browser reads what it needs of it as one comes near. What it can't play is a web.FileCard of name (by
       default that of the address), size and items, that downloads download (by default src).
 
+      caption is the text under it, a text, or a signal that is then written there unless readOnly: write, a signal, changed, shows its field while
+      it is empty, with the caret, and Enter in it runs onEnter().
+
         Video("/visit.webm", label = "The visit").Is --> "made" *)
+  if value.IsSome(caption)
+    player = Video(src, poster = poster, width = width, height = height, label = label, name = name, size = size, download = download, items = items)
+    return made(defn (say)
+      into = Signal(0)
+      writing = Signal(false)
+      first = if isSignal(write) nowOf(write) else missing end   (* the changes of write after this one ask for the field *)
+      asked = () -> both(() -> if isSignal(write) and not value.Equal(Get(write), first) and not nowOf(writing) captionAsked(writing, into) else missing end, () -> missing)
+      Stack([player, asked, Stack([captionUnder(caption, isSignal(caption) and not readOnly, writing, into, if value.IsFunction(onEnter) onEnter else () -> missing end, say)], pad = [8, 0, 0], gap = 0)], gap = 0)
+    end)
+  end
   playerOf("video", src, {Poster: poster, Width: width, Height: height, Label: label, Name: name, Size: size, Download: download, Items: items, Peaks: missing})
 end
 
@@ -210,7 +224,7 @@ defn semPlayer(b, x, y, ui, inner)
   s = c.S
   say = dict.Get("Say", ui)
   part = (k, role1, name) -> {Id: "$(b.Id)p$(partNumber(k))", Role: role1, Name: name, Value: missing, X: x + c.Spots[k][1], Y: y + c.Spots[k][2], W: c.Spots[k][3], H: c.Spots[k][4], Focused: false, Kids: []}
-  play = part("play", "button", said(say, if s.On "Pause" else "Play" end))
+  play = part("play", "button", said(say, if s.On "Pause" else if n.Media == "audio" "Listen" else "Play" end))
   play.Focused = ui.Focus == b.Id
   play.Keys = "Space K"
   if unplayable(ui)

@@ -6,6 +6,7 @@ bar, in the colors of the theme.
 ```cesia
 use deps/www-celestial/ceres/src/web
 use deps/www-celestial/ceres/src/headless
+use std/text
 
 one(w) = headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Stack([w], pad = 20))]), width = 900, height = 600))
 ```
@@ -22,6 +23,15 @@ web.Clock(190) --> "3:10"
 ```
 
 ![A video whose bar has a button that plays it, the time and the whole screen, and under it a sound on one line, its shape as bars, its speed and its menu.](images/elements-player-dark.png)
+
+`caption` is the text under a video: a text, or a signal, which is then written there unless `readOnly = true`. While it is
+empty nothing shows; `write`, a signal, shows its field with the caret at each change, as from an item of a menu.
+
+```cesia
+words = web.Signal("The kitchen, in October")
+page = one(web.Video("/visit.webm", label = "The visit", caption = words, onEnter = () -> missing))
+text.Contains("The kitchen, in October", headless.Tree(page)) --> true
+```
 
 Playing one pauses the others of the page. A file that the browser can't play becomes a [card](files.md) that says so
 and downloads it: `name`, `size` and `download` are that card's.

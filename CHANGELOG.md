@@ -28,6 +28,8 @@
   `web.SendPicture` is the picture only while it is sent, its card before (`tests/know-editor.test.ce`, `tests/guard.test.ce`).
 - `web.FileTile(kind)` is the tile of a kind of file, and `FileTiles` in the tokens of a look gives its colours; the menu « … » of a card, a PDF, a sound and a
   bookmark ends where its button does (`tests/know-media.test.ce`).
+- `web.Editor(…, addresses = true)` asks `suggest` what an address pasted alone may become (`tests/know-editor.test.ce`), and `web.Video(…, caption,
+  readOnly, write, onEnter)` has a text under it, written there as that of `web.Figure` (`tests/know-media.test.ce`).
 - `web.Unsaved(…, asks)`: an app asks in its own way before a view with changes is left; `onOther` of `web.SendCard` and `web.SendPicture` takes the file chosen
   in place of one refused (`tests/route.test.ce`).
 - `web.Cells(groups, onPick, …)`: things to choose among in rows of cells, icons, colors, covers or emoji, one stop of Tab, the

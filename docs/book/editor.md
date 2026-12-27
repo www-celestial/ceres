@@ -215,5 +215,17 @@ make = put -> fiber.Spawn(() -> put([doc.Atom("page", {Page: 8})]))
 web.Command("Make the page", insert = make, apart = true).Apart --> true
 ```
 
+With `addresses = true`, an address of the web pasted alone is a link in the text, and `suggest` is asked what else it may
+become: `trigger` is `"address"` and `query` the address. The popup closes as one goes on writing, and the link stays.
+
+```cesia
+becomes = (trigger, query, at) -> if trigger == "address" [web.Command("A plain link", insert = [doc.Run(query, [doc.Mark("link", {Href: query})])]),
+  web.Command("A line under it", insert = {Blocks: [doc.Block("x", "divider")]})] else [] end
+d5 = web.Signal(doc.New([doc.Block("a", "paragraph")]))
+page = headless.Settle(headless.Press("tab", one(web.Editor(d5, "Notes", "me", suggest = becomes, addresses = true))))
+page = headless.Settle(headless.Tell(["paste", page.Focus, "https://shop.example/hinges", "", "", []], page))
+text.Contains("option \"A plain link\"", headless.Tree(page)) --> true
+```
+
 Ctrl+K on chosen words makes them a link. When a button of the page has Ctrl+K for its key, the button gets it, unless the
 editor has `linkKey = true`: chosen words then take the key, and the button has it when no word is chosen.
