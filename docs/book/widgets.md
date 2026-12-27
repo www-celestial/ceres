@@ -138,7 +138,9 @@ web.Get(over) --> true
 ## Input
 
 A field of one line, bound to a signal of a text: typing changes the signal, and a change of the signal shows. Its text
-is in the code font. `onEnter` runs on Enter; `invalid` draws it as wrong, as a form does.
+is in the code font. `onEnter` runs on Enter; `invalid` draws it as wrong, as a form does: it gives true, or the text of
+what is wrong, which a screen reader says with the field. `focus`, a signal, gives it the focus each time it changes, as
+the first field that a form found wrong.
 
 ```cesia
 name = web.Signal("")

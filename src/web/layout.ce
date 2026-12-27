@@ -1336,15 +1336,33 @@ end
 
 fieldFont(t) = if value.IsSome(dict.Get("Tokens", t)) "body" else "code" end   (* The font of a field's text: the code font in web.Theme. *)
 
+defn wrongOf(n)
+  (** What is wrong with a field, as its page says (invalid): its text, "true" when it says no more, "" when nothing is. *)
+  bad = if value.IsFunction(n.Invalid) n.Invalid() else false end
+  if value.IsText(bad) bad else if bad == true "true" else "" end
+end
+
+defn wrongIn(n, extra)
+  (** The fields of the semantics of a field, extra, with Invalid, and Why when its page says what is wrong with it. *)
+  why = wrongOf(n)
+  out = dict.Put("Invalid", why != "", extra)
+  if why in ["", "true"] out else dict.Put("Why", why, out) end
+end
+
 defn layInput(id, maxW, ui)
   n = ui.Boxes[id].Node
   got = watched(id, defn ()
     v = Get(n.Value)
-    bad = if value.IsFunction(n.Invalid) n.Invalid() else false end
+    asks = dict.Get("Focus", n)
     shown = textOf(v)
-    {Text: if dict.GetOr("Secret", false, n) text.Repeat(value.Len(shown), "•") else shown end, Bad: bad}
+    {Asks: if value.IsSome(asks) [valueOf(asks)] else missing end, Text: if dict.GetOr("Secret", false, n) text.Repeat(value.Len(shown), "•") else shown end,
+      Bad: wrongOf(n) != ""}
   end, ui)
   u = got.Ui
+  was = ui.Boxes[id].Cache
+  if value.IsSome(got.Value.Asks) and value.IsDict(was) and value.IsSome(dict.Get("Asks", was)) and not value.Equal(was.Asks, got.Value.Asks)
+    u.AskFocus = id   (* once the page is laid out (Update); the first value seen takes no focus: only a change does *)
+  end
   t = u.Theme
   w = list.Min(maxW, 300 if value.IsMissing(n.Width) else n.Width)
   (* the head of a palette (a SearchBox inline) in a page theme on a desk, as its board: 52 high and a hairline under
@@ -1396,7 +1414,7 @@ defn layInput(id, maxW, ui)
   else if uw > 0
     out = list.Append(words(w - uw - 8, ty, unit, t.Size, t.Muted, "body"), out)
   end
-  cached(id, w, h, out, {Text: s, Shift: shift, Left: left, Size: size}, u)
+  cached(id, w, h, out, {Text: s, Shift: shift, Left: left, Size: size, Asks: got.Value.Asks}, u)
 end
 
 defn optionsOf(n)
