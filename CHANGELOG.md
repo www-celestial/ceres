@@ -4,6 +4,8 @@
 
 ### Changed
 
+- `web.Editor` in columns: Backspace at the start of a column and Shift+Tab on its blocks do nothing, and a selection taken out that ends in another column leaves the columns whole; a
+  server refused them, a block being left in no column (`tests/know-tables.test.ce`).
 - `web.Editor`: Enter on an empty item under another goes out one level each time, to the margin, and so does an empty line under a text, what followed it still after it; they
   stayed inside for ever (`tests/know-tables.test.ce`).
 - `web.Editor` in a table: Tab and Shift+Tab go from cell to cell and never leave it, Tab in the last cell adds a row. Tab no longer puts a block under a table, columns or a

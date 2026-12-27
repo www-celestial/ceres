@@ -192,12 +192,13 @@ end
 defn deleteSteps(d, lo, hi)
   (** The steps that take out what is between the positions lo and hi of d, lo first: the end of lo's text and the
       start of hi's, the blocks between them (those under hi's blocks that come after it kept, moved out), hi's block
-      then joined to lo's; across the cells of a table, what clearedSteps gives. *)
+      then joined to lo's; across the cells of a table, or into a column, what clearedSteps gives. *)
   if lo.Block == hi.Block
     return if lo.Offset == hi.Offset [] else [doc.Replace(lo.Block, lo.Offset, hi.Offset, [])] end
   end
   t = treeOf(d)
-  if doc.Find(d, lo.Block).Kind == "cell" or doc.Find(d, hi.Block).Kind == "cell"
+  column = list.FindFirst(k -> doc.Find(d, k).Kind == "column", ancestors(t, hi.Block))
+  if doc.Find(d, lo.Block).Kind == "cell" or doc.Find(d, hi.Block).Kind == "cell" or value.IsSome(column) and t.Index[column] > t.Index[lo.Block]
     return clearedSteps(d, t, lo, hi)
   end
   a = doc.Find(d, lo.Block)
@@ -233,11 +234,12 @@ defn deleteSteps(d, lo, hi)
 end
 
 defn clearedSteps(d, t, lo, hi)
-  (** The steps that take out what is between lo and hi of d, one of them in a cell at least: nothing joins nor moves. The cells between lose their
-      words, the other blocks go, and so does the table of hi when all of it is between. *)
-  over = list.FindFirst(k -> doc.Find(d, k).Kind == "table", ancestors(t, hi.Block))
-  whole = value.IsSome(over) and t.Index[over] > t.Index[lo.Block] and list.Last(beneath(t, over)) == hi.Block and hi.Offset == doc.Length(doc.Find(d, hi.Block))
-  stays = ancestors(t, if whole over else hi.Block end)
+  (** The steps that take out what is between lo and hi of d, one of them in a cell, or hi in a column that lo isn't in: nothing joins nor moves. The cells
+      between lose their words, the other blocks go, and so do the table and the columns of hi when all of them is between. *)
+  ended = hi.Offset == doc.Length(doc.Find(d, hi.Block))
+  wholes = [k for k in ancestors(t, hi.Block) if ended and t.Index[k] > t.Index[lo.Block] and doc.Find(d, k).Kind in ["table", "columns"] and list.Last(beneath(t, k)) == hi.Block]
+  whole = not value.IsEmpty(wholes)
+  stays = ancestors(t, if whole list.Last(wholes) else hi.Block end)
   steps = [doc.Replace(lo.Block, lo.Offset, doc.Length(doc.Find(d, lo.Block)), [])]
   if not whole
     steps = list.Append(doc.Replace(hi.Block, 0, hi.Offset, []), steps)
@@ -367,7 +369,7 @@ defn edTab(back, ui)
     under = t.Kids[prev]
     return edApply(id, [doc.Move(b.Id, parent = prev, after = if value.IsEmpty(under) missing else list.Last(under) end)], "other", ui)
   end
-  if value.IsMissing(up)
+  if value.IsMissing(up) or doc.Find(d, up).Kind == "column"
     return missing
   end
   edApply(id, [doc.Move(b.Id, parent = parentId(t, up), after = up)], "other", ui)
@@ -788,7 +790,7 @@ defn erased(id, back, ctrl, ui)
       return edApply(id, [doc.Set(b.Id, "paragraph", turnedAttrs(b, {}))], "other", ui, sel = [s.Lo, s.Lo])
     end
     up = parentId(t, b.Id)
-    if i == 1 and value.IsSome(up)
+    if i == 1 and value.IsSome(up) and doc.HoldsText(doc.Find(d, up))
       return edApply(id, [doc.Move(b.Id, parent = parentId(t, up), after = up)], "other", ui, sel = [s.Lo, s.Lo])
     end
     if i <= 1

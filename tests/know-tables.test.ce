@@ -233,6 +233,24 @@ defn isOutOfListByEnter()
   is(d, "t:tt(p:qq) p:X")
 end
 
+defn isColumnKept()
+  (** What is first in a column stays in it under Backspace and Shift+Tab, and a selection from a column to another, or from before them, leaves columns. *)
+  col = (id, kids) -> doc.Block(id, "column", kids = kids)
+  p1 = (id, s) -> doc.Block(id, "paragraph", [run(s)])
+  made = () -> web.Signal(doc.New([p1("a", "aa"), doc.Block("k", "columns", kids = [col("c1", [p1("b", "bb"), p1("c", "cc")]), col("c2", [p1("d", "dd"), p1("e", "ee")]), col("c3", [p1("f", "ff")])])]))
+  d = made()
+  p = press(["backspace"], at("dd", page(d)))
+  press(["tab"], p, shift = true)
+  press(["tab"], press(["escape"], at("dd", page(d))), shift = true)
+  _ = is(d, "p:aa c:(c:(p:bb p:cc) c:(p:dd p:ee) c:(p:ff))")
+  d = made()
+  press(["delete"], press(["down", "down", "down", "right"], press(["right"], at("aa", page(d))), shift = true))
+  _ = is(d, "p:a c:(c:(p:d p:ee) c:(p:ff))")
+  d = made()
+  press(["delete"], press(["down", "down", "right"], press(["right"], at("bb", page(d))), shift = true))
+  is(d, "p:aa c:(c:(p:b) c:(p:d p:ee) c:(p:ff))")
+end
+
 (* ---- Any keys: what a server refuses, and the letters *)
 
 partOf = {table: "row", row: "cell", columns: "column"}   (* The blocks made of one kind of part only. *)
@@ -269,6 +287,13 @@ defn started()
 end
 
 tick(p) = web.Painted(headless.Pass(0.02, headless.Pass(0.02, p)))   (* What waited for the next frame done. *)
+
+defn besides()
+  (** Another beginning: columns, one with a table. *)
+  one = (id, s) -> doc.Block(id, "paragraph", [run(s)])
+  col = (id, kids) -> doc.Block(id, "column", kids = kids)
+  doc.New([one("b1", "aa"), doc.Block("k", "columns", kids = [col("c1", [one("b2", "bb"), one("b3", "cc")]), col("c2", [table("t", [["dd", "ee"], ["ff", ""]])]), col("c3", [one("b4", "gg")])]), one("b5", "hh")])
+end
 
 defn walked(seed, count, base = started())
   (** What went wrong in count keys drawn from seed, "" for nothing: a group of steps that a server refuses or that doesn't apply there, letters lost by a key that
@@ -350,7 +375,7 @@ end
 
 defn isSoundFrom(seeds)
   for seed in seeds
-    why = walked(seed * 7919, 100)
+    why = walked(seed * 7919, 100, base = if math.Mod(seed, 3) == 0 besides() else started() end)
     bug.Assert(why == "", why)
   end
   true
