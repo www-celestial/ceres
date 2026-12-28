@@ -112,6 +112,15 @@ that is open: a screen reader says *expanded* or *collapsed* after its name.
 An act may keep its key while its button isn't on the page, as the search of a column that is folded away:
 `web.Shortcut(item, key, label, run)` draws `item` as it is, and `key` does `run()` from anywhere while `item` is there.
 
+`web.Hints(open, title, acts)` lists acts by letter in a panel at the foot of the window: a letter does its act or shows the acts of its
+group, Escape goes back one group. Its usual key is the space bar, which `web.Shortcut` hears where no field, button or list takes it:
+
+```
+open = web.Signal(false)
+acts = [{Label: "New", Key: "n", Go: begin}, {Label: "Go to", Key: "g", Under: [{Label: "Home", Go: home}]}]
+web.Stack([web.Shortcut(page, "space", "The keys", () -> web.Set(open, true)), web.Hints(open, "What now?", acts)])
+```
+
 ```cesia
 found = web.Signal(0)
 opener = web.Button("Open the column", () -> missing)

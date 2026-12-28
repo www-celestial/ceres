@@ -1,0 +1,62 @@
+(* The hints of the keys (web.Hints): the space bar opens them where nothing else takes it, a letter does an act or shows a group, Escape goes back. *)
+use src/doc
+use src/headless
+use src/web
+use std/bug
+use std/list
+use std/text
+use std/value
+
+defn page(open, done)
+  acts = [{Label: "Today", Key: "j", Go: () -> web.Set(done, "today")}, {Label: "Go to", Key: "a", Under: () -> [{Label: "Home", Go: () -> web.Set(done, "home")}, {Label: "Help", Go: () -> web.Set(done, "help")}]}]
+  p -> web.Stack([web.Shortcut(web.Text("Hello"), "space", "Keys", () -> web.Set(open, true)), web.Input(web.Signal(""), label = "Name"), web.Link("There", "/"), web.Button("Push", () -> web.Set(done, "push")), web.Hints(open, "What now?", acts)])
+end
+
+letter(s, p) = headless.Settle(web.Handle({Kind: "text", Text: s, Loose: true}, p))
+has(words, p) = text.Contains("\"$words\"", headless.Tree(p))
+
+defn isHintsByLetters()
+  open = web.Signal(false)
+  done = web.Signal("")
+  p = headless.Settle(headless.Press("space", headless.Open(web.App([web.Route("/", page(open, done))]), width = 900, height = 500)))
+  bug.Assert(web.Get(open) and has("Today", p) and has("Go to", p), headless.Tree(p))
+  p = letter("a", p)
+  bug.Assert(has("Home", p) and has("Help", p) and not has("Today", p), headless.Tree(p))
+  p = headless.Settle(headless.Press("escape", p))
+  bug.Assert(web.Get(open) and has("Today", p), headless.Tree(p))
+  p = letter("e", letter("a", p))
+  bug.Assert(web.Get(done) == "help" and not web.Get(open), "$(web.Get(done))\n$(headless.Tree(p))")
+  p = headless.Settle(headless.Press("escape", headless.Settle(headless.Press("space", p))))
+  p = letter("j", p)
+  bug.Assert(web.Get(done) == "help" and not web.Get(open), web.Get(done))
+  p = letter("j", headless.Settle(headless.Press("space", p)))
+  web.Get(done) == "today"
+end
+
+defn isSpaceOfItsWidget()
+  (** In a field the space types, on a button it presses; on a link it opens the hints. *)
+  open = web.Signal(false)
+  done = web.Signal("")
+  p = headless.Press("tab", headless.Open(web.App([web.Route("/", page(open, done))]), width = 900, height = 500))
+  p = headless.Settle(headless.Press("space", p))
+  bug.Assert(not web.Get(open), "field")
+  p = headless.Press("tab", p)
+  p = headless.Settle(headless.Press("space", headless.Press("tab", p)))
+  bug.Assert(not web.Get(open) and web.Get(done) == "push", "button $(web.Get(done))")
+  p = headless.Settle(headless.Press("space", headless.Press("tab", p, shift = true)))
+  web.Get(open)
+end
+
+defn isTextLeft()
+  (** Escape in a text chooses its block, once more leaves the text, Enter goes back in. *)
+  v = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("one")])]))
+  p = headless.Open(web.App([web.Route("/", _ -> web.Editor(v, "Text", "me"))]), width = 600, height = 300)
+  p = headless.Press("tab", p)
+  on = p -> text.Contains("focused", headless.Tree(p))
+  bug.Assert(on(p), headless.Tree(p))
+  p = headless.Press("escape", p)
+  bug.Assert(on(p), "block")
+  p = headless.Press("escape", p)
+  bug.Assert(not on(p), "left")
+  on(headless.Press("enter", p))
+end
