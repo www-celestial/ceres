@@ -222,3 +222,32 @@ defn isSizeKeptWhileScrolled()
   end
   text.Contains("S image 6", headless.Tree(p))
 end
+
+defn isFollowing()
+  (** Completions given as a function follow the signals it reads: typed before the names came, the popup opens by itself as they do, keeps the option active
+      as others come, goes with the last of them, and stays shut after Escape. *)
+  names = web.Signal([])
+  v = web.Signal("")
+  offered = (s, c) -> () -> {From: 0, To: c, Options: [web.Command(x, insert = x) for x in web.Get(names) if text.StartsWith(s, x)]}
+  p = headless.Type("Bo", headless.Press("tab", page(web.TextArea(v, label = "Formule", suggest = offered))))
+  bug.Assert(not text.Contains("option", headless.Tree(p)), "nobody yet")
+  web.Set(names, ["Bob", "Boris"])
+  p = headless.Settle(p)
+  bug.Assert(text.Contains("option \"Boris\"", headless.Tree(p)), headless.Tree(p))
+  p = headless.Press("down", p)
+  web.Set(names, ["Boa", "Bob", "Boris"])
+  p = headless.Settle(p)
+  bug.Assert(text.Contains("option \"Boa\"", headless.Tree(p)), headless.Tree(p))
+  bug.Assert(web.Get(v) == "Bo", web.Get(v))
+  taken = headless.Press("enter", p)
+  bug.Assert(web.Get(v) == "Boris", web.Get(v))
+  web.Set(v, "")
+  p = headless.Type("B", headless.Settle(taken))
+  web.Set(names, [])
+  p = headless.Settle(p)
+  bug.Assert(not text.Contains("option", headless.Tree(p)), "gone with the last")
+  web.Set(names, ["Bob"])
+  p = headless.Press("escape", headless.Settle(p))
+  web.Set(names, ["Bob", "Boris"])
+  not text.Contains("option", headless.Tree(headless.Settle(p)))
+end

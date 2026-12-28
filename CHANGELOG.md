@@ -4,6 +4,8 @@
 
 ### Changed
 
+- `web.TextArea`: its `suggest` may give a function of its completions, as `web.Editor`'s: it runs again as a signal it read changes, and the popup opens by itself when what is
+  offered arrives after the letters (`tests/know-suggest.test.ce`).
 - `web.Editor`: what is offered after `@`, `[[` or `/` stays up to 200 letters after it, 60 before: a long title was offered no more before its end (`tests/know-editor.test.ce`).
 - Fixed: a picture as the icon of a hit of `web.SearchBox` was asked of the server again and again while a `start` given as a function showed, until the server refused it and a barred eye took its
   place. An icon that is the same as before keeps its picture (`tests/searchbox.test.ce`).

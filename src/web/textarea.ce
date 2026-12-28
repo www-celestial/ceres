@@ -49,7 +49,8 @@ defn TextArea(v, label = "", placeholder = "", rows = 4, width = missing, disabl
       active); Down and Up move in it, Enter or Tab take the option active, which puts its insert in place of the
       letters From to To (after From letters, up to To) with the caret after it, or runs its on(); Escape closes it
       until the text changes; a click takes an option. It is asked again as the text or the caret moves while the area
-      has the focus. bare = true draws no edge, no fill, no ring of the focus and no room around the text, which starts
+      has the focus; to follow what comes later too, names still asked of a server, it gives a function of its
+      completions, run again as a signal it read changes, the popup opening by itself once there are some. bare = true draws no edge, no fill, no ring of the focus and no room around the text, which starts
       at the box's own corner and takes its whole width: the title of a page, where the caret alone shows the focus. With
       runs, its letters are then those of the first run that runs(" ") gives, in its Size and its Font: so are its
       placeholder and the height of an empty line (lineHeight times that size), on a phone too, where a run with a Size
@@ -777,6 +778,10 @@ defn layTextArea(id, maxW, ui)
   if sugMoved
     fit.Sug = sug
   end
+  if u.Focus == id and value.IsDict(sug) and not value.IsEmpty(dict.GetOr("Reads", [], sug))
+    (* the area follows them, not its popup: there may be none yet *)
+    u = follow(id, "box", list.Unique(list.Concat(dict.GetOr(id, [], u.Deps), sug.Reads)), u)
+  end
   if value.IsSome(n.Suggest)
     u.Plus.Want[id] = u.Focus == id and sugShows(sug)
     r = sugListOf(id, u)
@@ -1331,7 +1336,9 @@ end
 defn areaSuggested(n, s, c, mine, was)
   (** The state of the completions of a text area of text s, its caret at c (suggest.ce's, with Seen, [s, c], what
       its suggest was asked for): asked again when s or c moved while the area has the focus (mine), shut still when
-      only the caret moved; shut when the area hasn't the focus, until its text changes. *)
+      only the caret moved; shut when the area hasn't the focus, until its text changes. With Live, the function that
+      suggest gave, and Reads, the signals that one read: it runs again when the area is laid out for one of them, not
+      for a key or a click in its popup (New). *)
   if not mine
     if sugShows(was)
       shut = was
@@ -1341,11 +1348,21 @@ defn areaSuggested(n, s, c, mine, was)
     return was
   end
   seen = [s, c]
-  if value.IsDict(was) and value.Equal(dict.Get("Seen", was), seen)
+  asked = value.IsDict(was) and value.Equal(dict.Get("Seen", was), seen)
+  if asked and value.IsMissing(dict.Get("Live", was))
     return was
   end
-  st = suggestFresh(suggestGot(n.Suggest(s, c)), was)
+  if asked and dict.GetOr("New", false, was)
+    return dict.Put("New", false, was)
+  end
+  given = if asked was.Live else n.Suggest(s, c) end
+  live = value.IsFunction(given)
+  got = if live track(given) else {Value: given, Reads: []} end
+  st = suggestFresh(suggestGot(got.Value), was)
   st.Seen = seen
+  if live
+    st = dict.Merge(st, {Live: given, Reads: got.Reads, New: false})
+  end
   if value.IsDict(was) and value.IsArray(dict.Get("Seen", was)) and was.Seen[1] == s and dict.GetOr("Shut", false, was)
     st.Shut = true
   end
@@ -1357,7 +1374,7 @@ areaSugOf(id, ui) = dict.Get("Sug", editOf(id, ui))   (* The state of the comple
 defn areaSugSet(id, st, ui)
   (** The text area id with the state st of its completions, drawn again with its popup. *)
   ed = editOf(id, ui)
-  ed.Sug = st
+  ed.Sug = if value.IsSome(dict.Get("Live", st)) dict.Put("New", true, st) else st end   (* laid out again for this, not for a signal *)
   u = touch(id, withEdit(id, ed, ui))
   r = sugListOf(id, u)
   if r != 0 touch(r, u) else u end

@@ -223,6 +223,9 @@ web.Set(names, ["Budget 2027"])
 text.Contains("option \"Budget 2027\"", headless.Tree(headless.Settle(page))) --> true
 ```
 
+The `suggest(text, caret)` of a `web.TextArea` may give a function of its `{From, To, Options}` in the same way: when the names
+arrive after `@Bo` was typed, the popup opens by itself.
+
 What takes time, as a page to make, is an `insert` that is a function: it gets `put`, and calls it with the runs once they
 are known. What was typed stays in the text until then; if it changed meanwhile, nothing is put.
 
