@@ -100,6 +100,25 @@ s = headless.Press("f6", headless.Press("f6", headless.Open(web.App([web.Route("
 text.Contains("button \"Reply\" focused", headless.Tree(s)) --> true
 ```
 
+### What one comes for in a zone
+
+`web.ToZone(p, label)` goes to a zone by its name, for a key of the app's own. `web.Main(item)` marks what one comes for
+there, the text or the cards: `web.ToZone` goes to it, and not to the first button above it. It comes back where one
+was in it; `first = true` goes to its start.
+
+```cesia
+cards = web.Main(web.Stack([web.Button("Quote 12", none), web.Button("Quote 13", none)]))
+quotes = web.Zone(web.Stack([web.Button("Print", none), cards]), "Quotes")
+page = p -> web.Shortcut(web.Shortcut(quotes, "M-q", "Quotes", () -> web.ToZone(p, "Quotes")), "M-1", "First quote", () -> web.ToZone(p, "Quotes", first = true))
+s = headless.Settle(headless.Press("q", headless.Open(web.App([web.Route("/", page)])), alt = true))
+text.Contains("button \"Quote 12\" focused", headless.Tree(s)) --> true
+s = headless.Press("tab", s)
+s = headless.Settle(headless.Press("q", s, alt = true))
+text.Contains("button \"Quote 13\" focused", headless.Tree(s)) --> true
+s = headless.Settle(headless.Press("1", s, alt = true))
+text.Contains("button \"Quote 12\" focused", headless.Tree(s)) --> true
+```
+
 ## Themes
 
 `web.Dark`, the default of a desktop tool, and `web.Light` are its themes; `web.System()` follows the system and

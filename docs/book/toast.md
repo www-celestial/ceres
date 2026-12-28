@@ -35,6 +35,24 @@ web.Get(kept) --> ["Quotes", "Clients"]
 One toast shows at a time: a new one takes the place of the one before, its button too. So what a toast takes back must
 have another way to be taken back, as a trash.
 
+## A toast that is no longer true
+
+`web.ToastGone(p, words)` takes away the toast that says those words, when it still shows: *No connection* has nothing
+more to say once the app answers again. Another toast that came meanwhile stays.
+
+```cesia
+line = p -> web.Stack([web.Button("Cut", () -> web.Toast(p, "No connection", action = web.Button("Try again", () -> missing), icon = "info")),
+  web.Button("Back", () -> web.ToastGone(p, "No connection"))])
+page = headless.Open(web.App([web.Route("/", p -> web.Fill(web.Toasts(line(p))))]), width = 600, height = 300)
+page = headless.Settle(headless.ClickOn("Cut", page))
+text.Contains("No connection", headless.Tree(page)) --> true
+page = headless.Settle(headless.ClickOn("Back", page))
+text.Contains("No connection", headless.Tree(page)) --> false
+```
+
+`icon` is what stands before the words, a name of [`web.Icons`](icons.md) or a `web.Vector`: a check by default, which
+suits only what went well.
+
 ## Keys
 
 Tab reaches the button of a toast as the last widget of the page, and Enter or Space presses it; its time stops while it

@@ -33,8 +33,9 @@ doc.TextOf(web.Get(d).Blocks[1]) --> "Call Ana today"
 the caret goes there, for a text that the app has just put in the page:
 
 ```cesia norun
+asked = web.Signal(missing)   (* given to the editor as its focus *)
 web.Change(d, [doc.Insert([doc.Block("b2", "paragraph", [doc.Run("For: ")])], after = "b1")])
-web.Set(asked, {Block: "b2", Offset: 5})   (* asked is the focus of the editor *)
+web.Set(asked, {Block: "b2", Offset: 5})
 ```
 
 ## The others on the page
@@ -159,6 +160,18 @@ page = one(web.Editor(d4, "Notes", "me", render = shows, live = true))
 web.Change(d4, [doc.Set("p", attrs = {Name: "Garden"})])
 page = headless.Settle(page)
 text.Contains("Picture: Garden", headless.Draw(page)) --> true
+```
+
+`called = block -> name` names such a block, which has no text of its own: a screen reader hears its name as it moves, and it is
+under the pointer as it is dragged. Any block goes beside another: dropped at its side, or by "Beside the block above" of its menu.
+
+```cesia
+d6 = web.Signal(doc.New([doc.Block("t", "paragraph", [doc.Run("This month")]), doc.Block("c", "chart", [], {Name: "Sales"})]))
+page = headless.Settle(headless.Press("tab", one(web.Editor(d6, "Notes", "me", render = b -> web.Text("A chart"), called = b -> b.Attrs.Name))))
+page = headless.Settle(headless.Press("down", headless.Press("escape", page)))   (* Escape chooses the block, Down the next one *)
+page = headless.Settle(headless.Press("up", page, ctrl = true, shift = true))
+[b.Id for b in web.Get(d6).Blocks] --> ["c", "t"]
+text.Contains("Sales moved", text.Join("\n", [x.Words for x in headless.Said(page)])) --> true
 ```
 
 `web.Change(d, steps)` does the steps of a button of the app as the person's own: `onSteps` is told and Ctrl+Z undoes them.

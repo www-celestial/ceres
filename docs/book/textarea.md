@@ -157,6 +157,28 @@ web.Get(bolds) --> 1
 
 Ctrl+I, as Ctrl+Z, goes to `keys` (`"C-i"`) before the browser's own action for it.
 
+## Completions
+
+`suggest(text, caret)` offers words as one types: it gives `missing`, or `{From, To, Options}`, a popup of
+[`web.Command`](menu.md) under the line. Down and Up move in it, Enter or Tab puts the `insert` of the option in the place of the
+letters from `From` to `To`, Escape closes it. When the words are still on their way from a server, give a function of
+the completions: it runs again as a signal it read changes, and the popup opens by itself.
+
+```cesia
+people = web.Signal([])
+to = web.Signal("")
+named = (t, caret) -> () -> {From: 0, To: caret, Options: [web.Command(x, insert = x) for x in web.Get(people) if text.StartsWith(t, x)]}
+page = headless.Settle(headless.Type("Bo", headless.ClickOn("To", one(web.TextArea(to, label = "To", rows = 1, suggest = named)))))
+text.Contains("option", headless.Tree(page)) --> false
+web.Set(people, ["Ana", "Bob", "Boris"])
+page = headless.Settle(page)
+text.Contains("option \"Boris\"", headless.Tree(page)) --> true
+page = headless.Press("enter", headless.Press("down", page))
+web.Get(to) --> "Boris"
+```
+
+"Bo" was typed before any name was there; the names came, the popup opened, Down went to Boris and Enter wrote it.
+
 ## Drawn in runs
 
 `runs` is a function of the area's text that gives its runs, as a [text of runs](text.md) takes them: each a text or

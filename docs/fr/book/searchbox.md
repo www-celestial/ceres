@@ -12,8 +12,8 @@ one(w) = headless.Open(web.App([web.Route("/", _ -> w)]), width = 600, height = 
 ```
 
 `web.SearchBox(search)` est un champ avec une loupe. `search(q)` donne les résultats du texte `q` : une liste, une page
-`{Rows, Total}`, un résultat de l'une d'elles, ou un signal de l'une d'elles qui vient plus tard, comme le donne
-`web.Act`. Un résultat est un dictionnaire `{Title, Snippet, Label}` : son titre, une ligne de son texte et ce qu'il est ;
+`{Rows, Total}`, un résultat de l'une d'elles, un signal de l'une d'elles qui vient plus tard, comme le donne `web.Act`,
+ou une fonction de l'une d'elles, exécutée de nouveau quand un signal qu'elle a lu change. Un résultat est un dictionnaire `{Title, Snippet, Label}` : son titre, une ligne de son texte et ce qu'il est ;
 le titre et la ligne sont chacun un texte, dont les mots de `q` sont trouvés et dessinés en gras, ou `{Text, Marks}`,
 les marques que la recherche a données (les plages d'octets des mots trouvés, comme les donne `data.Highlight` de
 Centauri). `choose(hit)` s'exécute quand un résultat est choisi, avec Entrée ou un clic. Le texte est demandé une fois que
@@ -37,6 +37,20 @@ venus, ce que le statut a dit. Bas est allé au premier, Bas encore au second, e
 fermée, le texte est resté.
 
 ![Le champ qui contient brun, et sous lui la liste des résultats : Invoice F-1, Invoice F-7 éclairé, Invoice F-13 et Invoice F-19, chacun avec ce qu'il est à sa droite, Invoice, et une ligne de son texte dessous dont le mot Brun est en gras ; sous eux, 4 of 11.](../../book/images/elements-searchbox-dark.png)
+
+## Des résultats qui arrivent après les lettres
+
+Quand la liste où l'on cherche est encore en route, ou change pendant que le champ est ouvert, `search` donne une
+fonction des résultats : ils s'affichent quand ils arrivent, sans une lettre de plus.
+
+```cesia
+clients = web.Signal([])
+later = q -> () -> [{Title: x} for x in web.Get(clients) if text.Contains(q, x)]
+page = headless.Pass(0.3, headless.Type("Bo", headless.Press("tab", one(web.SearchBox(later)))))
+text.Contains("option", headless.Tree(page)) --> false
+web.Set(clients, ["Bob Lee", "Ana Roux"])
+text.Contains("option \"Bob Lee\"", headless.Tree(headless.Settle(page))) --> true
+```
 
 ## Ce que montre un champ vide
 
@@ -91,12 +105,40 @@ combobox modifiable dont la liste complète :
 | Haut | ouvre la liste sur son dernier résultat, ou va au précédent, en boucle |
 | Alt+Bas | ouvre la liste telle qu'elle est |
 | Entrée | ouvre le résultat actif, ou le premier |
-| Échap | ferme la liste ; un second Échap vide le champ |
+| Échap | ferme la liste ; un second Échap vide le champ ; dans un dialogue (`inline = true`), un champ vide laisse la touche au dialogue, qui se ferme |
 | Tab | ferme la liste et continue |
 | `/` | amène le focus au champ de n'importe où dans la page, avec `hint = "/"` |
 
 Le focus reste dans le champ pendant que Bas et Haut parcourent les résultats, si bien qu'on peut continuer à taper. La
 souris sur un résultat le rend actif, un clic l'ouvre, et un appui hors de la liste la ferme.
+
+## Des résultats qui en disent plus
+
+Un résultat peut avoir plus que son titre et sa ligne : `Icon` ; `Note`, quelques mots à sa droite ; `Near`, quelques-uns
+plus pâles juste après son titre, comme le dossier où il est ; et `Skip` : la page où l'on est déjà est dans la liste,
+mais Entrée ouvre la suivante.
+
+`search` peut répondre `{Rows, Says}`, `Says` une phrase au-dessus des résultats : rien n'a été trouvé, et le seul
+résultat propose de le créer.
+
+```cesia
+use std/value
+
+defn findPage(q)
+  found = [x for x in ["Kitchen", "Meeting of Monday"] if text.Contains(text.Lower(q), text.Lower(x))]
+  if value.IsEmpty(found) {Rows: [{Title: "Make the page « $q »", Icon: "plus"}], Says: "No page has these words."} else found end
+end
+
+page = headless.Press("tab", one(web.SearchBox(findPage, inline = true, wait = 0)))
+page = headless.Settle(headless.Type("oven", page))
+text.Contains("No page has these words.", headless.Draw(page)) --> true
+```
+
+Quand `search` donne un signal, les résultats d'avant restent en vue jusqu'à la réponse. Si le signal change plus tard,
+le résultat où l'on est allé reste l'actif, où qu'il aille dans la liste : il est retrouvé par son `Path`, sinon par son
+titre et sa sorte ; donnez donc un `Path` aux résultats qui peuvent avoir le même titre. S'il est parti, le résultat à
+son numéro est actif. Entrée, pressée entre-temps, ouvre le premier résultat de cette réponse une fois venue, jamais un
+résultat du texte d'avant.
 
 Dans un petit dialogue où l'on choisit une place ou une personne, `inline = "menu"` dessine la boîte comme un menu : le
 champ dans son cadre, haut de 34, et les résultats dessous comme les lignes d'un menu, avec les mêmes touches. Le

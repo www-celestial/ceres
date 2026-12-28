@@ -116,11 +116,24 @@ An act may keep its key while its button isn't on the page, as the search of a c
 group, Escape goes back one group. Its usual key is `,`, one press on every keyboard, that no browser and no system has; `web.Shortcut` hears a key of
 one character everywhere but in a field:
 
-```
+```cesia
 open = web.Signal(false)
-acts = [{Label: "New", Key: "n", Go: begin}, {Label: "Go to", Key: "g", Under: [{Label: "Home", Go: home}]}]
-web.Stack([web.Shortcut(page, ",", "The keys", () -> web.Set(open, true)), web.Hints(open, "What now?", acts)])
+did = web.Signal("")
+acts = [{Label: "New page", Key: "n", Go: () -> web.Set(did, "new")},
+  {Label: "Go to", Key: "g", Under: [{Label: "Home", Key: "h", Go: () -> web.Set(did, "home")}]}]
+keyed = web.Shortcut(web.Text("The page"), ",", "The keys", () -> web.Set(open, true))
+letter = (k, page) -> headless.Settle(web.Handle({Kind: "text", Text: k, Loose: true}, page))   (* a letter typed out of a field *)
+page = letter(",", one(web.Stack([keyed, web.Hints(open, "What now?", acts)])))
+text.Contains("button \"New page\"", headless.Tree(page)) --> true
+page = letter("g", page)
+text.Contains("button \"Home\"", headless.Tree(page)) --> true
+page = letter("h", page)
+web.Get(did) --> "home"
+web.Get(open) --> false
 ```
+
+The comma opened the panel, `g` showed what is under *Go to*, and `h` did its act and closed it. A press on a line does
+as its letter.
 
 ```cesia
 found = web.Signal(0)
@@ -259,6 +272,38 @@ headless.Tree(web.Update(page)) -->
 ```
 
 ![Before and after: the list Ana, Bo; a click on Change the rows sets the signal to Bo, Cy, and the list shows Bo, Cy, the widget of Bo kept.](images/widgets-each.png)
+
+## Draggable, DropZone and Arrows
+
+`web.Draggable(item, data, label)` is moved by the mouse, by a finger held on it or by the keys, and put in a
+`web.DropZone`, a list whose `onDrop(data, index)` gets what was dropped and the place it comes before, from 1 to n + 1.
+Space lifts what has the focus, the arrows move it, Space drops it, Escape puts it back.
+
+`web.Arrows(item)` lets the arrows go from one to another when nothing is lifted, up, down and to the column beside. `key`
+names a widget wherever it is drawn: dropped in another list, it keeps the focus.
+
+```cesia
+use std/list
+
+where = web.Signal({Todo: ["Call Ana", "Send the quote"], Done: ["Order the wood"]})
+defn moved(x, to, i)
+  was = web.Get(where)
+  rest = {Todo: [y for y in was.Todo if y != x], Done: [y for y in was.Done if y != x]}
+  rest[to] = list.Concat(list.Take(i - 1, rest[to]), list.Prepend(x, list.Skip(i - 1, rest[to])))
+  web.Set(where, rest)
+end
+cards = name -> web.Stack([web.Draggable(web.Text(x), x, x, key = x) for x in web.Get(where)[name]], height = 200)
+column = name -> web.Grow(() -> web.DropZone(cards(name), onDrop = (x, i) -> moved(x, name, i), label = name))
+page = headless.Press("tab", one(web.Arrows(web.Row([column("Todo"), column("Done")]))))
+page = headless.Press("down", page)
+text.Contains("\"Send the quote\" focused", headless.Tree(page)) --> true
+page = headless.Press("space", headless.Press("right", headless.Press("space", page)))
+page = headless.Settle(page)
+web.Get(where).Todo --> ["Call Ana"]
+text.Contains("\"Send the quote\" focused", headless.Tree(page)) --> true
+```
+
+Down went to the second card; Space lifted it, Right took it to *Done*, Space put it there, and it still has the focus.
 
 ## Table and Column
 

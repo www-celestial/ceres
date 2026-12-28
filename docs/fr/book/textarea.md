@@ -159,6 +159,29 @@ web.Get(bolds) --> 1
 
 Ctrl+I, comme Ctrl+Z, va à `keys` (`"C-i"`) avant l'action propre du navigateur.
 
+## Des propositions
+
+`suggest(text, caret)` propose des mots pendant que l'on tape : elle donne `missing`, ou `{From, To, Options}`, un menu de
+[`web.Command`](menu.md) sous la ligne. Bas et Haut le parcourent, Entrée ou Tab met l'`insert` du choix à la place des lettres de
+`From` à `To`, Échap le ferme. Quand les mots sont encore en route depuis un serveur, donnez une fonction des
+propositions : elle s'exécute de nouveau quand un signal qu'elle a lu change, et le menu s'ouvre de lui-même.
+
+```cesia
+people = web.Signal([])
+to = web.Signal("")
+named = (t, caret) -> () -> {From: 0, To: caret, Options: [web.Command(x, insert = x) for x in web.Get(people) if text.StartsWith(t, x)]}
+page = headless.Settle(headless.Type("Bo", headless.ClickOn("To", one(web.TextArea(to, label = "To", rows = 1, suggest = named)))))
+text.Contains("option", headless.Tree(page)) --> false
+web.Set(people, ["Ana", "Bob", "Boris"])
+page = headless.Settle(page)
+text.Contains("option \"Boris\"", headless.Tree(page)) --> true
+page = headless.Press("enter", headless.Press("down", page))
+web.Get(to) --> "Boris"
+```
+
+« Bo » a été tapé avant qu'aucun nom soit là ; les noms sont arrivés, le menu s'est ouvert, Bas est allé à Boris et
+Entrée l'a écrit.
+
 ## Dessinée en segments
 
 `runs` est une fonction du texte de la zone qui donne ses segments, comme les prend un [texte en segments](text.md) :

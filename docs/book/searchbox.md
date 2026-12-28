@@ -37,6 +37,20 @@ told. Down went to the first, Down again to the second, and Enter chose it: the 
 
 ![The field holding brun, and under it the list of hits: Invoice F-1, Invoice F-7 lit, Invoice F-13 and Invoice F-19, each with what it is at its right, Invoice, and a line of its text under it whose word Brun is in bold; under them, 4 of 11.](images/elements-searchbox-dark.png)
 
+## Hits that come after the letters
+
+When the list searched is still on its way, or changes while the box is open, `search` gives a function of the hits: they
+show as they come, without a letter more.
+
+```cesia
+clients = web.Signal([])
+later = q -> () -> [{Title: x} for x in web.Get(clients) if text.Contains(q, x)]
+page = headless.Pass(0.3, headless.Type("Bo", headless.Press("tab", one(web.SearchBox(later)))))
+text.Contains("option", headless.Tree(page)) --> false
+web.Set(clients, ["Bob Lee", "Ana Roux"])
+text.Contains("option \"Bob Lee\"", headless.Tree(headless.Settle(page))) --> true
+```
+
 ## What an empty field shows
 
 `start` gives the hits of the field while nothing is typed, as the pages opened last: a list, a signal or a function of
