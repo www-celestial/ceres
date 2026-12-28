@@ -107,3 +107,30 @@ defn overKeyboard(n, k)
   bug.Assert(at.Y > 0 and at.Y + at.H <= t.Y and t.Y + t.H <= 370, headless.Tree(p))
   true
 end
+
+defn isDrawerOverButton()
+  (** A drawer over a button as large as the window: a press on the drawer, where nothing takes it, doesn't press the button under it; one beside it does. *)
+  gone = web.Signal(false)
+  under = web.Button("Close", () -> web.Set(gone, true), face = web.Stack([], fill = 0x112233, gap = 0))
+  drawer = web.Stack([web.Text("Pages")], fill = 0xFFFFFF, width = 240, gap = 0)
+  page = _ -> web.Over(web.Fill(web.Text("Page")), [web.At(under, left = 0, top = 0, right = 0, bottom = 0), web.At(drawer, left = 0, top = 0, bottom = 0, width = 240)])
+  p = opened(page)
+  p = tapped(100, 350, p)
+  bug.Assert(not web.Get(gone), headless.Tree(p))
+  tapped(320, 350, p)
+  web.Get(gone)
+end
+
+defn isToastTakenAway()
+  (** A toast goes when what it told is no longer so, and not another. *)
+  at = web.Signal(missing)
+  app = web.App([web.Route("/", p -> [web.Set(at, p), web.Text("Page")][2])], theme = look.Light, frame = (p, page) -> web.Fill(web.Toasts(page)))
+  p = headless.Open(app, width = 390, height = 700)
+  web.Toast(web.Peek(at), "Waits", action = web.Button("Again", () -> missing))
+  p = headless.Settle(p)
+  web.ToastGone(web.Peek(at), "Other")
+  p = headless.Settle(p)
+  bug.Assert(value.IsSome(lineOf("\"Waits\"", p)), headless.Tree(p))
+  web.ToastGone(web.Peek(at), "Waits")
+  value.IsMissing(lineOf("\"Waits\"", headless.Settle(p)))
+end
