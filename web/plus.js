@@ -35,12 +35,13 @@ const KEYS = { Enter: 'enter', Escape: 'escape', Backspace: 'backspace', Tab: 't
 // An editor (web.Editor) takes more: Ctrl+U, E, K, D and /, Ctrl+Shift+S, and the menu key, which opens the menu of its
 // blocks; while its node says SpaceKey (blocks selected whole, or one lifted by the keys), Space too, which lifts and
 // drops.
-function keyOf(ev, editor, space, ended) {
+function keyOf(ev, editor, space, ended, yields) {
   if (ev.isComposing && !ended || ev.keyCode === 229) return null
   let k = KEYS[ev.key] || (/^F\d\d?$/.test(ev.key) ? ev.key.toLowerCase() : null) || (editor && ev.key === 'ContextMenu' ? 'menu' : null)
   if (!k && space && ev.key === ' ' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) k = 'space'
   const l = ev.key.length === 1 ? ev.key.toLowerCase() : ''
   const more = editor && ('uekd/'.includes(l) || l === 's' && ev.shiftKey)
+  if (!k && yields && l === 'k' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey) k = l // the search of the app, from any field
   if (!k && l && (ev.ctrlKey || ev.metaKey) && !ev.altKey && ('azybi'.includes(l) || more)) k = l
   return k ? { Kind: 'key', Key: k, Ctrl: ev.ctrlKey || ev.metaKey, Alt: ev.altKey, Shift: ev.shiftKey } : null
 }
@@ -184,7 +185,7 @@ function area(el, e, host) {
       const ends = ev.isComposing && ev.keyCode !== 229 && (ev.key === 'Tab' || ev.key === 'Enter')
       if (ends) { el.blur(); end(); el.focus() }
       const own = el._editor || ev.isComposing || ev.keyCode === 229 ? null : macKey(KEYS[ev.key] || (ev.key.length === 1 ? ev.key.toLowerCase() : null), ev)
-      const k = own || keyOf(ev, el._editor, el._space, ends)
+      const k = own || keyOf(ev, el._editor, el._space, ends, host.yielded && host.yielded.on)
       if (k) { ev.preventDefault(); host.event(k) }
     })
     // the focus that the page gives (a click on the area, its focus option) comes after the frame that says where its
@@ -564,6 +565,9 @@ export function Drop(n) {
 const files = new Map()
 let fileCount = 0
 const listed = list => Array.from(list).map(f => { const n = ++fileCount; files.set(n, f); return [n, f.name, f.size, f.type || 'application/octet-stream'] })
+// The file n itself, for another script of the page (to keep it in the browser's storage), and a file of its own given to the page, as [n, name, size, type].
+export const FileOf = n => files.get(n)
+export const FileIn = f => listed([f])[0]
 // Opens the browser's dialog of files for the node id: accept as an <input type=file> takes it, multiple or one; tells
 // ['files', id, [[n, name, size, type]...]].
 export function Choose(id, accept, multiple) {

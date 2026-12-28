@@ -19,7 +19,7 @@ blinkHalf = 0.53   (* The caret blinks 530 ms on and 530 off, as the systems' ca
 defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
   readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, focus = missing, onMissed = missing,
   onSelection = missing, show = missing, atom = missing, atomCard = missing, linkKey = false, live = false, between = missing, addresses = false, aside = missing, below = false,
-  comments = missing, onComment = missing)
+  comments = missing, onComment = missing, called = missing)
   (** An editor of the document in the signal d (doc.New's), named label for a screen reader; client prefixes the ids
       of the blocks it makes ("client-1", "client-2"...), so that two people editing one document never make the same.
       Its blocks are drawn as a page's: paragraphs, headings 1 to 3, lists bulleted, numbered and to check, toggles,
@@ -72,6 +72,7 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       comments, a list, a signal or a function of the ids of the comments to show: the marks "comment" of the others, as those resolved, are drawn as
       plain text (all are drawn by default). A mark over several comments has their ids in its Id, "~" between them. onComment(ids) runs when a click
       puts the caret in a text that has some of those shown.
+      called(block) is what the app calls a block without text of its own, a chart by its name: what follows the pointer as it is dragged, and what a screen reader hears; else its kind.
       onFiles(files, at) takes the files pasted or dropped. A selection of text shows the format bar over it: Turn into,
       bold, italic, underline, strikethrough, code, link, Colour (the roles of the theme's Palette, marks color and
       highlight) and, when comment is given, Comment, which runs comment({From, To}); Alt+F10 puts the keys on it. A
@@ -145,7 +146,7 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
         got.Pending[1].From --> 5 *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
     Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Card: atomCard, LinkKey: linkKey, Live: live, Between: between, Addresses: addresses, Aside: aside, Below: below, Pack: "plus",
-    Comments: comments, OnComment: onComment,
+    Comments: comments, OnComment: onComment, Called: called,
     Kit: plus, Fns: editorFns}
 end
 
@@ -497,6 +498,9 @@ defn layEditor(id, maxW, ui)
     if shows
       under = list.Concat(under, typedItems(st, spots, u))
     end
+    lent = lentBack(id, st, u)
+    st = lent.St
+    u = lent.Ui
   end
   (* its format bar over a selection, the popover of a link that Ctrl+K edits, the one of a link under the mouse *)
   got1 = edLayers(id, n, st, spots, focused, u)
@@ -741,6 +745,9 @@ defn edDown(h, e, ui)
   st0.Sweep = missing
   st0.Press = missing
   st0.Below = missing
+  if value.IsSome(dict.Get("Lent", st0)) and value.IsDict(dict.Get("Sug", st0))
+    st0.Sug = dict.Put("Shut", true, st0.Sug)   (* a finger beside what a tool opened (lentBack) *)
+  end
   ui1 = withEd(id, st0, ui)
   cache = ui.Boxes[id].Cache
   if (h.X < cache.Left or h.X >= cache.Left + cache.W) and not n.ReadOnly and not dict.GetOr("Shift", false, e)
@@ -1557,10 +1564,10 @@ end
 defn edTriggerAt(s, c)
   (** The trigger that what is typed before the offset c of the text s follows: {Trigger, From, Query}, "/" at the
       start of the text or after a space, "@" the same, "[[" anywhere; From its offset, Query what follows it up to c.
-      missing when there is none on the line, or the query starts with a space or holds ]]. *)
+      missing when there is none on the line in the last 200 letters, a long title, or the query starts with a space or holds ]]. *)
   cs = text.Chars(s)
   k = list.Min(c, value.Len(cs))
-  while k >= 1 and c - k <= 60
+  while k >= 1 and c - k <= 200
     ch = cs[k]
     if ch == "\n"
       return missing
@@ -1675,6 +1682,7 @@ defn edTake(id, o, ui)
   if value.IsMissing(b)
     return ui
   end
+  st.Lent = missing
   from = sg.Got.From
   to = list.Min(doc.Length(b), sg.Got.To)
   at1 = {Block: b.Id, Offset: from}
@@ -1965,5 +1973,5 @@ defn edUp(d, e, ui)
       n.OnComment(ids)
     end
   end
-  ui
+  if touchBar(ui) touch(d.Box, ui) else ui end   (* the tools of the finger come once it is up *)
 end

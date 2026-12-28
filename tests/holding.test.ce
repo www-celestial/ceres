@@ -1,0 +1,136 @@
+(* What a finger does without a mouse: held still, the menu of what is under it; a menu at the foot of a phone's window; the tools of one who writes, over the
+   keyboard of the screen. In the notes look (examples/notes/look). *)
+use examples/notes/look
+use src/doc
+use src/web
+use src/headless
+use std/bug
+use std/list
+use std/math
+use std/text
+use std/value
+
+finger(action, x, y, hold = false) = {Kind: "mouse", Action: action, X: x, Y: y, Button: 1, Amount: 0, Touch: true, Hold: hold}
+held(x, y, p) = headless.Settle(web.Handle(finger("up", x, y), headless.Settle(web.Handle(finger("down", x, y, hold = true), p))))   (* A finger held still at x, y, then up. *)
+tapped(x, y, p) = headless.Settle(web.Handle(finger("up", x, y), web.Handle(finger("down", x, y), p)))
+lineOf(part, p) = list.FindFirst(l -> text.Contains(part, l), text.Split("\n", headless.Tree(p)))
+
+defn placeOf(part, p)
+  (** Where the first line of the tree that holds part is: {X, Y, W, H}. *)
+  l = lineOf(part, p)
+  bug.Assert(value.IsSome(l), "no $part in\n$(headless.Tree(p))")
+  at = text.Split(" ", list.Last(text.Split(" at ", l)))
+  xy = text.Split(",", at[1])
+  wh = text.Split("x", at[2])
+  {X: text.Number(xy[1]), Y: text.Number(xy[2]), W: text.Number(wh[1]), H: text.Number(wh[2])}
+end
+
+defn opened(page, width = 390)
+  headless.Open(web.App([web.Route("/", page)], theme = look.Light), width = width, height = 700)
+end
+
+defn isHeldMenu()
+  (** Held still, a widget of web.ContextMenu shows its menu, at the foot of a phone's window, which the finger that comes up leaves open; its act runs by a tap. *)
+  done = web.Signal("")
+  page = _ -> web.Stack([web.ContextMenu(web.Text("Line"), [web.MenuItem("Copy", () -> web.Set(done, "copy")), web.MenuItem("Move", () -> web.Set(done, "move"))]), web.Text("Alone")], gap = 40, pad = 20)
+  p = opened(page)
+  q = held(36, placeOf("\"Line\"", p).Y + 4, p)
+  m = placeOf("menu ", q)
+  bug.Assert(m.X == 8 and m.W == 374 and m.Y + m.H == 692, headless.Tree(q))
+  c = placeOf("\"Move\"", q)
+  bug.Assert(c.H >= 40, headless.Tree(q))
+  q = tapped(c.X + 20, c.Y + 10, q)
+  bug.Assert(web.Get(done) == "move" and value.IsMissing(lineOf("menu ", q)), headless.Tree(q))
+  bug.Assert(value.IsMissing(lineOf("menu ", held(36, placeOf("\"Alone\"", p).Y + 4, p))), "nothing there")
+  wide = opened(page, width = 1000)
+  m = placeOf("menu ", held(36, placeOf("\"Line\"", wide).Y + 4, wide))
+  m.W < 400 and m.Y < 200
+end
+
+defn isToolsOfWriter()
+  (** One who writes with a finger has tools at the foot of the window: « / » opens its list; with a mouse there is none. *)
+  d = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("One")])]))
+  p = opened(_ -> web.Stack([web.Editor(d, "Page", "me")], pad = 20))
+  at = placeOf("\"One", p)
+  bug.Assert(value.IsMissing(lineOf("toolbar", headless.Click(at.X + 60, at.Y + 6, p))), "a mouse")
+  q = tapped(at.X + 60, at.Y + 6, p)
+  t = placeOf("\"Add a block\"", q)
+  bug.Assert(t.H == 44 and t.Y + t.H >= 690, headless.Tree(q))
+  q = tapped(t.X + 10, t.Y + 20, q)
+  bug.Assert(doc.TextOf(doc.Find(web.Get(d), "a")) == "One /", doc.TextOf(doc.Find(web.Get(d), "a")))
+  true
+end
+
+defn isLentBack()
+  (** What « + » wrote goes when its list shuts with nothing taken, by Escape or by a finger beside it; the letters typed after it stay; an option taken takes its place. *)
+  offers = (trigger, query, at) -> {Options: [o for o in [{Label: "Text", Insert: "text"}, {Label: "Title", Insert: "title"}] if text.StartsWith(text.Lower(query), text.Lower(o.Label))]}
+  run = defn (act)
+    d = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("One two")]), doc.Block("b", "paragraph", [doc.Run("Under")])]))
+    p = opened(_ -> web.Stack([web.Editor(d, "Page", "me", suggest = offers)], pad = 20))
+    at = placeOf("\"One", p)
+    q = headless.Press("home", tapped(at.X + 60, at.Y + 6, p))
+    q = headless.Press("right", headless.Press("right", q))
+    t = placeOf("\"Add a block\"", q)
+    q = headless.Settle(tapped(t.X + 10, t.Y + 20, q))
+    bug.Assert(value.IsSome(lineOf("\"Title\"", q)) and doc.TextOf(doc.Find(web.Get(d), "a")) == "On /e two", headless.Tree(q))
+    q = headless.Pass(1, act(q))
+    bug.Assert(value.IsMissing(lineOf("\"Title\"", q)), headless.Tree(q))
+    [doc.TextOf(doc.Find(web.Get(d), "a")), q, d]
+  end
+  got = run(q -> headless.Press("escape", q))
+  bug.Assert(got[1] == "One two", got[1])
+  q = headless.Settle(headless.Type("x", got[2]))
+  bug.Assert(doc.TextOf(doc.Find(web.Get(got[3]), "a")) == "Onxe two", "the caret where it was")
+  got = run(defn (q)
+    b = placeOf("\"On /", q)
+    tapped(b.X + 200, b.Y + 6, q)
+  end)
+  bug.Assert(got[1] == "One two", got[1])
+  got = run(q -> headless.Press("escape", headless.Type("ti", q)))
+  bug.Assert(got[1] == "On tie two", got[1])
+  got = run(q -> headless.Press("enter", headless.Settle(headless.Type("ti", q))))
+  bug.Assert(got[1] == "On titlee two", got[1])
+  true
+end
+
+isFieldOverKeyboard() = overKeyboard(40, 18) and overKeyboard(24, 22)   (* a long page, and one hardly higher than the window *)
+
+defn overKeyboard(n, k)
+  (** The keyboard of the screen comes, the window as high as what it leaves: the line written in is over it, and over the tools. *)
+  d = web.Signal(doc.New([doc.Block("b$i", "paragraph", [doc.Run("Line $i.")]) for i in 1..n]))
+  p = opened(_ -> web.Stack([web.Fill(web.Scroll(web.Stack([web.Editor(d, "Page", "me")], pad = 20)))], gap = 0))   (* under a widget more, as in web.Toasts *)
+  at = placeOf("\"Line $k.", p)
+  p = tapped(at.X + 60, at.Y + 6, p)
+  p = headless.Settle(web.Handle({Kind: "resize", Width: 390, Height: 370}, p))
+  at = placeOf("\"Line $k.", p)
+  t = placeOf("\"Add a block\"", p)
+  bug.Assert(at.Y > 0 and at.Y + at.H <= t.Y and t.Y + t.H <= 370, headless.Tree(p))
+  true
+end
+
+defn isDrawerOverButton()
+  (** A drawer over a button as large as the window: a press on the drawer, where nothing takes it, doesn't press the button under it; one beside it does. *)
+  gone = web.Signal(false)
+  under = web.Button("Close", () -> web.Set(gone, true), face = web.Stack([], fill = 0x112233, gap = 0))
+  drawer = web.Stack([web.Text("Pages")], fill = 0xFFFFFF, width = 240, gap = 0)
+  page = _ -> web.Over(web.Fill(web.Text("Page")), [web.At(under, left = 0, top = 0, right = 0, bottom = 0), web.At(drawer, left = 0, top = 0, bottom = 0, width = 240)])
+  p = opened(page)
+  p = tapped(100, 350, p)
+  bug.Assert(not web.Get(gone), headless.Tree(p))
+  tapped(320, 350, p)
+  web.Get(gone)
+end
+
+defn isToastTakenAway()
+  (** A toast goes when what it told is no longer so, and not another. *)
+  at = web.Signal(missing)
+  app = web.App([web.Route("/", p -> [web.Set(at, p), web.Text("Page")][2])], theme = look.Light, frame = (p, page) -> web.Fill(web.Toasts(page)))
+  p = headless.Open(app, width = 390, height = 700)
+  web.Toast(web.Peek(at), "Waits", action = web.Button("Again", () -> missing))
+  p = headless.Settle(p)
+  web.ToastGone(web.Peek(at), "Other")
+  p = headless.Settle(p)
+  bug.Assert(value.IsSome(lineOf("\"Waits\"", p)), headless.Tree(p))
+  web.ToastGone(web.Peek(at), "Waits")
+  value.IsMissing(lineOf("\"Waits\"", headless.Settle(p)))
+end

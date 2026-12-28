@@ -102,7 +102,7 @@ shortcutFns() = {Lay: layShortcut}   (* The functions of a web.Shortcut. *)
 defn layShortcut(id, maxW, ui)
   (** Its widget, laid out as it would be alone. *)
   c = ui.Boxes[id].Kids[1]
-  u = layout(c, maxW, ui.Boxes[id].Fit, ui)
+  u = layout(c, maxW, ui.Boxes[id].Fit, ui, h = ui.Boxes[id].Gh)
   u = place(c, 0, 0, u)
   boxed(id, u.Boxes[c].W, u.Boxes[c].H, kidGroups(u.Boxes[id], u), missing, u)
 end
@@ -201,6 +201,36 @@ end
 defn rowMenu(ui)
   (** The letter M on a tree: the menu of its row, or missing. *)
   if ui.Focus != 0 and ui.Focus in ui.Boxes and ui.Boxes[ui.Focus].Node.Kind == "tree" treeMenu(ui.Focus, missing, ui) else missing end
+end
+
+defn holdMenu(e, ui)
+  (** A finger held still at e: the menu of what is there, as a right press opens it (web.ContextMenu), that of a tree's row, of an editor's block, or of a
+      web.Draggable that shows a menu's button; missing where there is none. *)
+  k = deepest(e.X, e.Y, ui)
+  while k != 0 and k in ui.Boxes
+    n = ui.Boxes[k].Node
+    is = dict.Get("Is", n)
+    p = at(k, ui)
+    if n.Kind == "layer" and is == "menu"
+      return missing
+    else if n.Kind == "tree"
+      row = rowAt(e.Y - p.Y, ui.Boxes[k])
+      return if value.IsSome(row) treeMenu(k, row, ui) else missing end
+    else if n.Kind == "area" and is == "context"
+      return openContext(k, e.X, e.Y, ui)
+    else if is == "editor"
+      boxed1 = list.Any([(sp.Kind == "todo" or sp.Kind == "toggle") and inMark(sp, e.X - p.X) and e.Y - p.Y >= sp.Y and e.Y - p.Y < sp.Y + sp.Lines[1].H for sp in edSpots(k, ui)])   (* a box to tick has no menu *)
+      b = if n.ReadOnly or boxed1 missing else edRowAt(k, e.X - p.X, e.Y - p.Y, ui) end
+      return if value.IsSome(b) openBlockMenu(k, [b.Id], e.X, e.Y, ui) else missing end
+    else if is == "draggable"
+      own = [m for m in focusables(k, ui) if dict.Get("Is", ui.Boxes[m].Node) == "menubutton"]
+      if not value.IsEmpty(own)
+        return openMenu(own[1], ui)
+      end
+    end
+    k = ui.Boxes[k].Parent
+  end
+  missing
 end
 
 defn menuHere(ui)
@@ -400,7 +430,7 @@ defn openDialog(a, ui)
   end
   shut = () -> Set(n.Open, false)
   bare = dict.GetOr("Bare", false, n) and ui.Width >= phoneWidth
-  head = if n.Close Row([Grow(Title(n.Title, level = 2)), IconButton("x", said(say, "Close"), shut)]) else Title(n.Title, level = 2) end
+  head = if n.Close Row([Grow(Stack([Title(n.Title, level = 2)], gap = 0)), IconButton("x", said(say, "Close"), shut)]) else Title(n.Title, level = 2) end
   parts = if bare [n.Body] else [head, n.Body] end
   if not value.IsEmpty(n.Actions)
     parts = list.Append(Row(list.Prepend(Grow(Text("")), n.Actions)), parts)
@@ -412,7 +442,7 @@ defn openDialog(a, ui)
   p = u.Boxes[l.Root].Kids[1]
   parts = u.Boxes[p].Kids
   order = if bare list.Flatten([focusables(x, u) for x in parts])
-    else list.Concat(list.Concat(focusables(parts[2], u), if value.Len(parts) > 2 focusables(parts[3], u) else [] end), focusables(parts[1], u)) end
+  else list.Concat(list.Concat(focusables(parts[2], u), if value.Len(parts) > 2 focusables(parts[3], u) else [] end), focusables(parts[1], u)) end
   first = dict.Get("First", n)
   k = if value.IsSome(first) list.FindFirst(x -> dict.GetOr("Label", "", u.Boxes[x].Node) == first, order) else missing end
   focus(if value.IsSome(k) k else if value.IsEmpty(order) l.Root else order[1] end, u, ring = u.Ring)
@@ -640,6 +670,7 @@ defn layMenu(id, maxW, ui)
   takes = one -> if value.IsSome(dict.Get("Note", one)) (if shown(one.Note) == "" 0 else math.Ceil(widthOf(shown(one.Note), noted, "body", u)) + 24 end) else if value.IsSome(dict.Get("Key", one)) widthOf(keyShown(one.Key, u), size - 1, "code", u) + 24 else if isSub(one) 24 else if switched(one) 42 else 0 end   (* the room at the right of an item *)
   kw = list.Max(list.Concat([0], [takes(one) for one in n.Items]))
   w = if value.IsNumber(dict.Get("Width", n)) list.Min(maxW - 8, n.Width) else list.Max(160, list.Min(maxW - 8, lx + lw + kw + 12)) end
+  w = if sheetMenu(ui) ui.Width - 16 else w end
   r = dict.GetOr("Radius", 4, t)
   card = shape("RMenu", t, r)
   out = [{Kind: "rect", X: 1, Y: 3, W: w, H: 0, Color: 0x000000, Radius: card, Alpha: liftShade(60, t)}, rect(0, 0, w, 0, role("Raised", t), card)]
@@ -740,10 +771,17 @@ isOpened(id, ui) = value.IsSome(layerOf("m$id", ui)) or value.IsSome(layerOf("d$
 
 defn layFace(id, maxW, ui)
   (** A control drawn as a widget, its face (web.Menu's face), its one kid: the control as big as it, with the ring of
-      the focus around it, at its radius, when the keyboard brought the focus there; the control's name its label. *)
+      the focus around it, at its radius, when the keyboard brought the focus there; the control's name its label.
+      In a web.At that says its height, by its two edges or by itself, the face takes it, and the width too when it says it. *)
   u = ui
   f = u.Boxes[id].Kids[1]
-  u = layout(f, maxW, true, u)
+  o = u.Boxes[u.Boxes[id].Parent].Node
+  if dict.Get("Is", o) == "shortcut"
+    o = u.Boxes[u.Boxes[u.Boxes[id].Parent].Parent].Node
+  end
+  given = if o.Kind == "at" u.Boxes[id].Gh else missing end
+  wide = value.IsSome(given) and (value.IsSome(o.Width) or value.IsSome(o.Left) and value.IsSome(o.Right))
+  u = laidTall(f, maxW, not wide, given, u)
   u = place(f, 0, 0, u)
   fb = u.Boxes[f]
   r = dict.GetOr("Radius", 4, fb.Node)
@@ -894,11 +932,16 @@ defn placeMenu(l, ui)
   place(l.Root, u.Boxes[l.Root].X, 4 - at1.Slid + u.ScrollY, u)
 end
 
+sheetMenu(ui) = dict.GetOr("Phone", false, ui.Theme) and dict.GetOr("Touched", false, ui)   (* Is a menu a sheet at the foot of the window: on a phone, under a finger? *)
+
 defn menuPlaced(l, ui)
   (** A menu's layer: under its button, at the place of a press for a context menu, at the right of its item for a
       submenu (at its left when there is no room); never out of the window. *)
   n = ui.Boxes[l.Root].Node
   b = ui.Boxes[l.Root]
+  if sheetMenu(ui)
+    return place(l.Root, 8, list.Max(0, seenHeight(ui) - b.H - 8) + ui.ScrollY, ui)   (* at the foot of the window, as wide as it *)
+  end
   if n.Level > 1
     if not (l.Anchor in ui.Boxes)
       return ui

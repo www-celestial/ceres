@@ -980,11 +980,14 @@ export function painter(canvas) {
     for (const h of holes) if (!h[4] && h[5]) cleared(h[0], h[1], h[2], h[3], h[5])
   }
 
-  // The canvas at w by h css pixels, dw by dh of the device when the browser tells them (else w and h times ratio).
+  // The canvas at w by h css pixels, dw by dh of the device when the browser tells them (else w and h times ratio): only
+  // where they are those of the ratio, as a browser that shows a phone (its tools, a test) tells them at the ratio of its
+  // own screen, and the clips, in pixels of the ratio, would then cut away what they hold.
   function resize(w, h, ratio, dw, dh) {
     width = w; height = h
     if (ratio !== dpr) { dpr = ratio; restart(); if (cruns !== null) colors() }
-    const cw = dw || Math.round(w * dpr), ch = dh || Math.round(h * dpr)
+    const near = (d, s) => { const m = Math.round(s * dpr); return d && Math.abs(d - m) < 2 ? d : m }
+    const cw = near(dw, w), ch = near(dh, h)
     if (canvas.width !== cw) { canvas.width = cw; fresh = true }
     if (canvas.height !== ch) { canvas.height = ch; fresh = true }
     if (canvas.style) { canvas.style.width = w + 'px'; canvas.style.height = h + 'px' }
@@ -1279,7 +1282,7 @@ function keyName(ev, typing) {
 // held, which drags and lets go where it leaves, the browser panning nothing under it; elsewhere the page ignores the
 // press and the finger still pans, taps or flings. A lift said once the finger panned or left is put back.
 function touch(canvas, at, send, scrolls) {
-  let start = null, last = null, panning = false, across = false, vx = 0, vy = 0, fling = 0, native = false, hold = 0, held = null
+  let start = null, last = null, panning = false, across = false, drawn = false, vx = 0, vy = 0, fling = 0, native = false, hold = 0, held = null
   let asked = null, late = null
   const wheel = (x, y, d, side) => send(side ? { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true, Across: true }
     : { Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: d / 48, Touch: true })
@@ -1287,7 +1290,7 @@ function touch(canvas, at, send, scrolls) {
   const mouse = (action, p, more) => send(Object.assign({ Kind: 'mouse', Action: action, X: p[0], Y: p[1], Button: 1, Amount: 0, Touch: true }, more))
   canvas.addEventListener('pointerdown', ev => {
     if (ev.pointerType !== 'touch') return
-    cancelAnimationFrame(fling); clearTimeout(hold); start = last = [...at(ev), performance.now()]; panning = false; across = false; vx = vy = 0; held = null
+    cancelAnimationFrame(fling); clearTimeout(hold); start = last = [...at(ev), performance.now()]; panning = false; across = drawn = false; vx = vy = 0; held = null
     native = !!scrolls.at(ev.target) // a scroller pans by itself, and a pan there ends the tap (pointercancel)
     asked = late = null
     hold = setTimeout(() => { if (start && !panning) { asked = last; scrolls.sync(); mouse('down', start, { Touch: true, Hold: true }) } }, 300)
@@ -1298,6 +1301,8 @@ function touch(canvas, at, send, scrolls) {
     if (held) { held = p; mouse('move', p); return }
     if (asked) asked = p
     if (!panning && Math.abs(p[1] - start[1]) + Math.abs(p[0] - start[0]) > 8) { panning = true; clearTimeout(hold); across = Math.abs(p[0] - start[0]) > Math.abs(p[1] - start[1]) }
+    if (panning && across && start[0] <= 32 && p[0] - start[0] > 40) { start = null; send({ Kind: 'key', Key: 'edge-right', Ctrl: false, Alt: false, Shift: false }); return } // drawn from the left edge
+    if (panning && across && !drawn && start[0] - p[0] > 60) { drawn = true; send({ Kind: 'key', Key: 'edge-left', Ctrl: false, Alt: false, Shift: false }) } // drawn to the left, told once: what stands at the left goes back there
     if (panning && !native) {
       const dx = across ? p[0] - last[0] : 0, dy = p[1] - last[1], dt = Math.max(1, now - last[2])
       if (dy) wheel(start[0], start[1], dy, false)
@@ -1704,7 +1709,7 @@ const browsers = ev => {
 // ev one of them, writing when a field of the browser has it, plain one of a line, whose text has no bold nor link? Its name there: C- Ctrl or Cmd, M- Alt, S- Shift, @ any letter, # any digit.
 let left = null, menued = false
 const toldText = b => typeof b === 'string' ? b : dec.decode(b)
-export function Yield(lists) { const l = JSON.parse(toldText(lists)); left = { who: new Set(l.Who), text: new Set(l.Text), page: new Set(l.Page) } }
+export function Yield(lists) { const l = JSON.parse(toldText(lists)); left = { who: new Set(l.Who), text: new Set(l.Text), page: new Set(l.Page) }; yielded.on = true }
 export function Warn(words) { console.warn(toldText(words)) }
 export function Menued(on) { menued = on }
 const yielded = (ev, writing, plain) => {
@@ -1787,6 +1792,17 @@ export function Start(events, form, net) {
     Object.assign(layer.style, { width: r.width + 'px', height: r.height + 'px' })
     send({ Kind: 'resize', Width: r.width, Height: r.height })
   }).observe(canvas.parentNode)
+  // The keyboard on the screen: the page is as high as what it leaves, so that what stands at its foot is over it
+  const vv = window.visualViewport
+  if (vv) {
+    const was = [box.style.height, box.style.transform]
+    const room = () => {
+      const up = vv.scale < 1.05 && innerHeight - vv.height > 100 && writes(document.activeElement || box)
+      box.style.height = up ? vv.height + 'px' : was[0]
+      box.style.transform = up && vv.offsetTop > 0 ? 'translateY(' + vv.offsetTop + 'px)' : was[1]
+    }
+    vv.addEventListener('resize', room); vv.addEventListener('scroll', room)
+  }
   // A new ratio of the device's pixels (the page zoomed, the window on another screen), whether its size in css pixels
   // changed or not: the canvas takes it at its next paint, and every box is laid out again, as when the fonts come, the
   // texts being measured as drawn at it.

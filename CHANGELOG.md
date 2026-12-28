@@ -4,6 +4,13 @@
 
 ### Changed
 
+- `web.Editor`: what is offered after `@`, `[[` or `/` stays up to 200 letters after it, 60 before: a long title was offered no more before its end (`tests/know-editor.test.ce`).
+- Fixed: a picture as the icon of a hit of `web.SearchBox` was asked of the server again and again while a `start` given as a function showed, until the server refused it and a barred eye took its
+  place. An icon that is the same as before keeps its picture (`tests/searchbox.test.ce`).
+- `web.Editor`: any block goes beside another, a chart or a picture too: dropped at its side, or by "Beside the block above" of its menu (Ctrl+/). A block dropped in the empty room of a
+  column, under its last block, goes in that column, no more under them all. `called = block -> name` names a block without text of its own as it is dragged and for a screen reader; without
+  it its kind goes through the page's words (`say`) (`tests/know-editor.test.ce`).
+- Fixed: a field that the page gives the caret (`focus`) in a `web.Sideways`, past its edge, slides in sight, as one that the keyboard reaches (`tests/worksheet.test.ce`).
 - Fixed: over a `web.Sideways` in a page that the browser doesn't scroll itself, as a wide table, the wheel scrolls the page; and what lies under the bottom of the window no longer
   makes the document taller, which the wheel scrolled whole (`web/ceres.js`).
 - `web.Scroll(…, hold = web.Hold())`: the first block in sight of the `web.Editor` it holds stays at its height when the text gets another width, as when a panel opens beside it (`tests/dock.test.ce`).

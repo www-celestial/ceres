@@ -39,16 +39,70 @@ dndMove = 4   (* The pixels a press moves before it lifts. *)
 dndEdge = 40   (* The pixels from the edge of a scroll where the pointer scrolls it. *)
 dndStep = 16   (* The most pixels a frame scrolls. *)
 
-defn Draggable(item, data, label = "", handle = missing, open = missing)
+defn Draggable(item, data, label = "", handle = missing, open = missing, key = missing)
   (** item, which the mouse, a finger or the keys move to another place of a web.DropZone: data is what it carries,
       which the zone's onDrop gets, label its name for a screen reader (its item's own words when it has none). handle, a widget drawn before item (a grip, ⋮⋮),
       is then the only part a press lifts it by; item keeps its own presses. open() runs on a click that lifted nothing
       and on Enter: a card that opens and moves. The widget, or its handle, takes the focus,
-      where Space lifts it. For a screen reader it is a button that says it can be dragged.
+      where Space lifts it. For a screen reader it is a button that says it can be dragged. key, a text or a number, names it wherever it is: dropped by the keys
+      in another list, which draws it anew, it keeps the focus.
 
         Draggable(Text("Row 1"), 1, "Row 1").Is --> "draggable" *)
   face = if value.IsSome(handle) Row([handle, item], gap = 4) else item end
-  {Kind: "control", Is: "draggable", Face: kid(face), Data: data, Label: label, Handle: value.IsSome(handle), Open: open, Pack: "plus", Kit: plus, Fns: dragFns}
+  {Kind: "control", Is: "draggable", Face: kid(face), Data: data, Label: label, Handle: value.IsSome(handle), Open: open, Name: key, Pack: "plus", Kit: plus, Fns: dragFns}
+end
+
+defn Arrows(item)
+  (** item, that holds web.Draggable or web.TimeBar widgets, among which the arrows go by where they are: Up and Down to the one over and under, Left and Right to
+      the nearest of the column beside.
+
+        Arrows(Stack([])).Arrows --> true *)
+  dict.Put("Arrows", true, kid(item))
+end
+
+defn cardsIn(id, ui)
+  (** The widgets under the box id that the arrows go among. *)
+  b = ui.Boxes[id]
+  if dict.Get("Is", b.Node) in ["draggable", "timebar"] [id] else list.FlatMap(k -> cardsIn(k, ui), b.Kids) end
+end
+
+defn cardStep(key, ui)
+  (** An arrow on one of the widgets of a web.Arrows: the focus on the next one that way, or missing when none is there. *)
+  id = ui.Focus
+  k = id
+  while k != 0 and not dict.GetOr("Arrows", false, ui.Boxes[k].Node)
+    k = ui.Boxes[k].Parent
+  end
+  if k == 0
+    return missing
+  end
+  isOver1 = key == "up" or key == "down"
+  sign = if key == "down" or key == "right" 1 else -1 end
+  alone = dict.Get("Is", ui.Boxes[id].Node) == "timebar"   (* bars on a scale: one a line, wherever it begins *)
+  here = at(id, ui)
+  b = ui.Boxes[id]
+  best = missing
+  for x in cardsIn(k, ui)
+    p = at(x, ui)
+    c = ui.Boxes[x]
+    isBeside = p.X >= here.X + b.W or p.X + c.W <= here.X
+    dx = p.X - here.X
+    dy = p.Y - here.Y
+    far = if isOver1 (if sign * dy > 0 and (alone or not isBeside) [math.Abs(dy), math.Abs(dx)] else missing end) else if isBeside and sign * dx > 0 [math.Abs(dx), math.Abs(dy)] else missing end
+    if x != id and value.IsSome(far) and (value.IsMissing(best) or far[1] < best.Far[1] or far[1] == best.Far[1] and far[2] < best.Far[2])
+      best = {Id: x, Far: far}
+    end
+  end
+  if value.IsMissing(best) missing else focus(best.Id, ui, ring = true) end
+end
+
+defn droppedAt(ui)
+  (** The widget that the keys dropped a moment ago, drawn anew where it is now, by its key; or missing. *)
+  d = if value.IsSome(ui.Plus) dict.Get("Dropped", ui.Plus) else missing end
+  if value.IsMissing(d) or clock(ui) - d.At > 3
+    return missing
+  end
+  list.FindFirst(k -> value.Equal(dict.Get("Name", ui.Boxes[k].Node), d.Name), cardsIn(ui.Root, ui))
 end
 
 defn DropZone(item, accept = missing, onDrop = missing, axis = "y", label = "", inner = 0)
@@ -277,6 +331,8 @@ defn liftEnded(dropped, ui)
   else if dropped and l.Ok and l.Zone in u.Boxes and l.I > 0 and not ownPlace(l)
     words = "$(l.Label) $(said(say, "dropped")), $(spoken(l, u))"
     f = u.Boxes[l.Zone].Node.OnDrop
+    name = if l.Src in u.Boxes dict.Get("Name", u.Boxes[l.Src].Node) else missing end
+    u.Plus.Dropped = if l.Keys and value.IsSome(name) {Name: name, At: clock(u)} else missing end
     if value.IsFunction(f)
       _ = f(l.Data, l.I)
     end
@@ -356,6 +412,7 @@ defn dragDown(h, e, ui)
   end
   if dict.GetOr("Hold", false, e)
     u.Drag.Lifted = true
+    u.Drag.Hold = true
     return retarget(liftedAt(h.Id, e.X, e.Y, false, u))
   end
   u
@@ -381,6 +438,12 @@ end
 defn dragUp(d, e, ui)
   (** The button let go: what was lifted by the mouse is dropped where it would go. *)
   l = liftOf(ui)
+  if dict.GetOr("Hold", false, d) and not dict.GetOr("Done", false, d) and value.IsSome(l) and math.Abs(e.X - d.X) <= 8 and math.Abs(e.Y - d.Y) <= 8
+    m = holdMenu(e, liftEnded(false, ui))   (* held still, then let go: the menu of the thing *)
+    if value.IsSome(m)
+      return m
+    end
+  end
   if dict.GetOr("Lifted", false, d) and not dict.GetOr("Done", false, d) and value.IsSome(l) and not l.Keys and l.Src == d.Box
     return liftEnded(true, ui)
   end
@@ -486,6 +549,10 @@ defn dragKey(e, ui)
   if e.Key == "space" and not dict.GetOr("Ctrl", false, e) and not dict.GetOr("Alt", false, e)
     p = at(ui.Focus, ui)
     return liftedAt(ui.Focus, p.X, p.Y, true, ui)
+  end
+  if e.Key in ["up", "down", "left", "right"] and not dict.GetOr("Ctrl", false, e) and not dict.GetOr("Alt", false, e)
+    to = cardStep(e.Key, ui)
+    return if value.IsSome(to) to else ui end
   end
   ui
 end
@@ -641,7 +708,7 @@ defn layZone(id, maxW, ui)
       last = l.I > value.Len(ps)
       p = u.Boxes[ps[if last value.Len(ps) else l.I end]]
       over = if across [rect(ox + (p.X + p.W if last else p.X) - 1, oy + p.Y, 2, p.H, role("Chosen", t), 1)]
-        else [rect(ox + p.X, oy + (p.Y + p.H if last else p.Y) - 1, p.W, 2, role("Chosen", t), 1)] end
+      else [rect(ox + p.X, oy + (p.Y + p.H if last else p.Y) - 1, p.W, 2, role("Chosen", t), 1)] end
     end
   end
   boxed(id, kb.W, kb.H, list.Concat(list.Concat(mine, kidGroups(u.Boxes[id], u)), over), {}, u, over = value.Len(over))
