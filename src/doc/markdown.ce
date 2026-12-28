@@ -16,8 +16,8 @@ defn FromMarkdown(words, prefix, link = missing)
       others of level 3), paragraphs, lists and their items under items, task lists ([ ] and [x]) as to-dos, quotes,
       code fenced with its language, rules, tables, and a paragraph that is only an image as an "image" block {Src,
       Alt}. A link leads only to http, https or mailto, else its text stays.
-      link(href, words, isImage), for a text whose addresses mean something to an app (the other files of a folder), says what stands for a link or an image to href: a run (doc.Run,
-      doc.Atom); an app's block {Kind, Attrs} for what is alone in its paragraph; or missing, and it is read as above.
+      link(href, words, isImage, isAlone), for a text whose addresses mean something to an app (the other files of a folder), says what stands for a link or an image to href: a run (doc.Run,
+      doc.Atom); when it is alone in its paragraph, isAlone, an app's block {Kind, Attrs}; or missing, and it is read as above.
 
         FromMarkdown("# Ti\n\n- a", "m").Blocks[2].Kind --> "bullet"
         FromMarkdown("**b**", "m").Blocks[1].Runs[1].Marks[1].Kind --> "bold" *)
@@ -106,7 +106,7 @@ defn linkedOnly(t, link)
     return missing
   end
   words = text.Join("", [if isAtom(r) "" else r.Text end for r in mdRuns(chunk(cs, start, one.Close - 1), marks = [Mark("link", {Href: "#"})])])
-  got = link(one.Href, words, img)
+  got = link(one.Href, words, img, true)
   if value.IsSome(got) and "Kind" in got Block("", got.Kind, attrs = got.Attrs) else missing end
 end
 
@@ -204,8 +204,8 @@ defn mdRuns(s, marks = [], link = missing)
         out = flushed(buf, on, out)
         buf = []
         inner = chunk(cs, start, at.Close - 1)
-        given = if value.IsSome(link) link(at.Href, inner, img) else missing end
-        if value.IsSome(given) and not ("Kind" in given)
+        given = if value.IsSome(link) link(at.Href, inner, img, false) else missing end
+        if value.IsSome(given)
           out = list.Append(if isAtom(given) given else Run(given.Text, list.Concat(on, given.Marks)) end, out)
         else if img
           out = list.Append(Run(inner, on), out)
