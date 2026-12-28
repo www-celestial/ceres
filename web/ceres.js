@@ -1559,8 +1559,18 @@ function scrollers(container, base, send, wheel, bar) {
   // Only these boxes have a listener of the wheel, which may stop it: the browser waits for the page there alone, and
   // elsewhere doesn't even send it the wheel, which it scrolls with on its compositor, as over HTML.
   const win = { inner: document.createElement('div'), takers: [], said: '' }
-  win.inner.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;z-index:1;pointer-events:none'
+  // cut at the window: a place under its bottom would make the document taller, and the wheel would then scroll it whole
+  win.inner.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;z-index:1;pointer-events:none;overflow:hidden;overflow:clip'
   container.insertBefore(win.inner, base.canvas)
+  // Is there under the mouse, below what slides across alone, a place of s that goes the way of the wheel ev? The page
+  // scrolls it then: the browser gives the wheel to the box on top, and to none beneath.
+  function under(s, ev) {
+    return s.takers.some(t => {
+      if (t.n[4] === 2 || !(ev.deltaY < 0 ? t.n[4] : t.n[5])) return false
+      const r = t.getBoundingClientRect()
+      return ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom
+    })
+  }
   function takers(s, ns) {
     const said = ns.join(';')
     if (said === s.said) return
@@ -1569,7 +1579,7 @@ function scrollers(container, base, send, wheel, bar) {
     while (s.takers.length < ns.length) {
       const d = document.createElement('div')
       d.style.cssText = 'position:absolute;z-index:1;pointer-events:auto'
-      d.addEventListener('wheel', ev => { const n = d.n; if (n[4] === 2) { if (!ev.ctrlKey && (ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY))) wheel(ev, true); return } if (!ev.ctrlKey && (ev.deltaY < 0 ? n[4] : n[5])) wheel(ev) }, { passive: false })
+      d.addEventListener('wheel', ev => { const n = d.n; if (n[4] === 2) { if (!ev.ctrlKey && (ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY))) wheel(ev, true); else if (!ev.ctrlKey && under(s, ev)) wheel(ev); return } if (!ev.ctrlKey && (ev.deltaY < 0 ? n[4] : n[5])) wheel(ev) }, { passive: false })
       s.inner.appendChild(d); s.takers.push(d)
     }
     ns.forEach((n, i) => { const d = s.takers[i]; d.n = n; Object.assign(d.style, { left: n[0] + 'px', top: n[1] + 'px', width: n[2] + 'px', height: n[3] + 'px' }) })
