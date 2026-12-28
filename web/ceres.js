@@ -1559,7 +1559,8 @@ function scrollers(container, base, send, wheel, bar) {
   // Only these boxes have a listener of the wheel, which may stop it: the browser waits for the page there alone, and
   // elsewhere doesn't even send it the wheel, which it scrolls with on its compositor, as over HTML.
   const win = { inner: document.createElement('div'), takers: [], said: '' }
-  win.inner.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;z-index:1;pointer-events:none'
+  // cut at the window: a place under its bottom would make the document taller, and the wheel would then scroll it whole
+  win.inner.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;z-index:1;pointer-events:none;overflow:hidden;overflow:clip'
   container.insertBefore(win.inner, base.canvas)
   function takers(s, ns) {
     const said = ns.join(';')
