@@ -118,6 +118,7 @@ function composed(key, code, says) {
     (...m) => sent.push(m[0] + ' ' + (m[0] === 'edit' ? m[2] + ' ' + m[6] : '')), (e, name) => name === 'Editor' ? true : undefined, { activeElement: null }, () => null)
   const ev = { key, keyCode: code, isComposing: true, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, stopPropagation: () => { }, preventDefault: () => sent.push('held') }
   area(el, [7, 'textarea', '', 'bb'], { event: k => sent.push('key ' + k.Key) })
+  check('a text area shows no scrollbar of the browser', el.style.scrollbarWidth, 'none')
   on.compositionstart({}); el.value = 'bb\u00ea'; el.selectionStart = el.selectionEnd = 3
   on.keydown(ev)
   return sent

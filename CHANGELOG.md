@@ -8,6 +8,8 @@
 - `web.TextArea`: a `focus` signal whose value is "now" gives the caret as the area is first drawn, in the turn of the press that shows it, so that no key is lost between
   (`tests/textarea.test.ce`). Any other first value still gives none.
 - Fixed: a letter typed in a field just before the page moved the focus to another and took that field away, or made its part again, was lost; it goes to the one in focus (`tests/textarea.test.ce`).
+- Fixed: where the browser's scrollbars take room, a `web.TextArea` whose letters are a little taller than its line showed one, which narrowed its text too. It never does now;
+  the page draws the thumb of a longer text, as before (`tests/web/glue.js`).
 - A press on a field while a menu or a `web.Popover` is open closes it and gives the field the caret, in place of closing it alone: what one typed next went to the menu's button,
   whose keys opened it again and chose in it (`tests/know-menus.test.ce`). A press anywhere else still only closes.
 - `web.Worksheet`, `web.WorkCell`, `web.Edge`: widgets drawn as a table whose cells one moves through, chooses, copies, fills and changes in place, and the edge that widens a column

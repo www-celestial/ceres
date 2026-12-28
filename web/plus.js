@@ -134,6 +134,7 @@ function area(el, e, host) {
   if (!el._area) {
     el._area = true
     el.style.resize = 'none'
+    el.style.scrollbarWidth = 'none' // the page draws its own where the text goes on; the browser's would show for letters a little taller than their line
     el.style.whiteSpace = 'pre-wrap'
     el.spellcheck = true
     // with the text the page last gave it, or that went to the page: a page that changed it since sees what was typed;
