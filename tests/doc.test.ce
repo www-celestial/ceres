@@ -1,6 +1,7 @@
 (* The document model (src/doc): blocks of runs, marks and atoms, changed by steps that are applied, undone by their
    inverse, and through which a position in the text is mapped. *)
 use src/doc
+use std/bug
 use std/dict
 use std/list
 use std/result
@@ -645,4 +646,15 @@ defn isRebaseInsertAfterJoined()
     doc.Block("c", "paragraph", [doc.Run("fin")])])
   f = replayed(e, logged(e, [doc.Join("b")]), logged(e, [doc.Insert([doc.Block("n", "paragraph", [doc.Run("neuf")])], after = "b")]))
   value.Equal([b.Id for b in f.Blocks], ["h", "a", "n", "c"]) and textOf(doc.Find(f, "a")) == "Bonjour"
+end
+
+defn isMarkdownLinkGiven()
+  (** An app says what the links of a Markdown text are: a run, a block for what is alone, or nothing, and they are read as ever. *)
+  link = (href, words, img) -> if img {Kind: "image", Attrs: {File: 7}} else if href == "b.md" doc.Atom("page", {Page: 3}) else missing end
+  d = doc.FromMarkdown("![vue](a/b.png)\n\nvoir [B](b.md) et [site](https://a.fr)", "m", link = link)
+  bug.Assert(d.Blocks[1].Kind == "image" and d.Blocks[1].Attrs.File == 7, "$(d.Blocks)")
+  runs = d.Blocks[2].Runs
+  bug.Assert(runs[2].Atom == "page" and runs[4].Marks[1].Attrs.Href == "https://a.fr", "$runs")
+  (* brackets in brackets, as a hostile text has them, cost one pass *)
+  text.Contains("[[[", doc.FromMarkdown("$(text.Repeat(20000, "["))a", "m").Blocks[1].Runs[1].Text)
 end
