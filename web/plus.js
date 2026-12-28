@@ -55,7 +55,11 @@ function put(el, e, o, host) {
     if (ACTS[role] && !el._acts) { el._acts = true; el.addEventListener('click', ev => { if (ev.isTrusted && ev.detail === 0) tell('act', el._id) }) }
     if (role.startsWith('menu') && !el._types) {
       el._types = true
-      el.addEventListener('keydown', ev => { ev._typed = true; if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) host.event({ Kind: 'text', Text: ev.key }) })
+      el.addEventListener('keydown', ev => {
+        // the letter of an item, which may give the focus to a text at once: the browser doesn't type it there too
+        if (ev._typed) return // told by the item, which its menu holds
+        ev._typed = true; if (ev.key.length === 1 && ev.key !== ' ' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); host.event({ Kind: 'text', Text: ev.key }) }
+      })
     }
   }
   if (e[9] || o[9]) for (const f in ARIA) {
@@ -173,6 +177,7 @@ function area(el, e, host) {
     el.addEventListener('compositionend', end)
     el.addEventListener('keydown', ev => {
       ev.stopPropagation()
+      if (host.yielded && host.yielded(ev, true)) return
       // a plain area: the keys of a Mac that move by words and to the ends (an editor has its own)
       // a Tab or an Enter that the IME lets through (its own are 229) ends what it composes: its text goes to the page
       // before the key. The browser would leave the element without a word, that text and what is typed next lost

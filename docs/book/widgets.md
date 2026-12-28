@@ -113,12 +113,13 @@ An act may keep its key while its button isn't on the page, as the search of a c
 `web.Shortcut(item, key, label, run)` draws `item` as it is, and `key` does `run()` from anywhere while `item` is there.
 
 `web.Hints(open, title, acts)` lists acts by letter in a panel at the foot of the window: a letter does its act or shows the acts of its
-group, Escape goes back one group. Its usual key is the space bar, which `web.Shortcut` hears where no field, button or list takes it:
+group, Escape goes back one group. Its usual key is `,`, one press on every keyboard, that no browser and no system has; `web.Shortcut` hears a key of
+one character everywhere but in a field:
 
 ```
 open = web.Signal(false)
 acts = [{Label: "New", Key: "n", Go: begin}, {Label: "Go to", Key: "g", Under: [{Label: "Home", Go: home}]}]
-web.Stack([web.Shortcut(page, "space", "The keys", () -> web.Set(open, true)), web.Hints(open, "What now?", acts)])
+web.Stack([web.Shortcut(page, ",", "The keys", () -> web.Set(open, true)), web.Hints(open, "What now?", acts)])
 ```
 
 ```cesia
@@ -128,6 +129,22 @@ page = one(web.Shortcut(opener, "C-k", "Search", () -> web.Set(found, web.Get(fo
 page = headless.Press("k", page, ctrl = true)
 web.Get(found) --> 1
 ```
+
+### The keys of the browser
+
+A browser has keys of its own, F6 for the address, Ctrl+D for a bookmark, Shift+F10 for its menu, and the system others. `web.App(routes, yields = true)`
+leaves them all: the page never sees one, and a button, a shortcut or a menu's item whose key is one of them stops the page with an error that says who has it.
+The list is one, `web.Reserved` reads it:
+
+```cesia
+web.Reserved("C-d") --> "the browser’s bookmarks"
+web.Reserved("M-up") --> missing
+web.Reserved("C-b", typing = true) --> missing
+```
+
+While a text is being written the page has Ctrl+B, I, U, K, Z, Y, A, C, X and V, as every editor of the web. In such a page Alt+Up and Alt+Down move a block of
+a `web.Editor`, since Ctrl+Shift+Up and Down choose text, and `web.ToZone(p, label)` goes to a `web.Zone` in the place of F6. Without `yields`, the page keeps
+the keys it asks for, and the browser's console says which ones it takes.
 
 ### What depends on the room
 

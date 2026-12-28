@@ -25,6 +25,7 @@
 //   Mirror(json)             the hidden DOM of the semantics tree, as JSON text (web.Semantics)
 //   Patch(json)              the hidden DOM changed as a patch of the tree says, the JSON text of web.Patch
 //   Check(json)              in a page whose address holds ceres-check: the whole tree, for a test (tests/web/check.js)
+//   Yield(json), Menued(on), Warn(words)   the keys left to the browser (web.App's yields), is a menu of the page's own where the focus is, a line for the console
 //   Copy(route)              the address of a route, the page's with the route after its #, in the clipboard (an
 //                            address of the web or a mail as it is)
 //   Notify(words, urgent)    words said to a screen reader (web.Announce): document.ariaNotify, high when urgent, or
@@ -1061,7 +1062,7 @@ export function mirror(layer, host) {
       el.addEventListener('keydown', ev => {
         // a keydown without a key (some an autofill or an extension sends) is none of the page's
         if (typeof ev.key !== 'string') return
-        const k = keyName(ev, true), own = macKey(k, ev); if (k && !ev.isComposing && (own || !browsers(ev))) { ev.preventDefault(); host.event(own || keyOf(k, ev)) }
+        const k = keyName(ev, true), own = macKey(k, ev); if (yielded(ev, true, true)) return; if (k && !ev.isComposing && (own || !browsers(ev))) { ev.preventDefault(); host.event(own || keyOf(k, ev)) }
       })
       // the element holds no text of its own: what is selected in the page's field (Picked) goes to the clipboard, and a
       // cut then takes it out; a password's never does, as in every browser
@@ -1209,6 +1210,8 @@ export function mirror(layer, host) {
     for (const [id, ids] of p[1]) { const k = kept.get(id); if (k) for (const c of place(k, ids)) left.push([k, c]) }
     for (const [k, id] of left) { const c = kept.get(id); if (c && c.up === k && !held.has(id)) drop(c) }
     if (focus && document.activeElement !== focus.el) focus.el.focus({ preventScroll: true })
+    // the page's focus nowhere (a text left by Escape): the browser's leaves the field too, which would take what is typed next, a key of the page's
+    else if (!focus && document.activeElement && layer.contains(document.activeElement) && writesIn(document.activeElement)) document.activeElement.blur()
   }
   // The whole tree, as web.Semantics gives it, as a patch of all its nodes.
   function whole(t) {
@@ -1650,7 +1653,7 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
 const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount, e.Touch === true, e.Across === true, e.Ctrl === true, e.Shift === true, ...(e.Hold === true ? [true] : [])] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift, ...(e.Text ? [e.Text] : e.Loose ? [true] : [])]
   : e.Kind === 'text' ? ['text', e.Text, ...(e.Loose ? [true] : [])] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
-  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'motion' ? ['motion', e.Still] : e.Kind === 'prefs' ? ['prefs', e.Contrast, e.Colors, e.Text] : ['resize', e.Width, e.Height]
+  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'finger' ? ['finger'] : e.Kind === 'motion' ? ['motion', e.Still] : e.Kind === 'prefs' ? ['prefs', e.Contrast, e.Colors, e.Text] : ['resize', e.Width, e.Height]
 // Where the routes are in the address. A page whose canvas says data-base, the path of the page in its site ("" at the
 // root, "/admin" under it), has its routes as the paths under it, with the History API: /admin/users for the route
 // /users, as React Router's BrowserRouter (MIT) does; the server gives the page for each of those paths (Centauri's
@@ -1687,6 +1690,7 @@ const opens = (raw, href) => typeof raw === 'string' && (raw.startsWith('/') || 
 // the page follows by the address), F5 and F11 and F12, Ctrl or Cmd with R (reload), L (the address bar), and + - = 0
 // (zoom, with or without Shift, whatever the layout makes of them: the key's code counts too), and Shift with I, J, C
 // (the developer tools). Every other key is the page's.
+const writesIn = el => el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' // a field of the hidden DOM
 const ZOOM = /^(Digit0|Numpad0|Equal|Minus|NumpadAdd|NumpadSubtract)$/
 const browsers = ev => {
   const k = ev.key.toLowerCase(), cmd = ev.ctrlKey || ev.metaKey
@@ -1695,6 +1699,27 @@ const browsers = ev => {
   if (!cmd || ev.altKey) return false
   if (k.length === 1 && '+-=0'.includes(k) || ZOOM.test(ev.code || '')) return true
   return k.length === 1 && (ev.shiftKey ? 'ijcr' : 'rl').includes(k)
+}
+// The keys that a page leaves to the browser and to the system (web.App's yields): the lists of src/web/reserved.ce, given once by Yield. yielded, is the key of
+// ev one of them, writing when a field of the browser has it, plain one of a line, whose text has no bold nor link? Its name there: C- Ctrl or Cmd, M- Alt, S- Shift, @ any letter, # any digit.
+let left = null, menued = false
+const toldText = b => typeof b === 'string' ? b : dec.decode(b)
+export function Yield(lists) { const l = JSON.parse(toldText(lists)); left = { who: new Set(l.Who), text: new Set(l.Text), page: new Set(l.Page) } }
+export function Warn(words) { console.warn(toldText(words)) }
+export function Menued(on) { menued = on }
+const yielded = (ev, writing, plain) => {
+  if (!left || typeof ev.key !== 'string') return false
+  if (ev.metaKey && !MAC) return true
+  const cmd = ev.ctrlKey || ev.metaKey, code = ev.code || ''
+  // Option with an arrow goes by words on a Mac, Ctrl+A and Ctrl+E to the ends of a line: every text's there, no browser's
+  if (MAC && writing && (ev.altKey && !cmd && ev.key.startsWith('Arrow') || ev.ctrlKey && !ev.metaKey && /^[ae]$/i.test(ev.key))) return false
+  if (MAC && !writing && ev.metaKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) return true // Back and Forward of Safari
+  let k = KEYS[ev.key] || (ev.key === 'ContextMenu' ? 'menu' : ev.key.toLowerCase())
+  if ((cmd || ev.altKey) && /^(Digit|Numpad)\d$/.test(code)) k = code.slice(-1)
+  else if (cmd && ZOOM.test(code) && !/0$/.test(code)) k = code === 'Equal' ? '=' : code.endsWith('Add') ? '+' : '-'
+  const low = (cmd ? 'C-' : '') + (ev.altKey ? 'M-' : '') + (ev.shiftKey && (k.length > 1 || cmd || ev.altKey) ? 'S-' : ''), name = low + k
+  if ((writing && !plain ? left.text : left.page).has(name)) return false
+  return left.who.has(name) || low !== '' && k.length === 1 && left.who.has(low + (/\d/.test(k) ? '#' : k.toLowerCase() !== k.toUpperCase() ? '@' : k))
 }
 export function Start(events, form, net) {
   const canvas = document.querySelector('canvas')
@@ -1745,7 +1770,7 @@ export function Start(events, form, net) {
   probe.remove()
   const scrolls = scrollers(box, p, send, (ev, across) => wheel(ev, across), bar)
   // a key goes to the page after where each scroller stands, which the browser may have moved since it last told
-  const mirrored = mirror(layer, { event: e => { if (e.Kind === 'key') scrolls.sync(); send(e) }, scroller: sid => scrolls.holder(sid) })
+  const mirrored = mirror(layer, { event: e => { if (e.Kind === 'key') scrolls.sync(); send(e) }, scroller: sid => scrolls.holder(sid), yielded })
   let asked = false
   const r = box.getBoundingClientRect()
   glue = { p, mirrored, events, box, scrolls, asked: 0, called: 0, pending: () => asked, wake () { if (!asked) { asked = true; requestAnimationFrame(t => { asked = false; glue.asked = t; glue.called = performance.now(); events.send('frame') }) } } }
@@ -1870,7 +1895,7 @@ export function Start(events, form, net) {
   const writes = el => el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true
   window.addEventListener('keydown', ev => {
     // a keydown without a key (some an autofill or an extension sends) is none of the page's
-    if (typeof ev.key !== 'string' || ev.target.tagName === 'INPUT' || browsers(ev)) return
+    if (typeof ev.key !== 'string' || ev.target.tagName === 'INPUT' || browsers(ev) || yielded(ev, writes(ev.target))) return
     // Ctrl or Cmd and Enter on the link in focus opens it in a new tab, as on a link of a web page, where the browser
     // lets a page open one; the page doesn't hear it
     const a = document.activeElement
@@ -1886,6 +1911,11 @@ export function Start(events, form, net) {
     else if (k) { ev.preventDefault(); scrolls.sync(); send(types ? { ...keyOf(k, ev), Text: ev.key } : keyOf(k, ev)) }
     else if (types) send({ Kind: 'text', Text: ev.key, Loose: true })
   })
+  // the Menu key and Shift+F10, left to the browser, ask it for a menu: ours, where a right click opens one
+  window.addEventListener('contextmenu', ev => {
+    if (!left || !menued || ev.button === 2 && ev.detail !== 0 || ev.pointerType === 'mouse' || ev.pointerType === 'touch') return
+    ev.preventDefault(); send({ Kind: 'key', Key: 'menu', Ctrl: false, Alt: false, Shift: false, Asked: true })
+  })
   // a paste while no field has the browser's focus: for the one the page gave it to since the last frame, if any
   window.addEventListener('paste', ev => {
     const c = ev.clipboardData
@@ -1898,6 +1928,9 @@ export function Start(events, form, net) {
   addEventListener('ceres-icons', again)
   // the fonts of a page theme loaded (Fonts): the page laid out again in them, the scrollers' tiles painted again too
   addEventListener('ceres-fonts', () => { scrolls.stale(); send({ Kind: 'fonts' }) })
+  // a screen whose pointer is a finger (a phone, a tablet without a mouse) says so once the page is there, before any touch:
+  // what a mouse finds by hovering shows at once
+  if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && matchMedia('(hover: none)').matches) setTimeout(() => send({ Kind: 'finger' }), 0)
   const scheme = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
   if (scheme) scheme.addEventListener('change', () => send({ Kind: 'scheme', Dark: scheme.matches }))
   // the system's setting of less motion: nothing moves while it is on (web.Motion), and the page hears it change

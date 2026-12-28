@@ -7,14 +7,14 @@ use std/value
 
 defn Hints(open, title, acts, back = "Back")
   (** A panel at the foot of the window, while the signal open is true, that lists acts by letter: a letter typed does its
-      act, and closes the panel, or shows the acts of its group. Escape and Backspace go back one group, then close it; a
+      act, and closes the panel, or shows the acts of its group; a key that no line has closes it, and what is typed within a second does nothing. Escape and Backspace go back one group, then close it; a
       press on a line does as its letter, so that it works by finger too. acts is a list or a function that gives one, read
       as the panel opens, of dictionaries {Label, Key, Icon, Go, Under, Chord}: Go() is what it does, or Under, a list of
-      acts or a function of one, its group; Key its letter, given by hintKeys when it has none, or one before it has it;
+      acts or a function of one, its group; Makes, true for one that makes, moves or removes something, whose letter counts only once the panel is painted; Key its letter, given by hintKeys when it has none, or one before it has it;
       Chord the key that does it from anywhere ("C-k"), shown at its right. title names the panel, as its first
       line does; back is the word of its button back.
 
-      Opened by the space bar as other programs do, with web.Shortcut(item, "space", ...).
+      Opened by « , », with web.Shortcut(item, ",", ...).
 
         Hints(Signal(false), "What do you want to do?", [{Label: "New", Key: "n", Go: () -> missing}]).Is --> "dialog" *)
   path = Signal([])
@@ -126,14 +126,34 @@ defn hintsBack(path)
 end
 
 defn hintTyped(id, words, ui)
-  (** A letter typed in the panel: its act; none for a letter that no act has. *)
+  (** A letter typed in the panel: its act; a letter that no act has shuts it, and so does that of an act that Makes something, struck before the panel was painted. *)
   n = ui.Boxes[id].Node
   x = list.FindFirst(a -> a.Key == text.Lower(words), hintsAt(n.Acts, Peek(n.Path)).Acts)
-  if value.IsSome(x)
+  u = ui
+  if value.IsSome(x) and (dict.Get("Makes", x) != true or drawnBox(id, ui))
+    u.Struck = missing   (* an act, not writing *)
     hintDone(n.Open, n.Path, x)
-    return focus(id, ui)   (* the lines change under a group: the panel keeps the keys *)
+    return focus(id, u)   (* the lines change under a group: the panel keeps the keys *)
   end
-  ui
+  hintsShut(n, u)
+end
+
+defn hintsShut(n, ui)
+  (** The panel shut by a key that no line has: somebody writes, believing to be in a field; what follows within a second does nothing either (letterKey). *)
+  u = ui
+  Set(n.Open, false)
+  u.Struck = clock(u)
+  u
+end
+
+defn drawnBox(id, ui)
+  (** Has what the layer around the box id shows now been painted? In a browser, whose back-end keeps the bytes of the layers it painted until they change. *)
+  k = id
+  while ui.Boxes[k].Parent in ui.Boxes
+    k = ui.Boxes[k].Parent
+  end
+  b = ui.Boxes[k]
+  dict.Get("Host", ui) != "browser" or value.IsSome(b.Enc) and b.Enc.Laid == b.Laid
 end
 
 defn hintKey(e, ui)
@@ -141,6 +161,12 @@ defn hintKey(e, ui)
   if e.Key == "backspace"
     hintsBack(ui.Boxes[ui.Focus].Node.Path)
     return ui
+  end
+  if e.Key in ["?", "/"]
+    return hintTyped(ui.Focus, e.Key, ui)
+  end
+  if e.Key == "space" or e.Key == "enter" or e.Key == "delete"
+    return hintsShut(ui.Boxes[ui.Focus].Node, ui)
   end
   if e.Key == "down" or e.Key == "right" tabbed(false, ui) else if e.Key == "up" or e.Key == "left" tabbed(true, ui) else ui end
 end

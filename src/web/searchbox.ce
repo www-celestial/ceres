@@ -52,6 +52,7 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
 
       The page of hits that search or start gives may say more: {Rows, Says}, Says a sentence over the hits, as that nothing was found while one of
       them offers to make it. A hit whose Skip is true is not the first active, as the page one is on: Enter opens the next; the keys go to it as to the others.
+      With Skip = "always", for what removes or erases, Enter opens it only once the keys chose it, even alone.
       A hit whose Off is true is greyed and can't be chosen: its Snippet or its Note says why. It is not the first active either.
       The hit one went to stays the active one as a reply that is a signal changes, wherever it goes in it: found by its Path, else by its title and its kind; two
       of one title are told apart by their Path. Gone from the reply, the hit at its number is active.
@@ -378,7 +379,11 @@ defn searchKey(a, e, ui)
     if m == 0 or st.Asked == "" and (not st.Open or activeOf(a, st, ui) == 0)
       return ui
     end
-    return hitPicked(a, if st.Open list.Max(1, activeOf(a, st, ui)) else 1 end, ui)
+    act = if st.Open activeOf(a, st, ui) else 0 end
+    if act == 0
+      act = indexWhere(h -> not (value.IsDict(h) and dict.GetOr("Skip", false, h) == "always"), list.Take(n.Most, f.Rows))
+    end
+    return if value.IsMissing(act) ui else hitPicked(a, act, ui) end
   end
   if not st.Open
     st.Open = true
@@ -408,8 +413,8 @@ defn activeOf(a, st, ui)
   if f.Kind != "hits" or value.IsEmpty(f.Rows)
     return 0
   end
-  i = indexWhere(h -> not (value.IsDict(h) and (dict.GetOr("Skip", false, h) or isOff(h))), list.Take(ui.Boxes[a].Node.Most, f.Rows))
-  if value.IsSome(i) i else 1 end
+  i = indexWhere(h -> not (value.IsDict(h) and (dict.GetOr("Skip", false, h) != false or isOff(h))), list.Take(ui.Boxes[a].Node.Most, f.Rows))
+  if value.IsSome(i) i else if value.IsDict(f.Rows[1]) and dict.GetOr("Skip", false, f.Rows[1]) == "always" 0 else 1 end
 end
 
 defn wentTo(st, i)
