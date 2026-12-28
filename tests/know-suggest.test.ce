@@ -6,6 +6,7 @@ use examples/notes/look
 use src/web
 use src/headless
 use std/bug
+use std/dict
 use std/list
 use std/text
 use std/value
@@ -187,4 +188,37 @@ defn isCountSaid()
   q = headless.Type("O", p)
   one = [s.Words for s in headless.Said(q)]
   list.Last(two) == "2 suggestions" and list.Last(one) == "1 suggestion"
+end
+
+(* A long list as that of « / »: options of one line, then some of two, in groups. *)
+many = list.Concat([web.Command("S ligne $k", group = "Lignes") for k in 1..14], [dict.Put("Under", "deux lignes", web.Command("S image $k", group = "Images")) for k in 1..6])
+
+longField() = web.TextArea(web.Signal(""), label = "Formule", rows = 2, suggest = (s, caret) -> if s == "" missing else {From: 0, To: caret, Options: many} end)
+sizeOf(p) = lastWord(lineOf("listbox", text.Split("\n", headless.Tree(p))))   (* The size of the popup, as the semantics tree says it. *)
+lastWord(l) = list.Last(text.Split(" ", text.Trim(l)))
+opened() = headless.Type("S", headless.Press("tab", page(longField())))   (* The page with the long list open. *)
+
+defn isSizeKeptWhileMoved()
+  (* the popup keeps its size while the arrows go through options of one line and of two, down then up, the one active always in it *)
+  p = opened()
+  size = sizeOf(p)
+  for k in list.Concat([("down") for _ in 1..19], [("up") for _ in 1..19])
+    p = headless.Press(k, p)
+    bug.Assert(sizeOf(p) == size, "$(sizeOf(p)) after $k, no longer $size")
+    bug.Assert(text.Contains("selected", headless.Tree(p)), "the option active is out of view")
+  end
+  true
+end
+
+defn isSizeKeptWhileScrolled()
+  (* so it does under the wheel, which goes three options a notch, to the last one *)
+  p = opened()
+  size = sizeOf(p)
+  p = headless.Wheel(60, 120, -100 / 48, p)
+  bug.Assert(not text.Contains("S ligne 3\"", headless.Tree(p)) and text.Contains("S ligne 4\"", headless.Tree(p)), headless.Tree(p))
+  for _ in 1..12
+    p = headless.Wheel(60, 120, -100 / 48, p)
+    bug.Assert(sizeOf(p) == size, "$(sizeOf(p)), no longer $size")
+  end
+  text.Contains("S image 6", headless.Tree(p))
 end

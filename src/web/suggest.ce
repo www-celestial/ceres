@@ -75,6 +75,7 @@ defn suggestKey(name, st)
   end
   s.Active = if name == "down" math.Mod(st.Active, m) + 1 else if st.Active <= 1 m else st.Active - 1 end
   s.Top = sugTopFor(s)
+  s.Wheel = false
   {State: s, Take: missing}
 end
 
@@ -125,6 +126,73 @@ end
 
 (* ---- Its layer *)
 
+defn sugSizes(ui)
+  (** The heights that the options take: {Row, Two, Over, Title}, an option, one with a second line, the space over the title of a group and what the
+      title takes with it. An option is 30 high, more when the text is larger; in a look that gives the height of a menu's row, that height. *)
+  t = ui.Theme
+  lh = lineOf(t.Size, ui)
+  own = value.IsNumber(dict.Get("MenuRow", t))
+  row = if own menuRow(t, lh + 4) else if grown(t) list.Max(sugRow, lh + 10) else sugRow end
+  over = if own 6 else 10 end
+  {Row: row, Two: list.Max(row, lh + lineOf(grownBy(12.5, t), ui) + 14), Over: over, Title: over + 4 + lineOf(grownBy(12, t), ui)}
+end
+
+defn sugAdds(opts, i, top, z)
+  (** What the option i adds to the height of the popup that starts after the option top: a line when it stands apart, the title of its group when it is
+      the first of it, itself. *)
+  o = opts[i]
+  g = dict.GetOr("Group", "", o)
+  before = if i > 1 dict.GetOr("Group", "", opts[i - 1]) else missing end
+  (if dict.GetOr("Apart", false, o) and i > top + 1 11 else 0 end) + (if g != "" and g != before z.Title else 0 end) + (if value.IsText(dict.Get("Under", o)) z.Two else z.Row end)
+end
+
+defn sugRoom(opts, z)
+  (** The height that the options have: that of the first sugMost, whatever is scrolled to, so that the popup keeps its height. *)
+  list.Sum([sugAdds(opts, i, 0, z) for i in 1..list.Min(sugMost, value.Len(opts))])
+end
+
+defn sugLast(opts, top, room, z)
+  (** The last option that is whole in the popup that starts after the option top. *)
+  h = 0
+  i = top
+  while i < value.Len(opts)
+    h += sugAdds(opts, i + 1, top, z)
+    if h > room and i > top
+      return i
+    end
+    i += 1
+  end
+  i
+end
+
+defn sugFarthest(opts, room, z)
+  (** The options scrolled past when the last one is whole: the least there can be. *)
+  top = value.Len(opts) - 1
+  while top > 0 and sugLast(opts, top - 1, room, z) == value.Len(opts)
+    top -= 1
+  end
+  top
+end
+
+defn sugTopShown(st, was, room, z)
+  (** The options scrolled past as the popup shows them: where the wheel put them, else the ones of before (was), moved just enough for the option active
+      to be whole. *)
+  opts = st.Got.Options
+  if value.Len(opts) <= sugMost
+    return 0
+  end
+  far = sugFarthest(opts, room, z)
+  if dict.GetOr("Wheel", false, st)
+    return list.Max(0, list.Min(far, st.Top))
+  end
+  active = list.Max(1, list.Min(value.Len(opts), st.Active))
+  top = list.Min(was, active - 1)
+  while sugLast(opts, top, room, z) < active
+    top += 1
+  end
+  list.Min(top, far)
+end
+
 sugFns() = {Lay: laySuggest, Sem: semSuggest, Place: placeSuggest, Down: sugDown, Up: sugUp, Move: sugMove, Hover: sugHover, Act: sugAct,
   Scroll: sugScroll}   (* The functions of the popup over the page. *)
 
@@ -152,12 +220,10 @@ defn suggestLayer(st, w, aboutW, least, ui, under = false)
   size = t.Size
   small = size - 1
   lh = lineOf(size, ui)
-  (* an option 30 high, more when the text is larger; the titles of groups and the icons grow with the text; in a look that gives the
-     height of a menu's row, those rows, their ink and their icons *)
-  own = value.IsNumber(dict.Get("MenuRow", t))
-  rowH = if own menuRow(t, lh + 4) else if grown(t) list.Max(sugRow, lh + 10) else sugRow end
+  z = sugSizes(ui)
+  rowH = z.Row
   gt = grownBy(12, t)
-  over = if own 6 else 10 end
+  over = z.Over
   r = dict.GetOr("Radius", 4, t)
   card = shape("RMenu", t, r)
   opts = st.Got.Options
@@ -167,8 +233,10 @@ defn suggestLayer(st, w, aboutW, least, ui, under = false)
   y = sugIn
   group0 = if top > 0 dict.GetOr("Group", "", opts[top]) else missing end
   shown1 = 0
+  room1 = sugRoom(opts, z)
+  last = sugLast(opts, top, room1, z)
   i = top + 1
-  while i <= value.Len(opts) and shown1 < sugMost
+  while i <= last
     o = opts[i]
     g = dict.GetOr("Group", "", o)
     if dict.GetOr("Apart", false, o) and shown1 > 0
@@ -182,7 +250,7 @@ defn suggestLayer(st, w, aboutW, least, ui, under = false)
     end
     group0 = g
     lit = i == st.Active
-    high = if value.IsText(dict.Get("Under", o)) list.Max(rowH, lh + lineOf(grownBy(12.5, t), ui) + 14) else rowH end
+    high = if value.IsText(dict.Get("Under", o)) z.Two else rowH end
     if lit
       out = list.Append(rect(sugIn, y, w - 2 * sugIn, high, pickFill(t), shape("RRow", t, r)), out)
     end
@@ -192,6 +260,8 @@ defn suggestLayer(st, w, aboutW, least, ui, under = false)
     shown1 += 1
     i += 1
   end
+  (* a list that scrolls keeps its height, whatever the options in view *)
+  y = if value.Len(opts) > sugMost list.Max(y, sugIn + room1) else y end
   h = y + sugIn
   foot = dict.Get("Foot", st.Got)
   if value.IsSome(foot)
@@ -207,7 +277,7 @@ defn suggestLayer(st, w, aboutW, least, ui, under = false)
     (* the bar of a list that scrolls *)
     bar = list.Max(16, math.Div((h - 2 * sugIn) * sugMost, value.Len(opts)))
     room = h - 2 * sugIn - bar
-    out = list.Append(rect(w - 5, sugIn + math.Div(room * top, value.Len(opts) - sugMost), 3, bar, t.Muted, 2), out)
+    out = list.Append(rect(w - 5, sugIn + math.Div(room * top, list.Max(1, sugFarthest(opts, room1, z))), 3, bar, t.Muted, 2), out)
   end
   listH = h
   if aboutW > 0
@@ -348,9 +418,13 @@ defn laySuggest(id, maxW, ui)
     u = layout(k, aboutW - 32, true, u)
     least = list.Max(least, u.Boxes[k].H + 24)
   end
+  names = [if value.IsText(dict.Get("Under", o)) "$(o.Label), $(o.Under)" else o.Label end for o in opts]
+  z = sugSizes(u)
+  held = if value.IsDict(b.Cache) dict.GetOr("Top", 0, b.Cache) else 0 end
+  same = value.IsDict(b.Cache) and value.Equal(dict.Get("Names", b.Cache), names)
+  st.Top = sugTopShown(st, if same held else 0 end, sugRoom(opts, z), z)
   drawn1 = suggestLayer(st, w, aboutW, least, u, under = under)
   (* a screen reader hears how many options there are each time they change (the focus stays in the field) *)
-  names = [if value.IsText(dict.Get("Under", o)) "$(o.Label), $(o.Under)" else o.Label end for o in opts]
   if not (value.IsDict(b.Cache) and value.Equal(dict.Get("Names", b.Cache), names))
     n1 = value.Len(names)
     _ = Announce(u, "$n1 $(said(dict.Get("Say", u), if n1 == 1 "suggestion" else "suggestions" end))")
@@ -359,7 +433,7 @@ defn laySuggest(id, maxW, ui)
     u = if under place(k, 16, drawn1.ListH + 12, u) else place(k, w + 16, 12, u) end
   end
   label = if value.IsDict(u.Boxes[a].Cache) dict.GetOr("Text", "", u.Boxes[a].Cache) else "" end
-  cached(id, if under w else w + aboutW end, drawn1.H, list.Concat(drawn1.Items, kidGroups(u.Boxes[id], u)), {Spots: drawn1.Spots, Names: names, Active: st.Active,
+  cached(id, if under w else w + aboutW end, drawn1.H, list.Concat(drawn1.Items, kidGroups(u.Boxes[id], u)), {Spots: drawn1.Spots, Names: names, Active: st.Active, Top: st.Top,
     Count: value.Len(opts), Pane: key, Label: label, Foot: dict.Get("Foot", st.Got)}, u)
 end
 
@@ -469,7 +543,8 @@ end
 sugAct(id, ui, part = missing) = if value.IsSome(part) sugTake(ui.Boxes[id].Node.Owner, part, ui) else ui end   (* A screen reader's click on an option: it is taken. *)
 
 defn sugScroll(id, by, ui)
-  (** The wheel over the popup scrolls its options, an option a notch; at an end nothing moves, the page under it neither. *)
+  (** The wheel over the popup scrolls its options by as many as it goes over, what is left of one kept for the next turn; at an end nothing moves, the
+      page under it neither. *)
   a = ui.Boxes[id].Node.Owner
   if not (a in ui.Boxes)
     return missing
@@ -478,11 +553,17 @@ defn sugScroll(id, by, ui)
   if not sugShows(st)
     return missing
   end
-  most = list.Max(0, value.Len(st.Got.Options) - sugMost)
-  top = list.Max(0, list.Min(most, st.Top + (if by > 0 1 else -1 end)))
-  if top == st.Top
+  opts = st.Got.Options
+  if value.Len(opts) <= sugMost
     return ui
   end
+  z = sugSizes(ui)
+  gone = dict.GetOr("Rest", 0, st) + by
+  steps = if gone < 0 0 - math.Div(0 - gone, z.Row) else math.Div(gone, z.Row) end
+  held = dict.GetOr("Top", 0, ui.Boxes[id].Cache)
+  top = list.Max(0, list.Min(sugFarthest(opts, sugRoom(opts, z), z), held + steps))
+  st.Rest = if top == held + steps gone - steps * z.Row else 0 end
+  st.Wheel = true
   st.Top = top
   f = hook(ui.Boxes[a].Node, "SugSet", ui)
   touch(id, f(a, st, ui))

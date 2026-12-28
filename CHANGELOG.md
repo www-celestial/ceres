@@ -4,6 +4,8 @@
 
 ### Changed
 
+- The popup of `/`, of `@` and of a `suggest` keeps its height while its options scroll, whatever they are, and the wheel goes over as many of them as it turns; it grew and shrank with
+  the options in view, and went one option a notch (`tests/know-suggest.test.ce`).
 - The key beside Delete in the menu of a block is said in the app's language, as Esc is: give "Del" its word in `say` (« Suppr »); a screen reader hears Delete.
 - The wheel over the popup of `/`, of `@` and of a `suggest` scrolls its options in a browser, and the page under it stays still, at its ends too; a menu higher than the window
   scrolls by the wheel and follows the arrows, its last rows could not be reached (`tests/know-menus.test.ce`).
