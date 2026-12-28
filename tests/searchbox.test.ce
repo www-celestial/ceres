@@ -649,3 +649,23 @@ defn isOffHitKept()
   headless.Settle(headless.ClickOn("Kitchen", p))
   value.Equal(web.Get(chosen), ["Kitchen"])
 end
+
+defn isPictureAskedOnce()
+  (** Hits made anew at each layout by a start that is a function keep the picture of their icon, which isn't asked again; one that comes before it doesn't move it, one gone goes. *)
+  rows = web.Signal(["Awa"])
+  again = web.Signal(0)
+  start = () -> [web.Get(again), [{Title: n, Icon: web.Stack([if n == "Awa" web.Image("/awa.jpg", "", width = 20, height = 20) else web.Stack([() -> web.Text(n)]) end])} for n in web.Get(rows)]][2]
+  p = headless.Open(web.App([web.Route("/", _ -> web.SearchBox(q -> [], label = "Find", inline = true, start = start))]), width = 500, height = 400)
+  p = headless.Settle(headless.ClickOn("Find", p))
+  pictures = q -> [text.Number("$k") for k in dict.Keys(q.Boxes) if dict.GetOr("Is", "", q.Boxes[k].Node) == "image"]
+  first = pictures(p)
+  bug.Assert(value.Len(first) == 1, "$first $(headless.Tree(p))")
+  web.Set(again, 1)
+  p = headless.Settle(p)
+  bug.Assert(value.Equal(pictures(p), first), "made anew: $first $(pictures(p))")
+  web.Set(rows, ["Bilan", "Awa"])
+  p = headless.Settle(p)
+  bug.Assert(value.Equal(pictures(p), first), "moved: $first $(pictures(p))")
+  web.Set(rows, ["Bilan"])
+  value.IsEmpty(pictures(headless.Settle(p)))
+end
