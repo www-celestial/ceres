@@ -61,6 +61,38 @@ defn isToolsOfWriter()
   true
 end
 
+defn isLentBack()
+  (** What « + » wrote goes when its list shuts with nothing taken, by Escape or by a finger beside it; the letters typed after it stay; an option taken takes its place. *)
+  offers = (trigger, query, at) -> {Options: [o for o in [{Label: "Text", Insert: "text"}, {Label: "Title", Insert: "title"}] if text.StartsWith(text.Lower(query), text.Lower(o.Label))]}
+  run = defn (act)
+    d = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("One two")]), doc.Block("b", "paragraph", [doc.Run("Under")])]))
+    p = opened(_ -> web.Stack([web.Editor(d, "Page", "me", suggest = offers)], pad = 20))
+    at = placeOf("\"One", p)
+    q = headless.Press("home", tapped(at.X + 60, at.Y + 6, p))
+    q = headless.Press("right", headless.Press("right", q))
+    t = placeOf("\"Add a block\"", q)
+    q = headless.Settle(tapped(t.X + 10, t.Y + 20, q))
+    bug.Assert(value.IsSome(lineOf("\"Title\"", q)) and doc.TextOf(doc.Find(web.Get(d), "a")) == "On /e two", headless.Tree(q))
+    q = headless.Pass(1, act(q))
+    bug.Assert(value.IsMissing(lineOf("\"Title\"", q)), headless.Tree(q))
+    [doc.TextOf(doc.Find(web.Get(d), "a")), q, d]
+  end
+  got = run(q -> headless.Press("escape", q))
+  bug.Assert(got[1] == "One two", got[1])
+  q = headless.Settle(headless.Type("x", got[2]))
+  bug.Assert(doc.TextOf(doc.Find(web.Get(got[3]), "a")) == "Onxe two", "the caret where it was")
+  got = run(defn (q)
+    b = placeOf("\"On /", q)
+    tapped(b.X + 200, b.Y + 6, q)
+  end)
+  bug.Assert(got[1] == "One two", got[1])
+  got = run(q -> headless.Press("escape", headless.Type("ti", q)))
+  bug.Assert(got[1] == "On tie two", got[1])
+  got = run(q -> headless.Press("enter", headless.Settle(headless.Type("ti", q))))
+  bug.Assert(got[1] == "On titlee two", got[1])
+  true
+end
+
 isFieldOverKeyboard() = overKeyboard(40, 18) and overKeyboard(24, 22)   (* a long page, and one hardly higher than the window *)
 
 defn overKeyboard(n, k)

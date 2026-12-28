@@ -186,9 +186,47 @@ defn writeRun(a, o, s, ui)
   if o.Is == "type"
     b = doc.Find(docOf(ui.Boxes[a].Node), s.Lo.Block)
     before = if value.IsSome(b) and s.Lo.Offset > 0 text.Slice(s.Lo.Offset, s.Lo.Offset, doc.TextOf(b)) else " " end
-    return edTyped(if text.Trim(before) == "" o.Text else " $(o.Text)" end, ui)
+    lead = if text.Trim(before) == "" "" else " " end
+    u = edTyped("$lead$(o.Text)", ui)
+    st = edOf(a, u)
+    if value.IsSome(st.Head)
+      st.Lent = {Block: st.Head.Block, From: st.Head.Offset - value.Len(lead) - 1, Lead: lead, Trigger: o.Text}
+    end
+    return withEd(a, st, u)
   end
   if o.Is == "block" menuByKey(a, [s.Lo.Block], ui) else undone(a, if o.Is == "undo" "Undo" else "Redo" end, ui) end
+end
+
+defn lentBack(id, st, ui)
+  (** The editor id about to be laid out, its completions asked: once those that a tool of writeTools opened are shut with nothing taken, what the
+      tool wrote (Lent) goes from the text, at the next turn. {St, Ui}. *)
+  put = dict.Get("Lent", st)
+  if value.IsMissing(put)
+    return {St: st, Ui: ui}
+  end
+  sg = dict.Get("Sug", st)
+  key = [put.Block, put.From + value.Len(put.Lead), put.Trigger]
+  if value.IsDict(sg) and value.Equal(dict.Get("Key", sg), key) and not dict.GetOr("Shut", false, sg)
+    st.Lent.Typed = sg.Seen
+    return {St: st, Ui: ui}
+  end
+  out = st
+  out.Lent = missing
+  {St: out, Ui: later("lent$id", 0, u -> lentGone(id, put, u), ui)}
+end
+
+defn lentGone(id, put, ui)
+  (** The text without what a tool wrote there, put; the letters typed after it stay, and the space before them. *)
+  if not (id in ui.Boxes) or ui.Boxes[id].Node.ReadOnly
+    return ui
+  end
+  b = doc.Find(docOf(ui.Boxes[id].Node), put.Block)
+  n = value.Len(put.Lead) + value.Len(put.Trigger)
+  if value.IsMissing(b) or text.Slice(put.From + 1, put.From + n, doc.TextOf(b)) != "$(put.Lead)$(put.Trigger)"
+    return ui
+  end
+  from = put.From + (if dict.GetOr("Typed", "", put) != "" value.Len(put.Lead) else 0 end)
+  edApply(id, [doc.Replace(put.Block, from, put.From + n, [])], "type", ui)
 end
 
 defn kindLabel(b)
