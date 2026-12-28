@@ -747,7 +747,7 @@ end
 isDrawing(icon) = value.IsDict(icon) and value.IsSome(dict.Get("Shapes", icon))   (* Is an icon a web.Vector, which iconItem draws? *)
 
 defn iconsMade(id, rows, room, ui)
-  (** The icons of the hits rows of the list id that are widgets, its kids: mounted once, and again when the hits change:
+  (** The icons of the hits rows of the list id that are widgets, its kids: mounted once, and again when the hits change, but those that stay the same:
       {Ui, Kids}, Kids the box of each by its row, for the rows that have one. *)
   icons = [if value.IsDict(hit) and value.IsDict(dict.Get("Icon", hit)) and not isDrawing(hit.Icon) hit.Icon else missing end for hit in rows]
   u = ui
@@ -759,19 +759,30 @@ defn iconsMade(id, rows, room, ui)
   if value.IsSome(was) and value.Equal(was.For, made1)
     return {Ui: u, Kids: was.Kids}
   end
-  for k in u.Boxes[id].Kids
-    u = unmount(k, u)
-  end
-  u.Boxes[id].Kids = []
+  (* one that is the same as before keeps its box: hits made anew at each layout would ask for their pictures without end *)
+  spare = if value.IsSome(was) and value.Equal([was.For[2], was.For[3]], [room, u.Theme.Size]) [{Icon: was.For[1][x.Key], Box: x.Value} for x in dict.Pairs(was.Kids)] else [] end
   made = dict.Dict()
+  kids = []
   for i in 1..value.Len(icons)
     if value.IsSome(icons[i])
-      m = mount(kid(icons[i]), id, u)
-      u = m.Ui
-      u.Boxes[id].Kids = list.Append(m.Id, u.Boxes[id].Kids)
-      made[i] = m.Id
+      same = list.FindFirst(x -> value.Equal(x.Icon, icons[i]), spare)
+      if value.IsSome(same)
+        spare = [x for x in spare if x.Box != same.Box]
+        made[i] = same.Box
+      else
+        m = mount(kid(icons[i]), id, u)
+        u = m.Ui
+        made[i] = m.Id
+      end
+      kids = list.Append(made[i], kids)
     end
   end
+  for k in u.Boxes[id].Kids
+    if not (k in kids)
+      u = unmount(k, u)
+    end
+  end
+  u.Boxes[id].Kids = kids
   u.Boxes[id].Icons = {For: made1, Kids: made}
   {Ui: u, Kids: made}
 end
