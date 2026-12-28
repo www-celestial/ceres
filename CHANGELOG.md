@@ -4,6 +4,8 @@
 
 ### Changed
 
+- `web.Worksheet`, `web.WorkCell`, `web.Edge`: widgets drawn as a table whose cells one moves through, chooses, copies, fills and changes in place, and the edge that widens a column
+  (`tests/worksheet.test.ce`).
 - `web.Quiet(control)`: a button or a menu drawn as a widget has nothing around it at rest, and a touch of ink under the mouse whatever is behind it.
 - The popup of `/`, of `@` and of a `suggest` keeps its height while its options scroll, whatever they are, and the wheel goes over as many of them as it turns; it grew and shrank with
   the options in view, and went one option a notch (`tests/know-suggest.test.ce`).

@@ -33,7 +33,7 @@ defn plus()
   {Packs: {plus: true}, Join: joinPlus, Lay: layPlus, Sem: semPlus, Patch: patchPlus, Down: downPlus, Liftable: liftablePlus, Key: keyPlus,
     Field: fieldPlus, Typed: typedPlus, Hover: hoverPlus, Wheel: wheelPlus, Drag: dragPlus, Up: upPlus, Modal: modalPlus, Hit: hitPlus,
     Deepest: deepest, Turn: turnPlus, Timers: timersRun, Opened: layersOpened, Placed: layersPlaced, Shut: shutPlus, Layered: layeredPlus, Told: fromJs, Letter: lettered, Scrolled: scrolledPlus, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes,
-    Tabs: tabsPlus, Reveal: revealPlus, Fold: u -> false, Pane: (back, u) -> missing, Popup: u -> [], Drop: u -> [], Takers: layerTakers}
+    Tabs: tabsPlus, Tab: worksheetTab, Reveal: revealPlus, Fold: u -> false, Pane: (back, u) -> missing, Popup: u -> [], Drop: u -> [], Takers: layerTakers}
 end
 
 ours(k) = k == "control" or k == "view" or k == "area" or k == "layer"   (* Is a box of this kind one of the kit's? *)
@@ -59,7 +59,7 @@ defn joinPlus(other)
       end
       other.Modal(e, u)
     end,
-    Hit: hitPlus, Deepest: deepest, Turn: turnPlus, Timers: timersRun, Opened: layersOpened, Placed: layersPlaced, Shut: shutPlus, Layered: layeredPlus, Told: fromJs, Letter: lettered, Scrolled: scrolledPlus, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes, Tabs: tabsPlus,
+    Hit: hitPlus, Deepest: deepest, Turn: turnPlus, Timers: timersRun, Opened: layersOpened, Placed: layersPlaced, Shut: shutPlus, Layered: layeredPlus, Told: fromJs, Letter: lettered, Scrolled: scrolledPlus, LayerSem: layerSem, LayerPatch: layerPatch, LayerBytes: layerBytes, Tabs: tabsPlus, Tab: worksheetTab,
     Reveal: (id, u) -> revealPlus(id, other.Reveal(id, u)), Fold: other.Fold, Pane: other.Pane, Popup: other.Popup, Drop: other.Drop,
     Mounted: other.Mounted, Takers: u -> if value.IsFunction(dict.Get("Takers", other)) list.Concat(layerTakers(u), other.Takers(u)) else layerTakers(u) end}
 end
@@ -366,7 +366,7 @@ defn patchPlus(id, at, since, ui)
   if n.Kind == "area" and value.IsMissing(hook(n, "Sem", ui))
     return walkKids(id, at, since, ui)
   end
-  if n.Kind == "layer" and value.IsSome(hook(n, "Holds", ui))
+  if value.IsSome(hook(n, "Holds", ui)) and (n.Kind == "layer" or n.Kind == "area")
     return layerWalk(id, at, since, ui)
   end
   x = at[3]
@@ -795,6 +795,10 @@ defn pastedOn(m, ui)
   (** The paste ["paste", node, text, html, doc, files] that the browser gave to no field, or to the one that the person
       left, its focus following the page's a moment later: it goes to the field in focus; nowhere when there is none, or
       no text in it. *)
+  g = if ui.Focus != 0 and ui.Focus in ui.Boxes and ours(ui.Boxes[ui.Focus].Node.Kind) hook(ui.Boxes[ui.Focus].Node, "Paste", ui) else missing end
+  if value.IsSome(g)
+    return g(value.Text(m[3]), ui)   (* a table of cells takes it whole, its lines and its tabs *)
+  end
   if not typing(ui)
     return ui
   end
