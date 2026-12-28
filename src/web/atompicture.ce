@@ -1,0 +1,76 @@
+(* A picture as the icon of an atom of web.Editor: {Src, Else}, as web.Image takes one, small and round at its corners in the line. An editor is one box for all its text, so that
+   its pictures aren't widgets: the page keeps them here, one for each address (ui.Plus.Tiny), asked of web/plus.js once the page is laid out and dropped once the editors that named them are gone. *)
+use std/dict
+use std/list
+use std/value
+
+defn atomPictured(id, face, ui)
+  (** The face of an atom of the editor id with the picture of its icon as it is now, {Kind: "picture", N}, N its number once it came, 0 before: {Face, Ui}. *)
+  if value.IsMissing(face) or not value.IsDict(face.Icon) or dict.Get("Kind", face.Icon) != "picture"
+    return {Face: face, Ui: ui}
+  end
+  u = ui
+  src = face.Icon.Src
+  size = if value.IsSome(face.IconSize) face.IconSize else 14 end
+  key = "$size $(urlOf(src))"
+  all = dict.GetOr("Tiny", dict.Dict(), u.Plus)
+  one = if key in all all[key] else {N: 0, State: "waiting", Url: urlOf(src), Else: if value.IsDict(src) dict.Get("Else", src) else missing end, Size: size, Of: dict.Dict()} end
+  one.Of = dict.Put(id, true, one.Of)
+  u.Plus.Tiny = dict.Put(key, one, all)
+  {Face: dict.Put("Icon", {Kind: "picture", N: if one.State == "loaded" one.N else 0 end}, face), Ui: dueBy("Tiny", tinyDue, u)}
+end
+
+defn tinyDue(ui)
+  (** The pictures of atoms that wait asked of the browser, those of editors that are gone let go. *)
+  u = ui
+  for key in dict.Keys(u.Plus.Tiny)
+    one = u.Plus.Tiny[key]
+    of = [id for id in dict.Keys(one.Of) if id in u.Boxes]
+    if value.IsEmpty(of)
+      if one.N > 0 and inBrowser(u)
+        _ = callJs("Drop", [one.N])
+      end
+      u.Plus.Tiny = dict.Drop(key, u.Plus.Tiny)
+    else if one.State == "waiting"
+      u.Plus.Seq += 1
+      one.N = u.Plus.Seq
+      one.State = "asked"
+      if inBrowser(u)
+        _ = callJs("Load", [of[1], one.N, one.Url, one.Size, one.Size, "cover", 0])
+      end
+      u.Plus.Tiny[key] = one
+    end
+  end
+  u
+end
+
+defn tinyCame(m, ui)
+  (** What web/plus.js tells of the picture of an atom, ["loaded" or "failed" or "again", id, n]: the page once the editors that have it draw it, or missing when it is no such picture. *)
+  if not (m[1] in ["loaded", "failed", "again"]) or value.IsMissing(ui.Plus) or not ("Tiny" in ui.Plus) or value.Len(m) < 3
+    return missing
+  end
+  key = list.FindFirst(k -> ui.Plus.Tiny[k].N == m[3] and m[3] != 0, dict.Keys(ui.Plus.Tiny))
+  if value.IsMissing(key)
+    return missing
+  end
+  u = ui
+  one = u.Plus.Tiny[key]
+  if m[1] == "failed" and value.IsText(one.Else)
+    one = dict.Merge(one, {Url: one.Else, Else: missing, State: "waiting"})
+  else
+    one.State = if m[1] == "again" "waiting" else m[1] end
+  end
+  u.Plus.Tiny[key] = one
+  for id in dict.Keys(one.Of)
+    if id in u.Boxes and value.IsSome(dict.Get("Said", u.Boxes[id]))
+      u.Boxes[id].Said.At = missing   (* its atoms are said again *)
+      u = touch(id, u)
+    end
+  end
+  u
+end
+
+defn tinyItems(icon, x, y, size, t)
+  (** The picture of an atom drawn in a square of size, or its place until it comes. *)
+  if icon.N > 0 imageItem([x, y, size, size], icon.N, 3, missing) else rect(x, y, size, size, role("Soft", t), 3) end
+end
