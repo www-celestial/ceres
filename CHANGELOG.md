@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Fixed: a field that the page gives the caret (`focus`) in a `web.Sideways`, past its edge, slides in sight, as one that the keyboard reaches (`tests/worksheet.test.ce`).
 - Fixed: over a `web.Sideways` in a page that the browser doesn't scroll itself, as a wide table, the wheel scrolls the page; and what lies under the bottom of the window no longer
   makes the document taller, which the wheel scrolled whole (`web/ceres.js`).
 - `web.Scroll(…, hold = web.Hold())`: the first block in sight of the `web.Editor` it holds stays at its height when the text gets another width, as when a panel opens beside it (`tests/dock.test.ce`).
