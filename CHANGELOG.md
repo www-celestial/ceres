@@ -4,6 +4,9 @@
 
 ### Changed
 
+- `web.Editor`: any block goes beside another, a chart or a picture too: dropped at its side, or by "Beside the block above" of its menu (Ctrl+/). A block dropped in the empty room of a
+  column, under its last block, goes in that column, no more under them all. `called = block -> name` names a block without text of its own as it is dragged and for a screen reader; without
+  it its kind goes through the page's words (`say`) (`tests/know-editor.test.ce`).
 - Fixed: a field that the page gives the caret (`focus`) in a `web.Sideways`, past its edge, slides in sight, as one that the keyboard reaches (`tests/worksheet.test.ce`).
 - Fixed: over a `web.Sideways` in a page that the browser doesn't scroll itself, as a wide table, the wheel scrolls the page; and what lies under the bottom of the window no longer
   makes the document taller, which the wheel scrolled whole (`web/ceres.js`).

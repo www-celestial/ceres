@@ -177,15 +177,17 @@ end
 
 defn blockLifted(id, block, x, y, keys, ui)
   (** The page with the block lifted from the editor id, the pointer at x, y of the window, by the keys or not. *)
-  partLifted(id, block, blockSaid(doc.Find(docOf(ui.Boxes[id].Node), block), facesIn(id, ui)), x, y, -12, -8, keys, ui)
+  partLifted(id, block, blockSaid(doc.Find(docOf(ui.Boxes[id].Node), block), id, ui), x, y, -12, -8, keys, ui)
 end
 
-defn blockSaid(b, faces)
-  (** The block b as a screen reader names it: its text, its atoms as the app says them (faces), 40 letters at most, or its
-      kind. *)
-  s = if value.IsMissing(b) "" else if doc.HoldsText(b) readOf(b, faces) else "" end
+defn blockSaid(b, id, ui)
+  (** The block b as a screen reader names it: its text, its atoms as the app says them (facesIn), 40 letters at most, or
+      what the app calls it (the editor's name), or its kind. *)
+  s = if value.IsMissing(b) "" else if doc.HoldsText(b) readOf(b, facesIn(id, ui)) else "" end
   if s == "" and value.IsSome(b)
-    s = b.Kind
+    own = dict.Get("Called", ui.Boxes[id].Node)
+    named = if value.IsFunction(own) own(b) else missing end
+    s = if value.IsText(named) and named != "" named else said(dict.Get("Say", ui), b.Kind) end
   end
   if value.Len(s) > 40 "$(text.Slice(1, 40, s))…" else s end
 end
@@ -257,7 +259,7 @@ defn levelSaid(id, up, ui)
     t = treeOf(d)
     return "$(said(say, "column")) $(list.IndexOf(up, t.Kids[t.Parent[up]]))"
   end
-  blockSaid(b, facesIn(id, ui))
+  blockSaid(b, id, ui)
 end
 
 defn edLiftHome(id, l, ui)
@@ -284,7 +286,7 @@ defn placeSaid(id, l, g, ui)
   end
   d = docOf(ui.Boxes[id].Node)
   if g.Kind == "side"
-    return {To: g, Words: "$(said(dict.Get("Say", ui), "beside")) $(blockSaid(doc.Find(d, g.Block), facesIn(id, ui)))"}
+    return {To: g, Words: "$(said(dict.Get("Say", ui), "beside")) $(blockSaid(doc.Find(d, g.Block), id, ui))"}
   end
   if g.After == l.Data
     return edLiftHome(id, l, ui)
@@ -380,7 +382,8 @@ end
 
 defn blockDrop(id, x, y, block, ui)
   (** Where the block, lifted, would go at x, y of the editor id: {Kind: "between", Parent, After, X, Y, W}, or {Kind:
-      "side", Block, Side, X, Y, H} at the left or the right fifth of a block, which makes columns; missing over itself. *)
+      "side", Block, Side, X, Y, H} at the left or the right fifth of a block, which makes columns; in the empty room
+      of a column, under its last block; missing over itself. *)
   d = docOf(ui.Boxes[id].Node)
   t = treeOf(d)
   own = list.Prepend(block, beneath(t, block))
@@ -400,7 +403,13 @@ defn blockDrop(id, x, y, block, ui)
       else {Kind: "between", Parent: missing, After: last.Id, X: last.X, Y: last.Y + last.H, W: last.W} end
   end
   p = list.SortBy(q -> q.H, hits)[1]
-  if p.Kind != "columns" and x >= p.X and doc.HoldsText(doc.Find(d, p.Id))
+  if p.Kind == "columns"
+    in1 = columnAt(id, t, p.Id, x, y, ui)
+    if value.IsSome(in1)
+      return gapAt(id, t, in1, list.Last(list.Prepend(missing, [k for k in t.Kids[in1] if k != block])), block, ui)
+    end
+  end
+  if not (p.Kind in ["columns", "divider"]) and x >= p.X
     if x >= p.X + p.W * (1 - sideShare)
       return {Kind: "side", Block: p.Id, Side: "right", X: p.X + p.W + 2, Y: p.Y, H: p.H}
     else if x < p.X + p.W * sideShare and x >= p.X
@@ -415,6 +424,13 @@ defn blockDrop(id, x, y, block, ui)
     return {Kind: "between", Parent: up, After: after, X: p.X, Y: p.Y, W: p.W}
   end
   {Kind: "between", Parent: up, After: p.Id, X: p.X, Y: p.Y + p.H, W: p.W}
+end
+
+defn columnAt(id, t, cols, x, y, ui)
+  (** The column of the columns cols of the editor id that x, y is in, or the nearest, across first, then down (on a phone one is under the other); missing when none is drawn. *)
+  off1 = (v, from, long) -> if v < from from - v else if v > from + long v - from - long else 0 end
+  ps = [p for p in dict.GetOr("Places", [], ui.Boxes[id].Cache) if p.Id in t.Kids[cols]]
+  if value.IsEmpty(ps) missing else list.SortBy(p -> 10000 * off1(x, p.X, p.W) + off1(y, p.Y, p.H), ps)[1].Id end
 end
 
 beneath(t, id) = list.FlatMap(k -> list.Prepend(k, beneath(t, k)), dict.GetOr(id, [], t.Kids))   (* The blocks under id, at every depth. *)
@@ -449,7 +465,8 @@ defn blockDropped(id, block, g, ui)
     end
     steps = [doc.Move(block, parent = g.Parent, after = g.After)]
   else
-    up = t.Parent[g.Block]
+    whole = doc.Find(d, g.Block).Kind == "columns"   (* beside columns: one more *)
+    up = if whole list.Last(t.Kids[g.Block]) else t.Parent[g.Block] end
     if up != "" and doc.Find(d, up).Kind == "column"
       (* a column more in those columns, beside the one of the block *)
       cols = t.Parent[up]
@@ -496,6 +513,17 @@ defn tidied(d, was)
     after = k
   end
   list.Append(doc.Remove([cols]), out)
+end
+
+defn blockBefore(d, id)
+  (** The block over the block id of d, that it may go beside: at the top of the page or in a column, not columns themselves; else missing. *)
+  t = treeOf(d)
+  if value.IsMissing(doc.Find(d, id))
+    return missing   (* it went meanwhile *)
+  end
+  up = t.Parent[id]
+  i = list.IndexOf(id, t.Kids[up])
+  if i == 1 or doc.Find(d, id).Kind == "columns" or up != "" and doc.Find(d, up).Kind != "column" missing else t.Kids[up][i - 1] end
 end
 
 (* ---- Blocks selected whole *)
@@ -679,7 +707,7 @@ defn pickSaid(id, ui)
   if value.IsEmpty(ids)
     return ui
   end
-  name = if value.Len(ids) == 1 blockSaid(doc.Find(docOf(ui.Boxes[id].Node), ids[1]), facesIn(id, ui)) else "$(value.Len(ids)) $(said(say, "blocks"))" end
+  name = if value.Len(ids) == 1 blockSaid(doc.Find(docOf(ui.Boxes[id].Node), ids[1]), id, ui) else "$(value.Len(ids)) $(said(say, "blocks"))" end
   _ = Announce(ui, "$name $(said(say, "selected"))")
   ui
 end
@@ -692,7 +720,7 @@ defn movedSaid(id, ids, ui)
   t = treeOf(d)
   up = t.Parent[ids[1]]
   sibs = t.Kids[up]
-  name = if value.Len(ids) == 1 blockSaid(doc.Find(d, ids[1]), facesIn(id, ui)) else "$(value.Len(ids)) $(said(say, "blocks"))" end
+  name = if value.Len(ids) == 1 blockSaid(doc.Find(d, ids[1]), id, ui) else "$(value.Len(ids)) $(said(say, "blocks"))" end
   _ = Announce(ui, "$name $(said(say, "moved")), $(spotWords(id, up, list.IndexOf(ids[1], sibs), value.Len(sibs), ui))")
   ui
 end
@@ -797,6 +825,10 @@ defn blockMenuItems(id, ids, ui)
     out = [did(said(say, "Delete"), u -> blocksRemoved(id, ids, u), key = "delete", icon = "trash"),
       did(said(say, "Duplicate"), u -> blocksDuplicated(id, ids, u), key = if yields(ui) "d" else "C-d" end, icon = "copy"),
       Submenu(said(say, "Turn into"), turn, icon = "refresh-cw"), Submenu(said(say, "Colour"), colours, icon = "sliders-horizontal")]
+    over = if value.Len(ids) == 1 blockBefore(d, ids[1]) else missing end
+    if value.IsSome(over)
+      out = list.Append(did(said(say, "Beside the block above"), u -> movedSaid(id, ids, blockDropped(id, ids[1], {Kind: "side", Block: over, Side: "right"}, u)), icon = "columns-2"), out)
+    end
   end
   if value.IsFunction(n.BlockLink)
     out = list.Append(did(said(say, "Copy link to block"), u -> blockLinked(n.BlockLink(first), u), icon = "link"), out)
