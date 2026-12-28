@@ -1,0 +1,62 @@
+(* Columns of cards (web.Kanban): a card dropped in another column by the mouse, under a short one too, and by the keys; a click opens it; columns wider than their place slide. *)
+use examples/notes/look
+use src/headless
+use src/web
+use std/dict
+use std/list
+use std/value
+
+defn page(moves, opened, width = 700)
+  (** Three columns, a with two cards, b with one, c with none. *)
+  cards = {a: ["One", "Two"], b: ["Three"], c: []}
+  board = web.Kanban([{Key: k, Name: "Column $k"} for k in ["a", "b", "c"]], c -> [{Key: x, Label: x} for x in cards[c.Key]], x -> web.Stack([web.Text(x.Label)], height = 40, width = 184),
+    (x, from, to, i) -> web.Set(moves, list.Append([x.Key, from, to, i], web.Get(moves))), c -> web.Text(c.Name), open = x -> web.Set(opened, x.Key), width = 200)
+  headless.Open(web.App([web.Route("/", _ -> board)], theme = look.Light), width = width, height = 400)
+end
+
+defn spot(name, n)
+  if n.Name == name and n.W > 0
+    return n
+  end
+  for c in n.Kids
+    got = spot(name, c)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+place(name, p) = spot(name, web.Semantics(p))
+
+defn isDropped()
+  (* over another card's top half, then in the empty column far under its title *)
+  moves = web.Signal([])
+  p = page(moves, web.Signal(""))
+  one = place("One", p)
+  three = place("Three", p)
+  _ = headless.Drag(one.X + 20, one.Y + 20, three.X + 20, three.Y + 5, p)
+  _ = headless.Drag(one.X + 20, one.Y + 20, 440, 90, page(moves, web.Signal("")))
+  value.Equal(web.Get(moves), [["One", "a", "b", 1], ["One", "a", "c", 1]])
+end
+
+defn isOpened()
+  opened = web.Signal("")
+  moves = web.Signal([])
+  _ = headless.ClickOn("Two", page(moves, opened))
+  web.Get(opened) == "Two" and value.IsEmpty(web.Get(moves))
+end
+
+defn isByKeys()
+  moves = web.Signal([])
+  p = headless.Press("tab", page(moves, web.Signal("")))
+  p = headless.Press("space", headless.Press("right", headless.Press("space", p)))
+  value.Equal(web.Get(moves), [["One", "a", "b", 1]])
+end
+
+defn isSliding()
+  (* 624 wide in 376: the wheel across brings the last column in sight, and no further *)
+  p = page(web.Signal([]), web.Signal(""), width = 400)
+  was = place("Three", p).X
+  p = web.Handle({Kind: "mouse", Action: "wheel", X: 100, Y: 50, Button: 0, Amount: -100, Across: true}, p)
+  was - place("Three", p).X == 248
+end
+
