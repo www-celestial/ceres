@@ -363,6 +363,17 @@ defn hovered(e, ui)
       no hover (web.Theme's buttons) none. *)
   b = pageBar(ui)
   bar = if value.IsSome(b) and e.X >= b.X and e.Y < b.Seen (-1) else barBox(e.X, e.Y, ui) end
+  soft = if value.IsSome(b) and e.X >= b.X and e.Y < b.Seen 0 else softBox(e.X, e.Y, ui) end
+  if soft != dict.GetOr("SoftIn", 0, ui)
+    (* the mouse goes in or out of a soft scroll, whose bar comes and goes with it *)
+    u = ui
+    left = dict.GetOr("SoftIn", 0, ui)
+    u.SoftIn = soft
+    u.Changed = true
+    u = if left in u.Boxes touch(left, u) else u end
+    u = if soft in u.Boxes touch(soft, u) else u end
+    return hovered(e, u)
+  end
   if bar != dict.GetOr("BarHot", 0, ui)
     (* a scroll bar lit as the mouse comes over it, plain again as it leaves *)
     u = ui
@@ -459,6 +470,17 @@ end
 
 defn mouse(e, ui)
   u = ui
+  if e.Action == "left"
+    (* the mouse out of the window: the bar of a soft scroll goes, all else stays as it was *)
+    was = dict.GetOr("SoftIn", 0, u)
+    if was == 0 or value.IsSome(u.Drag)
+      return u
+    end
+    u.SoftIn = 0
+    u.BarHot = 0
+    u.Changed = true
+    return if was in u.Boxes touch(was, u) else u end
+  end
   if (e.Action == "down" or value.IsSome(u.Plus)) and value.IsSome(u.Kit) and value.IsSome(dict.Get("Modal", u.Kit))
     m = u.Kit.Modal(e, u)
     if value.IsSome(m)
@@ -532,9 +554,24 @@ end
 (* The pointer moved, or pressed, for a chat that has tools (web.Chat's tools), which shows the tools of the row under it. *)
 pointed(e, ui) = if value.IsFunction(dict.Get("Pointed", ui)) ui.Pointed(e, ui) else ui end
 
+defn softBox(x, y, ui)
+  (** The soft scroll (web.Scroll's soft) that holds more than it shows under x, y of the window, or 0. *)
+  if dict.GetOr("Softs", 0, ui) == 0 or y >= seenHeight(ui)
+    return 0
+  end
+  root = ui.Boxes[ui.Root]
+  k = if value.IsSome(ui.Plus) ui.Kit.Deepest(x, y, ui) else hitIn(ui.Root, x - root.X, y + ui.ScrollY - root.Y, ui) end
+  while k != 0 and k in ui.Boxes
+    b = ui.Boxes[k]
+    return k if b.Node.Kind == "scroll" and value.IsSome(dict.Get("Soft", b.Node)) and value.IsDict(b.Cache) and dict.GetOr("Most", 0, b.Cache) > 0
+    k = b.Parent
+  end
+  0
+end
+
 defn barBox(x, y, ui)
   (** The scroll (web.Scroll, the page of a web.Shell, one in a dialog) whose bar is at x, y of the window: the strip of
-      12 pixels at its right edge, when it holds more than it shows; or 0. A bar is over what the scroll holds, as a
+      12 pixels at its right edge (8 of a soft one, none on a phone's width), when it holds more than it shows; or 0. A bar is over what the scroll holds, as a
       table's rows. *)
   if y >= seenHeight(ui)
     return 0
@@ -546,7 +583,8 @@ defn barBox(x, y, ui)
     b = ui.Boxes[k]
     if b.Node.Kind == "scroll" and value.IsDict(b.Cache) and dict.GetOr("Most", 0, b.Cache) > 0 and not dict.GetOr("Native", false, b.Cache)
       p = at(k, ui)
-      if x >= p.X + b.W - 12 and x < p.X + b.W
+      soft = value.IsSome(dict.Get("Soft", b.Node))
+      if x >= p.X + b.W - (softBar if soft else 12) and x < p.X + b.W and not (soft and dict.GetOr("Phone", false, ui.Theme))
         return k
       end
     end

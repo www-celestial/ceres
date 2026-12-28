@@ -1,0 +1,90 @@
+(* A web.Scroll soft on its ground: its bar under the mouse alone, its ends faded, and the row to show brought in sight once. And a web.Menu read again while it shows (live). *)
+use src/web
+use src/headless
+use std/bug
+use std/dict
+use std/list
+use std/text
+use std/value
+
+draws(p) = text.Split("\n", headless.Draw(p))
+bars(p) = [l for l in draws(p) if text.Contains(" r2", l) or text.Contains(" r3", l)]   (* The thumbs drawn. *)
+
+defn page(rows, key, width = 600)
+  (** A tree of the signal rows, its row key shown, in a soft scroll 240 wide and 300 high at the left. *)
+  scroll = web.Scroll(web.Stack([web.Tree(() -> [web.Item(r, key = r) for r in web.Get(rows)], label = "Pages")], pad = [0, 9, 0, 0]), height = 300, soft = 0xf3f4f9, show = key)
+  headless.Settle(headless.Open(web.App([web.Route("/", _ -> web.Row([web.Stack([scroll], width = 240), web.Text("Beside")]))]), width = width, height = 400))
+end
+
+rowsTo(n) = web.Signal(["Row $k" for k in 1..n])
+
+defn scrollOf(p)
+  (** The box of the scroll. *)
+  p.Boxes[list.FindFirst(k -> k in p.Boxes and p.Boxes[k].Node.Kind == "scroll" and value.IsSome(dict.Get("Show", p.Boxes[k].Node)), 1..5000)]
+end
+
+defn isBarUnderMouseOnly()
+  p = page(rowsTo(40), web.Signal("none"))
+  rest = bars(p)
+  inside = headless.Settle(headless.Move(60, 100, p))
+  away = headless.Settle(headless.Move(500, 100, inside))
+  bug.Assert(value.IsEmpty(rest) and value.Len(bars(inside)) == 1 and value.IsEmpty(bars(away)), "$rest\n$(bars(inside))\n$(bars(away))")
+  bug.Assert(value.IsEmpty(bars(headless.Settle(headless.Move(60, 100, page(rowsTo(3), web.Signal("none")))))), "nothing to scroll")
+  gone = headless.Settle(web.Handle({Kind: "mouse", Action: "left", X: 0, Y: 0, Button: 0, Amount: 0}, inside))
+  bug.Assert(value.IsEmpty(bars(gone)), "the mouse out of the window")
+  true
+end
+
+defn isFadedWhereMore()
+  (** Nothing at the very top above, nor at the very end below; both in the middle. *)
+  p = page(rowsTo(40), web.Signal("none"))
+  ends = q -> (l -> [list.Any([text.Contains("rect 12,12 ", x) for x in l]), list.Any([text.Contains("rect 12,310 ", x) for x in l])])([x for x in draws(q) if text.Contains("x2 #f3f4f9", x)])
+  o = scrollOf(p).Node.Offset
+  top = ends(p)
+  web.Set(o, 200)
+  mid = ends(headless.Settle(p))
+  web.Set(o, scrollOf(p).Cache.Most)
+  end1 = ends(headless.Settle(p))
+  bug.Assert(value.Equal([top, mid, end1], [[false, true], [true, true], [true, false]]), "$top $mid $end1\n$(headless.Draw(p))")
+  true
+end
+
+defn isRowBroughtOnce()
+  rows = rowsTo(40)
+  key = web.Signal("Row 2")
+  p = page(rows, key)
+  o = scrollOf(p).Node.Offset
+  bug.Assert(web.Get(o) == 0, "in sight")
+  web.Set(key, "Row 30")
+  p = headless.Settle(p)
+  c = scrollOf(p).Cache
+  low = web.Get(o)
+  tree = list.FindFirst(k -> k in p.Boxes and p.Boxes[k].Node.Kind == "tree", 1..5000)
+  h = p.Boxes[tree].Cache.Row
+  bug.Assert(low == 30 * h + 20 - 300, "$low, a row $h")
+  web.Set(o, 10)
+  p = headless.Settle(p)
+  web.Set(rows, list.Prepend("New of another", web.Get(rows)))
+  p = headless.Settle(p)
+  bug.Assert(web.Get(o) == 10, "left where the person went")
+  (* a page made: its key first, its row then *)
+  web.Set(key, "Mine")
+  p = headless.Settle(p)
+  web.Set(rows, list.Append("Mine", web.Get(rows)))
+  p = headless.Settle(p)
+  bug.Assert(web.Get(o) == scrollOf(p).Cache.Most, "$(web.Get(o))")
+  true
+end
+
+defn isMenuReadAgain()
+  (** The items that come while the menu shows, the active one still active. *)
+  more = web.Signal(false)
+  menu = web.Menu("Space", () -> list.Concat(if web.Get(more) [web.MenuItem("Other", () -> missing)] else [] end, [web.MenuItem("Settings", () -> missing)]), live = true)
+  p = headless.Settle(headless.ClickOn("Space", headless.Open(web.App([web.Route("/", _ -> web.Stack([menu]))]), width = 400, height = 300)))
+  bug.Assert(not text.Contains("Other", headless.Tree(p)), "before")
+  web.Set(more, true)
+  p = headless.Settle(p)
+  t = headless.Tree(p)
+  bug.Assert(text.Contains("menuitem \"Other\"", t) and text.Contains("menuitem \"Settings\"", t), t)
+  list.Any([text.Contains("menuitem \"Settings\"", l) and text.Contains("focused", l) for l in text.Split("\n", t)])
+end
