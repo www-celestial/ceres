@@ -160,7 +160,7 @@ Ctrl+I, as Ctrl+Z, goes to `keys` (`"C-i"`) before the browser's own action for 
 ## Completions
 
 `suggest(text, caret)` offers words as one types: it gives `missing`, or `{From, To, Options}`, a popup of
-[`web.Command`](menu.md) under the line. Down and Up move in it, Enter or Tab puts the `insert` of the option in the place of the
+`web.Command` under the line. Down and Up move in it, Enter or Tab puts the `insert` of the option in the place of the
 letters from `From` to `To`, Escape closes it. When the words are still on their way from a server, give a function of
 the completions: it runs again as a signal it read changes, and the popup opens by itself.
 

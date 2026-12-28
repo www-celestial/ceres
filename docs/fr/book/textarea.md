@@ -162,7 +162,7 @@ Ctrl+I, comme Ctrl+Z, va à `keys` (`"C-i"`) avant l'action propre du navigateur
 ## Des propositions
 
 `suggest(text, caret)` propose des mots pendant que l'on tape : elle donne `missing`, ou `{From, To, Options}`, un menu de
-[`web.Command`](menu.md) sous la ligne. Bas et Haut le parcourent, Entrée ou Tab met l'`insert` du choix à la place des lettres de
+`web.Command` sous la ligne. Bas et Haut le parcourent, Entrée ou Tab met l'`insert` du choix à la place des lettres de
 `From` à `To`, Échap le ferme. Quand les mots sont encore en route depuis un serveur, donnez une fonction des
 propositions : elle s'exécute de nouveau quand un signal qu'elle a lu change, et le menu s'ouvre de lui-même.
 
