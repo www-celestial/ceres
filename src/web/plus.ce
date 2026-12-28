@@ -99,6 +99,7 @@ defn callJs(name, args)
   else if name == "Retry" js.Call("../../web/plus.js", "Retry", args)
   else if name == "Media" js.Call("../../web/plus.js", "Media", args)
   else if name == "Pdf" js.Call("../../web/plus.js", "Pdf", args)
+  else if name == "Square" js.Call("../../web/plus.js", "Square", args)
   else bug.Panic("web/plus.js has no function $name.") end
 end
 
@@ -441,12 +442,14 @@ end
 
 (* ---- Layers: dialogs, menus and tips over the page *)
 
+opening = ["menu", "dialog", "popover", "emojipanel", "searchlist", "suggest", "linkpop", "formatbar"]   (* The layers that come in as web.Motion's "open" in a page theme. *)
+
 defn layer(key, is, anchor, node, modal, ui, data = missing)
   (** The page with a layer opened over it: node mounted as its root, whose parent is 0. The focus it had is kept, to
       come back to when the layer closes. In a guarded page its widgets that are in no live part are Loose, as the
       frame's: one that fails is replaced alone, the layer stays (guard.ce). *)
   u = if modal tipHidden(ui) else ui end   (* the tip of what opens a dialog, shown or about to, isn't over it *)
-  made = mount(node, 0, u)
+  made = mount(if is in opening and paged(u.Theme) and not dict.Has("Motion", node) dict.Put("Motion", "open", node) else node end, 0, u)
   u = loosened(made.Id, made.Ui)
   u.Plus.Layers = list.Append({Key: key, Is: is, Anchor: anchor, Root: made.Id, Modal: modal, Back: u.Focus, Way: wayUp(u.Focus, u), Data: data}, u.Plus.Layers)
   u.Changed = true
@@ -604,13 +607,14 @@ veilAt(t) = if value.IsNumber(dict.Get("VeilAt", t)) math.Round(t.VeilAt * 255 /
 defn layeredPlus(ui)
   (** The draw items of the layers, over the page: a modal layer dims what is under it. *)
   out = []
+  hot = if value.IsEmpty(ui.Moves) missing else hotOf(ui) end
   for l in ui.Plus.Layers
     if l.Root in ui.Boxes
       b = ui.Boxes[l.Root]
       if l.Modal
         out = list.Append({Kind: "rect", X: 0, Y: 0, W: ui.Width, H: ui.Height, Color: veilOf(ui.Theme), Radius: 0, Alpha: veilAt(ui.Theme)}, out)
       end
-      out = list.Append(group(b.X, b.Y - ui.ScrollY, b.W, b.H, false, b.Items), out)
+      out = list.Append(group(b.X, b.Y - ui.ScrollY, b.W, b.H, false, if value.IsMissing(hot) b.Items else itemsNow(l.Root, hot, clock(ui), ui) end), out)
     end
   end
   out
@@ -751,6 +755,9 @@ defn fromJs(m, ui)
   end
   if m[1] == "files" and m[2] == 0
     return filesChosen(m[3], ui)
+  end
+  if m[1] == "squared"
+    return squareCame(m, ui)
   end
   if m[1] == "paste" and m[2] == 0 and not value.IsEmpty(m[6]) and not inEditor(ui)
     (* files pasted out of an editor: those of the web.Files around the focus *)

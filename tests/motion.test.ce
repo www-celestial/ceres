@@ -2,6 +2,7 @@
    each step at the page's clock; nothing that moves with the setting of less motion, at start-up or at rest. *)
 use src/web
 use src/headless
+use std/bug
 use std/dict
 use std/list
 use std/text
@@ -164,4 +165,31 @@ defn isMoveDroppedWhenResized()
   web.Set(words, "Ana Martin, Bo Leroy and Chantier Lyon")
   p = headless.Pass(0.01, p)
   list.All([moving, value.IsEmpty([m for m in dict.Values(p.Moves) if m.Kind == "colors"])])
+end
+
+defn isMenuOpensMoving()
+  (* a menu of a page theme comes in from clear, 4 pixels low, to whole in its place; the keys are taken from the first moment; with less motion it is there at once *)
+  picked = web.Signal("")
+  menu = web.Menu("More", [web.MenuItem("One", () -> web.Set(picked, "one")), web.MenuItem("Two", () -> web.Set(picked, "two"))])
+  p = headless.ClickOn("More", page(menu, web.PageLight))
+  start = lineWith("\"Two\"", headless.Draw(p))
+  chosen = headless.Press("enter", headless.Press("down", p))
+  took = web.Get(picked)
+  q = headless.ClickOn("More", page(menu, web.PageLight))
+  ended = lineWith("\"Two\"", headless.Draw(headless.Pass(0.2, q)))
+  r = headless.ClickOn("More", page(menu, web.PageLight, motion = false))
+  y = l -> text.Number(text.Split(",", text.Split(" ", l)[2])[2])
+  bug.Assert(text.EndsWith(" a0", start) and y(start) == y(ended) + 4 and not text.EndsWith(" a0", ended), "$start / $ended")
+  bug.Assert(took == "two" and not text.Contains("\"Two\"", headless.Draw(chosen)), took)
+  bug.Assert(lineWith("\"Two\"", headless.Draw(r)) == ended and value.IsEmpty(r.Moves), lineWith("\"Two\"", headless.Draw(r)))
+  true
+end
+
+defn isDialogOpensMoving()
+  (* the card of a dialog, which cuts what it holds, comes in the same way *)
+  p = page(web.Dialog(web.Signal(true), "Rename", web.Text("The new name")), web.PageLight)
+  start = lineWith("\"The new name\"", headless.Draw(p))
+  ended = lineWith("\"The new name\"", headless.Draw(headless.Pass(0.2, p)))
+  bug.Assert(text.EndsWith(" a0", start) and not text.EndsWith(" a0", ended), "$start / $ended")
+  true
 end

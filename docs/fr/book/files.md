@@ -36,7 +36,7 @@ web.FileKind("Plan.pdf") --> "pdf"
 `web.Files(item, onFiles)` fait de n'importe quelle partie d'une page un endroit où déposer des fichiers, ou en coller
 quand le focus y est : `onFiles(files)` reçoit `{N, Name, Size, Type}` pour chacun. `accept` dit lesquels il prend
 (`"image/*,.pdf"`), les autres vont à `refused(files)` ; `words` et `icon` s'affichent dessus pendant que des fichiers
-le survolent. `web.ChooseFiles(onFiles)` ouvre la boîte de dialogue du système depuis un bouton.
+le survolent. `web.Squared(file, side, done)` coupe une image au carré de son milieu avant qu'elle parte, pour un portrait ou une icône. `web.ChooseFiles(onFiles)` ouvre la boîte de dialogue du système depuis un bouton.
 
 ```cesia
 got = web.Signal([])

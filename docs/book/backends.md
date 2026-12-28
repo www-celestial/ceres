@@ -20,6 +20,8 @@ A back-end keeps the page's state and calls these functions of `web`:
 - `web.Ahead(page)` once a frame is shown and nothing else waits, while `web.Pending(page)`: the work that the page
   put off until then, so that the frame came at once (a table as tall as its rows makes the rows around the window,
   the window near the end of those it made); a frame follows when it changed something.
+- `web.Awaited(page)` says that a live screen of the page waits for its first rows: a back-end may hold the frame that comes just before them, a tenth of a second at most and never
+  after something that the person did, so that one frame shows all.
 
 `web.Start(…, guard = true)` keeps an error to [the part that raised it](errors.md), as a browser and a window do. Such a
 back-end draws with `web.Shown(page)`, `{Ui, Bytes, Patch}`, or `web.Shown(page, items = paint)`, `{Ui, Items}`, `paint(items)`

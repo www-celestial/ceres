@@ -6,6 +6,24 @@
 
 - The popup of `/`, of `@` and of a `suggest` keeps its height while its options scroll, whatever they are, and the wheel goes over as many of them as it turns; it grew and shrank with
   the options in view, and went one option a notch (`tests/know-suggest.test.ce`).
+- `web.TextArea(…, most)`: a paste of more letters than it takes puts in what fits; the browser's field kept all of it, showed nothing and hid what was typed next (`tests/textarea.test.ce`).
+- `web.IconPack`, `web.TwoTone`: an app's icons in two tones, hundreds of them, as files beside its page, each theme read when one of its icons is first drawn; found by their words
+  (`web.FindIcons`), given by a title (`web.TitleIcon`), and `web.Planet`, a drawing for an id that has no word (`docs/book/icons.md`, `tests/twotone.test.ce`).
+- `web.GiveIcons`: a server says with its titles the icons that they give (`doc.ReadIcons`, `doc.IconsOf`, `doc.DrawingOf`), and the page draws them at once without reading
+  the pack; `web.TitleCame` says whether the icon of a title is known.
+- A title gives the icon of the word that carries it: no longer that of an article, a preposition, a month or a day, nor of a word that only its accent tells apart (`de`, `dé`);
+  the first word in French, the last of its group in English (`docs/book/icons.md`, `tests/twotone.test.ce`).
+- `doc.WriteIndex`, `doc.ReadIndex`: the icons of a pack as a server reads them, in a fifth of the time of the pack.
+- A page that opens waits up to 0.12 s, before its second frame, for the first rows of its live screens, unless the person acts: one frame instead of two, and all of it earlier
+  (`web.Awaited`, `tests/live.test.ce`).
+- `web.LiveCame`: has a show given its first answer? (`docs/book/live.md`, `tests/live.test.ce`).
+- `web.Editor`: its signal `focus` may say where the caret goes, `{Block, Offset}`, for a text just put in the page (`docs/book/editor.md`, `tests/know-fields.test.ce`).
+- A shadow isn't painted under the middle of its box, where nothing of it shows: large boxes with a shadow cost less to draw.
+- In a page theme a menu, a dialog, a popover and the list of a field come in over 140 ms, clear to whole and up by 4 pixels; they take the keys and the mouse from the first moment, and
+  come at once with less motion. `web.Motion(…, "open")` does the same for what a press unfolds (`tests/motion.test.ce`).
+- `web.Editor`: each colour of the menu Colour shows itself before its name, an A in the ink, or on the background, that it gives (`tests/know-editor.test.ce`).
+- `web.Cells`: `Draw`, a drawing in place of a `Face`, made for the cells in sight alone (`docs/book/cells.md`, `tests/know-cells.test.ce`).
+- `web.Squared`: a picture cut to a small square in the browser before it is sent (`docs/book/files.md`, `tests/know-media.test.ce`).
 - The key beside Delete in the menu of a block is said in the app's language, as Esc is: give "Del" its word in `say` (« Suppr »); a screen reader hears Delete.
 - The wheel over the popup of `/`, of `@` and of a `suggest` scrolls its options in a browser, and the page under it stays still, at its ends too; a menu higher than the window
   scrolls by the wheel and follows the arrows, its last rows could not be reached (`tests/know-menus.test.ce`).

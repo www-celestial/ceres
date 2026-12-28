@@ -51,6 +51,18 @@ defn isLiveRowsAndActions()
   list.All([fiber.Receive(asked, timeout = 1).Value.Id == 2, not has("F-1", p), test.Snapshot(headless.Tree(p))])
 end
 
+defn isAwaitedUntilItsRows()
+  (** A page waits for the first answer of its live screen, an empty one too, which web.LiveCame tells from none; a page without a live screen waits for nothing. *)
+  changes = fiber.Channel()
+  origin = served(s -> [live.Show("unpaid", changes)], {})
+  told = q -> () -> web.Text(if web.LiveCame("unpaid", q) "$(value.Len(web.Get(web.Live("unpaid", q)))) here" else "waits" end)
+  p = headless.Open(web.App([web.Route("/", told)], live = "/live"), origin = origin)
+  before = web.Awaited(p) and has("waits", p)
+  fiber.Send({Group: 1, Rows: []}, changes)
+  p = headless.Settle(p, until = q -> has("0 here", q))
+  list.All([before, has("0 here", p), not web.Awaited(p), not web.Awaited(headless.Open(web.App([web.Route("/", _ -> web.Text("a"))])))])
+end
+
 defn roomShows(s, opened, ended)
   (** The shows a screen asked in its address, each answering one row, {Show, Id}: the list told to opened as the
       screen opens, and to ended as it ends. *)

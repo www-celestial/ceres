@@ -904,6 +904,9 @@ defn semTextArea(b, x, y, ui, inner)
   if n.ReadOnly
     one.ReadOnly = true
   end
+  if dict.GetOr("Again", 0, ed) > 0
+    one.Again = ed.Again   (* told again, though nothing else of it changed: retold *)
+  end
   if shown(n.Placeholder) != ""
     one.Desc = shown(n.Placeholder)
   end
@@ -1148,9 +1151,6 @@ defn textFrom(m, ui)
   end
   s = value.Text(m[3])
   n = ui.Boxes[id].Node
-  if value.IsSome(n.Most) and value.Len(s) > n.Most and value.Len(s) > value.Len(textOfArea(n))
-    return touch(id, ui)
-  end
   before = if value.Len(m) >= 6 and value.IsText(m[6]) m[6] else missing end
   if isErasedLate(m, id, ui)
     return key(backspace, touch(id, ui))
@@ -1164,10 +1164,28 @@ defn textFrom(m, ui)
     if put == "" and howOf(m) == "erased"
       return key(backspace, ui)
     end
-    return replaced(id, if value.IsSome(put) put else typedIn(before, s) end, "type", ui)
+    return retold(id, value.Len(s), replaced(id, if value.IsSome(put) put else typedIn(before, s) end, "type", ui))
+  end
+  if value.IsSome(n.Most) and value.Len(s) > list.Max(n.Most, value.Len(textOfArea(n)))
+    (* more than it takes: what fits of it stays, where it was put *)
+    at = list.Max(0, list.Min(m[4], m[5]) - (value.Len(s) - list.Max(n.Most, value.Len(textOfArea(n)))))
+    at = if clusterEdge(s, at, 0) at else clusterStart(s, at) end
+    return retold(id, value.Len(s), changed(id, "$(head(s, at))$(tail(s, list.Min(m[4], m[5]) + 1))", at, at, "type", ui))
   end
   whole = wholeSpan(s, m[4], m[5])
   changed(id, s, whole[2], whole[1], "type", ui)
+end
+
+defn retold(id, held, ui)
+  (** The page whose text area id kept less than the held letters of the browser's element: the element is told its text
+      again, even when it is the one that it was last told, else it would show, and send, what the page left out. *)
+  n = ui.Boxes[id].Node
+  if value.IsMissing(n.Most) or held <= n.Most
+    return ui
+  end
+  ed = editOf(id, ui)
+  ed.Again = dict.GetOr("Again", 0, ed) + 1
+  touch(id, withEdit(id, ed, ui))
 end
 
 (* How the text of an "edit" came, as web/plus.js says it: "typed", "erased" (the letter before the caret), "composed", or

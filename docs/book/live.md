@@ -13,6 +13,7 @@ the browser's ([Ceres in a web page](web.md)).
 
 - `web.Live(name, p)`: the rows of the show `name`, a signal kept up to date as the server pushes its changes, the
   answer of a `cepheus.Watch` for instance. An empty list until the first answer.
+- `web.LiveCame(name, p)`: whether that first answer is there, so that a page says « nothing here » only once it knows it.
 - `web.Act(name, args, p, base, mine, read, andThen)`: asks the server for the action `name`. It gives a signal of the
   reply: `missing` until it comes, then the `Ok` of what the action gave, or its `Err`. An action asked while the page
   is away from its app (before the screen first connected, during a break) waits, in order, with the key it got when

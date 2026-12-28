@@ -4,6 +4,7 @@
 use src/web
 use src/headless
 use std/bug
+use std/dict
 use std/fiber
 use std/io
 use std/list
@@ -188,6 +189,21 @@ defn isEditWithoutBaseWhole()
   id = areaNode(web.Semantics(p)).Id
   p = headless.Tell(["edit", id, "abcd", 4, 4], p)
   web.Get(v) == "abcd"
+end
+
+defn isTooMuchCutToWhatFits()
+  (** More than most letters pasted: what fits stays where it was put, and the browser's element, which holds it all, is told its text again each time, even when that text is the same: what is typed next would be lost. *)
+  v = web.Signal("ab")
+  p = opened(web.TextArea(v, label = "Message", rows = 3, most = 5))
+  p = headless.Press("end", p)
+  before = areaNode(web.Semantics(p))
+  p = headless.Tell(["edit", before.Id, "ab123456", 8, 8, "ab", "typed", 2, 2], p)
+  cut = areaNode(web.Semantics(p))
+  p = headless.Tell(["edit", before.Id, "ab123x", 6, 6, "ab123", "typed", 5, 5], p)
+  full = areaNode(web.Semantics(p))
+  p = headless.Press("backspace", p)
+  p = headless.Type("y", p)
+  web.Get(v) == "ab12y" and cut.Value == "ab123" and value.Equal(cut.Sel, [5, 5]) and full.Value == "ab123" and dict.Get("Again", full) != dict.Get("Again", cut) and value.IsMissing(dict.Get("Again", before))
 end
 
 defn heightOf(label, tree)

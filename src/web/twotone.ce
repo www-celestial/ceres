@@ -1,0 +1,259 @@
+(* web.IconPack and web.TwoTone: icons in two tones that an app brings as data, hundreds of them, without a byte of them in its page. A pack is
+   files that an app serves beside its page: two-tone.js, what each icon is (its names, its words, its theme, its tint), and one file a theme,
+   two-tone-<theme>.js, the drawings. Each is taken the first time something asks for it, after the picture that asked is drawn: the drawings of
+   the themes on the screen first, and those of the others only for who looks at them. In a browser web/plus.js imports them; the headless and
+   SDL back-ends read them from disk (the page's Disk). An icon that isn't there yet holds its room, so that nothing moves as it comes.
+   Beside the drawings: icons found by their words (web.FindIcons), the one that a title gives by itself (web.TitleIcon), and a planet for what
+   has no word (web.Planet), always the same for the same id, which needs no pack. *)
+use src/doc
+use std/dict
+use std/fiber
+use std/js
+use std/list
+use std/math
+use std/text
+use std/value
+
+(** The two colours of each tint, [dark, light], a pack's own standing over them.
+
+      TwoTints.orange --> [0xc2541a, 0xf8c9a8] *)
+TwoTints = {orange: [0xc2541a, 0xf8c9a8], violet: [0x6a46b8, 0xcfc0f2], sand: [0xa86a00, 0xf7d58f], green: [0x23784a, 0xa9dcbd], blue: [0x2559c8, 0xb3cbf6],
+  rose: [0xb8375f, 0xf4b9ca], navy: [0x14213d, 0xb9c3da], teal: [0x0f7482, 0xa5dbe1], gray: [0x4f5868, 0xcdd2db]}
+
+(* ---- A pack *)
+
+defn IconPack(file = "two-tone.js", themes = missing)
+  (** A pack of icons in two tones, that of the file beside the page; themes, the ids of those wanted of it, all by default. One for the whole
+      app, made once: it is given to web.TwoTone, web.FindIcons and web.TitleIcon, and nothing is read before one of them asks.
+
+        IconPack().Kind --> "icons" *)
+  {Kind: "icons", File: file, Themes: themes, Known: Signal(missing), Asked: cell(false), Drawn: cell(dict.Dict()), Given: cell(dict.Dict()), Sent: cell(dict.Dict()), News: Signal(0), Count: cell(0)}
+end
+
+defn GiveIcons(pack, titles = {}, icons = [])
+  (** Gives a pack what an app's server found for the page, so that the page draws its first icons without reading the pack: titles, the id of the icon of each
+      title ("" for one whose words give none), as web.TitleIcon would find it; icons, their drawings, each a text of doc.DrawingOf, in web.TwoTints. What isn't given is
+      read of the pack as before. *)
+  if not value.IsEmpty(titles)
+    given = roomFor(titles, pack)
+    for t in dict.Pairs(titles)
+      given[t.Key] = if t.Value == "" missing else t.Value end
+    end
+    put(given, pack.Given)
+  end
+  if not value.IsEmpty(icons)
+    sent = peek(pack.Sent)
+    for x in icons
+      one = doc.ReadDrawing(x)
+      sent[one.Id] = one
+    end
+    put(sent, pack.Sent)
+  end
+  if peek(pack.Asked)
+    put(peek(pack.Count) + 1, pack.Count)
+    Set(pack.News, peek(pack.Count))   (* somebody waits for the pack: it may be this *)
+  end
+  missing
+end
+
+roomFor(titles, pack) = (given -> if value.Len(given) + value.Len(titles) <= mostTitles given else dict.Dict() end)(peek(pack.Given))   (* The titles known, none any more when there would be too many. *)
+
+defn packKnown(pack)
+  (** What is known of the pack, asked for at the first call: {Rows, Of, Langs, Themes, Tints, Words, Most}, or missing until it came. *)
+  if not peek(pack.Asked)
+    put(true, pack.Asked)
+    fiber.Send(u -> packLoad(pack.File, s -> Set(pack.Known, dict.Put("Sought", cell(missing), doc.ReadIcons(s, themes = pack.Themes, tints = TwoTints))), u), hostAsks)
+  end
+  Get(pack.Known)
+end
+
+defn packLoad(file, took, ui)
+  (** The file of a pack taken in by the page ui at its update, its Data given to took: as emojiLoad. One that can't be had leaves the rooms of
+      its icons empty. *)
+  got = if dict.Get("Host", ui) == "browser" js.Call("../../web/plus.js", "Pack", [file])
+    else if value.IsFunction(dict.Get("Disk", ui)) emojiData(ui.Disk(file)) else missing end
+  if value.IsMissing(got)
+    fiber.Send(u -> packLoad(file, took, u), hostAsks)
+  else if value.IsText(got)
+    took(got)
+  end
+  ui
+end
+
+defn soughtIn(known)
+  (** What a search looks in, made at the first: for each icon of the pack, Starts, its name in each language, and Keys, its names and its words, folded. *)
+  if value.IsMissing(peek(known.Sought))
+    put([{Row: r, Starts: [" $(r.Low[2 * k - 1]) " for k in 1..value.Len(known.Langs)], Keys: " $(text.Replace("|", " ", text.Join(" ", r.Low))) "} for r in known.Rows], known.Sought)
+  end
+  peek(known.Sought)
+end
+
+defn packDrawn(pack, theme)
+  (** The drawings of a theme by the id of each icon, a list of [tone, path], asked for at the first call; missing until they came. *)
+  all = peek(pack.Drawn)
+  if not (theme in all)
+    s = Signal(missing)
+    put(dict.Put(theme, s, all), pack.Drawn)
+    file = "$(text.ByteSlice(1, text.ByteLength(pack.File) - 3, pack.File))-$theme.js"
+    fiber.Send(u -> packLoad(file, d -> Set(s, doc.ReadDrawings(d)), u), hostAsks)
+    return Get(s)
+  end
+  Get(all[theme])
+end
+
+(* ---- An icon drawn *)
+
+defn TwoTone(id, pack, size = 20, tint = missing, colors = missing, label = "")
+  (** The icon id of a pack, size pixels square, a live part that draws it once it came and holds its room before: in its own tint, in the tint
+      given, a name of the pack's or of web.TwoTints, or in two colours given, colors = [dark, light]. label = "" makes it an adornment, which a screen
+      reader leaves out; a label, an image of that name. *)
+  () -> Vector(TwoToneShapes(id, pack, tint = tint, colors = colors), size, size, view = [0, 0, 20, 20], label = label)
+end
+
+defn TwoToneShapes(id, pack, tint = missing, colors = missing)
+  (** The shapes of the icon id for a web.Vector whose view is [0, 0, 20, 20], where a live part wouldn't do (an option of a menu): [] until it
+      came and for an id that the pack doesn't have. It reads the pack's signals, so the live part that calls it runs again as they come. *)
+  one = dict.Get(id, peek(pack.Sent))
+  if value.IsSome(one)
+    return partsDrawn(one.Parts, one.Tint, TwoTints, tint, colors)
+  end
+  _ = Get(pack.News)
+  known = packKnown(pack)
+  row = if value.IsSome(known) dict.Get(id, known.Of) else missing end
+  if value.IsMissing(row)
+    return []
+  end
+  drawn = packDrawn(pack, row.Theme)
+  partsDrawn(if value.IsSome(drawn) dict.GetOr(id, [], drawn) else [] end, row.Tint, known.Tints, tint, colors)
+end
+
+defn partsDrawn(parts, own, tints, tint, colors)
+  (** The shapes of an icon whose tint is own, in the tint or the colours asked. *)
+  two = if value.IsSome(colors) colors else dict.GetOr(if value.IsSome(tint) tint else own end, dict.GetOr(own, TwoTints.gray, tints), tints) end
+  [Shape(p[2], fill = if p[1] == "a" two[1] else two[2] end) for p in parts]
+end
+
+defn PackIcon(id, pack, lang = "en")
+  (** What a pack says of the icon id, {Id, Name, Tint, Theme}, or missing: for an id that it doesn't have, and until it came (web.PackCame). *)
+  known = packKnown(pack)
+  row = if value.IsSome(known) dict.Get(id, known.Of) else missing end
+  if value.IsSome(row) packRow(row, langAt(known, lang)) else missing end
+end
+
+PackCame(pack) = value.IsSome(packKnown(pack))   (** Is it known what the pack holds? It is asked for, and the live part that asks runs again as it comes. *)
+
+defn PackThemes(pack, lang = "en")
+  (** The themes of a pack in their order, {Id, Name}, Name in the language lang, or in the pack's first for one that it doesn't speak; [] until it came. *)
+  known = packKnown(pack)
+  if value.IsSome(known) [{Id: t.Id, Name: t.Names[langAt(known, lang)]} for t in known.Themes] else [] end
+end
+
+langAt(known, lang) = (at -> if value.IsSome(at) at else 1 end)(list.IndexOf(lang, known.Langs))   (* The place of a language among a pack's, the first for another. *)
+packRow(r, at) = {Id: r.Id, Name: r.Names[at], Tint: r.Tint, Theme: r.Theme}
+
+(* ---- Found by a word *)
+
+defn FindIcons(query, pack, lang = "en")
+  (** The icons of a pack that the words of query find in their names and their words, in every language of the pack at once, best first: those whose name
+      has words that start so, then those whose words do, then those that only hold them; among equals, in the pack's order. All of them for an
+      empty query, and [] until the pack came. Rows {Id, Name, Tint, Theme}, Name in the language lang. *)
+  known = packKnown(pack)
+  if value.IsMissing(known)
+    return []
+  end
+  at = langAt(known, lang)
+  terms = doc.WordsOf(query)
+  ranks = [[], [], []]
+  for r in soughtIn(known)
+    if list.All([text.Contains(t, r.Keys) for t in terms])
+      starts = keys -> list.All([text.Contains(" $t", keys) for t in terms])
+      k = if list.Any([starts(n) for n in r.Starts]) 1 else if starts(r.Keys) 2 else 3 end
+      ranks[k] = list.Append(packRow(r.Row, at), ranks[k])
+    end
+  end
+  list.Flatten(ranks)
+end
+
+(* ---- Given by a title *)
+
+mostTitles = 4000   (* The titles whose icon a pack remembers. *)
+
+defn TitleIcon(title, pack)
+  (** The id of the icon that the words of a title give by themselves, or missing when none of them has one, and until it is known (web.TitleCame): whole words of any of
+      the pack's languages, singular or plural, whatever the case and the accents. The match of most words wins (« clé de voiture » over
+      « clé »), else the first in the title; the words of an icon come before the name of
+      another; an icon without a word is given by no title; a word of two languages means what it does in the pack's first. It depends on the title alone: the
+      same icon for every reader, whatever his language. *)
+  given = peek(pack.Given)
+  if title in given
+    return given[title]
+  end
+  _ = Get(pack.News)
+  known = packKnown(pack)
+  if value.IsMissing(known)
+    return missing
+  end
+  got = doc.IconOf(title, known)
+  put(dict.Put(title, got, if value.Len(given) < mostTitles given else dict.Dict() end), pack.Given)
+  got
+end
+
+defn TitleCame(title, pack)
+  (** Is it known which icon the words of a title give, or that they give none? The pack is asked for when it isn't, and the live part that asks runs again as it comes. *)
+  title in peek(pack.Given) or PackCame(pack)
+end
+
+(* ---- A planet *)
+
+(** The forms of a planet. *)
+PlanetForms = ["ringed", "banded", "moons", "crescent"]
+planetTints = ["blue", "rose", "teal", "violet", "orange", "green", "navy", "sand"]
+
+defn PlanetOf(id)
+  (** The planet of an id, a number or a text: {Form, Tint, Tilt}, always the same for the same id, on every machine, and in every version of Ceres to come.
+
+        PlanetOf(42) --> PlanetOf("42") *)
+  h = 7
+  for b in text.Bytes(value.Text(id))
+    h = math.Mod(h * 48271 + b, 2147483647)
+  end
+  for _ in 1..3
+    h = math.Mod(h * 48271 + 11, 2147483647)
+  end
+  form = math.Mod(h, 4) + 1
+  h = math.Div(h, 4)
+  tint = planetTints[math.Mod(h, 8) + 1]
+  h = math.Div(h, 8)
+  (* what has a ring or bands leans a little, the others turn all around *)
+  {Form: PlanetForms[form], Tint: tint, Tilt: if form < 3 5 * (math.Mod(h, 19) - 9) else 15 * math.Mod(h, 24) end}
+end
+
+defn Planet(id, size = 20, tint = missing, colors = missing, label = "")
+  (** The planet of an id (web.PlanetOf), or one said, {Form, Tint, Tilt}, size pixels square; in another tint, or in two colours given, as web.TwoTone. *)
+  Vector(PlanetShapes(id, tint = tint, colors = colors), size, size, view = [0, 0, 20, 20], label = label)
+end
+
+defn PlanetShapes(id, tint = missing, colors = missing)
+  (** The shapes of a planet for a web.Vector whose view is [0, 0, 20, 20]. *)
+  at = if value.IsDict(id) id else PlanetOf(id) end
+  two = if value.IsSome(colors) colors else dict.GetOr(if value.IsSome(tint) tint else at.Tint end, TwoTints.gray, TwoTints) end
+  a = two[1]
+  b = two[2]
+  t = at.Tilt * math.Pi / 180
+  spot = (x, y) -> [10 + (x - 10) * math.Cos(t) - (y - 10) * math.Sin(t), 10 + (x - 10) * math.Sin(t) + (y - 10) * math.Cos(t)]
+  said = (x, y) -> (q -> "$(unit(near(q[1]))) $(unit(near(q[2])))")(spot(x, y))
+  disc = (x, y, r, fill) -> (q -> Circle(near(q[1]), near(q[2]), r, fill = fill))(spot(x, y))
+  if at.Form == "ringed"
+    ring = "M$(said(1, 10))A9 2.7 $(at.Tilt) 1 0 $(said(19, 10))A9 2.7 $(at.Tilt) 1 0 $(said(1, 10))Z"
+    [disc(10, 10, 5.6, a), Shape(ring, stroke = b, width = 1.7), Shape("M$(said(4.4, 10))A5.6 5.6 0 0 1 $(said(15.6, 10))Z", fill = a)]
+  else if at.Form == "banded"
+    [disc(10, 10, 7, a), Shape("M$(said(3.2, 8.3))L$(said(16.8, 8.3))A7 7 0 0 1 $(said(17, 11))L$(said(3, 11))A7 7 0 0 1 $(said(3.2, 8.3))Z", fill = b),
+      Shape("M$(said(4.3, 14))L$(said(15.7, 14))A7 7 0 0 1 $(said(14, 15.8))L$(said(6, 15.8))A7 7 0 0 1 $(said(4.3, 14))Z", fill = b)]
+  else if at.Form == "moons"
+    [disc(9, 11, 6.2, a), disc(15.3, 5, 2, b), disc(7, 9, 1.5, b), disc(11.2, 12.8, 1.1, b)]
+  else
+    [disc(10, 10, 7, b), Shape("M$(said(10, 3))A7 7 0 0 1 $(said(10, 17))A9 9 0 0 0 $(said(10, 3))Z", fill = a)]
+  end
+end
+
+near(x) = math.Round(x * 100) / 100   (* A hundredth of a unit is under what a screen shows. *)

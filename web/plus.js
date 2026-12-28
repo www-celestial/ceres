@@ -568,6 +568,24 @@ export function Choose(id, accept, multiple) {
   input.addEventListener('change', () => { if (input.files.length) tell('files', id, listed(input.files)) })
   input.click()
 }
+// The picture of the file n cut to the square of its middle, side pixels at most, as a new file of its own (WebP, or PNG where the browser
+// writes no WebP), n forgotten; tells ['squared', id, n, [[n, name, size, type]]], or [] in its place when it is no picture.
+export function Square(id, n, side) { void squared(id, n, side) }
+async function squared(id, n, side) {
+  let out = []
+  try {
+    const f = files.get(n), { full } = await decoded(f, {}, side, side, false)
+    try {
+      const s = Math.min(full.width, full.height), to = Math.max(1, Math.min(side, s)), c = new OffscreenCanvas(to, to)
+      const cut = await createImageBitmap(full, (full.width - s) >> 1, (full.height - s) >> 1, s, s, { resizeWidth: to, resizeHeight: to, resizeQuality: 'high' })
+      c.getContext('2d').drawImage(cut, 0, 0); cut.close()
+      const b = await c.convertToBlob({ type: 'image/webp', quality: 0.92 })
+      out = listed([new File([b], f.name.replace(/\.[^.]*$/, '') + (b.type === 'image/webp' ? '.webp' : '.png'), { type: b.type })])
+    } finally { full.close() }
+  } catch (e) { }
+  files.delete(n)
+  tell('squared', id, n, out)
+}
 let over = null
 function drops(canvas) {
   const at = ev => { const r = canvas.getBoundingClientRect(); return [Math.floor(ev.clientX - r.left), Math.floor(ev.clientY - r.top)] }
@@ -655,6 +673,24 @@ export function Emojis(lang) {
   const got = emojis[l] = {}
   const file = l === 'fr' ? import('./emoji-fr.js') : import('./emoji-en.js')
   file.then(m => { got.data = m.Data; tell('emojis', 0, l) }, () => { got.failed = true; tell('emojis', 0, l) })
+  return null
+}
+
+// ---- The icons in two tones of web.IconPack: the files of a pack, which the app serves beside its page, each imported the first
+// time the page asks for it, once what asked is drawn. Pack(file) answers as Emojis does: the text of its Data, false for a file that can't come,
+// null meanwhile; the page is told when it comes (['pack', 0, file]), and asks again. Files asked together are told of together, once the last is there
+// or the first has waited 150 ms, so that the page is drawn once for them, not once each. A file is one of the page's own folder, by its name.
+const packs = {}
+let packsDue = 0, packsWait = 0
+export function Pack(file) {
+  const f = textOf(file), had = packs[f]
+  if (had) return had.data !== undefined ? had.data : had.failed ? false : null
+  const got = packs[f] = {}
+  const say = () => { clearTimeout(packsWait); packsWait = 0; tell('pack', 0, f) }
+  const done = () => { if (--packsDue === 0) say(); else if (!packsWait) packsWait = setTimeout(say, 150) }
+  if (!/^[\w.-]+\.js$/.test(f)) { got.failed = true; return false }
+  packsDue++
+  requestAnimationFrame(() => setTimeout(() => import('./' + f).then(m => { got.data = m.Data; done() }, () => { got.failed = true; done() })))
   return null
 }
 

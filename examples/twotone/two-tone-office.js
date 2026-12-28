@@ -1,0 +1,3 @@
+// The drawings of the theme office: a line an icon, its parts between tabs, a the dark tone, b the light one.
+export const Data = `chart	bM3.4 10.6H5A1.2 1.2 0 0 1 6.2 11.8V16.4A1.2 1.2 0 0 1 5 17.6H3.4A1.2 1.2 0 0 1 2.2 16.4V11.8A1.2 1.2 0 0 1 3.4 10.6Z	bM9.2 7H10.8A1.2 1.2 0 0 1 12 8.2V16.4A1.2 1.2 0 0 1 10.8 17.6H9.2A1.2 1.2 0 0 1 8 16.4V8.2A1.2 1.2 0 0 1 9.2 7Z	aM15 2.4H16.6A1.2 1.2 0 0 1 17.8 3.6V16.4A1.2 1.2 0 0 1 16.6 17.6H15A1.2 1.2 0 0 1 13.8 16.4V3.6A1.2 1.2 0 0 1 15 2.4Z
+calendar	bM4 4H16A2 2 0 0 1 18 6V15.6A2 2 0 0 1 16 17.6H4A2 2 0 0 1 2 15.6V6A2 2 0 0 1 4 4Z	aM4 4H16A2 2 0 0 1 18 6V8.4H2V6A2 2 0 0 1 4 4Z	aM5.6 11H8.8V14.2H5.6Z`
