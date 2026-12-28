@@ -4,6 +4,8 @@
 
 ### Changed
 
+- A press on a field while a menu or a `web.Popover` is open closes it and gives the field the caret, in place of closing it alone: what one typed next went to the menu's button,
+  whose keys opened it again and chose in it (`tests/know-menus.test.ce`). A press anywhere else still only closes.
 - `web.Worksheet`, `web.WorkCell`, `web.Edge`: widgets drawn as a table whose cells one moves through, chooses, copies, fills and changes in place, and the edge that widens a column
   (`tests/worksheet.test.ce`).
 - `web.TimeBar`: a bar moved and stretched along a scale, as that of a task on its days; `web.DropZone(…, axis = "flow")`, places line after line, as those of a `web.Gallery` (`tests/know-kanban.test.ce`).
