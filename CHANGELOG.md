@@ -4,6 +4,7 @@
 
 ### Changed
 
+- `web.Editor`: what is offered after `@`, `[[` or `/` stays up to 200 letters after it, 60 before: a long title was offered no more before its end (`tests/know-suggest.test.ce`).
 - Fixed: a picture as the icon of a hit of `web.SearchBox` was asked of the server again and again while a `start` given as a function showed, until the server refused it and a barred eye took its
   place. An icon that is the same as before keeps its picture (`tests/searchbox.test.ce`).
 - `web.Editor`: any block goes beside another, a chart or a picture too: dropped at its side, or by "Beside the block above" of its menu (Ctrl+/). A block dropped in the empty room of a
