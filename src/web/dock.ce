@@ -26,14 +26,22 @@ defn Panel(title, body, icon = missing, key = missing)
     View: Scroll(Stack([Grow(body)], pad = 4, gap = 0))}
 end
 
-defn Scroll(item, height = missing)
+defn Scroll(item, height = missing, hold = missing)
   (** A widget in a place of a given height, a panel's or height pixels, that the wheel scrolls when it is taller:
       a thin bar at its right shows where it is, and takes the mouse as a system's does: its thumb dragged, a press
       above or under it moves by what it shows; under the mouse it widens on its track.
+      With hold, a web.Hold, the first block in sight of a web.Editor in it stays at its height when the text gets another
+      width, as when a panel opens beside it, whatever its lines over it become; and a part made again with the same
+      web.Hold stands where it stood.
 
         Scroll(Text("a")).Kind --> "scroll" *)
-  {Kind: "scroll", Kids: [kid(item)], Offset: Signal(0), Height: height, Kit: kit}
+  {Kind: "scroll", Kids: [kid(item)], Offset: if value.IsSome(hold) hold.Offset else Signal(0) end, Height: height, Kit: kit, Hold: hold}
 end
+
+(** Where a web.Scroll stands, kept by who makes it: for its hold.
+
+      Get(Hold().Offset) --> 0 *)
+Hold() = {Offset: Signal(0), Kept: cell(missing)}
 
 defn Tabs(panels, chosen = 1, label = "")
   (** Panels one over the other, the tabs of their titles above: a click on a tab shows its panel, and so do Left and
@@ -605,6 +613,14 @@ defn layScroll(id, maxW, ui)
       u.Chats[held.Known] = held.State
     end
   end
+  if value.IsSome(dict.Get("Hold", n))
+    hold = blockHeld(id, peek(n.Hold.Kept), math.Round(got.Value), most, u)
+    put(hold.Kept, n.Hold.Kept)
+    if hold.Moved
+      quiet(n.Offset, hold.Off)
+    end
+    off = hold.Off
+  end
   u = place(c, 0, -off, u)
   if main
     return nativeScroll(id, c, maxW, h, ch, most, off, u)
@@ -644,6 +660,57 @@ defn layScroll(id, maxW, ui)
     end
   end
   boxed(id, maxW, h, list.Concat(list.Concat(under, [wrap]), over), kept, u, over = value.Len(over), wrap = true)
+end
+
+defn blockHeld(id, was, asked, most, u)
+  (** Where the scroll id stands, its content laid out, asked where its signal stands and most the most it scrolls, for the first block in sight of its editor to stay where it was (web.Scroll's hold): {Off, Moved, Kept}, Moved whether its signal follows, Kept what it
+      keeps from one layout to the next, {Text, W, Block, Top, H, Off}: the editor's box and its width, a block, and where it was in the content. Nothing is held at the top of
+      the content, over its first block. *)
+  off = list.Max(0, list.Min(most, asked))
+  e = editorIn(u.Boxes[id].Kids[1], u)
+  if e == 0
+    return {Off: off, Moved: false, Kept: was}   (* its text on its way: it is held once it is there *)
+  end
+  y = 0
+  k = e
+  while k != u.Boxes[id].Kids[1]
+    y += u.Boxes[k].Y
+    k = u.Boxes[k].Parent
+  end
+  w = u.Boxes[e].W
+  places = [p for p in u.Boxes[e].Cache.Places if p.Id != ""]
+  if value.IsSome(was) and value.IsSome(was.Block) and was.Off == asked and (was.W != w or was.Text != e)
+    p = list.FindFirst(q -> q.Id == was.Block, places)
+    if value.IsSome(p)
+      (* a block begun over the top: the same part of it is there, its lines being more or fewer *)
+      top = y + p.Y
+      into = list.Max(0, asked - was.Top)
+      off = list.Max(0, list.Min(most, math.Round(if into > 0 and was.H > 0 top + into * p.H / was.H else top - (was.Top - asked) end)))
+      return {Off: off, Moved: true, Kept: {Text: e, W: w, Block: p.Id, Top: top, H: p.H, Off: off}}
+    end
+  end
+  if value.IsEmpty(places) or off <= y + places[1].Y
+    return {Off: off, Moved: false, Kept: {Text: e, W: w, Block: missing, Top: 0, H: 0, Off: asked}}
+  end
+  low = off + u.Boxes[id].H
+  first = list.FindFirst(q -> y + q.Y > off - 8 and y + q.Y < low, places)   (* its first line in sight, but for a few pixels *)
+  p = if value.IsSome(first) first else list.Last([q for q in places if y + q.Y < off]) end
+  {Off: off, Moved: false, Kept: {Text: e, W: w, Block: p.Id, Top: y + p.Y, H: p.H, Off: asked}}
+end
+
+defn editorIn(id, u)
+  (** The first editor of the box id that is laid out, or 0. *)
+  b = u.Boxes[id]
+  if value.IsDict(b.Cache) and value.IsArray(dict.Get("Places", b.Cache))
+    return id
+  end
+  for k in b.Kids
+    e = editorIn(k, u)
+    if e != 0
+      return e
+    end
+  end
+  0
 end
 
 rowTop(k, keys, u) = u.Boxes[keys[k]].Y   (* Where the row of key k stands in the list of a chat. *)

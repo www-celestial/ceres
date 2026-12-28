@@ -2,9 +2,12 @@
    and status bar; a tab chosen, a splitter dragged, a panel moved to another area by its tab, the layout found again in
    a second page from the store, the theme that follows the system, a tree driven by its keys, and the contrast of the
    two themes. *)
+use src/doc
 use src/web
 use src/headless
+use std/bug
 use std/list
+use std/math
 use std/test
 use std/text
 use std/value
@@ -158,3 +161,27 @@ defn isTabInColumnOrder()
   order = [first("button \"Save\""), first("tree \"Sections\""), first("table \"Invoices\""), first("tablist \"Bottom\""), first("textbox \"Client\"")]
   list.All([value.IsSome(x) for x in order]) and value.Equal(order, list.Sort(order))
 end
+
+defn isTextHeld()
+  (** A web.Scroll with hold: the text narrower, then wide again, the block at the top of what it shows stays at its height; one without hold keeps its offset alone. *)
+  words = text.Repeat(40, "un mot et ")
+  d = web.Signal(doc.New([doc.Block("b$k", "paragraph", [doc.Run("$k $words")]) for k in 1..20]))
+  narrow = web.Signal(false)
+  one = hold -> headless.Settle(headless.Wheel(100, 100, -11, headless.Open(web.App([web.Route("/", p -> web.Row([web.Grow(web.Scroll(web.Stack([web.Editor(d, "Text", "a")], gap = 0), height = 300, hold = if hold web.Hold() else missing end)), () -> web.Stack([], width = if web.Get(narrow) 300 else 0 end, gap = 0)], gap = 0))]), width = 800, height = 300)))
+  tops = p -> [[n.Name, math.Round(n.Y)] for n in blocksOf(web.Semantics(p)) if n.Y > -1 and n.Y < 300]
+  for hold in [true, false]
+    web.Set(narrow, false)
+    p = one(hold)
+    was = tops(p)
+    web.Set(narrow, true)
+    p = headless.Settle(p)
+    less = tops(p)
+    same1 = value.Equal(list.First(less), list.First(was))
+    web.Set(narrow, false)
+    p = headless.Settle(p)
+    bug.Assert(same1 == hold and value.Equal(tops(p), was), "hold $hold: $was then $less then $(tops(p))")
+  end
+  true
+end
+
+blocksOf(n) = list.FlatMap(k -> list.Prepend(k, blocksOf(k)), [k for k in n.Kids if value.IsText(k.Name)])   (* The nodes under one, each before its own. *)

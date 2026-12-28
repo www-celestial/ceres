@@ -4,6 +4,7 @@
 
 ### Changed
 
+- `web.Scroll(…, hold = web.Hold())`: the first block in sight of the `web.Editor` it holds stays at its height when the text gets another width, as when a panel opens beside it (`tests/dock.test.ce`).
 - `web.TextArea`: a `focus` signal whose value is "now" gives the caret as the area is first drawn, in the turn of the press that shows it, so that no key is lost between
   (`tests/textarea.test.ce`). Any other first value still gives none.
 - Fixed: a letter typed in a field just before the page moved the focus to another and took that field away, or made its part again, was lost; it goes to the one in focus (`tests/textarea.test.ce`).
