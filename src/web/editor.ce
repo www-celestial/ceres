@@ -116,7 +116,8 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       on it, Escape, typing, a press elsewhere or a scroll closes it, and Alt+Down beside the atom puts the focus in it.
       linkKey: Ctrl+K on chosen words is for their link, even when a button of the page has it as its key (by default the button takes it).
       focus, a signal: each change of it gives the editor the focus, its caret at the start of its first text, in
-      sight (Enter in a page's title, its keys' enter, goes to the text so); it takes none as it first shows.
+      sight (Enter in a page's title, its keys' enter, goes to the text so), or at the place that it says, {Block, Offset}, the end of the block when it is shorter,
+      for a text put in the page that is to be gone on with; it takes none as it first shows.
       The part of the page that holds the editor may be made again, on the same signal d: the caret, the selection,
       the history and the focus stay; and one shown again on it, after the page showed something else in its place, has its
       selection and its history back.
@@ -183,6 +184,15 @@ shownBlocks(d) = if value.IsEmpty(d.Blocks) [doc.Block("", "paragraph")] else d.
 edSpots(id, ui) = dict.GetOr("Spots", [], ui.Boxes[id].Cache)   (* The texts of an editor's blocks as last laid out, in their order. *)
 
 facesIn(id, ui) = dict.GetOr("Faces", {}, ui.Boxes[id])   (* What the app said of the atoms of the editor id as last laid out (facesOf). *)
+
+defn askedPlace(ask, spots)
+  (** Where the caret goes for a value of the signal focus of an editor. *)
+  k = if value.IsDict(ask) and value.IsText(dict.Get("Block", ask)) spotIndex(spots, ask.Block) else 0 end
+  if k == 0
+    return {Block: spots[1].Id, Offset: 0}
+  end
+  {Block: ask.Block, Offset: list.Max(0, list.Min(value.Len(spots[k].Text), dict.GetOr("Offset", 0, ask)))}
+end
 
 defn spotIndex(spots, block)
   (** The place of the spot of block among spots, from 1, or 0. *)
@@ -407,7 +417,8 @@ defn layEditor(id, maxW, ui)
     (* the first value seen takes no focus: only a change does, once the page is laid out *)
     ask = [got.Value.Ask]
     if value.IsSome(dict.Get("Asked", st)) and not value.Equal(ask, st.Asked) and not value.IsEmpty(spots)
-      st = dict.Merge(st, {Head: {Block: spots[1].Id, Offset: 0}, Anchor: {Block: spots[1].Id, Offset: 0}, Goal: missing, Picked: [], Bar: missing, Link: missing})
+      at = askedPlace(got.Value.Ask, spots)
+      st = dict.Merge(st, {Head: at, Anchor: at, Goal: missing, Picked: [], Bar: missing, Link: missing})
       u = later("ask$id", 0, x -> if id in x.Boxes seenSoon(id, asking(id, x)) else x end, u)
     end
     st.Asked = ask

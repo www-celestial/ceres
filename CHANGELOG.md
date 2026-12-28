@@ -13,6 +13,7 @@
 - `doc.WriteIndex`, `doc.ReadIndex`: the icons of a pack as a server reads them, in a fifth of the time of the pack.
 - A page that opens waits up to 0.12 s, before its second frame, for the first rows of its live screens, unless the person acts: one frame instead of two, and all of it earlier
   (`web.Awaited`, `tests/live.test.ce`).
+- `web.Editor`: its signal `focus` may say where the caret goes, `{Block, Offset}`, for a text just put in the page (`docs/book/editor.md`, `tests/know-fields.test.ce`).
 - A shadow isn't painted under the middle of its box, where nothing of it shows: large boxes with a shadow cost less to draw.
 - In a page theme a menu, a dialog, a popover and the list of a field come in over 140 ms, clear to whole and up by 4 pixels; they take the keys and the mouse from the first moment, and
   come at once with less motion. `web.Motion(…, "open")` does the same for what a press unfolds (`tests/motion.test.ce`).

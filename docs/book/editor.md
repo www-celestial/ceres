@@ -27,6 +27,16 @@ page = headless.Type(" today", page)
 doc.TextOf(web.Get(d).Blocks[1]) --> "Call Ana today"
 ```
 
+## The caret where one goes on
+
+`focus`, a signal, gives the editor the focus each time it changes, the caret at the start of the text: a page's title does so on Enter. Set it to a place, `{Block, Offset}`, and
+the caret goes there, for a text that the app has just put in the page:
+
+```cesia norun
+web.Change(d, [doc.Insert([doc.Block("b2", "paragraph", [doc.Run("For: ")])], after = "b1")])
+web.Set(asked, {Block: "b2", Offset: 5})   (* asked is the focus of the editor *)
+```
+
 ## The others on the page
 
 `peers`, a signal of `[{Name, Color, Selection, Id}]`, shows where the others write: a caret in each one's color, his
