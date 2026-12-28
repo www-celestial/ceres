@@ -6,6 +6,7 @@ use src/headless
 use std/dict
 use std/io
 use std/list
+use std/result
 use std/text
 use std/value
 
@@ -76,6 +77,29 @@ defn isGivenByTitle()
   want = [["Marteaux de l'atelier", "hammer"], ["L’outil", "hammer"], ["Travaux 2027", "hammer"], ["CLES", "key"], ["Clé de voiture", "car"], ["La cuisine et la clé", "pot"], ["Deliveries", "pot"], ["Boxes", "bread"],
     ["Bateaux", "bread"], ["Outillage", missing], ["Rive droite", missing], ["Accès", "key"], ["Mon avocado", "avocado"], ["Texte", missing], ["", missing], ["🌳", missing]]
   list.All([says(w[1], of(w[1]), w[2]) for w in want])
+end
+
+named = doc.ReadIcons(text.Join("\n", ["lang\tfr\ten", "theme\ta\tA\tA", "i\tdice\tred\tJeu\tdé|hasard\tGame\tdie", "i\tteapot\tred\tThéière\tthé\tTeapot\ttea", "i\tcorn\tred\tMaïs\tépi\tCorn\tcorn",
+  "i\tcontract\tred\tContrat\tcontrat|conditions générales\tContract\tcontract", "i\tcase\tred\tTravail\ttravail\tWork\twork", "i\tteam\tred\tÉquipe\téquipe\tTeam\tteam", "i\tcalendar\tred\tRéunion\tréunion\tMeeting\tmeeting",
+  "i\tchart\tred\tVentes\tvente\tSales\tsales", "i\tbread\tred\tPain\tpain\tBread\tbread", "i\tlist\tred\tListe\tliste|rapport\tList\tlist|report", "i\tdough\tred\tPâte\tpâte\tDough\tdough"]))
+
+defn isCarriedByItsWord()
+  (** The word that carries a title gives its icon: a small one never does, an accent that makes another word counts, a vague one gives way; the first in French, the last
+      of its group in English. *)
+  of = t -> doc.IconOf(t, named)
+  list.All([says("small words", doc.IconsOf(["Fin de mois", "The end", "Mai", "On the way", "Mais où", "Avec le"], named), [missing, missing, missing, missing, missing, missing]),
+    says("accents", doc.IconsOf(["Dé", "Les dés", "Thé vert", "THÉ", "Maïs", "Pâtes", "Pates", "Pâté"], named), ["dice", "dice", "teapot", "teapot", "corn", "dough", "dough", missing]),
+    says("french", doc.IconsOf(["Contrat de travail", "Équipe de vente", "Réunion d'équipe", "Le pain"], named), ["contract", "team", "calendar", "bread"]),
+    says("english", doc.IconsOf(["Team meeting", "Meeting with the team", "Sales team", "The team"], named), ["calendar", "calendar", "team", "team"]),
+    says("vague", doc.IconsOf(["Liste des ventes", "Liste", "Sales report", "Rapport du 3"], named), ["chart", "list", "chart", "list"]),
+    says("groups", of("Conditions générales de vente"), "contract"), says("nothing", doc.IconsOf(["", " - ", "de"], named), [missing, missing, missing])])
+end
+
+defn isIndexTheSame()
+  (** The index that a server reads gives what the pack gives, and refuses another text. *)
+  index = doc.ReadIndex(doc.WriteIndex(named))!
+  titles = ["Contrat de travail", "Les dés", "Team meeting", "Mai", "Conditions générales"]
+  list.All([says("titles", doc.IconsOf(titles, index), doc.IconsOf(titles, named)), says("its tint", index.Of["dice"].Tint, "red"), says("refused", [result.IsErr(doc.ReadIndex(x)) for x in ["", "[]", "{}"]], [true, true, true])])
 end
 
 defn isSomeThemesOnly()

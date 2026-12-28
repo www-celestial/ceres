@@ -2,7 +2,9 @@
    a server read them alike, so that the server can say with a title the icon that the page would find, and the page has no pack to read for it
    (web.GiveIcons). *)
 use std/dict
+use std/json
 use std/list
+use std/result
 use std/text
 use std/value
 
@@ -16,6 +18,32 @@ foldPairs = [["à", "a"], ["â", "a"], ["ä", "a"], ["á", "a"], ["ã", "a"], ["
   ["ü", "u"], ["ù", "u"], ["ú", "u"], ["ū", "u"], ["Û", "u"], ["Ü", "u"], ["Ù", "u"], ["Ú", "u"], ["ÿ", "y"], ["ý", "y"],
   ["Ÿ", "y"], ["’", " "], ["'", " "], ["-", " "], [":", " "], [",", " "], [".", " "], ["!", " "], ["(", " "], [")", " "],
   ["/", " "], ["“", " "], ["”", " "], ["\"", " "]]
+
+(* The words that an accent makes, whose letters without it are another word: true, matched with its accent alone (« dé », not « de »); false, without any accent
+   too, but never with another (« pate » for « pâte », not « pâté »). *)
+accented = {de: true, the: true, mais: true, marche: true, cote: true, sur: true, pate: false}
+
+defn accentKey(w)
+  (** The word of accented that a folded one is, alone or in the plural; or missing. *)
+  if w in accented
+    return w
+  end
+  one = if text.EndsWith("s", w) text.ByteSlice(1, text.ByteLength(w) - 1, w) else w end
+  if one in accented one else missing end
+end
+
+unplural(w) = if text.EndsWith("s", w) text.ByteSlice(1, text.ByteLength(w) - 1, w) else w end   (* A word without its last s. *)
+
+(* By language: the small words, which give no icon; the vague ones, which say what kind of page it is rather than what it is about; and which of the others carries
+   a title, the first or the last of its group. *)
+none = {Small: {}, Vague: {}, Head: "first", Accents: false}
+tongues = {
+  fr: {Head: "first", Accents: true, Small: wordSet("le la les l un une des du de d au aux a et ou ni mais donc or car que qu qui quoi dont en dans sur sous par pour avec sans chez vers entre contre depuis pendant avant apres jusque jusqu ce cet cette ces c s se sa son ses mon ma mes m ton ta tes t notre nos votre vos leur leurs je j tu il elle on nous vous ils elles me te y ne n pas plus moins tres tout tous toute toutes autre autres meme memes est es sont suis etre ai as ont si comme comment quand quel quelle quels quelles voir faire fait faits dit bon bons bonne bonnes nouveau nouveaux nouvelle nouvelles petit petite petits petites grand grande grands grandes premier premiere dernier derniere fin debut jour jours mois an ans annee annees hier demain aujourd hui janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre lundi mardi mercredi jeudi vendredi samedi dimanche"),
+    Vague: wordSet("consigne rapport liste dossier fichier fiche suivi gestion projet note document modele demande service organisation information info idee carnet cahier journal historique type systeme groupe programme version sujet objectif base page case suite point administration numero date ajout nouveaute choix rubrique espace element analyse etude question chose societe entreprise association selection important")},
+  en: {Head: "last", Accents: false, Small: wordSet("the a an of and or but nor so for to in on at by with without from into onto over under between about as is are be was were been am do does did have has had can could will would shall should may might must this that these those it its my your our their his her we you they i he she me us them not no yes all any some each every other others more most less plus new old big small first last next how what when where who why which if then than up out off s t d ll re ve let get make one two today tomorrow yesterday day days month months year years end start january february march april june july august september october november december monday tuesday wednesday thursday friday saturday sunday"),
+    Vague: wordSet("list file folder note notes tracking tracker follow management project document template request service information info idea history sheet record type system group program programme version topic base page case report overview log item thing organization organisation company question analysis study number date selection important summary form")}}
+
+wordSet(s) = dict.Dict([{Key: w, Value: true} for w in text.Split(" ", s)])   (* Words, for « is it one of them? ». *)
 
 defn Folded(s)
   (** A text as words are compared: lowered, its accents aside, the signs between words made spaces.
@@ -50,7 +78,7 @@ defn ReadIcons(s, themes = missing, tints = {})
     if f[1] == "i"
       if here
         g = text.Split("\t", low[at])
-        row = {Id: f[2], Tint: f[3], Theme: theme, Names: [f[2 * k + 2] for k in 1..value.Len(langs)], Low: list.Skip(3, g)}
+        row = {Id: f[2], Tint: f[3], Theme: theme, Names: [f[2 * k + 2] for k in 1..value.Len(langs)], Low: list.Skip(3, g), Said: list.Skip(3, f)}
         rows = list.Append(row, rows)
         of[f[2]] = row
         if list.Any([keyIn(g[2 * k + 3]) != "" for k in 1..value.Len(langs)])
@@ -74,12 +102,28 @@ defn ReadIcons(s, themes = missing, tints = {})
   {Rows: rows, Of: of, Langs: langs, Themes: themes, Tints: tints, Words: words, Called: called, Heads: headsOf(list.Concat(words, called))}
 end
 
+defn WriteIndex(known)
+  (** What ReadIcons read, in one text that a server reads at once (ReadIndex): to be kept beside the pack and made again with it. *)
+  json.Text({Langs: known.Langs, Of: dict.Dict([{Key: r.Id, Value: [r.Theme, r.Tint]} for r in known.Rows]), Words: known.Words, Called: known.Called, Heads: known.Heads})
+end
+
+defn ReadIndex(s)
+  (** What a text of WriteIndex says, enough for doc.IconOf, doc.IconsOf and doc.DrawingOf: twenty times faster than the pack itself; an Err for another text. *)
+  x = json.Parse(s)?
+  if not value.IsDict(x) or not list.All([k in x for k in ["Langs", "Of", "Words", "Called", "Heads"]])
+    return result.Err("not the index of a pack")
+  end
+  result.Ok(dict.Put("Of", dict.MapValues(r -> {Theme: r[1], Tint: r[2]}, x.Of), x))
+end
+
 defn keysFor(rows, at)
   (** The id of the icon of each word that a title may hold, among the words of rows in their field at; the first icon that has a word keeps it. *)
   of = dict.Dict()   (* on its own: one inside another is copied at each word *)
   for r in rows
-    for w in text.Split("|", r.Low[at])
-      for key in keysOf(w)
+    said = text.Split("|", r.Said[at])
+    low = text.Split("|", r.Low[at])
+    for k in 1..value.Len(low)
+      for key in keysOf(low[k], said[k])
         if not (key in of)
           of[key] = r.Id
         end
@@ -105,11 +149,18 @@ end
 
 keyIn(w) = if text.Contains(" ", w) text.Join(" ", [x for x in text.Split(" ", w) if x != ""]) else w end   (* Folded words, a space between them. *)
 
-defn keysOf(w)
-  (** What a title is looked up by for some folded words of an icon: them, and without the marks of their plural when they have one. *)
+defn keysOf(w, said)
+  (** What a title is looked up by for some folded words of an icon, said as they are written: them, and without the marks of their plural when they have one. A
+      word whose accent makes another word of it (accented) is looked up by its letters with their accents, after a "=". *)
   key = keyIn(w)
   if key == ""
     return []
+  end
+  bare = accentKey(key)
+  if value.IsSome(bare)
+    one = lowered(text.Trim(said))
+    out = ["=$one", "=$(if key == bare one else unplural(one) end)"]
+    return list.Unique(if accented[bare] out else list.Concat(out, ["=$key", "=$bare"]) end)
   end
   single = if text.Contains(" ", key) text.Join(" ", [singular(x) for x in text.Split(" ", key)]) else singular(key) end
   if single == key [key] else [key, single] end
@@ -171,9 +222,13 @@ defn ReadDrawing(s)
 end
 
 defn IconOf(title, known)
-  (** The id of the icon that the words of a title give in what ReadIcons read, or missing when none of them has one: whole words of any of the languages,
-      singular or plural, whatever the case and the accents. The match of most words wins, else the first in the title; the words of an icon come
-      before the name of another. *)
+  (** The id of the icon that the words of a title give in what ReadIcons read, or missing when none of them has one: whole words, singular or plural, whatever the case
+      and the accents, but where an accent makes another word (« dé » and « de »).
+
+      The words of the language of the title are looked at first, then those of the others. A small word (an article, a preposition, a month…: small) gives no icon; a word
+      that only says what kind of page it is (a list, a file, a follow-up: vague) gives its own when no other word has one. Among the rest, the one that carries the title
+      wins: in French the first, « Contrat de travail »; in English the last before a small word, "Client meeting with the team". Several words that an icon has together
+      win over each of them. The words of an icon come before the name of another. *)
   IconsOf([title], known)[1]
 end
 
@@ -182,42 +237,179 @@ defn IconsOf(titles, known)
   if value.IsEmpty(titles)
     return []
   end
-  whole = signsOff(text.Join("\n", [text.Replace("\n", " ", t) for t in titles]), lineSigns)
-  [wordsGive([w for w in text.Split(" ", text.Replace("\t", " ", text.Replace("|", " ", line))) if w != ""], known) for line in text.Split("\n", whole)]
+  whole = text.Join("\n", [text.Replace("\n", " ", t) for t in titles])
+  for c in ["\t", "|", "’", "'"]
+    whole = text.Replace(c, " ", whole)
+  end
+  for c in [" - ", " – ", " — ", ",", ";", ":", "(", ")", "/", "·"]
+    whole = text.Replace(c, " § ", whole)
+  end
+  tables = [dict.GetOr(x, none, tongues) for x in known.Langs]
+  met = dict.Dict()   (* the titles of a space say the same words again and again: each is looked up once *)
+  out = []
+  lines = text.Split("\n", signsOff(whole, lineSigns))
+  said = if list.Any([text.Contains(c, whole) for c in accentsKept]) text.Split("\n", spaced(whole)) else lines end
+  for k in 1..value.Len(lines)
+    each = [w for w in text.Split(" ", lines[k]) if w != ""]
+    marks = if said[k] == lines[k] each else [w for w in text.Split(" ", said[k]) if w != ""] end
+    marks = if value.Len(marks) == value.Len(each) marks else each end
+    of = []
+    for j in 1..value.Len(each)
+      m = dict.Get(marks[j], met)
+      if value.IsMissing(m)
+        m = wordMet(each[j], marks[j], known, tables)
+        met[marks[j]] = m
+      end
+      of = list.Append(m, of)
+    end
+    out = list.Append(titleGives(of, known, tables), out)
+  end
+  out
 end
 
-defn wordsGive(each, known)
-  (** The icon that the folded words of a title give, or missing. *)
-  single = [singular(w) for w in each]
-  n = value.Len(each)
-  best = missing
-  size = 0
-  for i in 1..n
-    (* the words that begin a match of several are few: nearly every word is looked up alone *)
-    most = list.Min(n - i + 1, list.Max(dict.GetOr(each[i], 1, known.Heads), dict.GetOr(single[i], 1, known.Heads)))
-    while most > size
-      got = if most == 1 wordsIcon(known, each[i], single[i]) else wordsIcon(known, text.Join(" ", list.Take(most, list.Skip(i - 1, each))), text.Join(" ", list.Take(most, list.Skip(i - 1, single)))) end
-      if value.IsSome(got)
-        best = got
-        size = most
-        break
-      end
-      most -= 1
+accentsKept = ["é", "è", "ê", "ë", "à", "â", "î", "ï", "ô", "û", "ù", "ü", "ç", "É", "È", "Ê", "À", "Â", "Î", "Ô", "Û", "Ç", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"]
+
+defn spaced(s)
+  (** A text whose signs between words are spaces, its accents and its capitals kept: cut in words as signsOff's is. *)
+  out = s
+  for p in foldPairs
+    if p[2] == " " and text.Contains(p[1], out)
+      out = text.Replace(p[1], " ", out)
     end
   end
-  best
+  for c in lineSigns
+    out = if text.Contains(c, out) text.Replace(c, " ", out) else out end
+  end
+  out
 end
 
-defn wordsIcon(known, words, single)
-  (** The icon that has these words among its own, as they are in one language or another, else without the marks of their plural; else the one so named; or missing. *)
-  for by in [known.Words, known.Called]
-    for key in [words, single]
-      for one in by
-        return one[key] if key in one
-      end
+defn lowered(s)
+  (** A text in small letters, its accents kept: text.Lower lowers only A to Z in WebAssembly. *)
+  out = text.Lower(s)
+  for p in [["É", "é"], ["È", "è"], ["Ê", "ê"], ["À", "à"], ["Â", "â"], ["Ç", "ç"], ["Î", "î"], ["Ï", "ï"], ["Ô", "ô"], ["Û", "û"]]
+    if text.Contains(p[1], out)
+      out = text.Replace(p[1], p[2], out)
+    end
+  end
+  out
+end
+
+defn wordIn(w, one, forms, k, plain, marked, known, t)
+  (** What wordMet says of a word for the language k, whose table is t: plain unless its accent makes another word of it, marked when it has an accent. *)
+  small = plain and w in t.Small
+  icon = if small missing else formIcon(forms, k, known) end
+  said = if small or value.IsSome(icon) 1 else 0 end
+  {Small: small, Vague: w in t.Vague or one in t.Vague, Icon: icon, Weight: if marked and t.Accents said + 2 else said end}
+end
+
+defn wordMet(w, said, known, tables)
+  (** What is known of a word of a title, folded, and said as it is written: {Word, One, it without its plural, Most, how many words the longest match that it begins has,
+      In, for each language {Icon, Small, Vague, Weight}}, Weight what it counts for its title to be of that language. *)
+  one = singular(w)
+  bare = accentKey(w)
+  marked = text.ByteLength(said) != text.ByteLength(w)
+  low = if value.IsSome(bare) lowered(said) else w end
+  forms = if value.IsSome(bare) list.Unique(["=$low", "=$(if w == bare low else unplural(low) end)"]) else if one == w [w] else [w, one, unplural(w)] end
+  langs = [wordIn(w, one, forms, k, value.IsMissing(bare) or low == w, marked, known, tables[k]) for k in 1..value.Len(tables)]
+  {Word: w, One: one, Most: list.Max([dict.GetOr(x, 1, known.Heads) for x in [w, one, unplural(w)]]), Any: list.Any([x.Small or value.IsSome(x.Icon) for x in langs]), Small: list.Any([x.Small for x in langs]), In: langs}
+end
+
+defn formIcon(forms, k, known)
+  (** The icon that has one of these forms of a word among its words in the language k, else in its name; or missing. *)
+  for of in [known.Words[k], known.Called[k]]
+    for f in forms
+      return of[f] if f in of
     end
   end
   missing
+end
+
+defn titleGives(words, known, tables)
+  (** The icon that the words of a title give (wordMet), or missing: by its own language, that of which it has the most words and groups of words, the first of the pack when two are even;
+      then by the others, without what is a small word in any. *)
+  most = 1
+  any = false
+  for m in words
+    most = if m.Most > most m.Most else most end
+    any = any or m.Any
+  end
+  if not any and most == 1
+    return missing
+  end
+  own = 1
+  top = 0 - 1
+  for k in 1..value.Len(tables)
+    n = 0
+    for m in words
+      n += m.In[k].Weight
+    end
+    n += if most > 1 3 * list.Count(i -> value.IsSome(phraseAt(words, i, k, known)), 1..value.Len(words)) else 0 end
+    if n > top
+      own = k
+      top = n
+    end
+  end
+  got = languageGives(words, own, known, tables[own].Head == "last")
+  if value.IsSome(got)
+    return got
+  end
+  for k in 1..value.Len(tables)
+    if k != own
+      got = languageGives([withoutSmall(m) for m in words], k, known, tables[k].Head == "last")
+      return got if value.IsSome(got)
+    end
+  end
+  missing
+end
+
+defn withoutSmall(m)
+  (** A word of wordMet for a language that isn't the title's: without any icon when it is a small word of another. *)
+  if m.Small
+    return dict.Put("In", [dict.Put("Small", true, dict.Put("Icon", missing, x)) for x in m.In], m)
+  end
+  m
+end
+
+defn phraseAt(words, i, k, known)
+  (** The longest group of words of an icon, two or more, that starts at the word i of a title in the language k: {Icon, Size}, or missing. *)
+  size = list.Min(value.Len(words) - i + 1, words[i].Most)
+  while size > 1
+    some = list.Take(size, list.Skip(i - 1, words))
+    got = formIcon([text.Join(" ", [x.Word for x in some]), text.Join(" ", [x.One for x in some]), text.Join(" ", [unplural(x.Word) for x in some])], k, known)
+    return {Icon: got, Size: size} if value.IsSome(got)
+    size -= 1
+  end
+  missing
+end
+
+defn languageGives(words, k, known, last)
+  (** The icon that the words of a title give in the language k, whose titles are carried by their last word or not; or missing. *)
+  n = value.Len(words)
+  strong = missing
+  vague = missing
+  i = 1
+  while i <= n
+    m = words[i]
+    got = if m.Most > 1 phraseAt(words, i, k, known) else missing end
+    here = m.In[k]
+    if value.IsSome(got)
+      strong = got.Icon
+      i += got.Size
+    else
+      if value.IsSome(here.Icon) and here.Vague
+        vague = if value.IsMissing(vague) here.Icon else vague end
+      else if value.IsSome(here.Icon)
+        strong = here.Icon
+      else if (here.Small or m.Word == "§") and value.IsSome(strong)
+        return strong
+      end
+      i += 1
+    end
+    if value.IsSome(strong) and not last
+      return strong
+    end
+  end
+  if value.IsSome(strong) strong else vague end
 end
 
 defn singular(w)

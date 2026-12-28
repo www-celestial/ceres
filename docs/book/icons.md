@@ -53,10 +53,16 @@ one. The names that start so come first, then the words, then what only holds th
 
 `web.TitleIcon(title, pack)` gives the id of the icon that a title calls for by itself, or `missing`:
 
-- whole words, singular or plural, whatever the case and the accents: `Travaux`, `travail`;
-- the match of most words wins: `Clé de voiture` is a car before it is a key; else the first in the title;
+- whole words, singular or plural, whatever the case and the accents: `Travaux`, `travail`. An accent counts where it makes another word: `Dé` is a die, `de` is nothing;
+  `Thé` is tea, `The` is nothing;
+- a small word gives no icon: articles, prepositions, pronouns, months, days (`Fin de mois`, `The end of May`);
+- the word that carries the title wins: the first in French (`Contrat de travail` is a contract), the last of its group in English (`Team meeting` is a meeting, and so is
+  `Meeting with the team`);
+- a word that only says what kind of page it is, a list, a file, a report, gives way to the others: `Liste des ventes` is about sales, `Liste` alone is a list;
+- words that an icon has together win over each of them: with `clé de voiture` among the words of a car, `Clé de voiture` is a car, and not a key;
 - the words of an icon come before the name of another, and an icon without a word is given by no title;
-- a word of two languages (*pain*, in French, is bread) means what it does in the pack's first language.
+- the language of a title is the one it has the most words of, the pack's first when two are even; the other is looked at next. These rules are known for `fr` and `en`; in
+  another language every word counts, the first wins.
 
 It depends on the title alone, never on who reads: two people see the same icon.
 
@@ -84,6 +90,9 @@ On the page, `web.GiveIcons(pack, titles = {}, icons = [])` takes what came: the
 ```cesia norun
 web.GiveIcons(pack, titles = {"Meeting on Monday": "calendar", "Untitled": ""}, icons = [drawn])
 ```
+
+A server that starts often reads an index instead of the pack, in a fifth of the time: write `doc.WriteIndex(known)` to a file when you make the pack, and read it with
+`doc.ReadIndex(text)`, an Ok of the same `known` for `doc.IconOf`, `doc.IconsOf` and `doc.DrawingOf`.
 
 What isn't given is read of the pack as before. Send each drawing once: a row that shows an icon already sent needs its id alone.
 
