@@ -58,6 +58,12 @@ text.Contains("\"Nina\"", headless.Draw(page)) --> true
 
 ![A document of notes, and in its first line the violet caret of Nina, her name in a small flag over it.](images/elements-editor-peers-light.png)
 
+## Comments
+
+`comment`, a function of the passage chosen, puts Comment in the format bar: the app draws an id, marks the passage with
+`doc.Mark("comment", {Id: id})` and keeps what is said elsewhere. `comments`, a signal of ids, says which marks are drawn, as
+those not resolved; `onComment(ids)` runs when a click puts the caret in one of them.
+
 ## A place to show
 
 `show`, a signal of `{Block, Offset}`, brings a place in sight: where a colleague writes, a comment, the block of a

@@ -18,7 +18,8 @@ blinkHalf = 0.53   (* The caret blinks 530 ms on and 530 off, as the systems' ca
 
 defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
   readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, focus = missing, onMissed = missing,
-  onSelection = missing, show = missing, atom = missing, atomCard = missing, linkKey = false, live = false, between = missing, addresses = false, aside = missing, below = false)
+  onSelection = missing, show = missing, atom = missing, atomCard = missing, linkKey = false, live = false, between = missing, addresses = false, aside = missing, below = false,
+  comments = missing, onComment = missing)
   (** An editor of the document in the signal d (doc.New's), named label for a screen reader; client prefixes the ids
       of the blocks it makes ("client-1", "client-2"...), so that two people editing one document never make the same.
       Its blocks are drawn as a page's: paragraphs, headings 1 to 3, lists bulleted, numbered and to check, toggles,
@@ -68,6 +69,9 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       where there is no mouse; Tab and a screen reader reach it after the text.
       below = true: a click in the empty space of its scroll (of the page without one) under it, where no word nor other widget is, writes there: the
       caret goes in its last line when that one is empty, else in a new paragraph after it. A drag from there selects, as from the text.
+      comments, a list, a signal or a function of the ids of the comments to show: the marks "comment" of the others, as those resolved, are drawn as
+      plain text (all are drawn by default). A mark over several comments has their ids in its Id, "~" between them. onComment(ids) runs when a click
+      puts the caret in a text that has some of those shown.
       onFiles(files, at) takes the files pasted or dropped. A selection of text shows the format bar over it: Turn into,
       bold, italic, underline, strikethrough, code, link, Colour (the roles of the theme's Palette, marks color and
       highlight) and, when comment is given, Comment, which runs comment({From, To}); Alt+F10 puts the keys on it. A
@@ -141,6 +145,7 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
         got.Pending[1].From --> 5 *)
   {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
     Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Card: atomCard, LinkKey: linkKey, Live: live, Between: between, Addresses: addresses, Aside: aside, Below: below, Pack: "plus",
+    Comments: comments, OnComment: onComment,
     Kit: plus, Fns: editorFns}
 end
 
@@ -361,7 +366,7 @@ defn layEditor(id, maxW, ui)
       children, again when their block changes; the selection behind its letters, the caret. Cache keeps the spots of
       the texts and the places of the blocks, for the caret, the keys and the mouse. *)
   n = ui.Boxes[id].Node
-  own = () -> {Doc: valueOf(n.Doc), Peers: valueOf(n.Peers), Ask: valueOf(n.Focus), Show: valueOf(n.Show), Between: valueOf(n.Between)}
+  own = () -> {Doc: valueOf(n.Doc), Peers: valueOf(n.Peers), Ask: valueOf(n.Focus), Show: valueOf(n.Show), Between: valueOf(n.Between), Comments: valueOf(n.Comments)}
   got = if value.IsFunction(n.Atom) facesRead(id, own, ui) else watched(id, own, ui) end
   faces = dict.GetOr("Faces", {}, got)
   u = got.Ui
@@ -381,7 +386,7 @@ defn layEditor(id, maxW, ui)
     ph = if value.IsSome(at) and at.Kind == "paragraph" and doc.Length(at) == 0 at.Id else if only blocks[1].Id else missing end
   end
   apps = dict.GetOr("Apps", dict.Dict(), u.Boxes[id])
-  c = {U: u, Items: [], Spots: [], Places: [], Kids: dict.Dict(), Apps: apps, First: true, Y: 0, Id: id, Node: if value.IsEmpty(faces) n else dict.Merge(n, {Faces: faces, FacesN: u.Boxes[id].Said.N}) end, Ph: ph, PhText: shown(n.Placeholder),
+  c = {U: u, Items: [], Spots: [], Places: [], Kids: dict.Dict(), Apps: apps, First: true, Y: 0, Id: id, Node: if value.IsEmpty(faces) n else dict.Merge(n, {Faces: faces, FacesN: u.Boxes[id].Said.N}) end, Comments: got.Value.Comments, Ph: ph, PhText: shown(n.Placeholder),
     Memo: dict.GetOr("Memo", dict.Dict(), u.Boxes[id]), Kept: dict.Dict()}
   c.Lit = asidesLit(id, u)
   c = layBlocks(withBetween(blocks, got.Value.Between), left, 0, w, c)
@@ -1918,6 +1923,14 @@ defn edUp(d, e, ui)
   else if value.IsSome(dict.Get("Below", st))
     st.Below = missing
     return belowUp(d.Box, withEd(d.Box, st, ui))
+  end
+  n = ui.Boxes[d.Box].Node
+  if value.IsFunction(n.OnComment) and value.IsSome(st.Head) and value.Equal(st.Head, st.Anchor)
+    b = doc.Find(docOf(n), st.Head.Block)
+    ids = if value.IsSome(b) commentsAt(b.Runs, st.Head.Offset, nowOf1(n.Comments)) else [] end
+    if not value.IsEmpty(ids)
+      n.OnComment(ids)
+    end
   end
   ui
 end

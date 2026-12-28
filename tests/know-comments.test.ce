@@ -1,0 +1,33 @@
+(* The passages of web.Editor that comments are on: which of them are drawn, and which a click says. *)
+use examples/notes/look
+use src/doc
+use src/web
+use src/headless
+use std/bug
+use std/list
+use std/text
+use std/value
+
+marked(id) = [doc.Mark("comment", {Id: id})]
+
+defn page(d, comments, onComment)
+  (** An editor of the signal d in a page of 1000 by 700. *)
+  ed = web.Editor(d, "Page", "me", width = 708, comments = comments, onComment = onComment)
+  headless.Open(web.App([web.Route("/", _ -> web.Stack([ed]))], theme = look.Light), width = 1000, height = 700)
+end
+
+defn isShownOnly()
+  (** The mark of a comment that is not shown is plain text, and no click says it; shown again as the signal says so. *)
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [doc.Run("douze mille euros", marked("k1~k2"))])]))
+  shown = web.Signal([])
+  said = web.Signal([])
+  p = page(d, shown, ids -> web.Set(said, ids))
+  plain = headless.Draw(p)
+  p = headless.Settle(headless.Click(90, 12, p))
+  bug.Assert(value.IsEmpty(web.Get(said)))
+  web.Set(shown, ["k2", "k9"])
+  p = headless.Settle(p)
+  bug.Assert(headless.Draw(p) != plain, plain)
+  p = headless.Settle(headless.Click(120, 12, p))
+  value.Equal(web.Get(said), ["k2"])
+end
