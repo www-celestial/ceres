@@ -4,6 +4,7 @@
 
 ### Changed
 
+- `web.SearchBox`: `search(q)` may give a function of the hits, as `start` may: it runs again as a signal it read changes (`tests/searchbox.test.ce`).
 - `web.TextArea`: its `suggest` may give a function of its completions, as `web.Editor`'s: it runs again as a signal it read changes, and the popup opens by itself when what is
   offered arrives after the letters (`tests/know-suggest.test.ce`).
 - `web.Editor`: what is offered after `@`, `[[` or `/` stays up to 200 letters after it, 60 before: a long title was offered no more before its end (`tests/know-editor.test.ce`).

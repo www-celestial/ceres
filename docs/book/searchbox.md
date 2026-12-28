@@ -12,7 +12,8 @@ one(w) = headless.Open(web.App([web.Route("/", _ -> w)]), width = 600, height = 
 ```
 
 `web.SearchBox(search)` is a field with a magnifier. `search(q)` gives the hits of the text `q`: a list, a page
-`{Rows, Total}`, a result of one, or a signal of one that comes later, as `web.Act` gives. A hit is a dictionary
+`{Rows, Total}`, a result of one, a signal of one that comes later, as `web.Act` gives, or a function of one, run again
+as a signal it read changes. A hit is a dictionary
 `{Title, Snippet, Label}`: its title, a line of its text and what it is; the title and the line are each a text, whose
 words of `q` are found and drawn in bold, or `{Text, Marks}`, the marks that the search gave (the byte ranges of the
 words found, as Centauri's `data.Highlight` gives them). `choose(hit)` runs when a hit is chosen, with Enter or a click.
