@@ -53,13 +53,13 @@ end
 
 defn DropZone(item, accept = missing, onDrop = missing, axis = "y", label = "", inner = 0)
   (** item, a list whose widgets are the places where a web.Draggable can be put (a web.Stack of them, axis "y", or
-      a web.Row, axis "x"): accept(data) says whether it takes what a widget carries (any by default); onDrop(data,
+      a web.Row, axis "x"; axis "flow" for places that follow one another line after line, a web.Gallery): accept(data) says whether it takes what a widget carries (any by default); onDrop(data,
       index) puts it there, index from 1 to n + 1, the place it comes before among the n places as they are. label
       names the zone in what a screen reader hears ("position 2 of 5 in Tasks"). With inner, item is a box that holds
       the list as its widget of that number, a column of cards under its title: all of it takes what is dropped.
 
         DropZone(Stack([]), label = "Done").Is --> "dropzone" *)
-  {Kind: "area", Is: "dropzone", Kids: [kid(item)], Accept: accept, OnDrop: onDrop, Axis: if axis == "x" "x" else "y" end, Label: label, Inner: inner, Pack: "plus", Kit: plus,
+  {Kind: "area", Is: "dropzone", Kids: [kid(item)], Accept: accept, OnDrop: onDrop, Axis: if axis in ["x", "flow"] axis else "y" end, Label: label, Inner: inner, Pack: "plus", Kit: plus,
     Fns: zoneFns}
 end
 
@@ -131,6 +131,16 @@ defn indexAt(z, x, y, ui)
   (** The index where the pointer at x, y of the window would put a widget in the zone z: 1 and the places whose
       middle, along the zone's axis, is before it. *)
   across = ui.Boxes[z].Node.Axis == "x"
+  if ui.Boxes[z].Node.Axis == "flow"
+    (* the lines over that of the pointer, then what is before it on its own *)
+    ps = [at(p, ui) for p in placesOf(z, ui)]
+    ws = [ui.Boxes[p].W for p in placesOf(z, ui)]
+    line = missing
+    for q in ps
+      line = if q.Y <= y q.Y else line end
+    end
+    return 1 + list.Sum([if value.IsSome(line) and (ps[k].Y < line or ps[k].Y == line and ps[k].X + ws[k] / 2 < x) 1 else 0 end for k in list.Range(1, value.Len(ps))])
+  end
   i = 1
   for p in placesOf(z, ui)
     q = at(p, ui)
@@ -524,7 +534,7 @@ defn liftKey(e, ui)
     return u
   end
   across = u.Boxes[l.Zone].Node.Axis == "x"
-  along = if across e.Key == "left" or e.Key == "right" else e.Key == "up" or e.Key == "down" end
+  along = if u.Boxes[l.Zone].Node.Axis == "flow" true else if across e.Key == "left" or e.Key == "right" else e.Key == "up" or e.Key == "down" end
   forth = e.Key == "down" or e.Key == "right"
   s = spotOf(l, u)
   z = l.Zone
@@ -622,7 +632,7 @@ defn layZone(id, maxW, ui)
     li = listIn(id, u)
     (* where the list is in the zone *)
     [ox, oy] = if li == k or li == 0 [0, 0] else [u.Boxes[li].X, u.Boxes[li].Y] end
-    across = b.Node.Axis == "x"
+    across = b.Node.Axis != "y"
     if value.IsEmpty(ps) and li != k
       over = [rect(ox, oy, kb.W - 2 * ox, 2, role("Chosen", t), 1)]
     else if value.IsEmpty(ps)

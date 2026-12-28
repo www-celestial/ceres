@@ -1,4 +1,4 @@
-(* What is wider than its place and slides sideways in it (web.Sideways), and columns of cards that move from one to another (web.Kanban). *)
+(* What is wider than its place and slides sideways in it (web.Sideways), columns of cards that move from one to another (web.Kanban), and a bar that moves and stretches along a scale (web.TimeBar). *)
 use std/dict
 use std/list
 use std/math
@@ -138,3 +138,101 @@ defn layGallery(id, maxW, ui)
   end
   boxed(id, maxW, y + high, kidGroups(u.Boxes[id], u), {}, u)
 end
+
+defn TimeBar(item, step, onMove, label = "", open = missing, long = missing)
+  (** item, a bar on a scale whose steps are step pixels wide (the days of a line of time), which the mouse, or a finger held on it, moves along it; with
+      long, the steps that it covers, its two ends are pulled too. Let go, onMove(from, to) says by how many steps its beginning and its end moved. The left
+      and right arrows move it a step; with Shift they move its end. open() runs on a click that moved nothing and on Enter.
+
+        TimeBar(Text("Plan"), 10, (a, b) -> missing).Is --> "timebar" *)
+  {Kind: "control", Is: "timebar", Face: kid(item), Step: step, OnMove: onMove, Label: label, Open: open, Long: long, Pack: "plus", Kit: plus, Fns: timeBarFns}
+end
+
+timeBarFns() = {Lay: layTimeBar, Sem: semTimeBar, Down: timeBarDown, Liftable: (h, ui) -> true, Drag: timeBarDragged, Up: timeBarUp, Key: timeBarKey, Hover: timeBarHover, Act: (id, ui, part = missing) -> dragOpened(id, ui), Tabs: (id, ui) -> true}   (* The functions of a web.TimeBar. *)
+
+defn timeBarPart(id, x, ui)
+  (** What a press at x of the bar takes: its "from", its "to", or "all" of it. *)
+  b = ui.Boxes[id]
+  end1 = list.Min(8, b.W / 4)
+  if value.IsMissing(b.Node.Long) "all" else if x < end1 "from" else if x > b.W - end1 "to" else "all" end
+end
+
+defn layTimeBar(id, maxW, ui)
+  (** The bar, and while it is moved the frame of where it goes. *)
+  u = ui
+  f = u.Boxes[id].Kids[1]
+  u = layout(f, maxW, u.Boxes[id].Fit, u)
+  u = place(f, 0, 0, u)
+  b = u.Boxes[f]
+  n = u.Boxes[id].Node
+  by = if value.IsDict(u.Drag) and dict.Get("Box", u.Drag) == id dict.GetOr("By", [0, 0], u.Drag) else [0, 0] end
+  over = if u.Focus == id and u.Ring [group(0, 0, b.W, b.H, false, ringItems(b.W, b.H, u.Theme, r = 3))] else [] end
+  if by[1] != 0 or by[2] != 0
+    x = by[1] * n.Step
+    w = b.W + (by[2] - by[1]) * n.Step
+    ink = role("Accent", u.Theme)
+    over = list.Concat(over, [{Kind: "rect", X: x, Y: 0, W: w, H: b.H, Color: ink, Radius: 3, Alpha: 60}, frame(x, 0, w, b.H, ink)])
+  end
+  boxed(id, b.W, b.H, list.Concat(kidGroups(u.Boxes[id], u), over), {Text: n.Label}, u, over = value.Len(over))
+end
+
+defn semTimeBar(b, x, y, ui, inner)
+  one = node("button", if b.Cache.Text != "" b.Cache.Text else saidOf(inner) end, b, x, y, ui)
+  [one]
+end
+
+timeBarDown(h, e, ui) = pressed(h.Id, e, ui, part = timeBarPart(h.Id, h.X, ui))
+
+defn timeBarDragged(d, e, ui)
+  (** How many steps each end moved; none goes past the other. *)
+  if dict.GetOr("Off", false, d)
+    return ui
+  end
+  u = ui
+  n = u.Boxes[d.Box].Node
+  k = math.Round((e.X - d.X) / n.Step)
+  by = if d.Part == "from" [list.Min(k, n.Long - 1), 0] else if d.Part == "to" [0, list.Max(k, 1 - n.Long)] else [k, k] end
+  if value.Equal(by, dict.GetOr("By", [0, 0], d))
+    return u
+  end
+  u.Drag.By = by
+  touch(d.Box, u)
+end
+
+defn timeBarUp(d, e, ui)
+  u = touch(d.Box, ui)
+  by = dict.GetOr("By", [0, 0], d)
+  if dict.GetOr("Off", false, d)
+    return u
+  else if by[1] != 0 or by[2] != 0
+    u.Boxes[d.Box].Node.OnMove(by[1], by[2])
+    return u
+  end
+  if math.Abs(e.X - d.X) <= 4 and math.Abs(e.Y - d.Y) <= 4 dragOpened(d.Box, u) else u end
+end
+
+defn timeBarKey(e, ui)
+  (** The arrows; Enter opens; Escape puts back what the mouse moves. *)
+  u = ui
+  id = u.Focus
+  n = u.Boxes[id].Node
+  if e.Key == "escape" and value.IsDict(u.Drag) and dict.Get("Box", u.Drag) == id
+    u.Drag.Off = true
+    u.Drag.By = [0, 0]
+    return touch(id, u)
+  end
+  if e.Key == "enter"
+    return dragOpened(id, u)
+  end
+  if e.Key in ["left", "right"] and not dict.GetOr("Ctrl", false, e) and not dict.GetOr("Alt", false, e)
+    k = if e.Key == "right" 1 else -1 end
+    if not dict.GetOr("Shift", false, e)
+      n.OnMove(k, k)
+    else if value.IsSome(n.Long) and n.Long + k > 0
+      n.OnMove(0, k)
+    end
+  end
+  u
+end
+
+timeBarHover(h, ui) = {Id: 0, Part: missing, Cursor: if timeBarPart(h.Id, h.X, ui) == "all" "pointer" else "col-resize" end}

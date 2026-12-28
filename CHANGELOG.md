@@ -6,6 +6,7 @@
 
 - `web.Worksheet`, `web.WorkCell`, `web.Edge`: widgets drawn as a table whose cells one moves through, chooses, copies, fills and changes in place, and the edge that widens a column
   (`tests/worksheet.test.ce`).
+- `web.TimeBar`: a bar moved and stretched along a scale, as that of a task on its days; `web.DropZone(…, axis = "flow")`, places line after line, as those of a `web.Gallery` (`tests/know-kanban.test.ce`).
 - `web.Gallery`: widgets in as many equal columns as fit; `web.Peek`: a signal read without being followed.
 - `web.Kanban`: columns of cards moved from one to another by the mouse, a finger or the keys; `web.Sideways`: what is wider than its place slides sideways in it; `web.Draggable(…, open)`,
   a click that lifted nothing; `web.DropZone(…, inner)`, a zone whose list is under a title (`tests/know-kanban.test.ce`).
