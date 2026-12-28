@@ -1,0 +1,53 @@
+(* web.Worksheet: from cell to cell by the mouse and the keys, what changes a cell over it, a paste given whole, an edge dragged. *)
+use src/headless
+use src/web
+use std/bug
+use std/list
+use std/text
+use std/value
+
+defn sheetOf()
+  s = {At: web.Signal(missing), Open: web.Signal(false), Heard: web.Signal([]), Value: web.Signal("one"), Wide: web.Signal(0)}
+  s.Hear = x -> web.Set(s.Heard, list.Append(x, web.Get(s.Heard)))
+  on = {Key: defn (e)
+    s.Hear(e.Key)
+    if e.Key == "enter"
+      web.Set(s.Open, true)
+    end
+    e.Key != "tab" or not e.Shift
+  end, Letter: w -> s.Hear("letter $w"), Paste: w -> s.Hear("paste $w"), Copy: () -> "copied", Escape: () -> s.Hear("left"), Leave: () -> s.Hear("kept"),
+    Press: (key, how) -> web.Set(s.At, if how.Shift {Key: web.Get(s.At).Key, To: key} else {Key: key} end)}
+  cell = k -> web.WorkCell(web.Row([web.Text(k)], width = 80, height = 30), k, label = "Cell $k")
+  s.App = web.App([web.Route("/", p -> web.Stack([web.Worksheet(web.Stack([web.Row([cell("a1"), cell("b1")], gap = 0), web.Row([cell("a2"), cell("b2")], gap = 0)], gap = 0), s.At, on, label = "Costs", open = s.Open,
+    body = () -> web.Input(s.Value, label = "Value")), web.Button("After", () -> missing), web.Edge((dx, done) -> web.Set(s.Wide, dx))]))])
+  s
+end
+
+defn isPressed()
+  s = sheetOf()
+  p = headless.Open(s.App)
+  p = headless.ClickOn("Cell b1", p)
+  bug.Assert(value.Equal(web.Get(s.At), {Key: "b1"}), value.Text(web.Get(s.At)))
+  p = headless.Press("down", p)
+  p = headless.Type("x", p)
+  p = headless.Tell(["paste", 0, "1\t2\n3\t4", "", "", []], p)
+  bug.Assert(value.Equal(web.Get(s.Heard), ["down", "letter x", "paste 1\t2\n3\t4"]), value.Text(web.Get(s.Heard)))
+  p = headless.Press("tab", p)
+  p = headless.Press("tab", p, shift = true)
+  list.Last(web.Get(s.Heard)) == "tab" and text.Contains("grid \"Costs\"", headless.Tree(p))
+end
+
+defn isChangedInPlace()
+  s = sheetOf()
+  p = headless.ClickOn("Cell a2", headless.Open(s.App))
+  p = headless.Press("enter", p)
+  p = headless.Type("!", p)
+  bug.Assert(web.Get(s.Value) == "one!", web.Get(s.Value))
+  p = headless.Press("escape", p)
+  bug.Assert(web.Get(s.Open) == false and list.Last(web.Get(s.Heard)) == "left", value.Text(web.Get(s.Heard)))
+  p = headless.Press("up", p)
+  bug.Assert(list.Last(web.Get(s.Heard)) == "up", "the table has the keys again")
+  p = headless.Press("enter", p)
+  p = headless.ClickOn("Cell b1", p)
+  value.Equal(web.Get(s.At), {Key: "b1"}) and list.Last(web.Get(s.Heard)) == "kept" and web.Get(s.Open) == false
+end

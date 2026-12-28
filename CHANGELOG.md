@@ -4,6 +4,11 @@
 
 ### Changed
 
+- `web.Worksheet`, `web.WorkCell`, `web.Edge`: widgets drawn as a table whose cells one moves through, chooses, copies, fills and changes in place, and the edge that widens a column
+  (`tests/worksheet.test.ce`).
+- `web.Gallery`: widgets in as many equal columns as fit; `web.Peek`: a signal read without being followed.
+- `web.Kanban`: columns of cards moved from one to another by the mouse, a finger or the keys; `web.Sideways`: what is wider than its place slides sideways in it; `web.Draggable(…, open)`,
+  a click that lifted nothing; `web.DropZone(…, inner)`, a zone whose list is under a title (`tests/know-kanban.test.ce`).
 - `doc.FromMarkdown(text, prefix, link = …)`: an app says what stands for the links and the images whose addresses it knows, a run or a block of its own; and brackets in brackets,
   as a hostile text has them, cost one pass over it (`tests/doc.test.ce`).
 - `web.Quiet(control)`: a button or a menu drawn as a widget has nothing around it at rest, and a touch of ink under the mouse whatever is behind it.

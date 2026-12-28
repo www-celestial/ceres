@@ -1569,7 +1569,7 @@ function scrollers(container, base, send, wheel, bar) {
     while (s.takers.length < ns.length) {
       const d = document.createElement('div')
       d.style.cssText = 'position:absolute;z-index:1;pointer-events:auto'
-      d.addEventListener('wheel', ev => { const n = d.n; if (!ev.ctrlKey && (ev.deltaY < 0 ? n[4] : n[5])) wheel(ev) }, { passive: false })
+      d.addEventListener('wheel', ev => { const n = d.n; if (n[4] === 2) { if (!ev.ctrlKey && (ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY))) wheel(ev, true); return } if (!ev.ctrlKey && (ev.deltaY < 0 ? n[4] : n[5])) wheel(ev) }, { passive: false })
       s.inner.appendChild(d); s.takers.push(d)
     }
     ns.forEach((n, i) => { const d = s.takers[i]; d.n = n; Object.assign(d.style, { left: n[0] + 'px', top: n[1] + 'px', width: n[2] + 'px', height: n[3] + 'px' }) })
@@ -1843,10 +1843,10 @@ export function Start(events, form, net) {
   // and can go that way (scrollers()): the browser scrolls nothing under it. Elsewhere the browser scrolls its
   // scrollers, or nothing; Ctrl and the wheel zoom the page, as over HTML.
   const unit = ev => ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? canvas.clientHeight : 1
-  function wheel(ev) {
+  function wheel(ev, across) {
     if (ev.cancelable) ev.preventDefault()
     scrolls.sync()
-    const [x, y] = at(ev); send({ Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: -ev.deltaY * unit(ev) / 48 })
+    const [x, y] = at(ev); send({ Kind: 'mouse', Action: 'wheel', X: x, Y: y, Button: 0, Amount: -(across ? ev.deltaX || ev.deltaY : ev.deltaY) * unit(ev) / 48, ...(across && { Across: true }) })
   }
   glue.touch = touch(box, at, send, scrolls)
   if (net) {

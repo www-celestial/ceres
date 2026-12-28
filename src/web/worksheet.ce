@@ -1,0 +1,299 @@
+(* web.Worksheet: any widgets drawn as a table, whose cells one moves through, chooses, copies and fills as in a spreadsheet. The app draws the rows with the widgets it wants, each cell in a
+   web.WorkCell of a key; the worksheet has the focus for all of them, one stop of Tab, draws the frame of the cell one is at and the shade of those chosen, and tells the app what was asked:
+   a key, a letter, a press, a paste. The app says where one is, so that what the rows are, how many and in what order stays its own. web.Edge is what a column is widened by.
+   Keys: those of a grid whose cells are edited, of the ARIA Authoring Practices (W3C, w3.org/WAI/ARIA/apg/patterns/grid). *)
+use std/dict
+use std/list
+use std/math
+use std/text
+use std/value
+
+defn Worksheet(item, at, on, label = "", open = missing, body = missing, width = 280)
+  (** item, widgets that hold web.WorkCell, as a table to work in. at is a signal of the cell one is at, {Key, To}, To the other end of a run of cells or missing; missing, nowhere.
+      on says what each thing does, all of them optional:
+
+      - Key({Key, Shift, Ctrl}): a key pressed in it, "up", "tab", "enter", "delete"…; true when the app took it, else the page has it, as Tab that leaves the table;
+      - Letter(words): letters typed on a cell;
+      - Press(key, {Shift, Ctrl, Twice, Drag}): a cell pressed, or reached while the mouse is held;
+      - Copy(): the text that Ctrl+C gives; Paste(words): what Ctrl+V brings, a line a row, its cells apart by tabs.
+
+      While the signal open is true, body(), a widget, is over the cell one is at, on a card at least width wide and as wide as the cell: what changes its value. Escape closes it, on.Escape() called before, and
+      gives the focus back to the table; so does a press outside, on.Leave() called before, for what was typed to be kept, and a press on another cell goes there at once. label, a text or a function, names the table and the cell for a screen reader.
+
+        Worksheet(WorkCell("A1", "a1"), Signal(missing), {}).Is --> "worksheet" *)
+  {Kind: "area", Is: "worksheet", Stop: true, Letters: true, At: at, On: on, Label: label, Open: open, Body: body, Width: width, Kids: [kid(item)], Pack: "plus", Kit: plus, Fns: worksheetFns}
+end
+
+defn WorkCell(item, key, label = missing)
+  (** item, a cell of the web.Worksheet around it, by its key, a text no other cell of the page has. label, a text or a function, is what a screen reader says of it.
+
+        WorkCell("A1", "a1").Key --> "a1" *)
+  {Kind: "area", Is: "workcell", Key: key, Label: label, Grow: 0, Kids: [kid(item)], Pack: "plus", Kit: plus, Fns: workcellFns}
+end
+
+defn Edge(onDrag, height = 32, label = "")
+  (** The edge of a column, 9 wide, that the mouse drags: onDrag(dx, done) as it moves, dx the pixels from where it was pressed, done true once it is let go.
+
+        Edge((dx, done) -> missing).Is --> "edge" *)
+  {Kind: "area", Is: "edge", On: onDrag, Height: height, Label: label, Kids: [], Pack: "plus", Kit: plus, Fns: edgeFns}
+end
+
+worksheetFns() = {Lay: layWorksheet, Sem: semWorksheet, Own: ownWorksheet, Holds: true, Open: openWork, Down: worksheetDown, Drag: worksheetDrag, Key: worksheetKey, Letter: (id, words, ui) -> worksheetLetter(id, words, ui), Typed: (words, ui) -> worksheetLetter(ui.Focus, words, ui),
+  Paste: worksheetPaste, Hover: (h, ui) -> {Id: 0, Part: missing, Cursor: "default"}}   (* The functions of a worksheet. *)
+
+workcellFns() = {Lay: layWorkcell, Sem: semWorkcell, Own: ownWorkcell, Holds: true, Down: (h, e, ui) -> worksheetDown(h, e, ui), Hover: (h, ui) -> {Id: 0, Part: missing, Cursor: "default"}, Act: workcellAct}   (* Those of its cells. *)
+
+workcardFns() = dict.Merge(popcardFns(), {Place: (l, ui) -> (n -> anchorBelow(l.Root, n.For, n.Gap, ui))(ui.Boxes[l.Root].Node), Modal: workcardModal})   (* Those of what opens over a cell: a popover's card, its corner on that of the cell. *)
+
+edgeFns() = {Lay: layEdge, Sem: (b, x, y, ui, inner) -> [], Down: (h, e, ui) -> edgeDown(h, e, ui), Drag: (d, e, ui) -> edgeMoved(d, e, false, ui), Up: (d, e, ui) -> edgeMoved(d, e, true, ui),
+  Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "col-resize"}}   (* Those of the edge of a column. *)
+
+(* ---- Laid out *)
+
+defn layWorkcell(id, maxW, ui)
+  (** Its widget, and the cell kept by its key for the worksheet to find. *)
+  c = ui.Boxes[id].Kids[1]
+  u = layout(c, maxW, ui.Boxes[id].Fit, ui)
+  u = place(c, 0, 0, u)
+  cells = dict.GetOr("WorkCells", dict.Dict(), u.Plus)
+  key = u.Boxes[id].Node.Key
+  if value.IsMissing(dict.Get(key, cells)) or cells[key] != id
+    cells[key] = id
+    u.Plus.WorkCells = cells
+  end
+  boxed(id, u.Boxes[c].W, u.Boxes[c].H, kidGroups(u.Boxes[id], u), missing, u)
+end
+
+cellBox(key, ui) = (id -> if value.IsSome(id) and id in ui.Boxes id else 0 end)(dict.Get(key, dict.GetOr("WorkCells", dict.Dict(), ui.Plus)))   (* The box of the cell of a key, 0 for none on the page. *)
+
+defn cellPlace(key, id, ui)
+  (** Where the cell of a key is in the worksheet id: {X, Y, W, H}, or missing. *)
+  k = if value.IsSome(key) cellBox(key, ui) else 0 end
+  if k == 0
+    return missing
+  end
+  b = ui.Boxes[k]
+  x = 0
+  y = 0
+  up = k
+  while up != 0 and up != id and up in ui.Boxes
+    x += ui.Boxes[up].X
+    y += ui.Boxes[up].Y
+    up = ui.Boxes[up].Parent
+  end
+  if up == id {X: x, Y: y, W: b.W, H: b.H} else missing end
+end
+
+defn layWorksheet(id, maxW, ui)
+  (** Its widgets, and over them the frame of the cell one is at and the shade of the run chosen. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> {At: Get(n.At), Open: if value.IsSome(n.Open) Get(n.Open) == true else false end, Label: shown(n.Label)}, ui)
+  u = got.Ui
+  c = u.Boxes[id].Kids[1]
+  u = layout(c, maxW, u.Boxes[id].Fit, u)
+  u = place(c, 0, 0, u)
+  t = u.Theme
+  now = got.Value.At
+  first = if value.IsDict(now) cellPlace(now.Key, id, u) else missing end
+  last = if value.IsDict(now) and value.IsSome(dict.Get("To", now)) cellPlace(now.To, id, u) else missing end
+  over = []
+  if value.IsSome(first)
+    ink = role("Accent", t)
+    if value.IsSome(last)
+      x = list.Min(first.X, last.X)
+      y = list.Min(first.Y, last.Y)
+      w = list.Max(first.X + first.W, last.X + last.W) - x
+      h = list.Max(first.Y + first.H, last.Y + last.H) - y
+      over = [{Kind: "rect", X: x, Y: y, W: w, H: h, Color: ink, Radius: 0, Alpha: 26}, frame(x, y, w, h, ink)]
+    end
+    over = list.Concat(over, [frame(first.X, first.Y, first.W, first.H, ink), frame(first.X + 1, first.Y + 1, first.W - 2, first.H - 2, ink)])
+  end
+  moved = value.IsDict(now) and not value.Equal(now, if value.IsDict(u.Boxes[id].Cache) dict.Get("At", u.Boxes[id].Cache) else missing end)
+  u = boxed(id, u.Boxes[c].W, u.Boxes[c].H, list.Concat(kidGroups(u.Boxes[id], u), over), {At: now, Label: got.Value.Label}, u, over = value.Len(over))
+  if moved
+    key = if value.IsSome(dict.Get("To", now)) now.To else now.Key end
+    u = laterSeen(key, u)
+  end
+  u.Plus.Want[id] = got.Value.Open and value.IsSome(first)
+  u
+end
+
+defn laterSeen(key, ui)
+  (** The page once the cell of key is to be scrolled into sight, at its next turn. *)
+  later("workcell", 0, defn (x)
+    k = cellBox(key, x)
+    if k != 0 reveal(k, x) else x end
+  end, ui)
+end
+
+defn openWork(id, ui)
+  (** What changes the value of the cell one is at, over it. *)
+  n = ui.Boxes[id].Node
+  now = nowOf(n.At)
+  a = if value.IsDict(now) cellBox(now.Key, ui) else 0 end
+  if a == 0
+    return ui
+  end
+  b = ui.Boxes[a]
+  if ui.Focus != id
+    ui = focus(id, ui)
+  end
+  u = layer("d$id", "popover", id, {Kind: "layer", Is: "workcard", For: a, Label: shown(n.Label), Open: n.Open, Escape: dict.Get("Escape", n.On), Leave: dict.Get("Leave", n.On), Width: list.Max(n.Width, b.W), Pad: 0, Align: "start", Gap: -b.H, Kids: [kid(Stack([n.Body], gap = 0))], Pack: "plus",
+    Kit: plus, Fns: workcardFns}, false, ui)
+  l = layerOf("d$id", u)
+  all = focusables(l.Root, u)
+  field = list.FindFirst(k -> u.Boxes[k].Node.Kind == "input" or dict.Get("Is", u.Boxes[k].Node) == "textarea", all)
+  if value.IsSome(field) and u.Boxes[field].Node.Kind != "input"
+    ed = editOf(field, u)
+    ed.C = value.Len(textOfArea(u.Boxes[field].Node))
+    ed.A = ed.C
+    u = withEdit(field, ed, u)
+  end
+  focus(if value.IsSome(field) field else if value.IsEmpty(all) l.Root else all[1] end, u)
+end
+
+defn workcardModal(l, e, ui)
+  (** A popover's, but that a press on another cell of the table goes there. *)
+  if e.Kind != "mouse" or e.Action != "down" or list.Any([x.Root in ui.Boxes and isOver(x.Root, e, ui) for x in ui.Plus.Layers])
+    return popoverModal(l, e, ui)
+  end
+  n = ui.Boxes[l.Root].Node
+  if value.IsFunction(n.Leave)
+    n.Leave()
+  end
+  Set(n.Open, false)
+  u = closeLayer(l.Key, ui)
+  k = deepest(e.X, e.Y, u)
+  while k != 0 and not takesMouse(k, u)
+    k = u.Boxes[k].Parent
+  end
+  if k != 0 and dict.Get("Is", u.Boxes[k].Node) in ["workcell", "worksheet"] and upTo(k, "area", "worksheet", u) == l.Anchor worksheetDown({Id: k, X: 0, Y: 0}, e, u) else u end
+end
+
+defn layEdge(id, maxW, ui)
+  (** Room to press, drawn while the mouse is on it. *)
+  n = ui.Boxes[id].Node
+  lit = value.IsDict(ui.Drag) and dict.Get("Box", ui.Drag) == id or dict.Get("Hover", ui) == id
+  cached(id, 9, n.Height, if lit [rect(3, 0, 3, n.Height, role("Accent", ui.Theme))] else [] end, {Text: ""}, ui)
+end
+
+(* ---- Said *)
+
+defn ownWorksheet(b, x, y, ui)
+  one = node("grid", if value.IsDict(b.Cache) b.Cache.Label else "" end, b, x, y, ui)
+  one.Multi = true
+  one
+end
+
+defn ownWorkcell(b, x, y, ui)
+  (** A cell: its words, and whether it is the one that one is at. *)
+  s = upTo(b.Id, "area", "worksheet", ui)
+  now = if s != 0 nowOf(ui.Boxes[s].Node.At) else missing end
+  one = node("gridcell", if value.IsSome(b.Node.Label) shown(b.Node.Label) else "" end, b, x, y, ui)
+  one.Selected = value.IsDict(now) and now.Key == b.Node.Key
+  one
+end
+
+semWorksheet(b, x, y, ui, inner) = [dict.Put("Kids", inner, ownWorksheet(b, x, y, ui))]
+semWorkcell(b, x, y, ui, inner) = [dict.Put("Kids", inner, ownWorkcell(b, x, y, ui))]
+
+(* ---- The mouse *)
+
+defn worksheetDown(h, e, ui)
+  (** A press in the table: on a cell, or on what is around the cells, which only takes the focus. *)
+  s = upTo(h.Id, "area", "worksheet", ui)
+  if s == 0
+    return ui
+  end
+  c = upTo(deepest(e.X, e.Y, ui), "area", "workcell", ui)
+  u = pressed(s, e, ui)
+  if c != 0
+    key = u.Boxes[c].Node.Key
+    u.Drag.Part = key
+    workcellPressed(s, key, {Shift: dict.GetOr("Shift", false, e), Ctrl: dict.GetOr("Ctrl", false, e), Twice: u.Drag.Clicks == 2, Drag: false}, u)
+  end
+  u
+end
+
+defn workcellPressed(s, key, how, ui)
+  f = dict.Get("Press", ui.Boxes[s].Node.On)
+  if value.IsFunction(f)
+    f(key, how)
+  end
+end
+
+defn worksheetDrag(d, e, ui)
+  (** The mouse held, over another cell: the run goes to it. *)
+  c = upTo(deepest(e.X, e.Y, ui), "area", "workcell", ui)
+  if c == 0 or value.IsMissing(d.Part) or ui.Boxes[c].Node.Key == d.Part
+    return ui
+  end
+  u = ui
+  u.Drag.Part = ui.Boxes[c].Node.Key
+  workcellPressed(d.Box, u.Drag.Part, {Shift: true, Ctrl: false, Twice: false, Drag: true}, u)
+  u
+end
+
+defn workcellAct(id, ui, part = missing)
+  (** A press on a cell by a screen reader. *)
+  s = upTo(id, "area", "worksheet", ui)
+  if s != 0
+    workcellPressed(s, ui.Boxes[id].Node.Key, {Shift: false, Ctrl: false, Twice: false, Drag: false}, ui)
+    return focus(s, ui)
+  end
+  ui
+end
+
+defn edgeDown(h, e, ui)
+  u = ui
+  u.Drag = {Kind: "plus", Box: h.Id, Part: missing, X: e.X, Y: e.Y, Clicks: 1}
+  touch(h.Id, u)
+end
+
+defn edgeMoved(d, e, done, ui)
+  ui.Boxes[d.Box].Node.On(e.X - d.X, done)
+  touch(d.Box, ui)
+end
+
+(* ---- The keys *)
+
+defn worksheetKey(e, ui)
+  (** A key on the table: Ctrl+C copies, the others are the app's. *)
+  on = ui.Boxes[ui.Focus].Node.On
+  ctrl = dict.GetOr("Ctrl", false, e)
+  if ctrl and e.Key == "c" and value.IsFunction(dict.Get("Copy", on))
+    return clip(on.Copy(), ui)
+  end
+  worksheetTook(e, ui)
+  ui
+end
+
+defn worksheetTook(e, ui)
+  (** Did the app take the key? *)
+  f = dict.Get("Key", ui.Boxes[ui.Focus].Node.On)
+  value.IsFunction(f) and f({Key: e.Key, Shift: dict.GetOr("Shift", false, e), Ctrl: dict.GetOr("Ctrl", false, e)}) == true
+end
+
+defn worksheetTab(e, ui)
+  (** Tab on a table that takes it goes from cell to cell: the page then, or missing when it leaves the table. *)
+  if ui.Focus == 0 or not (ui.Focus in ui.Boxes) or dict.Get("Is", ui.Boxes[ui.Focus].Node) != "worksheet"
+    return missing
+  end
+  if worksheetTook(e, ui) ui else missing end
+end
+
+defn worksheetLetter(id, words, ui)
+  f = dict.Get("Letter", ui.Boxes[id].Node.On)
+  if value.IsFunction(f)
+    f(words)
+  end
+  ui
+end
+
+defn worksheetPaste(words, ui)
+  f = dict.Get("Paste", ui.Boxes[ui.Focus].Node.On)
+  if value.IsFunction(f)
+    f(words)
+  end
+  ui
+end

@@ -1,0 +1,140 @@
+(* What is wider than its place and slides sideways in it (web.Sideways), and columns of cards that move from one to another (web.Kanban). *)
+use std/dict
+use std/list
+use std/math
+use std/value
+
+defn Sideways(item)
+  (** item as wide as it asks, cut to the width it is given, which slides sideways when it is wider: by the wheel across (Shift and the wheel), a finger,
+      the bar under it, the keyboard as it goes from one of its widgets to the next, and what is dragged near its edge.
+
+        Sideways(Row(["a", "b"])).Is --> "sideways" *)
+  {Kind: "area", Is: "sideways", Kids: [kid(item)], Pack: "plus", Kit: plus, Fns: sidewaysFns}
+end
+
+sidewaysFns() = {Lay: laySideways, Down: sideDown, Drag: sideDragged}   (* The functions of a web.Sideways. *)
+
+slideBar = 10   (* The room of the bar of a web.Sideways, under what it holds. *)
+
+defn laySideways(id, maxW, ui)
+  (** What it holds as wide as it asks, at least the room given, moved by what it slid; its bar under it when it is cut. *)
+  u = ui
+  k = u.Boxes[id].Kids[1]
+  c = u.Boxes[id].Cache
+  slid = if value.IsDict(c) c.Slid else 0 end
+  u = layout(k, 100000, true, u)
+  if u.Boxes[k].W < maxW
+    u = layout(k, maxW, false, u)
+  end
+  full = u.Boxes[k].W
+  most = list.Max(0, full - maxW)
+  slid = list.Max(0, list.Min(most, slid))
+  u = place(k, 0 - slid, 0, u)
+  h = u.Boxes[k].H + (if most > 0 slideBar else 0 end)
+  bar = missing
+  over = []
+  if most > 0
+    u.Takers[id] = true
+    long = list.Max(40, math.Div(maxW * maxW, full))
+    bar = [math.Div((maxW - long) * slid, most), long]
+    over = [rect(bar[1], h - 6, long, 4, u.Theme.Line, radius = 2)]
+  end
+  boxed(id, maxW, h, list.Concat([group(0, 0, maxW, h, true, kidGroups(u.Boxes[id], u))], over), {Most: most, Slid: slid, Bar: bar, Sideways: true}, u, over = value.Len(over), wrap = true)
+end
+
+defn slidBy(id, by, ui)
+  (** The web.Sideways id slid by some pixels, as far as its ends. *)
+  u = ui
+  c = u.Boxes[id].Cache
+  if not value.IsDict(c)
+    return u
+  end
+  now = list.Max(0, list.Min(c.Most, c.Slid + by))
+  if now == c.Slid
+    return u
+  end
+  c.Slid = now
+  u.Boxes[id].Cache = c
+  touch(id, u)
+end
+
+defn slidTo(s, id, ui)
+  (** The web.Sideways s slid so that the box id in it is in sight. *)
+  x = at(id, ui).X - at(s, ui).X
+  w = ui.Boxes[s].W
+  bw = list.Min(w, ui.Boxes[id].W)
+  slidBy(s, if x < 0 x else if x + bw > w x + bw - w else 0 end, ui)
+end
+
+defn sideDown(h, e, ui)
+  (** A press on the bar holds it; one beside it goes there. *)
+  c = ui.Boxes[h.Id].Cache
+  if c.Most == 0 or h.Y < ui.Boxes[h.Id].H - slideBar
+    return ui
+  end
+  u = ui
+  w = u.Boxes[h.Id].W
+  if h.X < c.Bar[1] or h.X > c.Bar[1] + c.Bar[2]
+    u = slidBy(h.Id, math.Div((h.X - math.Div(c.Bar[2], 2)) * c.Most, w - c.Bar[2]) - c.Slid, u)
+  end
+  u.Drag = {Box: h.Id, X: e.X, Y: e.Y, Slid: u.Boxes[h.Id].Cache.Slid, Bar: true}
+  u
+end
+
+defn sideDragged(d, e, ui)
+  (** The bar follows the mouse. *)
+  if not dict.GetOr("Bar", false, d)
+    return ui
+  end
+  c = ui.Boxes[d.Box].Cache
+  slidBy(d.Box, d.Slid + math.Div((e.X - d.X) * c.Most, list.Max(1, ui.Boxes[d.Box].W - c.Bar[2])) - c.Slid, ui)
+end
+
+defn Kanban(columns, cards, card, move, head, foot = missing, open = missing, width = 288, gap = 12, fill = missing, radius = 4, pad = 8, cardGap = 8, accept = missing)
+  (** Columns of cards side by side, sliding sideways when they are more than fit. columns, a list, a signal or a function of one: {Key, Name}, and what
+      else head and foot read. cards(column) is the list of its cards, {Key, Label}, read again as a signal it reads changes; card(c) draws one. A card is
+      dragged by the mouse, a finger held on it or the keys (Space, then the arrows) and dropped anywhere on a column: move(card, from, to, index), from
+      and to the Keys of columns, index from 1 to n + 1, the place it comes before among the cards of the column as they are; accept(card, column) says
+      whether a column takes it. A click or Enter runs open(card). head(column) is over the cards and foot(column) under them.
+
+        Kanban([{Key: "a", Name: "To do"}], c -> [], c -> Text(c.Label), (c, from, to, i) -> missing, c -> Text(c.Name)).Is --> "sideways" *)
+  column = defn (c)
+    draw = x -> Draggable(card(x), {Card: x, From: c.Key}, label = x.Label, open = if value.IsSome(open) () -> open(x) else missing end)
+    body = Stack([head(c), Each(Memo(() -> cards(c)), x -> x.Key, draw, gap = cardGap), if value.IsSome(foot) foot(c) else Stack([], gap = 0) end], width = width, fill = fill, radius = radius, pad = pad, gap = cardGap)
+    DropZone(body, onDrop = (d, i) -> move(d.Card, d.From, c.Key, i), accept = if value.IsSome(accept) d -> accept(d.Card, c) else missing end, label = c.Name, inner = 2)
+  end
+  Sideways(() -> Row([column(c) for c in (if value.IsArray(columns) columns else if value.IsFunction(columns) columns() else Get(columns) end)], gap = gap, align = "start"))
+end
+
+defn Gallery(items, least = 260, gap = 16)
+  (** items, a list of widgets, in as many equal columns as fit, each at least least pixels wide, one alone where not even one fits; each row as high as its
+      highest.
+
+        Gallery(["a", "b"]).Is --> "gallery" *)
+  {Kind: "area", Is: "gallery", Kids: kids(items), Least: least, Gap: gap, Pack: "plus", Kit: plus, Fns: galleryFns}
+end
+
+galleryFns() = {Lay: layGallery}   (* The functions of a web.Gallery. *)
+
+defn layGallery(id, maxW, ui)
+  (** Its widgets row by row. *)
+  u = ui
+  n = u.Boxes[id].Node
+  count = list.Max(1, math.Div(maxW + n.Gap, n.Least + n.Gap))
+  w = math.Div(maxW - n.Gap * (count - 1), count)
+  y = 0
+  high = 0
+  i = 0
+  for k in u.Boxes[id].Kids
+    if i == count
+      y += high + n.Gap
+      high = 0
+      i = 0
+    end
+    u = layout(k, w, false, u)
+    u = place(k, i * (w + n.Gap), y, u)
+    high = list.Max(high, u.Boxes[k].H)
+    i += 1
+  end
+  boxed(id, maxW, y + high, kidGroups(u.Boxes[id], u), {}, u)
+end
