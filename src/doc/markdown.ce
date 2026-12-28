@@ -11,15 +11,17 @@ punctuation = "!\"#$$%&'()*+,-./:;<=>?@[\\]^_`{|}~"   (* What a backslash keeps 
 mdSigns = "\\`*_[]~<"   (* What the text of a run writes after a backslash. *)
 listKinds = ["bullet", "todo", "number", "toggle"]   (* The kinds of block written as items of a list. *)
 
-defn FromMarkdown(words, prefix)
+defn FromMarkdown(words, prefix, link = missing)
   (** The document of a Markdown text, its blocks' ids prefix-1, prefix-2... in their order: headings (# to ###, the
       others of level 3), paragraphs, lists and their items under items, task lists ([ ] and [x]) as to-dos, quotes,
       code fenced with its language, rules, tables, and a paragraph that is only an image as an "image" block {Src,
       Alt}. A link leads only to http, https or mailto, else its text stays.
+      link(href, words, isImage, isAlone), for a text whose addresses mean something to an app (the other files of a folder), says what stands for a link or an image to href: a run (doc.Run,
+      doc.Atom); when it is alone in its paragraph, isAlone, an app's block {Kind, Attrs}; or missing, and it is read as above.
 
         FromMarkdown("# Ti\n\n- a", "m").Blocks[2].Kind --> "bullet"
         FromMarkdown("**b**", "m").Blocks[1].Runs[1].Marks[1].Kind --> "bold" *)
-  New(numbered(list.FlatMap(mdBlock, mdParse(mdLines(words))), prefix).Blocks)
+  New(numbered(list.FlatMap(pb -> mdBlock(pb, link), mdParse(mdLines(words))), prefix).Blocks)
 end
 
 defn numbered(blocks, prefix, n = 0)
@@ -39,51 +41,73 @@ defn numbered(blocks, prefix, n = 0)
   {Blocks: out, N: k}
 end
 
-defn mdBlock(pb)
+defn mdBlock(pb, link)
   (** The blocks of a block of Markdown as mdParse reads it. *)
   k = pb.Kind
   if k == "heading"
-    return [Block("", "heading", mdRuns(pb.Text), {Level: list.Min(3, pb.Level)})]
+    return [Block("", "heading", mdRuns(pb.Text, link = link), {Level: list.Min(3, pb.Level)})]
   else if k == "paragraph"
+    img = if value.IsSome(link) linkedOnly(pb.Text, link) else missing end
+    if value.IsSome(img)
+      return [img]
+    end
     img = imageOnly(pb.Text)
-    return [if value.IsSome(img) img else Block("", "paragraph", mdRuns(pb.Text)) end]
+    return [if value.IsSome(img) img else Block("", "paragraph", mdRuns(pb.Text, link = link)) end]
   else if k == "code"
     body = if text.EndsWith("\n", pb.Text) text.Slice(1, value.Len(pb.Text) - 1, pb.Text) else pb.Text end
     lang = if pb.Info == "" "" else text.Split(" ", text.Trim(pb.Info))[1] end
     return [Block("", "code", [Run(body)], {Language: lang})]
   else if k == "quote"
-    inner = list.FlatMap(mdBlock, pb.Blocks)
+    inner = list.FlatMap(x -> mdBlock(x, link), pb.Blocks)
     if not value.IsEmpty(inner) and inner[1].Kind == "paragraph"
       return [Block("", "quote", inner[1].Runs, kids = list.Skip(1, inner))]
     end
     return [Block("", "quote", kids = inner)]
   else if k == "list"
-    return [mdItem(item, pb.Ordered) for item in pb.Items]
+    return [mdItem(item, pb.Ordered, link) for item in pb.Items]
   else if k == "table"
     rows = list.Prepend(pb.Head, pb.Rows)
-    return [Block("", "table", kids = [Block("", "row", kids = [Block("", "cell", mdRuns(c)) for c in r]) for r in rows])]
+    return [Block("", "table", kids = [Block("", "row", kids = [Block("", "cell", mdRuns(c, link = link)) for c in r]) for r in rows])]
   else if k == "rule"
     return [Block("", "divider")]
   end
   []
 end
 
-defn mdItem(item, ordered)
+defn mdItem(item, ordered, link)
   (** The block of an item of a list: its first paragraph its text (a to-do when it starts with [ ] or [x]), what
       follows under it. *)
   if value.IsEmpty(item) or item[1].Kind != "paragraph"
-    return Block("", if ordered "number" else "bullet" end, kids = list.FlatMap(mdBlock, item))
+    return Block("", if ordered "number" else "bullet" end, kids = list.FlatMap(x -> mdBlock(x, link), item))
   end
   t = item[1].Text
-  kids = list.FlatMap(mdBlock, list.Skip(1, item))
+  kids = list.FlatMap(x -> mdBlock(x, link), list.Skip(1, item))
   if not ordered
     for box in [["[ ] ", false], ["[x] ", true], ["[X] ", true]]
       if text.StartsWith(box[1], t)
-        return Block("", "todo", mdRuns(text.Slice(5, value.Len(t), t)), {Done: box[2]}, kids = kids)
+        return Block("", "todo", mdRuns(text.Slice(5, value.Len(t), t), link = link), {Done: box[2]}, kids = kids)
       end
     end
   end
-  Block("", if ordered "number" else "bullet" end, mdRuns(t), kids = kids)
+  Block("", if ordered "number" else "bullet" end, mdRuns(t, link = link), kids = kids)
+end
+
+defn linkedOnly(t, link)
+  (** The app's block of a paragraph that is only a link or an image that link reads as one, or missing. *)
+  s = text.Trim(t)
+  img = text.StartsWith("![", s)
+  if not img and not text.StartsWith("[", s) or not text.EndsWith(")", s)
+    return missing
+  end
+  cs = text.Chars(s)
+  start = if img 3 else 2 end
+  one = linkAt(cs, start, dict.Get(start - 1, bracketsOf(cs)))
+  if value.IsMissing(one) or one.End != value.Len(cs)
+    return missing
+  end
+  words = text.Join("", [if isAtom(r) "" else r.Text end for r in mdRuns(chunk(cs, start, one.Close - 1), marks = [Mark("link", {Href: "#"})])])
+  got = link(one.Href, words, img, true)
+  if value.IsSome(got) and "Kind" in got Block("", got.Kind, attrs = got.Attrs) else missing end
 end
 
 defn imageOnly(t)
@@ -103,12 +127,14 @@ end
 
 safeSrc(h) = list.Any([text.StartsWith(p, text.Lower(h)) for p in ["http://", "https://"]])   (* May an image come from h? *)
 
-defn mdRuns(s, marks = [])
+defn mdRuns(s, marks = [], link = missing)
   (** The runs of a Markdown text: its marks read, a backslash keeping the sign after it, a line end a space (a hard
       break, two spaces or a backslash before it, a line end in the run). *)
   cs = text.Chars(s)
   n = value.Len(cs)
   closers = lastClosers(cs)
+  closes = bracketsOf(cs)
+  linked = list.Any([m.Kind == "link" for m in marks])   (* a link holds none: so that brackets in brackets cost one pass *)
   out = []
   buf = []
   on = marks
@@ -170,21 +196,24 @@ defn mdRuns(s, marks = [])
     else if c == "[" or c == "!" and i < n and cs[i + 1] == "["
       img = c == "!"
       start = if img i + 2 else i + 1 end
-      link = linkAt(cs, start)
-      if value.IsMissing(link)
+      at = if linked and not img missing else linkAt(cs, start, dict.Get(start - 1, closes)) end
+      if value.IsMissing(at)
         buf = list.Append(c, buf)
         i += 1
       else
         out = flushed(buf, on, out)
         buf = []
-        inner = chunk(cs, start, link.Close - 1)
-        if img
+        inner = chunk(cs, start, at.Close - 1)
+        given = if value.IsSome(link) link(at.Href, inner, img, false) else missing end
+        if value.IsSome(given)
+          out = list.Append(if isAtom(given) given else Run(given.Text, list.Concat(on, given.Marks)) end, out)
+        else if img
           out = list.Append(Run(inner, on), out)
         else
-          href = Href(link.Href)
-          out = list.Concat(out, mdRuns(inner, marks = if value.IsSome(href) list.Append(Mark("link", {Href: href}), on) else on end))
+          href = Href(at.Href)
+          out = list.Concat(out, mdRuns(inner, marks = if value.IsSome(href) list.Append(Mark("link", {Href: href}), on) else on end, link = link))
         end
-        i = link.End + 1
+        i = at.End + 1
       end
     else if c == "<"
       j = i + 1
@@ -267,25 +296,40 @@ defn lastClosers(cs)
   out
 end
 
-defn linkAt(cs, start)
-  (** The link whose text starts at start, after its [: {Close, Href, End}, Close the place of its ], End that of its ),
-      or missing. *)
-  n = value.Len(cs)
-  depth = 1
-  j = start
-  while j <= n
-    if cs[j] == "\\"
+defn bracketsOf(cs)
+  (** For the place of each [ the place of the ] that closes it, those after a backslash and those in no pair left out: one pass over the text, not one from each [ to its end. *)
+  out = {}
+  if not ("[" in cs)
+    return out
+  end
+  open = []
+  n = 0   (* those still open are the n first of open *)
+  j = 1
+  while j <= value.Len(cs)
+    c = cs[j]
+    if c == "\\"
       j += 1
-    else if cs[j] == "["
-      depth += 1
-    else if cs[j] == "]"
-      depth -= 1
-      if depth == 0
-        break
+    else if c == "["
+      n += 1
+      if n > value.Len(open)
+        open = list.Append(j, open)
+      else
+        open[n] = j
       end
+    else if c == "]" and n > 0
+      out[open[n]] = j
+      n -= 1
     end
     j += 1
   end
+  out
+end
+
+defn linkAt(cs, start, close)
+  (** The link whose text starts at start, after its [, which close, of bracketsOf, closes: {Close, Href, End}, Close the place of its ], End that of its ),
+      or missing. *)
+  n = value.Len(cs)
+  j = if value.IsMissing(close) n + 1 else close end
   if j > n or j + 1 > n or cs[j + 1] != "("
     return missing
   end
