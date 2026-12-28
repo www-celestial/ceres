@@ -6,7 +6,7 @@ use std/math
 use std/text
 use std/value
 
-defn Vector(shapes, width, height, view = missing, fit = "meet", label = "")
+defn Vector(shapes, width = missing, height = 100, view = missing, fit = "meet", label = "")
   (** A drawing of width by height pixels: shapes (web.Shape, web.Circle, web.Ellipse) painted in order, each its
       fill then its stroke, as SVG paints them. view = [x, y, w, h] is the part of the drawing's own units shown in
       the box, as SVG's viewBox ([0, 0, width, height] by default: a unit a pixel); fit says how it fills the box when
@@ -14,12 +14,15 @@ defn Vector(shapes, width, height, view = missing, fit = "meet", label = "")
       "slice" (the box filled, the rest cut: xMidYMid slice) or "fill" (stretched: none). What falls outside the box is
       cut, as a browser cuts an inline <svg>.
 
+      Without a width it is as wide as its place, and shapes may then be a function of that width in pixels, so that a
+      line of a chart goes from one side to the other, its stroke as thick at every width.
+
       label = "" makes the drawing an adornment, which a screen reader leaves out (an <svg aria-hidden="true">); a
       label makes it an image (role img) of that name, as a chart in a page.
 
         Vector([Shape("M0 0H10V10Z", fill = "Ink")], 10, 10).Kind --> "vector"
         Vector([], 1000, 200).View --> [0, 0, 1000, 200] *)
-  {Kind: "vector", Shapes: shapes, Width: width, Height: height, View: if value.IsSome(view) view else [0, 0, width, height] end, Fit: fit, Label: label}
+  {Kind: "vector", Shapes: shapes, Width: width, Height: height, View: if value.IsSome(view) view else if value.IsSome(width) [0, 0, width, height] else missing end, Fit: fit, Label: label}
 end
 
 defn Shape(d, fill = missing, stroke = missing, width = 1, cap = "butt", join = "miter", dash = missing, alpha = 1, rule = "nonzero")
@@ -81,7 +84,9 @@ defn layVector(id, maxW, ui)
   u = ui
   n = u.Boxes[id].Node
   t = u.Theme
-  items = list.FlatMap(s -> shapeItems(s, n.Width, n.Height, n.View, n.Fit, t), n.Shapes)
+  w = if value.IsSome(n.Width) n.Width else maxW end
+  view = if value.IsSome(n.View) n.View else [0, 0, w, n.Height] end
+  items = list.FlatMap(s -> shapeItems(s, w, n.Height, view, n.Fit, t), if value.IsFunction(n.Shapes) (n.Shapes)(w) else n.Shapes end)
   u.Boxes[id].Cache = {Text: n.Label}
-  sized(id, n.Width, n.Height, items, u)
+  sized(id, w, n.Height, items, u)
 end
