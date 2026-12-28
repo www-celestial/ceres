@@ -95,15 +95,15 @@ defn Kanban(columns, cards, card, move, head, foot = missing, open = missing, wi
       else head and foot read. cards(column) is the list of its cards, {Key, Label}, read again as a signal it reads changes; card(c) draws one. A card is
       dragged by the mouse, a finger held on it or the keys (Space, then the arrows) and dropped anywhere on a column: move(card, from, to, index), from
       and to the Keys of columns, index from 1 to n + 1, the place it comes before among the cards of the column as they are; accept(card, column) says
-      whether a column takes it. A click or Enter runs open(card). head(column) is over the cards and foot(column) under them.
+      whether a column takes it. A click or Enter runs open(card); the arrows go from card to card and from column to column. head(column) is over the cards and foot(column) under them.
 
         Kanban([{Key: "a", Name: "To do"}], c -> [], c -> Text(c.Label), (c, from, to, i) -> missing, c -> Text(c.Name)).Is --> "sideways" *)
   column = defn (c)
-    draw = x -> Draggable(card(x), {Card: x, From: c.Key}, label = x.Label, open = if value.IsSome(open) () -> open(x) else missing end)
+    draw = x -> Main(Draggable(card(x), {Card: x, From: c.Key}, label = x.Label, key = x.Key, open = if value.IsSome(open) () -> open(x) else missing end))
     body = Stack([head(c), Each(Memo(() -> cards(c)), x -> x.Key, draw, gap = cardGap), if value.IsSome(foot) foot(c) else Stack([], gap = 0) end], width = width, fill = fill, radius = radius, pad = pad, gap = cardGap)
     DropZone(body, onDrop = (d, i) -> move(d.Card, d.From, c.Key, i), accept = if value.IsSome(accept) d -> accept(d.Card, c) else missing end, label = c.Name, inner = 2)
   end
-  Sideways(() -> Row([column(c) for c in (if value.IsArray(columns) columns else if value.IsFunction(columns) columns() else Get(columns) end)], gap = gap, align = "start"))
+  Arrows(Sideways(() -> Row([column(c) for c in (if value.IsArray(columns) columns else if value.IsFunction(columns) columns() else Get(columns) end)], gap = gap, align = "start")))
 end
 
 defn Gallery(items, least = 260, gap = 16)
@@ -223,6 +223,10 @@ defn timeBarKey(e, ui)
   end
   if e.Key == "enter"
     return dragOpened(id, u)
+  end
+  if e.Key in ["up", "down"] and not dict.GetOr("Ctrl", false, e) and not dict.GetOr("Alt", false, e)
+    to = cardStep(e.Key, u)
+    return if value.IsSome(to) to else u end
   end
   if e.Key in ["left", "right"] and not dict.GetOr("Ctrl", false, e) and not dict.GetOr("Alt", false, e)
     k = if e.Key == "right" 1 else -1 end

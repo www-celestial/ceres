@@ -83,3 +83,19 @@ defn isTabFromWhatWasLeft()
   bug.Assert(p.Focus == 0, headless.Tree(p))
   focused("After", headless.Press("tab", p))
 end
+
+defn isMainFirst()
+  (** web.ToZone goes to the web.Main of its zone, not to its first button; back to where one was in it; at its start with first. *)
+  board = web.Kanban([{Key: "a", Name: "A"}, {Key: "b", Name: "B"}], c -> if c.Key == "a" [{Key: "1", Label: "One"}, {Key: "2", Label: "Two"}] else [] end, c -> web.Text(c.Label), (c, from, to, i) -> missing, c -> web.Button("Menu of $(c.Name)", () -> missing), open = c -> missing)
+  page = p -> web.Stack([web.Zone(web.Stack([web.Button("Crumb", () -> missing), board]), "The page"), web.Shortcut(web.Text("Go"), "g", "Go", () -> web.ToZone(p, "The page")),
+    web.Shortcut(web.Text("First"), "h", "First", () -> web.ToZone(p, "The page", first = true))])
+  p = headless.Open(web.App([web.Route("/", page)], yields = true), width = 700, height = 400)
+  go = (k, q) -> headless.Settle(web.Handle({Kind: "text", Text: k, Loose: true}, headless.Pass(2, q)))
+  p = go("g", headless.Press("tab", p))
+  bug.Assert(focused("One", p), headless.Tree(p))
+  p = go("g", headless.Press("down", p))
+  bug.Assert(focused("Two", p), headless.Tree(p))
+  p = go("h", p)
+  bug.Assert(focused("One", p), headless.Tree(p))
+  true
+end

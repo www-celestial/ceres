@@ -25,6 +25,37 @@ defn Zone(item, label, role = "region", out = missing)
   n
 end
 
+defn Main(item)
+  (** What one comes for in its web.Zone, a text, the cards of a board: web.ToZone and Escape go to it rather than to the first button of the zone. It takes no
+      room. Of several, the first; of one inside another, the inner one, unless the outer one takes the focus itself, as a web.Editor does.
+
+        Main(Text("Hi")).Main --> true *)
+  dict.Put("Main", true, kid(item))
+end
+
+defn mainsIn(id, ui)
+  (** What takes the focus first in each web.Main under the box id, in the order of the page. *)
+  b = ui.Boxes[id]
+  if b.Node.Kind == "narrow" and b.W == 0 or b.Node.Kind == "side" and b.X < 0
+    return []
+  end
+  marked = dict.GetOr("Main", false, b.Node)
+  if marked and takesFocus(id, ui)
+    return [id]
+  end
+  inner = list.FlatMap(k -> mainsIn(k, ui), b.Kids)
+  if marked and value.IsEmpty(inner) list.Take(1, focusables(id, ui)) else inner end
+end
+
+defn inMain(k, ui)
+  (** Is the box k in a web.Main? *)
+  while k != 0 and k in ui.Boxes
+    return true if dict.GetOr("Main", false, ui.Boxes[k].Node)
+    k = ui.Boxes[k].Parent
+  end
+  false
+end
+
 isZone(n) = value.IsDict(dict.Get("Zone", n))   (* Is the node a zone (web.Zone)? *)
 
 defn zonesIn(id, ui)
@@ -57,14 +88,14 @@ defn zoneTo(back, ui)
   focus(landing(stops[j], ui), ui, ring = true)
 end
 
-defn ToZone(p, label)
-  (** Gives the focus, once what is open over the page p has closed, to the zone of that label (web.Zone): to the row chosen of a tree of it, else as F6 does. For
-      an act of the app, where F6 is the browser's (web.App's yields).
+defn ToZone(p, label, first = false)
+  (** Gives the focus, once what is open over the page p has closed, to the zone of that label (web.Zone): to the row chosen of a tree of it, else to its web.Main,
+      where one was in it, or at its start with first, else as F6 does. For an act of the app, where F6 is the browser's (web.App's yields).
 
         ToZone({Path: "/"}, "Pages") --> missing *)
   r = dict.Get("Router", p)
   if value.IsDict(r) and "ZoneAsked" in r
-    put(label, r.ZoneAsked)
+    put({Label: label, First: first}, r.ZoneAsked)
   end
   missing
 end
@@ -74,20 +105,26 @@ defn zoneAsked(ui)
   if value.IsMissing(ui.Router) or value.IsMissing(peek(ui.Router.ZoneAsked)) or value.IsSome(ui.Plus) and not value.IsEmpty(ui.Plus.Layers)
     return ui
   end
-  label = peek(ui.Router.ZoneAsked)
+  asked = peek(ui.Router.ZoneAsked)
   put(missing, ui.Router.ZoneAsked)
-  got = intoZone(label, ui)
+  got = intoZone(asked.Label, ui, first = asked.First)
   if value.IsMissing(got) ui else laidKept(got) end
 end
 
-defn intoZone(label, ui)
-  (** The focus in the zone of that label, or missing when none shows or it has nothing that takes it. *)
+defn intoZone(label, ui, first = false)
+  (** The focus in the zone of that label, or missing when none shows or it has nothing that takes it; first, at the start of its web.Main, wherever one was. *)
   z = list.FindFirst(k -> shown(ui.Boxes[k].Node.Zone.Label) == label and not value.IsEmpty(focusables(k, ui)), zonesIn(ui.Root, ui))
   if value.IsMissing(z)
     return missing
   end
   tree = list.FindFirst(k -> chosenIn(k, ui), focusables(z, ui))
-  focus(if value.IsSome(tree) tree else landing(z, ui) end, ui, ring = true)
+  mains = mainsIn(z, ui)
+  last = dict.Get(z, ui.ZoneLast)
+  if value.IsSome(tree)
+    return focus(tree, ui, ring = true)
+  end
+  isLast = not first and value.IsSome(last) and last in ui.Boxes and inMain(last, ui) and last in focusables(z, ui)
+  focus(if value.IsEmpty(mains) or isLast landing(z, ui) else mains[1] end, ui, ring = true)
 end
 
 defn focusKept(ui)
@@ -97,6 +134,11 @@ defn focusKept(ui)
     return ui
   end
   u = ui
+  down = if u.Focus == 0 droppedAt(u) else missing end
+  if value.IsSome(down)
+    u.Adrift = missing
+    return laidKept(focus(down, u, ring = true))
+  end
   if u.Focus != 0 or not u.ByKey or not yields(u) or value.IsMissing(u.Plus)
     u.Adrift = missing
     return u

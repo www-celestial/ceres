@@ -4,6 +4,7 @@
 use examples/notes/look
 use src/web
 use src/headless
+use std/bug
 use std/dict
 use std/list
 use std/math
@@ -198,4 +199,34 @@ defn isUnlabelledSaysItsItem()
   named = text.Contains("button \"Card A\"", headless.Tree(p))
   p = headless.Press("space", headless.Press("tab", p))
   named and has("Card A lifted, position 1 of 2 in Cards", said(p))
+end
+
+defn isBoardByKeys()
+  (** The arrows go from card to card and from column to column; a card dropped by the keys in another column, drawn anew there, keeps the focus. *)
+  where = web.Signal({a: ["1", "2"], b: [], c: ["3", "4", "5"]})
+  move = defn (card, from, to, i)
+    now = web.Get(where)
+    now[from] = [x for x in now[from] if x != card.Key]
+    now[to] = list.Concat(list.Concat(list.Take(i - 1, now[to]), [card.Key]), list.Skip(i - 1, now[to]))
+    web.Set(where, now)
+    missing
+  end
+  board = web.Kanban([{Key: k, Name: k} for k in ["a", "b", "c"]], c -> [{Key: k, Label: "Card $k"} for k in web.Get(where)[c.Key]], c -> web.Text(c.Label), move, c -> web.Button("Menu $(c.Name)", () -> missing), open = c -> missing)
+  p = headless.Open(web.App([web.Route("/", _ -> board)]), width = 1000, height = 500)
+  at = (name, q) -> bug.Assert(text.Contains("\"$name\" focused", headless.Tree(q)), "$name\n$(headless.Tree(q))")
+  p = headless.Press("tab", headless.Press("tab", p))
+  at("Card 1", p)
+  p = headless.Press("down", p)
+  at("Card 2", p)
+  p = headless.Press("down", p)
+  at("Card 2", p)
+  p = headless.Press("right", p)
+  at("Card 4", p)
+  p = headless.Press("left", headless.Press("up", p))
+  at("Card 1", p)
+  p = headless.Settle(headless.Press("space", headless.Press("right", headless.Press("space", p))))
+  bug.Assert(value.Equal(web.Get(where).b, ["1"]), "$(web.Get(where))")
+  at("Card 1", p)
+  at("Card 3", headless.Press("right", p))
+  true
 end
