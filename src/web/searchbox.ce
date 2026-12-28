@@ -52,6 +52,7 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
 
       The page of hits that search or start gives may say more: {Rows, Says}, Says a sentence over the hits, as that nothing was found while one of
       them offers to make it. A hit whose Skip is true is not the first active, as the page one is on: Enter opens the next; the keys go to it as to the others.
+      A hit whose Off is true is greyed and can't be chosen: its Snippet or its Note says why. It is not the first active either.
       The hit one went to stays the active one as a reply that is a signal changes, wherever it goes in it: found by its Path, else by its title and its kind; two
       of one title are told apart by their Path. Gone from the reply, the hit at its number is active.
       Enter pressed while the reply to the text is still to come opens the first hit of that reply once it came, never one of the text before.
@@ -407,7 +408,7 @@ defn activeOf(a, st, ui)
   if f.Kind != "hits" or value.IsEmpty(f.Rows)
     return 0
   end
-  i = indexWhere(h -> not (value.IsDict(h) and dict.GetOr("Skip", false, h)), list.Take(ui.Boxes[a].Node.Most, f.Rows))
+  i = indexWhere(h -> not (value.IsDict(h) and (dict.GetOr("Skip", false, h) or isOff(h))), list.Take(ui.Boxes[a].Node.Most, f.Rows))
   if value.IsSome(i) i else 1 end
 end
 
@@ -419,7 +420,9 @@ defn wentTo(st, i)
   st
 end
 
-drawnOfHit = ["Title", "Snippet", "Label", "Icon", "Note", "Near", "Key", "Skip"]   (* What is drawn of a hit; the rest is the app's own. *)
+drawnOfHit = ["Title", "Snippet", "Label", "Icon", "Note", "Near", "Key", "Skip", "Off"]   (* What is drawn of a hit; the rest is the app's own. *)
+
+isOff(hit) = value.IsDict(hit) and dict.GetOr("Off", false, hit)   (* Is a hit shown and not to be chosen? *)
 
 defn hitAgain(hit, at, rows)
   (** The place among rows, the hits of a reply that changed, of the hit of before, at its number then: the one with all that the app put in it, its functions
@@ -450,7 +453,7 @@ defn hitPicked(a, i, ui)
   n = ui.Boxes[a].Node
   st = stateOf(a, ui)
   f = foundOf(st)
-  if i < 1 or i > list.Min(value.Len(f.Rows), n.Most)
+  if i < 1 or i > list.Min(value.Len(f.Rows), n.Most) or isOff(f.Rows[i])
     return ui
   end
   st.Open = false
@@ -638,7 +641,7 @@ defn listed(id, a, w, room, floats, ui)
       if lit
         out = list.Append(rect(in1, y, w - 2 * in1, rh, if own role("Soft", t) else pickFill(t) end, if small1 or own shape("RRow", t, r) else r end), out)
       end
-      ink = if lit pickInk(t) else t.Ink end
+      ink = if isOff(hit) role("Disabled", t) else if lit pickInk(t) else t.Ink end
       muted = if lit and not page role("ChosenInk", t) else t.Muted end
       found = if page role("Link", t) else ink end
       icon = if value.IsDict(hit) dict.Get("Icon", hit) else missing end
@@ -657,7 +660,7 @@ defn listed(id, a, w, room, floats, ui)
       end
       (* at the right, from its edge: the key Enter on the hit active (a palette's), its note, its kind (outside a page theme) *)
       right = w - in1 - (if pal and not small1 10 else 8 end)
-      if pal and lit and not (own and note != "")
+      if pal and lit and not isOff(hit) and not (own and note != "")
         kc = keycap(0, 0, said(say, "Enter"), t, u, on = t.Tokens.Dropdown, plain = true)
         right -= kc.W
         out = list.Concat(out, [moved1(one, right, y + math.Div(rh - 18, 2)) for one in kc.Items])
@@ -783,6 +786,9 @@ defn semSearchList(b, x, y, ui, inner)
     k = {Id: "$(b.Id)o$i", Role: "option", Name: c.Names[i], Value: missing, X: x, Y: y + s.Y, W: b.W, H: s.H, Focused: false, Kids: [], Index: i, Count: m}
     if c.Lines[i] != ""
       k.Desc = c.Lines[i]
+    end
+    if isOff(c.Found.Rows[i])
+      k.Disabled = true
     end
     if c.Active == i
       k.Selected = true
