@@ -1704,7 +1704,7 @@ const browsers = ev => {
 // ev one of them, writing when a field of the browser has it, plain one of a line, whose text has no bold nor link? Its name there: C- Ctrl or Cmd, M- Alt, S- Shift, @ any letter, # any digit.
 let left = null, menued = false
 const toldText = b => typeof b === 'string' ? b : dec.decode(b)
-export function Yield(lists) { const l = JSON.parse(toldText(lists)); left = { who: new Set(l.Who), text: new Set(l.Text), page: new Set(l.Page) } }
+export function Yield(lists) { const l = JSON.parse(toldText(lists)); left = { who: new Set(l.Who), text: new Set(l.Text), page: new Set(l.Page) }; yielded.on = true }
 export function Warn(words) { console.warn(toldText(words)) }
 export function Menued(on) { menued = on }
 const yielded = (ev, writing, plain) => {

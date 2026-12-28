@@ -2,6 +2,7 @@
    one to the next, the focus landing where it was last in each. *)
 use src/web
 use src/headless
+use std/bug
 use std/text
 use std/list
 use std/value
@@ -54,4 +55,21 @@ end
 defn isEmptyZoneSkipped()
   p = headless.Press("tab", zones(middle = web.Text("Nothing to press")))
   focused("C1", f6(p))
+end
+
+defn isFocusKeptByKeys()
+  (** What had the focus goes, or a page opens, by the keys: the focus is near where it was, in the part of the page. *)
+  there = web.Signal(true)
+  second = () -> if web.Get(there) web.Button("Remove", () -> web.Set(there, false)) else web.Text("Gone") end
+  home = p -> web.Stack([web.Zone(web.Button("Column", () -> missing), "Pages", out = "The page"),
+    web.Zone(web.Stack([web.Button("Above", () -> missing), second, web.Shortcut(web.Text("Go"), "g", "Go", () -> web.Go("/b", p))]), "The page")])
+  other = p -> web.Stack([web.Zone(web.Button("Column", () -> missing), "Pages", out = "The page"), web.Zone(web.Button("There", () -> missing), "The page")])
+  p = headless.Open(web.App([web.Route("/", home), web.Route("/b", other)], yields = true), width = 400, height = 300)
+  p = headless.Press("tab", headless.Press("tab", headless.Press("tab", p)))
+  bug.Assert(focused("Remove", p), headless.Tree(p))
+  p = headless.Pass(2, headless.Settle(headless.Press("enter", p)))
+  bug.Assert(focused("Above", p), headless.Tree(p))
+  p = headless.Pass(2, headless.Settle(web.Handle({Kind: "text", Text: "g", Loose: true}, p)))
+  bug.Assert(focused("There", p), headless.Tree(p))
+  true
 end

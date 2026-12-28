@@ -90,6 +90,40 @@ defn intoZone(label, ui)
   focus(if value.IsSome(tree) tree else landing(z, ui) end, ui, ring = true)
 end
 
+defn focusKept(ui)
+  (** The page once the widget in focus went, or a page was opened by the keys: unless something takes the focus within a moment, the widget nearest in the part of the
+      page has it (focusFound), so that somebody who works by the keys is never nowhere. Only where the keys are the browser's (web.App's yields). *)
+  if value.IsMissing(ui.Adrift)
+    return ui
+  end
+  u = ui
+  if u.Focus != 0 or not u.ByKey or not yields(u) or value.IsMissing(u.Plus)
+    u.Adrift = missing
+    return u
+  end
+  if "adrift" in u.Plus.Timers or not value.IsEmpty(u.Plus.Layers) u else later("adrift", 0.4, x -> if x.Focus == 0 focusFound(x) else x end, u) end
+end
+
+defn focusFound(ui)
+  (** The focus on what is nearest to where it was lost, in the zone that another leads to (web.Zone's out), the part of the page; anywhere when no zone says so. *)
+  u = ui
+  was = u.Adrift
+  if value.IsMissing(was) or value.IsSome(u.Plus) and not value.IsEmpty(u.Plus.Layers)
+    return u
+  end
+  u.Adrift = missing
+  zones = zonesIn(u.Root, u)
+  out = list.FindFirst(x -> value.IsSome(x), [dict.Get("Out", u.Boxes[z].Node.Zone) for z in zones])
+  main = if value.IsSome(out) list.FindFirst(z -> shown(u.Boxes[z].Node.Zone.Label) == shown(out), zones) else missing end
+  all = focusables(if value.IsSome(main) main else u.Root end, u)
+  if value.IsEmpty(all)
+    return u
+  end
+  far = k -> (p -> math.Abs(p.Y - was.Y) * 4 + math.Abs(p.X - was.X))(at(k, u))
+  least = list.Min([far(k) for k in all])
+  laidKept(focus(list.FindFirst(k -> far(k) == least, all), u, ring = true))
+end
+
 defn chosenIn(k, ui)
   (** Is the box k a tree that shows the row chosen? *)
   b = ui.Boxes[k]
