@@ -9,6 +9,7 @@
 - `web.Gallery`: widgets in as many equal columns as fit; `web.Peek`: a signal read without being followed.
 - `web.Kanban`: columns of cards moved from one to another by the mouse, a finger or the keys; `web.Sideways`: what is wider than its place slides sideways in it; `web.Draggable(…, open)`,
   a click that lifted nothing; `web.DropZone(…, inner)`, a zone whose list is under a title (`tests/know-kanban.test.ce`).
+- `web.Editor(…, comments, onComment)`: which of the marks `comment` are drawn, by their ids, as those not resolved, and what a click on one of them says (`docs/book/editor.md`, `tests/know-comments.test.ce`).
 - `doc.FromMarkdown(text, prefix, link = …)`: an app says what stands for the links and the images whose addresses it knows, a run or a block of its own; and brackets in brackets,
   as a hostile text has them, cost one pass over it (`tests/doc.test.ce`).
 - `web.Quiet(control)`: a button or a menu drawn as a widget has nothing around it at rest, and a touch of ink under the mouse whatever is behind it.
