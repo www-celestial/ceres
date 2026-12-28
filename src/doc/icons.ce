@@ -32,16 +32,21 @@ defn accentKey(w)
   if one in accented one else missing end
 end
 
-unplural(w) = if text.EndsWith("s", w) text.ByteSlice(1, text.ByteLength(w) - 1, w) else w end   (* A word without its last s. *)
+unplural(w) = if text.EndsWith("s", w) and not (w in alone) text.ByteSlice(1, text.ByteLength(w) - 1, w) else w end   (* A word without the s of its plural. *)
+
+(* The plurals that follow no rule, and the words that end as a plural does and are none, whose end cut would make another word: « cours » and « cour », « fils » and « fil ». *)
+odd = {travaux: "travail", baux: "bail", coraux: "corail", emaux: "email", vitraux: "vitrail", soupiraux: "soupirail", tuyaux: "tuyau", noyaux: "noyau", joyaux: "joyau", boyaux: "boyau", shelves: "shelf",
+  knives: "knife", wolves: "wolf", loaves: "loaf", calves: "calf", thieves: "thief", scarves: "scarf", halves: "half", lives: "life", leaves: "leaf", wives: "wife", hooves: "hoof"}
+alone = wordSet("acces ananas anis avis autobus bas bonus bois bras brulis cactus cadenas campus cas chaux choix citrus colis compas concours corps cosmos cours croquis deblais dessous dessus devis discours encens exces faux fils fois fonds frais gras gros headquarters jadis maries mais maths matelas mathematics mepris minibus moins mois news nounours oasis obseques ours palais palmares parcours pays permis physics plus poids pois pouls processus progres propos proces puits radis recours refus relais remords repas repos sens secours semis series souris sous species succes sursis talus tapis taux temps tennis tiers tournevis travers trepas univers vernis vers verglas virus vous stylus analysis customs mains terms especes echecs minutes goods dues cheers")
 
 (* By language: the small words, which give no icon; the vague ones, which say what kind of page it is rather than what it is about; and which of the others carries
    a title, the first or the last of its group. *)
 none = {Small: {}, Vague: {}, Head: "first", Accents: false}
 tongues = {
   fr: {Head: "first", Accents: true, Small: wordSet("le la les l un une des du de d au aux a et ou ni mais donc or car que qu qui quoi dont en dans sur sous par pour avec sans chez vers entre contre depuis pendant avant apres jusque jusqu ce cet cette ces c s se sa son ses mon ma mes m ton ta tes t notre nos votre vos leur leurs je j tu il elle on nous vous ils elles me te y ne n pas plus moins tres tout tous toute toutes autre autres meme memes est es sont suis etre ai as ont si comme comment quand quel quelle quels quelles voir faire fait faits dit bon bons bonne bonnes nouveau nouveaux nouvelle nouvelles petit petite petits petites grand grande grands grandes premier premiere dernier derniere fin debut jour jours mois an ans annee annees hier demain aujourd hui janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre lundi mardi mercredi jeudi vendredi samedi dimanche"),
-    Vague: wordSet("consigne rapport liste dossier fichier fiche suivi gestion projet note document modele demande service organisation information info carnet cahier historique type systeme groupe programme version sujet objectif base page case suite point administration numero date ajout nouveaute choix rubrique espace element analyse etude question chose societe entreprise association selection important")},
+    Vague: wordSet("entretien frais inscription consigne rapport liste dossier fichier fiche suivi gestion projet note document modele demande service organisation information info carnet cahier historique type systeme groupe programme version sujet objectif base page case suite point administration numero date ajout nouveaute choix rubrique espace element analyse etude question chose societe entreprise association selection important")},
   en: {Head: "last", Accents: false, Small: wordSet("the a an of and or but nor so for to in on at by with without from into onto over under between about as is are be was were been am do does did have has had can could will would shall should may might must this that these those it its my your our their his her we you they i he she me us them not no yes all any some each every other others more most less plus new old big small first last next how what when where who why which if then than up out off s t d ll re ve let get make one two today tomorrow yesterday day days month months year years end start january february march april june july august september october november december monday tuesday wednesday thursday friday saturday sunday"),
-    Vague: wordSet("list file folder note notes tracking tracker follow management project document template request service information info history sheet record type system group program programme version topic base page case report overview log item thing organization organisation company question analysis study number date selection important summary form")}}
+    Vague: wordSet("plan renewal list file folder note notes tracking tracker follow management project document template request service information info history sheet record type system group program programme version topic base page case report overview log item thing organization organisation company question analysis study number date selection important summary form")}}
 
 wordSet(s) = dict.Dict([{Key: w, Value: true} for w in text.Split(" ", s)])   (* Words, for « is it one of them? ». *)
 
@@ -97,8 +102,8 @@ defn ReadIcons(s, themes = missing, tints = {})
       end
     end
   end
-  words = [keysFor(given, 2 * k) for k in 1..value.Len(langs)]
-  called = [keysFor(given, 2 * k - 1) for k in 1..value.Len(langs)]
+  words = [keysFor(given, 2 * k, 2 * k - 1) for k in 1..value.Len(langs)]
+  called = [keysFor(given, 2 * k - 1, 2 * k) for k in 1..value.Len(langs)]
   {Rows: rows, Of: of, Langs: langs, Themes: themes, Tints: tints, Words: words, Called: called, Heads: headsOf(list.Concat(words, called))}
 end
 
@@ -116,18 +121,29 @@ defn ReadIndex(s)
   result.Ok(dict.Put("Of", dict.MapValues(r -> {Theme: r[1], Tint: r[2]}, x.Of), x))
 end
 
-defn keysFor(rows, at)
-  (** The id of the icon of each word that a title may hold, among the words of rows in their field at; the first icon that has a word keeps it. *)
+defn keysFor(rows, at, beside)
+  (** The id of the icon of each word that a title may hold, among the words of rows in their field at; the first icon that has a word keeps it. A word that an icon says, there or
+      in the field beside, is never what the plural of another one gives. *)
   of = dict.Dict()   (* on its own: one inside another is copied at each word *)
+  more = []
   for r in rows
     said = text.Split("|", r.Said[at])
     low = text.Split("|", r.Low[at])
     for k in 1..value.Len(low)
-      for key in keysOf(low[k], said[k])
-        if not (key in of)
-          of[key] = r.Id
+      keys = keysOf(low[k], said[k])
+      for j in 1..value.Len(keys)
+        if j > 1
+          more = list.Append([keys[j], r.Id], more)
+        else if not (keys[1] in of)
+          of[keys[1]] = r.Id
         end
       end
+    end
+  end
+  others = dict.Dict([{Key: keyIn(w), Value: true} for w in list.FlatMap(r -> text.Split("|", r.Low[beside]), rows)])
+  for x in more
+    if not (x[1] in of) and not (x[1] in others)
+      of[x[1]] = x[2]
     end
   end
   of
@@ -162,8 +178,11 @@ defn keysOf(w, said)
     out = ["=$one", "=$(if key == bare one else unplural(one) end)"]
     return list.Unique(if accented[bare] out else list.Concat(out, ["=$key", "=$bare"]) end)
   end
-  single = if text.Contains(" ", key) text.Join(" ", [singular(x) for x in text.Split(" ", key)]) else singular(key) end
-  if single == key [key] else [key, single] end
+  if not text.Contains(" ", key)
+    return list.Unique([key, unplural(key), singular(key)])
+  end
+  words = text.Split(" ", key)
+  list.Unique([key, text.Join(" ", [unplural(x) for x in words]), text.Join(" ", [singular(x) for x in words])])
 end
 
 defn hexColor(s)
@@ -309,15 +328,15 @@ defn wordMet(w, said, known, tables)
   bare = accentKey(w)
   marked = text.ByteLength(said) != text.ByteLength(w)
   low = if value.IsSome(bare) lowered(said) else w end
-  forms = if value.IsSome(bare) list.Unique(["=$low", "=$(if w == bare low else unplural(low) end)"]) else if one == w [w] else [w, one, unplural(w)] end
+  forms = if value.IsSome(bare) list.Unique(["=$low", "=$(if w == bare low else unplural(low) end)"]) else if one == w [w] else list.Unique([w, unplural(w), one]) end
   langs = [wordIn(w, one, forms, k, value.IsMissing(bare) or low == w, marked, known, tables[k]) for k in 1..value.Len(tables)]
   {Word: w, One: one, Most: list.Max([dict.GetOr(x, 1, known.Heads) for x in [w, one, unplural(w)]]), Any: list.Any([x.Small or value.IsSome(x.Icon) for x in langs]), Small: list.Any([x.Small for x in langs]), In: langs}
 end
 
 defn formIcon(forms, k, known)
   (** The icon that has one of these forms of a word among its words in the language k, else in its name; or missing. *)
-  for of in [known.Words[k], known.Called[k]]
-    for f in forms
+  for f in forms
+    for of in [known.Words[k], known.Called[k]]
       return of[f] if f in of
     end
   end
@@ -413,31 +432,29 @@ defn languageGives(words, k, known, last)
 end
 
 defn singular(w)
-  (** A folded word without the mark of its plural, in French and in English: the same for « travail » and « travaux », "box" and "boxes",
-      "delivery" and "deliveries". Not a word one reads: both sides of a search are cut so.
+  (** A folded word without the mark of its plural, in French and in English: "chevaux" and "cheval", "boxes" and "box", "deliveries" and "delivery". One whose end only
+      looks like a plural stays as it is (alone), and one whose plural follows no rule is in odd: a word never becomes another one.
 
-        singular("bateaux") --> singular("bateau")
-        singular("deliveries") --> singular("delivery") *)
+        singular("bateaux") --> "bateau"
+        singular("baux") --> "bail"
+        singular("cours") --> "cours" *)
   n = text.ByteLength(w)
-  if n < 4 or not (text.EndsWith("s", w) or text.EndsWith("x", w) or text.EndsWith("l", w) or text.EndsWith("e", w))
+  if n < 4 or not (text.EndsWith("s", w) or text.EndsWith("x", w)) or w in alone
     return w
   end
+  if w in odd
+    return odd[w]
+  end
   cut = (k, end1) -> "$(text.ByteSlice(1, n - k, w))$end1"
-  if text.EndsWith("eaux", w)
+  if list.Any([text.EndsWith(e, w) for e in ["eaux", "eux", "oux"]])
     cut(1, "")
   else if text.EndsWith("aux", w)
-    cut(2, "l")
-  else if text.EndsWith("ail", w)
     cut(2, "l")
   else if text.EndsWith("ies", w)
     cut(3, "y")
   else if list.Any([text.EndsWith(e, w) for e in ["ches", "shes", "sses", "xes"]])
     cut(2, "")
-  else if text.EndsWith("ves", w)
-    cut(3, "f")
-  else if text.EndsWith("fe", w)
-    cut(1, "")
-  else if (text.EndsWith("s", w) or text.EndsWith("x", w)) and not text.EndsWith("ss", w)
+  else if text.EndsWith("s", w) and not text.EndsWith("ss", w)
     cut(1, "")
   else
     w
