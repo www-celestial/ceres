@@ -26,16 +26,21 @@ defn Panel(title, body, icon = missing, key = missing)
     View: Scroll(Stack([Grow(body)], pad = 4, gap = 0))}
 end
 
-defn Scroll(item, height = missing, hold = missing)
+defn Scroll(item, height = missing, hold = missing, soft = missing, show = missing)
   (** A widget in a place of a given height, a panel's or height pixels, that the wheel scrolls when it is taller:
       a thin bar at its right shows where it is, and takes the mouse as a system's does: its thumb dragged, a press
       above or under it moves by what it shows; under the mouse it widens on its track.
       With hold, a web.Hold, the first block in sight of a web.Editor in it stays at its height when the text gets another
       width, as when a panel opens beside it, whatever its lines over it become; and a part made again with the same
       web.Hold stands where it stood.
+      With soft, the color of the ground it is on, it draws no bar at rest: its thumb shows while the mouse is over it, in the 8
+      pixels at its right, which its content leaves free, and what it holds fades into that ground over 20 pixels where there is
+      more above or below. On a phone's width no bar shows; in the system's forced colors nothing fades and the bar always shows.
+      With show, a signal or a function of the key of a row of a web.Tree in it, that row is brought in sight each time the key
+      changes, by the least that clears it of the fades: once, so that who scrolls away from it stays where he went.
 
         Scroll(Text("a")).Kind --> "scroll" *)
-  {Kind: "scroll", Kids: [kid(item)], Offset: if value.IsSome(hold) hold.Offset else Signal(0) end, Height: height, Kit: kit, Hold: hold}
+  {Kind: "scroll", Kids: [kid(item)], Offset: if value.IsSome(hold) hold.Offset else Signal(0) end, Height: height, Kit: kit, Hold: hold, Soft: soft, Show: show}
 end
 
 (** Where a web.Scroll stands, kept by who makes it: for its hold.
@@ -590,7 +595,15 @@ defn layScroll(id, maxW, ui)
   (** Its child at its scroll, cut to the place, and a thin bar at the right when it is taller. *)
   b = ui.Boxes[id]
   n = b.Node
-  got = watched(id, () -> Get(n.Offset), ui)
+  aim = missing
+  got = missing
+  if value.IsSome(dict.Get("Show", n))
+    both = watched(id, () -> [Get(n.Offset), valueOf(n.Show)], ui)
+    aim = both.Value[2]
+    got = {Value: both.Value[1], Ui: both.Ui}
+  else
+    got = watched(id, () -> Get(n.Offset), ui)
+  end
   u = got.Ui
   t = u.Theme
   h = if value.IsSome(b.Gh) b.Gh else if value.IsSome(n.Height) n.Height else 300 end
@@ -621,6 +634,14 @@ defn layScroll(id, maxW, ui)
     end
     off = hold.Off
   end
+  seen = missing
+  if value.IsSome(dict.Get("Show", n))
+    seen = rowShown(id, aim, off, h, most, value.IsSome(dict.Get("Soft", n)), u)
+    if seen.Off != off
+      off = seen.Off
+      quiet(n.Offset, off)
+    end
+  end
   u = place(c, 0, -off, u)
   if main
     return nativeScroll(id, c, maxW, h, ch, most, off, u)
@@ -638,17 +659,26 @@ defn layScroll(id, maxW, ui)
   u.Takers[id] = true
   over = []
   bar = [0, 0]
+  soft = value.IsSome(dict.Get("Soft", n)) and dict.Get("Forced", t) != true
+  if soft
+    u.Softs = 1   (* the mouse is looked at (softBox) once a page has one *)
+    over = softEnds(maxW, h, off, most, tone(n.Soft, t))
+  end
   if most > 0
     (* its bar: a thin thumb; under the mouse or dragged, wider on its track, in the color of the text; on a phone's
        width none at rest, as a phone's lists show none (a mouse over its track still shows it) *)
     bh = list.Max(20, math.Div(h * h, ch))
     bar = [math.Div((h - bh) * off, most), bh]
     hot = dict.GetOr("BarHot", 0, u) == id or value.IsSome(u.Drag) and dict.Get("Kind", u.Drag) == "scrollbar" and u.Drag.Box == id
-    over = if hot [{Kind: "rect", X: maxW - 12, Y: 0, W: 12, H: h, Color: t.Ink, Radius: 0, Alpha: 20}, rect(maxW - 10, bar[1], 8, bh, t.Ink, radius = 4)]
-      else if dict.GetOr("Phone", false, t) [] else [rect(maxW - 6, bar[1], 4, bh, t.Line, radius = 2)] end
+    over = if soft list.Concat(over, if dict.GetOr("Phone", false, t) [] else if hot [rect(maxW - 8, bar[1], 7, bh, t.Muted, radius = 3)] else if dict.GetOr("SoftIn", 0, u) == id [rect(maxW - 6, bar[1], 4, bh, t.Line, radius = 2)] else [] end)
+      else if hot [{Kind: "rect", X: maxW - 12, Y: 0, W: 12, H: h, Color: t.Ink, Radius: 0, Alpha: 20}, rect(maxW - 10, bar[1], 8, bh, t.Ink, radius = 4)]
+      else if dict.GetOr("Phone", false, t) and value.IsMissing(dict.Get("Soft", n)) [] else [rect(maxW - 6, bar[1], 4, bh, t.Line, radius = 2)] end
   end
   wrap = group(0, 0, maxW, h, true, parts)
   kept = {Most: most, Offset: off, Seen: h, Bar: bar}
+  if value.IsSome(seen)
+    kept.Shown = seen.Shown
+  end
   if value.IsSome(held)
     kept.Chat = held.State
     kept.Jump = held.Jump
@@ -660,6 +690,52 @@ defn layScroll(id, maxW, ui)
     end
   end
   boxed(id, maxW, h, list.Concat(list.Concat(under, [wrap]), over), kept, u, over = value.Len(over), wrap = true)
+end
+
+softHigh = 20   (* Over how many pixels the content of a soft scroll fades at an end that hides more. *)
+softBar = 8   (* The width at the right of a soft scroll where its thumb is taken. *)
+
+defn softEnds(w, h, off, most, ground)
+  (** The fades of a soft scroll, w by h: strips of 2 pixels of its ground, thinner and thinner away from an end; lower near the first pixel and the last, so that they come and go with the scroll. *)
+  strips = (high, low) -> [{Kind: "rect", X: 0, Y: if low h - 2 * k else 2 * (k - 1) end, W: w, H: 2, Color: ground, Radius: 0, Alpha: 255 - math.Div(255 * (2 * k - 1), 2 * high)} for k in list.Range(1, high)]
+  high = by -> math.Div(list.Min(softHigh, by) + 1, 2)
+  list.Concat(if off > 0 strips(high(off), false) else [] end, if off < most strips(high(most - off), true) else [] end)
+end
+
+defn rowShown(id, key, off, h, most, soft, u)
+  (** Where the scroll id, at off, stands to show the row key of a tree in it: {Off, Shown}, Shown {Key, Off, Done} kept from one layout to the next. A row brought once is left where the person scrolls it; one not there yet is
+      waited for until the scroll moves. *)
+  was = if value.IsDict(u.Boxes[id].Cache) dict.Get("Shown", u.Boxes[id].Cache) else missing end
+  same1 = value.IsSome(was) and value.Equal(was.Key, key)
+  if value.IsMissing(key) or same1 and (was.Done or was.Off != off)
+    return {Off: off, Shown: {Key: key, Off: off, Done: true}}
+  end
+  rows = rowsKeyed(u.Boxes[id].Kids[1], key, 0, u)
+  if value.IsEmpty(rows)
+    return {Off: off, Shown: {Key: key, Off: off, Done: false}}
+  end
+  pad = if soft softHigh else 0 end
+  clear = r -> r.Y - off >= list.Min(pad, off) and off + h - r.Y - r.H >= list.Min(pad, most - off)
+  to = off
+  if not list.Any([clear(r) for r in rows])
+    r = rows[1]
+    to = if r.Y - off < pad r.Y - pad else r.Y + r.H + pad - h end
+    to = list.Max(0, list.Min(most, to))
+  end
+  {Off: to, Shown: {Key: key, Off: to, Done: true}}
+end
+
+defn rowsKeyed(id, key, y, u)
+  (** The rows of key in the trees at the box id or under it, as {Y, H}, id's top being at y. *)
+  b = u.Boxes[id]
+  if b.Node.Kind == "tree"
+    if not value.IsDict(b.Cache)
+      return []
+    end
+    i = indexWhere(r -> value.Equal(r.Item.Key, key), b.Cache.Rows)
+    return if value.IsSome(i) [{Y: y + (i - 1) * b.Cache.Row, H: b.Cache.Row}] else [] end
+  end
+  list.FlatMap(k -> if k in u.Boxes rowsKeyed(k, key, y + u.Boxes[k].Y, u) else [] end, b.Kids)
 end
 
 defn blockHeld(id, was, asked, most, u)
@@ -1853,7 +1929,8 @@ defn reveal(id, u)
       top = at(s, u).Y
       y = at(id, u).Y + row.Y
       h = list.Min(row.H, c.Seen)
-      want = if y < top c.Offset - (top - y) else if y + h > top + c.Seen c.Offset + (y + h - top - c.Seen) else c.Offset end
+      pad = if value.IsSome(dict.Get("Soft", u.Boxes[s].Node)) and h + 2 * softHigh <= c.Seen softHigh else 0 end   (* clear of its fades *)
+      want = if y < top + list.Min(pad, c.Offset) c.Offset - (top + pad - y) else if y + h > top + c.Seen - list.Min(pad, c.Most - c.Offset) c.Offset + (y + h + pad - top - c.Seen) else c.Offset end
       want = list.Max(0, list.Min(c.Most, want))
       if want != c.Offset
         Set(u.Boxes[s].Node.Offset, want)

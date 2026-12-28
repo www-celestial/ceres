@@ -449,7 +449,7 @@ end
 
 (* ---- Menus *)
 
-defn Menu(label, items, icon = missing, style = missing, bare = false, face = missing, width = missing, foot = missing, open = missing)
+defn Menu(label, items, icon = missing, style = missing, bare = false, face = missing, width = missing, foot = missing, open = missing, live = false)
   (** A button that opens a menu of items under it: web.MenuItem, web.Submenu and web.Divider. A press, Enter, Space or
       Down opens it, the focus on its first item; label and icon are the button's, as web.Button's, and style too. With
       bare = true and an icon, the button shows only its icon, in an icon button's square (as web.IconButton), label
@@ -463,12 +463,14 @@ defn Menu(label, items, icon = missing, style = missing, bare = false, face = mi
       describes the menu. items may be a function that gives them, read each time the menu opens: the actions of a
       row, made when they are asked and as they are then (their keys work while the menu is open only). open, a signal, is
       set true while the menu shows and false once it closed, so that the page draws what it belongs to as held.
+      With live = true, items, a function, is read again while the menu shows as the signals it reads change: items come and
+      go in it, the active one stays the active one.
 
         Menu("File", [MenuItem("Open", () -> missing, key = "C-o")]).Is --> "menubutton"
         Menu("Me", [MenuItem("Sign out", () -> missing)], face = Stack([], width = 32, height = 32, radius = 16)).Face.Kind --> "stack"
         Menu("More", [MenuItem("Edit", () -> missing)], icon = "ellipsis", bare = true).Bare --> true
         Menu("More", [MenuItem("Edit", () -> missing)], width = 272, foot = "Changed today").Foot --> "Changed today" *)
-  out = {Kind: "control", Is: "menubutton", Label: label, Items: items, Icon: icon, Style: style, Key: missing, Width: width, Foot: foot, Shows: open, Pack: "plus", Kit: plus, Fns: menuFns}
+  out = {Kind: "control", Is: "menubutton", Label: label, Items: items, Icon: icon, Style: style, Key: missing, Width: width, Foot: foot, Shows: open, Live: live and value.IsFunction(items), Pack: "plus", Kit: plus, Fns: menuFns}
   if value.IsSome(face)
     out.Face = kid(face)
   end
@@ -557,8 +559,22 @@ defn layMenu(id, maxW, ui)
   end
   footed = value.IsSome(dict.Get("Foot", n))
   asks = list.Prepend(["active", () -> Get(n.Active), 0], list.FlatMap(i -> itemAsks(i, n.Items[i], ui), 1..value.Len(n.Items)))
-  got = wordsRead(id, if footed list.Append(["foot", () -> shown(n.Foot), noWords(ui)], asks) else asks end, ui)
+  asks = if footed list.Append(["foot", () -> shown(n.Foot), noWords(ui)], asks) else asks end
+  live = value.IsFunction(dict.Get("Again", n))
+  got = wordsRead(id, if live list.Append(["items", n.Again, n.Items], asks) else asks end, ui)
   u = got.Ui
+  if live
+    items = list.Last(got.Value)
+    got.Value = list.Take(value.Len(got.Value) - 1, got.Value)
+    names = xs -> [if isRule(x) "" else shown(x.Label) end for x in xs]
+    if not value.Equal(names(items), names(n.Items))
+      had = Get(n.Active)
+      stays = if had == 0 missing else list.IndexOf(names(n.Items)[had], names(items)) end
+      quiet(n.Active, if value.IsMissing(stays) 0 else stays end)
+      u.Boxes[id].Node.Items = items
+      return layMenu(id, maxW, u)
+    end
+  end
   t = u.Theme
   active = got.Value[1]
   rows = [{Label: got.Value[3 * i - 1], Off: got.Value[3 * i], On: got.Value[3 * i + 1]} for i in 1..value.Len(n.Items)]
@@ -763,7 +779,11 @@ defn openMenu(id, ui, last = false)
   (** The menu of the button id opened under it, the focus on its first item, or on its last one. *)
   u = closeMenus(ui)
   n = u.Boxes[id].Node
-  u = layer("m$id", "menu", id, menuLayer(n.Items, id, 1, width = dict.Get("Width", n), foot = dict.Get("Foot", n), shows = dict.Get("Shows", n)), false, u)
+  shows = menuLayer(n.Items, id, 1, width = dict.Get("Width", n), foot = dict.Get("Foot", n), shows = dict.Get("Shows", n))
+  if dict.GetOr("Live", false, n)
+    shows.Again = n.Items
+  end
+  u = layer("m$id", "menu", id, shows, false, u)
   if isSignal(dict.Get("Shows", n))
     Set(n.Shows, true)
   end
