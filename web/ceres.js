@@ -1298,6 +1298,7 @@ function touch(canvas, at, send, scrolls) {
     if (held) { held = p; mouse('move', p); return }
     if (asked) asked = p
     if (!panning && Math.abs(p[1] - start[1]) + Math.abs(p[0] - start[0]) > 8) { panning = true; clearTimeout(hold); across = Math.abs(p[0] - start[0]) > Math.abs(p[1] - start[1]) }
+    if (panning && across && start[0] <= 32 && p[0] - start[0] > 40) { start = null; send({ Kind: 'key', Key: 'edge-right', Ctrl: false, Alt: false, Shift: false }); return } // drawn from the left edge
     if (panning && !native) {
       const dx = across ? p[0] - last[0] : 0, dy = p[1] - last[1], dt = Math.max(1, now - last[2])
       if (dy) wheel(start[0], start[1], dy, false)
@@ -1704,7 +1705,7 @@ const browsers = ev => {
 // ev one of them, writing when a field of the browser has it, plain one of a line, whose text has no bold nor link? Its name there: C- Ctrl or Cmd, M- Alt, S- Shift, @ any letter, # any digit.
 let left = null, menued = false
 const toldText = b => typeof b === 'string' ? b : dec.decode(b)
-export function Yield(lists) { const l = JSON.parse(toldText(lists)); left = { who: new Set(l.Who), text: new Set(l.Text), page: new Set(l.Page) } }
+export function Yield(lists) { const l = JSON.parse(toldText(lists)); left = { who: new Set(l.Who), text: new Set(l.Text), page: new Set(l.Page) }; yielded.on = true }
 export function Warn(words) { console.warn(toldText(words)) }
 export function Menued(on) { menued = on }
 const yielded = (ev, writing, plain) => {
@@ -1787,6 +1788,17 @@ export function Start(events, form, net) {
     Object.assign(layer.style, { width: r.width + 'px', height: r.height + 'px' })
     send({ Kind: 'resize', Width: r.width, Height: r.height })
   }).observe(canvas.parentNode)
+  // The keyboard on the screen: the page is as high as what it leaves, so that what stands at its foot is over it
+  const vv = window.visualViewport
+  if (vv) {
+    const was = [box.style.height, box.style.transform]
+    const room = () => {
+      const up = vv.scale < 1.05 && innerHeight - vv.height > 100 && writes(document.activeElement || box)
+      box.style.height = up ? vv.height + 'px' : was[0]
+      box.style.transform = up && vv.offsetTop > 0 ? 'translateY(' + vv.offsetTop + 'px)' : was[1]
+    }
+    vv.addEventListener('resize', room); vv.addEventListener('scroll', room)
+  }
   // A new ratio of the device's pixels (the page zoomed, the window on another screen), whether its size in css pixels
   // changed or not: the canvas takes it at its next paint, and every box is laid out again, as when the fonts come, the
   // texts being measured as drawn at it.

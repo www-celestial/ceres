@@ -1,0 +1,77 @@
+(* What a finger does without a mouse: held still, the menu of what is under it; a menu at the foot of a phone's window; the tools of one who writes, over the
+   keyboard of the screen. In the notes look (examples/notes/look). *)
+use examples/notes/look
+use src/doc
+use src/web
+use src/headless
+use std/bug
+use std/list
+use std/math
+use std/text
+use std/value
+
+finger(action, x, y, hold = false) = {Kind: "mouse", Action: action, X: x, Y: y, Button: 1, Amount: 0, Touch: true, Hold: hold}
+held(x, y, p) = headless.Settle(web.Handle(finger("up", x, y), headless.Settle(web.Handle(finger("down", x, y, hold = true), p))))   (* A finger held still at x, y, then up. *)
+tapped(x, y, p) = headless.Settle(web.Handle(finger("up", x, y), web.Handle(finger("down", x, y), p)))
+lineOf(part, p) = list.FindFirst(l -> text.Contains(part, l), text.Split("\n", headless.Tree(p)))
+
+defn placeOf(part, p)
+  (** Where the first line of the tree that holds part is: {X, Y, W, H}. *)
+  l = lineOf(part, p)
+  bug.Assert(value.IsSome(l), "no $part in\n$(headless.Tree(p))")
+  at = text.Split(" ", list.Last(text.Split(" at ", l)))
+  xy = text.Split(",", at[1])
+  wh = text.Split("x", at[2])
+  {X: text.Number(xy[1]), Y: text.Number(xy[2]), W: text.Number(wh[1]), H: text.Number(wh[2])}
+end
+
+defn opened(page, width = 390)
+  headless.Open(web.App([web.Route("/", page)], theme = look.Light), width = width, height = 700)
+end
+
+defn isHeldMenu()
+  (** Held still, a widget of web.ContextMenu shows its menu, at the foot of a phone's window, which the finger that comes up leaves open; its act runs by a tap. *)
+  done = web.Signal("")
+  page = _ -> web.Stack([web.ContextMenu(web.Text("Line"), [web.MenuItem("Copy", () -> web.Set(done, "copy")), web.MenuItem("Move", () -> web.Set(done, "move"))]), web.Text("Alone")], gap = 40, pad = 20)
+  p = opened(page)
+  q = held(36, placeOf("\"Line\"", p).Y + 4, p)
+  m = placeOf("menu ", q)
+  bug.Assert(m.X == 8 and m.W == 374 and m.Y + m.H == 692, headless.Tree(q))
+  c = placeOf("\"Move\"", q)
+  bug.Assert(c.H >= 40, headless.Tree(q))
+  q = tapped(c.X + 20, c.Y + 10, q)
+  bug.Assert(web.Get(done) == "move" and value.IsMissing(lineOf("menu ", q)), headless.Tree(q))
+  bug.Assert(value.IsMissing(lineOf("menu ", held(36, placeOf("\"Alone\"", p).Y + 4, p))), "nothing there")
+  wide = opened(page, width = 1000)
+  m = placeOf("menu ", held(36, placeOf("\"Line\"", wide).Y + 4, wide))
+  m.W < 400 and m.Y < 200
+end
+
+defn isToolsOfWriter()
+  (** One who writes with a finger has tools at the foot of the window: « / » opens its list; with a mouse there is none. *)
+  d = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("One")])]))
+  p = opened(_ -> web.Stack([web.Editor(d, "Page", "me")], pad = 20))
+  at = placeOf("\"One", p)
+  bug.Assert(value.IsMissing(lineOf("toolbar", headless.Click(at.X + 60, at.Y + 6, p))), "a mouse")
+  q = tapped(at.X + 60, at.Y + 6, p)
+  t = placeOf("\"Add a block\"", q)
+  bug.Assert(t.H == 44 and t.Y + t.H >= 690, headless.Tree(q))
+  q = tapped(t.X + 10, t.Y + 20, q)
+  bug.Assert(doc.TextOf(doc.Find(web.Get(d), "a")) == "One /", doc.TextOf(doc.Find(web.Get(d), "a")))
+  true
+end
+
+isFieldOverKeyboard() = overKeyboard(40, 18) and overKeyboard(24, 22)   (* a long page, and one hardly higher than the window *)
+
+defn overKeyboard(n, k)
+  (** The keyboard of the screen comes, the window as high as what it leaves: the line written in is over it, and over the tools. *)
+  d = web.Signal(doc.New([doc.Block("b$i", "paragraph", [doc.Run("Line $i.")]) for i in 1..n]))
+  p = opened(_ -> web.Stack([web.Fill(web.Scroll(web.Stack([web.Editor(d, "Page", "me")], pad = 20)))], gap = 0))   (* under a widget more, as in web.Toasts *)
+  at = placeOf("\"Line $k.", p)
+  p = tapped(at.X + 60, at.Y + 6, p)
+  p = headless.Settle(web.Handle({Kind: "resize", Width: 390, Height: 370}, p))
+  at = placeOf("\"Line $k.", p)
+  t = placeOf("\"Add a block\"", p)
+  bug.Assert(at.Y > 0 and at.Y + at.H <= t.Y and t.Y + t.H <= 370, headless.Tree(p))
+  true
+end
