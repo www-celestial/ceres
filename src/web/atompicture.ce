@@ -1,8 +1,10 @@
-(* A picture as the icon of an atom of web.Editor: {Src, Else}, as web.Image takes one, small and round at its corners in the line. An editor is one box for all its text, so that
+(* A picture as the icon of an atom of web.Editor, or of an option of a completion (suggest.ce): {Src, Else}, as web.Image takes one, small and round at its corners in the line. An editor is one box for all its text, so that
    its pictures aren't widgets: the page keeps them here, one for each address (ui.Plus.Tiny), asked of web/plus.js once the page is laid out and dropped once the editors that named them are gone. *)
 use std/dict
 use std/list
 use std/value
+
+optionPicture = 20   (* The side of the picture of an option. *)
 
 defn atomPictured(id, face, ui)
   (** The face of an atom of the editor id with the picture of its icon as it is now, {Kind: "picture", N}, N its number once it came, 0 before: {Face, Ui}. *)
@@ -18,6 +20,22 @@ defn atomPictured(id, face, ui)
   one.Of = dict.Put(id, true, one.Of)
   u.Plus.Tiny = dict.Put(key, one, all)
   {Face: dict.Put("Icon", {Kind: "picture", N: if one.State == "loaded" one.N else 0 end}, face), Ui: dueBy("Tiny", tinyDue, u)}
+end
+
+defn optionsPictured(id, opts, ui)
+  (** The options of the popup id, each picture of theirs as atomPictured gives it: {Options, Ui}. *)
+  out = []
+  u = ui
+  for o in opts
+    icon = dict.Get("Icon", o)
+    if value.IsDict(icon) and value.IsText(dict.Get("Src", icon))
+      got = atomPictured(id, {Icon: {Kind: "picture", Src: icon}, IconSize: optionPicture}, u)
+      u = got.Ui
+      o.Icon = got.Face.Icon
+    end
+    out = list.Append(o, out)
+  end
+  {Options: out, Ui: u}
 end
 
 defn tinyDue(ui)
@@ -62,8 +80,10 @@ defn tinyCame(m, ui)
   end
   u.Plus.Tiny[key] = one
   for id in dict.Keys(one.Of)
-    if id in u.Boxes and value.IsSome(dict.Get("Said", u.Boxes[id]))
-      u.Boxes[id].Said.At = missing   (* its atoms are said again *)
+    if id in u.Boxes
+      if value.IsSome(dict.Get("Said", u.Boxes[id]))
+        u.Boxes[id].Said.At = missing   (* its atoms are said again *)
+      end
       u = touch(id, u)
     end
   end

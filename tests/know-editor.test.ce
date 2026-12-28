@@ -582,6 +582,30 @@ defn isPageLink()
   value.Len(r) == 1 and r[1].Atom == "page" and r[1].Attrs.Id == "p1"
 end
 
+defn isOptionPictured()
+  (** A picture as the icon of an option: its place first, the picture once it came, its Else when it can't, nothing kept once the popup is shut. *)
+  p = headless.Settle(headless.Type("@", headless.Click(70, 20, page(empty(), suggest = (t, q, at) -> [web.Command("Awa", insert = "Awa", icon = {Src: "/small", Else: "/whole"})]))))
+  one = q -> dict.Values(q.Plus.Tiny)[1]
+  bug.Assert(text.Contains("/small", one(p).Url) and not has("image ", drawn(p)) and has(" 20x20 ", drawn(p)), headless.Draw(p))
+  p = headless.Settle(headless.Tell(["failed", 1, one(p).N], p))
+  bug.Assert(one(p).Url == "/whole", one(p).Url)
+  p = headless.Settle(headless.Tell(["loaded", 1, one(p).N, 40, 40], p))
+  bug.Assert(list.Any([text.Contains("image", l) and text.Contains(" 20x20", l) for l in drawn(p)]), headless.Draw(p))
+  not has("image", drawn(headless.Settle(headless.Press("escape", p))))
+end
+
+defn isOptionChosenByHand()
+  (** Another word has its first option active, though the one before is still there; one chosen by a key stays. *)
+  offers = (t, q, at) -> [web.Command(x, insert = x) for x in if q == "" ["Rabe", "Créer"] else ["Créer", "Rabe"] end]
+  active = q -> list.FindFirst(l -> text.Contains("option", l) and text.Contains("selected", l), text.Lines(headless.Tree(q)))
+  p = headless.Type("@", headless.Click(70, 20, page(empty(), suggest = offers)))
+  bug.Assert(text.Contains("Rabe", active(p)), active(p))
+  q = headless.Type("r", p)
+  bug.Assert(text.Contains("Créer", active(q)), active(q))
+  q = headless.Type("a", headless.Press("down", q))
+  text.Contains("Rabe", active(q))
+end
+
 defn isBackspaceAtom()
   (* after an atom, Backspace selects it, then takes it out *)
   d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("a"), doc.Atom("page", {Label: "P"}), run("b")])]))

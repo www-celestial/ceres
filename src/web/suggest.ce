@@ -74,6 +74,7 @@ defn suggestKey(name, st)
     return {State: s, Take: st.Got.Options[list.Max(1, list.Min(m, st.Active))]}
   end
   s.Active = if name == "down" math.Mod(st.Active, m) + 1 else if st.Active <= 1 m else st.Active - 1 end
+  s.Hand = true
   s.Top = sugTopFor(s)
   s.Wheel = false
   {State: s, Take: missing}
@@ -357,7 +358,7 @@ end
 
 defn optionMark(icon, color, ui)
   (** The icon of an option, {Items, W, H}: a name of web.Icons, a letter of the icons' font in color; a drawing, at its own size; an
-      emoji; a face (web.Avatar), its circle and its initials; or missing. *)
+      emoji; a picture (optionsPictured); a face (web.Avatar), its circle and its initials; or missing. *)
   t = ui.Theme
   ic = grownBy(16, t)
   if value.IsText(icon) and icon != ""
@@ -373,6 +374,9 @@ defn optionMark(icon, color, ui)
   if dict.Get("Kind", icon) == "vector"
     s = if value.IsNumber(dict.Get("Width", icon)) icon.Width else ic end
     return {Items: [iconItem(0, 0, icon, s, color)], W: s, H: s}
+  end
+  if dict.Get("Kind", icon) == "picture"
+    return {Items: [tinyItems(icon, 0, 0, optionPicture, t)], W: optionPicture, H: optionPicture}
   end
   if dict.Get("Kind", icon) == "avatar" {Items: faceItems(icon.Name, icon.Color, icon.Size, ui), W: icon.Size, H: icon.Size} else missing end
 end
@@ -423,6 +427,9 @@ defn laySuggest(id, maxW, ui)
   held = if value.IsDict(b.Cache) dict.GetOr("Top", 0, b.Cache) else 0 end
   same = value.IsDict(b.Cache) and value.Equal(dict.Get("Names", b.Cache), names)
   st.Top = sugTopShown(st, if same held else 0 end, sugRoom(opts, z), z)
+  pictured = optionsPictured(id, opts, u)
+  u = pictured.Ui
+  st.Got.Options = pictured.Options
   drawn1 = suggestLayer(st, w, aboutW, least, u, under = under)
   (* a screen reader hears how many options there are each time they change (the focus stays in the field) *)
   if not (value.IsDict(b.Cache) and value.Equal(dict.Get("Names", b.Cache), names))
@@ -530,6 +537,7 @@ defn sugMove(l, e, ui)
     return ui
   end
   st.Active = s.I
+  st.Hand = true
   f = hook(ui.Boxes[a].Node, "SugSet", ui)
   touch(l.Root, f(a, st, ui))
 end
