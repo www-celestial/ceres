@@ -51,6 +51,22 @@ defn isLiveRowsAndActions()
   list.All([fiber.Receive(asked, timeout = 1).Value.Id == 2, not has("F-1", p), test.Snapshot(headless.Tree(p))])
 end
 
+defn isLessWhatGoes()
+  (** What goes is taken away, one by one or many at once; the others keep their order, and what isn't there takes nothing. *)
+  changes = fiber.Channel()
+  origin = served(s -> [live.Show("unpaid", changes)], {})
+  row = i -> {Id: i, Number: "F-$i", Total: 10}
+  fiber.Send({Group: 1, Rows: [row(i) for i in 1..30]}, changes)
+  p = headless.Open(web.App([web.Route("/", page)], live = "/live"), origin = origin)
+  p = headless.Settle(p, until = q -> has("F-30", q))
+  fiber.Send({Group: 2, Added: [], Removed: [row(3), row(5), row(99)]}, changes)
+  p = headless.Settle(p, until = q -> not has("Pay F-5\"", q))
+  few = [has("Pay F-3\"", p), has("Pay F-5\"", p), has("Pay F-4\"", p)]
+  fiber.Send({Group: 3, Added: [row(40)], Removed: [row(i) for i in 10..29]}, changes)
+  p = headless.Settle(p, until = q -> has("Pay F-40\"", q))
+  value.Equal([few, has("Pay F-10\"", p), has("Pay F-29\"", p), has("Pay F-30\"", p)], [[false, false, true], false, false, true])
+end
+
 defn isAwaitedUntilItsRows()
   (** A page waits for the first answer of its live screen, an empty one too, which web.LiveCame tells from none; a page without a live screen waits for nothing. *)
   changes = fiber.Channel()
