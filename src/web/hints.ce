@@ -1,0 +1,146 @@
+(* The hints of the keys: a panel at the foot of the window that says every act of an app by a letter, as Doom Emacs's
+   does after its Space, a letter for each act and one more for the acts of a group. *)
+use std/dict
+use std/list
+use std/text
+use std/value
+
+defn Hints(open, title, acts, back = "Back")
+  (** A panel at the foot of the window, while the signal open is true, that lists acts by letter: a letter typed does its
+      act, and closes the panel, or shows the acts of its group. Escape and Backspace go back one group, then close it; a
+      press on a line does as its letter, so that it works by finger too. acts is a list or a function that gives one, read
+      as the panel opens, of dictionaries {Label, Key, Icon, Go, Under, Chord}: Go() is what it does, or Under, a list of
+      acts or a function of one, its group; Key its letter, given by hintKeys when it has none, or one before it has it;
+      Chord the key that does it from anywhere ("C-k"), shown at its right. title names the panel, as its first
+      line does; back is the word of its button back.
+
+      Opened by the space bar as other programs do, with web.Shortcut(item, "space", ...).
+
+        Hints(Signal(false), "What do you want to do?", [{Label: "New", Key: "n", Go: () -> missing}]).Is --> "dialog" *)
+  path = Signal([])
+  body = () -> hintsBody(open, title, acts, path, back)
+  out = Dialog(open, title, {Kind: "area", Is: "hints", Stop: true, Letters: true, Open: open, Acts: acts, Path: path, Title: title, Kids: [{Kind: "live", Fn: body}], Pack: "plus", Kit: plus, Fns: hintsFns}, width = 940, bare = true)
+  out.Bottom = true
+  out.Back = () -> hintsBack(path)
+  out.Opens = () -> Set(path, [])
+  out
+end
+
+hintsFns() = {Lay: layArea, Sem: semHints, Own: ownHints, Holds: true, Letter: hintTyped, Key: hintKey}   (* The functions of the acts of a web.Hints. *)
+
+defn ownHints(b, x, y, ui)
+  node("group", shown(b.Node.Title), b, x, y, ui)
+end
+
+defn semHints(b, x, y, ui, inner)
+  one = ownHints(b, x, y, ui)
+  one.Kids = inner
+  [one]
+end
+
+defn HintKeys(acts)
+  (** The acts, each with its letter in Key: its own when it has one that no act before it has, else the first letter of its label that
+      is free, else the first free letter or figure. A letter is small, without its accent only when it is one of a to z.
+
+        [x.Key for x in HintKeys([{Label: "New", Key: "n"}, {Label: "Next"}, {Label: "Net"}])] --> ["n", "e", "t"] *)
+  free = text.Chars("abcdefghijklmnopqrstuvwxyz1234567890")
+  taken = []
+  for x in acts
+    k = dict.Get("Key", x)
+    if value.IsText(k) and not (k in taken)
+      taken = list.Append(k, taken)
+    end
+  end
+  own = []
+  out = []
+  for x in acts
+    k = dict.Get("Key", x)
+    if not value.IsText(k) or k in own
+      k = list.FindFirst(c -> c in free and not (c in taken), list.Concat(text.Chars(text.Lower(shown(x.Label))), free))
+      taken = if value.IsSome(k) list.Append(k, taken) else taken end
+    end
+    own = list.Append(k, own)
+    out = list.Append(dict.Put("Key", k, x), out)
+  end
+  out
+end
+
+actsGiven(xs) = if value.IsFunction(xs) xs() else xs end   (* A list of acts, given or read. *)
+
+defn hintsAt(acts, path)
+  (** The acts shown once the letters of path are typed: {Acts, Said}, Said the names of the groups gone through. *)
+  now = HintKeys(actsGiven(acts))
+  names = []
+  for k in path
+    x = list.FindFirst(a -> a.Key == k, now)
+    if value.IsMissing(x) or value.IsMissing(dict.Get("Under", x))
+      return {Acts: now, Said: names}
+    end
+    names = list.Append(shown(x.Label), names)
+    now = HintKeys(actsGiven(x.Under))
+  end
+  {Acts: now, Said: names}
+end
+
+defn hintsBody(open, title, acts, path, back)
+  (** The panel: its title and the groups gone through, then its acts in columns. *)
+  if not Get(open)
+    return Stack([], gap = 0)
+  end
+  way = Get(path)
+  at = hintsAt(acts, way)
+  words = if value.IsEmpty(at.Said) shown(title) else text.Join(" › ", at.Said) end
+  up = if value.IsEmpty(way) Stack([], gap = 0) else Button(back, () -> hintsBack(path), face = Row([Keycap("Esc"), Text(back, size = 12, color = "Muted")], gap = 6, pad = [4, 6])) end
+  head = Row([Grow(Text(words, font = "strong", size = 13)), up], height = 30, gap = 8)
+  Stack([head, Row([hintLine(open, path, x) for x in at.Acts], gap = 4, wrap = true)], gap = 6, pad = [8, 14, 12, 14])
+end
+
+defn hintLine(open, path, x)
+  (** One act: its letter, its name, and an arrow before a group, or the key that does it from anywhere. *)
+  icon = dict.Get("Icon", x)
+  chord = dict.Get("Chord", x)
+  end1 = if value.IsSome(dict.Get("Under", x)) Text("›", size = 15, color = "Muted") else if value.IsText(chord) Text(keyName(chord), size = 11, color = "Muted") else Stack([], gap = 0) end
+  line = Row(list.Flatten([[Keycap(if value.IsText(x.Key) x.Key else "·" end)], if value.IsDict(icon) [icon] else [] end, [Grow(Text(shown(x.Label), size = 13, lines = 1)), end1]]), width = 216, height = 32, gap = 9, pad = [0, 6], align = "center")
+  Button(shown(x.Label), () -> hintDone(open, path, x), face = line)
+end
+
+defn hintDone(open, path, x)
+  (** The act x done, the panel closed; or its group shown. *)
+  if value.IsSome(dict.Get("Under", x))
+    Set(path, list.Append(x.Key, Get(path)))
+  else
+    Set(open, false)
+    x.Go()
+  end
+  missing
+end
+
+defn hintsBack(path)
+  (** One group back; false when there is none to go back to. *)
+  way = Peek(path)
+  if value.IsEmpty(way)
+    return false
+  end
+  Set(path, list.Take(value.Len(way) - 1, way))
+  true
+end
+
+defn hintTyped(id, words, ui)
+  (** A letter typed in the panel: its act; none for a letter that no act has. *)
+  n = ui.Boxes[id].Node
+  x = list.FindFirst(a -> a.Key == text.Lower(words), hintsAt(n.Acts, Peek(n.Path)).Acts)
+  if value.IsSome(x)
+    hintDone(n.Open, n.Path, x)
+    return focus(id, ui)   (* the lines change under a group: the panel keeps the keys *)
+  end
+  ui
+end
+
+defn hintKey(e, ui)
+  (** Backspace goes back as Escape does; the arrows go from line to line. *)
+  if e.Key == "backspace"
+    hintsBack(ui.Boxes[ui.Focus].Node.Path)
+    return ui
+  end
+  if e.Key == "down" or e.Key == "right" tabbed(false, ui) else if e.Key == "up" or e.Key == "left" tabbed(true, ui) else ui end
+end
