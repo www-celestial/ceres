@@ -16,6 +16,9 @@ toolH = 28   (* The height of a tool, and the width of one drawn by an icon. *)
 sepW = 9   (* The room of the line between two groups of tools. *)
 linkW = 360   (* The width of the popover of a link. *)
 linkRow = 32   (* The height of its field, and of each row under it. *)
+touchBar(ui) = dict.GetOr("Touched", false, ui) and paged(ui.Theme)   (* Are the bars those of a finger: at the foot of the window, over the keyboard of the screen? *)
+toolHigh(ui) = if touchBar(ui) 44 else barSz(toolH, ui.Theme) end   (* The height of a tool. *)
+barHigh(ui) = toolHigh(ui) + 2 * barIn   (* The height of a bar. *)
 barSz(s, t) = math.Round(grownBy(s, t))   (* A size of the bars and the popovers (barH, toolH, linkW, linkRow, an icon), grown with the text. *)
 linkMost = 6   (* The most pages it offers. *)
 hrefMost = 260   (* The widest an address shows in the popover of a link under the mouse. *)
@@ -30,6 +33,7 @@ defn edLayers(id, n, st, spots, focused, ui)
   s = selOf(out, spots)
   dragging = value.IsSome(u.Drag) and dict.Get("Box", u.Drag) == id
   menu = value.IsSome(layerOf("m$id", u))
+  writes = touchBar(u) and focused and not n.ReadOnly and value.IsSome(s) and not menu and value.IsEmpty(dict.GetOr("Picked", [], out))
   if not menu
     out.BarMenu = false
   end
@@ -39,6 +43,7 @@ defn edLayers(id, n, st, spots, focused, ui)
   if not bar
     out.Bar = missing
   end
+  bar = bar or writes and value.IsMissing(link) and not dragging and not sugShows(dict.Get("Sug", out))   (* under a finger, the tools of one who writes *)
   hl = hoverLinkOf(id, n, out, u)
   hl = if dragging or value.IsSome(link) missing else hl end
   out.Hov = hl
@@ -164,7 +169,27 @@ end
 
 (* ---- The format bar *)
 
-barFns() = {Lay: layBar, Sem: semBar, Place: (l, ui) -> placedNear(l, ui), Down: toolDown, Up: barUp, Hover: toolHover, Act: barAct}   (* The functions of the format bar. *)
+barFns() = {Lay: layBar, Sem: semBar, Place: barPlaced, Down: toolDown, Up: barUp, Hover: toolHover, Act: barAct}   (* The functions of the format bar. *)
+
+defn barPlaced(l, ui)
+  (** The format bar by the selection; under a finger, at the foot of the window, which the keyboard of the screen leaves over it. *)
+  if touchBar(ui) place(l.Root, list.Max(0, math.Div(ui.Width - ui.Boxes[l.Root].W, 2)), seenHeight(ui) - ui.Boxes[l.Root].H + ui.ScrollY, ui) else placedNear(l, ui) end
+end
+
+writeTools = [{Is: "type", Text: "/", Icon: "plus", Name: "Add a block"}, {Is: "type", Text: "@", Glyph: "@", Name: "Mention"}, {Is: "sep"},
+  {Is: "block", Icon: "ellipsis", Name: "Actions of the block"}, {Is: "undo", Icon: "undo-2", Name: "Undo"}, {Is: "redo", Icon: "redo-2", Name: "Redo"}]   (* The tools of one who writes with a finger, no text chosen. *)
+
+toolsOf(n, d, s) = if value.Equal(s.Lo, s.Hi) writeTools else barTools(n, d, s) end
+
+defn writeRun(a, o, s, ui)
+  (** A tool of writeTools run: "/" or "@" typed at the caret, after a space when a word is there, so that what it opens shows. *)
+  if o.Is == "type"
+    b = doc.Find(docOf(ui.Boxes[a].Node), s.Lo.Block)
+    before = if value.IsSome(b) and s.Lo.Offset > 0 text.Slice(s.Lo.Offset, s.Lo.Offset, doc.TextOf(b)) else " " end
+    return edTyped(if text.Trim(before) == "" o.Text else " $(o.Text)" end, ui)
+  end
+  if o.Is == "block" menuByKey(a, [s.Lo.Block], ui) else undone(a, if o.Is == "undo" "Undo" else "Redo" end, ui) end
+end
 
 defn kindLabel(b)
   (** The name of the kind of the block b, as Turn into gives it. *)
@@ -195,20 +220,20 @@ end
 defn toolWidth(o, say, ui)
   (** The width of the tool o of a bar: a line between groups 9, an icon 28, a name and its arrow as wide as they are. *)
   if o.Is == "sep"
-    return sepW
+    return if touchBar(ui) 5 else sepW end
   else if o.Is == "turn"
     return 8 + widthOf(said(say, o.Label), grownBy(14, ui.Theme), "body", ui) + 4 + barSz(12, ui.Theme) + 6
   else if o.Is == "colour"
     return 8 + widthOf("A", grownBy(14, ui.Theme), "strong", ui) + 4 + barSz(12, ui.Theme) + 6
   end
-  barSz(toolH, ui.Theme)
+  if touchBar(ui) list.Max(34, list.Min(44, math.Div(ui.Width - 130, 7))) else barSz(toolH, ui.Theme) end
 end
 
 defn toolItems(o, x, w, ink, say, ui)
   (** The drawing of the tool o of a bar at x, w wide: its icon, its letter, or its name, and an arrow for a menu. *)
   t = ui.Theme
   (* the boards' 14 and 15 for the letters, 16 and 12 for the icons, 28 for a tool, grown with the text *)
-  th = barSz(toolH, t)
+  th = toolHigh(ui)
   fs = grownBy(14, t)
   ch = barSz(12, t)
   ic = barSz(16, t)
@@ -224,7 +249,8 @@ defn toolItems(o, x, w, ink, say, ui)
     gs = grownBy(15, t)
     gw = widthOf(o.Glyph, gs, "body", ui)
     gx = x + math.Div(w - gw, 2)
-    return [words(gx, barIn + math.Div(th - lineOf(gs, ui), 2), o.Glyph, gs, ink), rect(gx, barIn + th - 8, gw, 1, ink)]
+    letter = words(gx, barIn + math.Div(th - lineOf(gs, ui), 2), o.Glyph, gs, ink)
+    return if dict.Get("Kind", o) == "underline" [letter, rect(gx, barIn + th - 8, gw, 1, ink)] else [letter] end
   end
   [iconItem(x + math.Div(w - ic, 2), barIn + math.Div(th - ic, 2), o.Icon, ic, ink)]
 end
@@ -233,7 +259,7 @@ defn barToolsLaid(tools, lit, keyed, ons, say, ui)
   (** The tools of a bar laid out from its left: {Items, Spots, W}, each spot {I, X, W}; the tool lit by the mouse and
       the one the keys are on filled, the latter framed; those on (ons) in the colour of a link. *)
   t = ui.Theme
-  th = barSz(toolH, t)
+  th = toolHigh(ui)
   out = []
   spots = []
   x = barIn
@@ -241,7 +267,7 @@ defn barToolsLaid(tools, lit, keyed, ons, say, ui)
     o = tools[i]
     w = toolWidth(o, say, ui)
     if o.Is == "sep"
-      out = list.Append(rect(x + 4, barIn + 6, 1, th - 12, role("Edge", t)), out)
+      out = list.Append(rect(x + math.Div(w, 2), barIn + 6, 1, th - 12, role("Edge", t)), out)
     else
       if lit == i or keyed == i
         out = list.Append(rect(x, barIn, w, th, role("Hover", t), 3), out)
@@ -277,12 +303,12 @@ defn layBar(id, maxW, ui)
   st = edOf(a, ui)
   spots = edSpots(a, ui)
   s = selOf(st, spots)
-  if value.IsMissing(s) or value.Equal(s.Lo, s.Hi)
+  if value.IsMissing(s) or value.Equal(s.Lo, s.Hi) and not touchBar(ui)
     return none
   end
   say = dict.Get("Say", ui)
   d = docOf(n)
-  tools = barTools(n, d, s)
+  tools = toolsOf(n, d, s)
   parts = selParts(spots, s)
   ons = [i for i in 1..value.Len(tools) if tools[i].Is == "mark" and not value.IsEmpty(parts) and list.All([hasMark(doc.Find(d, p.Block), p.From, p.To, tools[i].Kind) for p in parts])]
   lit = if ui.Hover == id dict.Get("HoverPart", ui) else missing end
@@ -301,7 +327,7 @@ defn semBar(b, x, y, ui, inner)
   kids = []
   for s in c.Spots
     o = c.Tools[s.I]
-    k = {Id: "$(b.Id)t$(s.I)", Role: "button", Name: said(say, o.Name), Value: missing, X: x + s.X, Y: y + barIn, W: s.W, H: barSz(toolH, ui.Theme), Focused: dict.Get("Keyed", c) == s.I, Kids: []}
+    k = {Id: "$(b.Id)t$(s.I)", Role: "button", Name: said(say, o.Name), Value: missing, X: x + s.X, Y: y + barIn, W: s.W, H: toolHigh(ui), Focused: dict.Get("Keyed", c) == s.I, Kids: []}
     if o.Is == "mark"
       k.Pressed = s.I in c.Ons
     else if o.Is == "turn" or o.Is == "colour"
@@ -366,12 +392,14 @@ defn barRun(a, i, ui)
   if value.IsMissing(s)
     return ui
   end
-  tools = barTools(n, docOf(n), s)
+  tools = toolsOf(n, docOf(n), s)
   if i < 1 or i > value.Len(tools)
     return ui
   end
   o = tools[i]
-  if o.Is == "mark"
+  if o.Is in ["type", "block", "undo", "redo"]
+    return writeRun(a, o, s, ui)
+  else if o.Is == "mark"
     return edMarked(a, o.Kind, ui)
   else if o.Is == "link"
     return linkOpened(a, ui)

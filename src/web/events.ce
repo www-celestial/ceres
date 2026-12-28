@@ -20,10 +20,19 @@ defn Handle(e, ui)
       a text typed, the wheel, a new size of the window; the page's fonts loaded, every box laid out once more, the
       caret, the selection and what was typed kept. A finger held still (a press with Hold) lifts a widget that can be
       dragged under it (web.Draggable, an editor's block by its grip), Held then true; anywhere else it runs nothing,
-      no press, and the finger pans on. *)
+      no press, and the finger pans on, unless what it is held on has a menu, which opens (web.ContextMenu, a tree's row, an editor's block). *)
   if e.Kind == "mouse" and e.Action == "down" and dict.GetOr("Hold", false, e)
     if not liftable(e, ui)
-      return ui
+      if value.IsMissing(ui.Kit) or not value.IsFunction(dict.Get("HoldMenu", ui.Kit)) or value.IsMissing(ui.Plus) or value.IsSome(popup(ui))
+        return ui
+      end
+      m = told(x -> (got -> if value.IsSome(got) dict.Put("Held", true, got) else dict.Put("Held", false, x) end)(ui.Kit.HoldMenu(e, fingerSaid(true, x))), ui)
+      if not m.Held
+        return ui
+      end
+      u = m   (* Held: the finger that comes up presses nothing *)
+      u.ByKey = false
+      return Update(u)
     end
     u = told(x -> mouse(e, x), ui)
     if value.IsMissing(u.Drag) or not dict.GetOr("Lifted", false, u.Drag)
@@ -43,7 +52,7 @@ defn Handle(e, ui)
     return ui   (* the browser's or the system's (web.App's yields) *)
   end
   if e.Kind == "key" or e.Kind == "text" or e.Kind == "mouse" and e.Action == "down"
-    u0.ByKey = e.Kind != "mouse"
+    u0.ByKey = e.Kind != "mouse" and not (e.Kind == "key" and e.Key == "edge-right")   (* a finger drawn from the edge, told as a key *)
     u0.Acts += 1   (* what the person did, for what waits while he does nothing (a web.Editor's show) *)
   end
   Update(told(x -> tookEvent(e, x), u0))
@@ -213,9 +222,14 @@ defn resized(e, ui)
       end
     end
   end
+  if dict.GetOr("Touched", false, u) and e.Height < ui.Height and u.Focus != 0 and typing(u)
+    u = fieldSeen(u)   (* the keyboard of the screen came: the field written in stays in sight *)
+  end
   u = touch(u.Root, u)
-  if pageFills(u)
-    u = touch(pageTop(u), u)
+  for id in dict.Keys(u.Boxes)
+    if u.Boxes[id].Node.Kind in ["dock", "shell", "fill"] and value.IsMissing(u.Boxes[id].Gh)
+      u = touch(id, u)   (* as high as the window, wherever it is in the page *)
+    end
   end
   if crossed
     for id in dict.Keys(u.Boxes)
@@ -1060,7 +1074,7 @@ defn keyOn(e, ui)
     (* Alt+Left and Right go back and forth in the history, but in a web.Editor, where they move the caret a word *)
     return travel(if e.Key == "left" "back" else "forward" end, u)
   end
-  if dict.GetOr("Ctrl", false, e) or dict.GetOr("Alt", false, e) or text.StartsWith("f", e.Key) and value.Len(e.Key) > 1
+  if dict.GetOr("Ctrl", false, e) or dict.GetOr("Alt", false, e) or text.StartsWith("f", e.Key) and value.Len(e.Key) > 1 or e.Key == "edge-right"
     b = keyed(u.Root, chord(e), u)
     if b != 0 and not (chord(e) == "C-k" and linksWords(u))
       return clicked(b, u)

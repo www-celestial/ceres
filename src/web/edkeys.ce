@@ -430,7 +430,7 @@ defn edKey(e, ui)
     return if value.IsSome(chip) and value.IsSome(chip.To) followed(chip.To, ui) else ui end
   else if ctrl and k == "enter"
     return blockActed(id, st.Head.Block, ui)
-  else if ctrl and k == "/" and yields(ui) and barShown(id, ui)
+  else if ctrl and k == "/" and yields(ui) and barShown(id, ui) and not value.Equal(dict.Get("Anchor", edOf(id, ui)), edOf(id, ui).Head)
     return edBarKey(dict.Merge(e, {Alt: true, Ctrl: false, Key: "f10"}), ui)   (* on chosen words, their format bar *)
   else if ((ctrl and k == "/") or k == "menu" or (k == "f10" and shift)) and not n.ReadOnly
     return menuByKey(id, here(), ui)
@@ -886,14 +886,16 @@ defn inSight(id, top0, high, ui, room = missing)
       top when it is higher than what shows it. *)
   u = ui
   y = at(id, u).Y + top0
+  floor = seenHeight(u) - (if value.IsSome(layerOf("f$id", u)) and touchBar(u) barHigh(u) + 4 else 0 end)   (* the bar of the tools under a finger is over the foot of the page *)
   s = above(u.Boxes[id].Parent, "scroll", u)
   while s != 0
     c = u.Boxes[s].Cache
     if value.IsDict(c) and c.Most > 0
       top = at(s, u).Y
-      h = list.Min(high, c.Seen)
-      r = if value.IsSome(room) roomIn(room, h, c.Seen) else 0 end
-      want = if y - r < top c.Offset - (top - y + r) else if y + h + r > top + c.Seen c.Offset + (y + h + r - top - c.Seen) else c.Offset end
+      shows = list.Max(1, list.Min(c.Seen, floor - top))
+      h = list.Min(high, shows)
+      r = if value.IsSome(room) roomIn(room, h, shows) else 0 end
+      want = if y - r < top c.Offset - (top - y + r) else if y + h + r > top + shows c.Offset + (y + h + r - top - shows) else c.Offset end
       want = list.Max(0, list.Min(c.Most, want))
       if want != c.Offset
         Set(u.Boxes[s].Node.Offset, want)
@@ -903,7 +905,7 @@ defn inSight(id, top0, high, ui, room = missing)
     s = above(u.Boxes[s].Parent, "scroll", u)
   end
   (* the page keeps a line of room over and under the caret, as far as it goes *)
-  seen = seenHeight(u)
+  seen = floor
   h = list.Min(high, seen)
   r = roomIn(if value.IsSome(room) room else h end, h, seen)
   if y < r
@@ -912,6 +914,14 @@ defn inSight(id, top0, high, ui, room = missing)
     return scrolled(u.ScrollY + y + h + r - seen, u)
   end
   u
+end
+
+defn fieldSeen(ui)
+  (** The page that shows, once laid out, the caret of the editor in focus, or the field in focus. *)
+  id = ui.Focus
+  return ui if value.IsMissing(ui.Plus)
+  see = v -> if not (id in v.Boxes) v else if inEditor(v) caretShown(id, v) else inSight(id, 0, v.Boxes[id].H, v) end
+  later("seen$id", 0, see, ui)
 end
 
 seenSoon(id, ui) = if value.IsSome(ui.Plus) later("seen$id", 0, v -> if id in v.Boxes caretShown(id, v) else v end, ui) else ui end   (* The page that shows the caret of the editor id once it is laid out again (an edit moved it: Enter, Backspace, a letter). *)
