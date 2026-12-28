@@ -1733,7 +1733,7 @@ export function Start(events, form, net) {
   box.appendChild(probe)
   const bar = probe.offsetWidth - probe.clientWidth
   probe.remove()
-  const scrolls = scrollers(box, p, send, ev => wheel(ev), bar)
+  const scrolls = scrollers(box, p, send, (ev, across) => wheel(ev, across), bar)
   // a key goes to the page after where each scroller stands, which the browser may have moved since it last told
   const mirrored = mirror(layer, { event: e => { if (e.Kind === 'key') scrolls.sync(); send(e) }, scroller: sid => scrolls.holder(sid) })
   let asked = false
