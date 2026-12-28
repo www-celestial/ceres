@@ -17,8 +17,8 @@ defn Worksheet(item, at, on, label = "", open = missing, body = missing, width =
       - Press(key, {Shift, Ctrl, Twice, Drag}): a cell pressed, or reached while the mouse is held;
       - Copy(): the text that Ctrl+C gives; Paste(words): what Ctrl+V brings, a line a row, its cells apart by tabs.
 
-      While the signal open is true, body(), a widget, is over the cell one is at, on a card at least width wide and as wide as the cell: what changes its value. A press outside or Escape closes it and gives
-      the focus back to the table; on.Escape() is called before when it was Escape. label, a text or a function, names the table and the cell for a screen reader.
+      While the signal open is true, body(), a widget, is over the cell one is at, on a card at least width wide and as wide as the cell: what changes its value. Escape closes it, on.Escape() called before, and
+      gives the focus back to the table; so does a press outside, on.Leave() called before, for what was typed to be kept, and a press on another cell goes there at once. label, a text or a function, names the table and the cell for a screen reader.
 
         Worksheet(WorkCell("A1", "a1"), Signal(missing), {}).Is --> "worksheet" *)
   {Kind: "area", Is: "worksheet", Stop: true, Letters: true, At: at, On: on, Label: label, Open: open, Body: body, Width: width, Kids: [kid(item)], Pack: "plus", Kit: plus, Fns: worksheetFns}
@@ -43,7 +43,7 @@ worksheetFns() = {Lay: layWorksheet, Sem: semWorksheet, Own: ownWorksheet, Holds
 
 workcellFns() = {Lay: layWorkcell, Sem: semWorkcell, Own: ownWorkcell, Holds: true, Down: (h, e, ui) -> worksheetDown(h, e, ui), Hover: (h, ui) -> {Id: 0, Part: missing, Cursor: "default"}, Act: workcellAct}   (* Those of its cells. *)
 
-workcardFns() = dict.Put("Place", (l, ui) -> (n -> anchorBelow(l.Root, n.For, n.Gap, ui))(ui.Boxes[l.Root].Node), popcardFns())   (* Those of what opens over a cell: a popover's card, its corner on that of the cell. *)
+workcardFns() = dict.Merge(popcardFns(), {Place: (l, ui) -> (n -> anchorBelow(l.Root, n.For, n.Gap, ui))(ui.Boxes[l.Root].Node), Modal: workcardModal})   (* Those of what opens over a cell: a popover's card, its corner on that of the cell. *)
 
 edgeFns() = {Lay: layEdge, Sem: (b, x, y, ui, inner) -> [], Down: (h, e, ui) -> edgeDown(h, e, ui), Drag: (d, e, ui) -> edgeMoved(d, e, false, ui), Up: (d, e, ui) -> edgeMoved(d, e, true, ui),
   Hover: (h, ui) -> {Id: h.Id, Part: missing, Cursor: "col-resize"}}   (* Those of the edge of a column. *)
@@ -138,7 +138,7 @@ defn openWork(id, ui)
   if ui.Focus != id
     ui = focus(id, ui)
   end
-  u = layer("d$id", "popover", id, {Kind: "layer", Is: "workcard", For: a, Label: shown(n.Label), Open: n.Open, Escape: dict.Get("Escape", n.On), Width: list.Max(n.Width, b.W), Pad: 0, Align: "start", Gap: -b.H, Kids: [kid(Stack([n.Body], gap = 0))], Pack: "plus",
+  u = layer("d$id", "popover", id, {Kind: "layer", Is: "workcard", For: a, Label: shown(n.Label), Open: n.Open, Escape: dict.Get("Escape", n.On), Leave: dict.Get("Leave", n.On), Width: list.Max(n.Width, b.W), Pad: 0, Align: "start", Gap: -b.H, Kids: [kid(Stack([n.Body], gap = 0))], Pack: "plus",
     Kit: plus, Fns: workcardFns}, false, ui)
   l = layerOf("d$id", u)
   all = focusables(l.Root, u)
@@ -150,6 +150,24 @@ defn openWork(id, ui)
     u = withEdit(field, ed, u)
   end
   focus(if value.IsSome(field) field else if value.IsEmpty(all) l.Root else all[1] end, u)
+end
+
+defn workcardModal(l, e, ui)
+  (** A popover's, but that a press on another cell of the table goes there. *)
+  if e.Kind != "mouse" or e.Action != "down" or list.Any([x.Root in ui.Boxes and isOver(x.Root, e, ui) for x in ui.Plus.Layers])
+    return popoverModal(l, e, ui)
+  end
+  n = ui.Boxes[l.Root].Node
+  if value.IsFunction(n.Leave)
+    n.Leave()
+  end
+  Set(n.Open, false)
+  u = closeLayer(l.Key, ui)
+  k = deepest(e.X, e.Y, u)
+  while k != 0 and not takesMouse(k, u)
+    k = u.Boxes[k].Parent
+  end
+  if k != 0 and dict.Get("Is", u.Boxes[k].Node) in ["workcell", "worksheet"] and upTo(k, "area", "worksheet", u) == l.Anchor worksheetDown({Id: k, X: 0, Y: 0}, e, u) else u end
 end
 
 defn layEdge(id, maxW, ui)
