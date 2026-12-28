@@ -21,7 +21,7 @@ use std/value
 defn Tooltip(item, tip)
   (** item, with a tip: a short text that shows under it after the mouse rests on it 0.7 s (0.5 s in a page theme),
       or at once when the keyboard brings the focus into it; a press or Escape hides it. A screen reader reads tip as
-      the description of item. tip is a text, a signal or a function of one; a page theme's says the shortcut after
+      the description of item. tip is a text, a signal or a function of one, and "" shows none; a page theme's says the shortcut after
       the name, « New discussion · Alt N ».
 
         Tooltip(IconButton("save", "Save", () -> missing), "Save the file (Ctrl+S)").Is --> "tip" *)
@@ -54,6 +54,38 @@ defn Hovered(item, over)
 
         Hovered(Text("A picture"), Signal(false)).Is --> "hovered" *)
   {Kind: "area", Is: "hovered", Over: over, Kids: [kid(item)], Pack: "plus", Kit: plus, Fns: hoveredFns}
+end
+
+defn Fitted(item, choose, chosen)
+  (** item, and chosen, a signal, set to choose(room, wide) as item is laid out: room is the width it is given, in pixels, and wide(text, size, font) the width of a
+      text drawn in size pixels in the font "body", "medium", "strong" or "code". What item shows may then depend on what has room, as a bar whose tools keep their
+      icon alone in a narrow column: its live parts read chosen, and only they are made again as the answer changes. choose reads its signals as a live part does;
+      its answer must not depend on chosen, or the two would never rest.
+
+        Fitted(Text("A bar"), (room, wide) -> room < 400, Signal(false)).Is --> "fitted" *)
+  {Kind: "area", Is: "fitted", Choose: choose, Chosen: chosen, Kids: [kid(item)], Pack: "plus", Kit: plus, Fns: fittedFns}
+end
+
+fittedFns() = {Lay: layFitted, Turn: fittedRead}   (* The functions of a web.Fitted. *)
+
+defn layFitted(id, maxW, ui)
+  (** Its widget, laid out as it would be alone, and what choose answers for this room. *)
+  choose = ui.Boxes[id].Node.Choose
+  got = watched(id, () -> choose(maxW, (s, size, font) -> widthOf(s, size, font, ui)), ui)
+  c = got.Ui.Boxes[id].Kids[1]
+  u = layout(c, maxW, got.Ui.Boxes[id].Fit, got.Ui)
+  u = place(c, 0, 0, u)
+  u.Plus.Watch = dict.Put(id, true, dict.GetOr("Watch", dict.Dict(), u.Plus))
+  boxed(id, u.Boxes[c].W, u.Boxes[c].H, kidGroups(u.Boxes[id], u), {Chosen: got.Value}, u)
+end
+
+defn fittedRead(id, ui)
+  (** chosen set to the last answer, once the page is laid out. *)
+  b = ui.Boxes[id]
+  if value.IsDict(b.Cache) and not value.Equal(nowOf(b.Node.Chosen), b.Cache.Chosen)
+    Set(b.Node.Chosen, b.Cache.Chosen)
+  end
+  ui
 end
 
 defn Shortcut(item, key, label, run)

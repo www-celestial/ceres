@@ -120,6 +120,18 @@ page = headless.Press("k", page, ctrl = true)
 web.Get(found) --> 1
 ```
 
+### What depends on the room
+
+`web.Fitted(item, choose, chosen)` sets the signal `chosen` to `choose(room, wide)` as `item` is laid out: `room` is the width
+it is given, `wide(text, size, font)` that of a text. The live parts of `item` that read `chosen` show what has room.
+
+```cesia
+narrow = web.Signal(false)
+tool = () -> web.Text(if web.Get(narrow) "F" else "Filter" end)
+page = one(web.Fitted(web.Row([tool]), (room, wide) -> room < 100, narrow))
+web.Get(narrow) --> false
+```
+
 ### What shows under the mouse
 
 `web.Hovered(item, over)` sets the signal `over` while the mouse or the focus is in `item`; `opacity` of a `web.Stack` or
