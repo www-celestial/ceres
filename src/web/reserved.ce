@@ -1,0 +1,110 @@
+(* The keys that a page leaves to the browser and to the system: the one list of them, who has each, and the few that a page may take all the same. An app that
+   says yields = true (web.App) never takes one: the browser's glue (web/ceres.js) is given this list and lets them through untouched, Handle drops them on every
+   back-end, and a button, a web.Shortcut or a menu's item that has one of them as its key stops the page with an error that names who has it. *)
+use std/bug
+use std/dict
+use std/list
+use std/text
+use std/value
+
+(* Who has the keys, then the keys, as web.Reserved names them: C- is Ctrl, and Cmd on a Mac, M- Alt, S- Shift; at the end @ is any letter, # any digit. Those of
+   Firefox, Chrome, Edge and Safari on Linux, Windows and macOS, then those of the systems. *)
+reservedKeys = [["the browser’s help", "f1 S-f1 C-f1"], ["the browser’s search in the page", "f3 S-f3 C-f3 C-f C-g"], ["the browser’s reload", "f5 S-f5 C-f5 C-r"],
+  ["the browser’s address bar", "f6 S-f6 C-f6 C-l C-e"], ["the browser’s caret browsing", "f7 S-f7"], ["the browser’s menus", "f10 S-f10 menu S-menu"], ["the browser’s full screen", "f11 S-f11"],
+  ["the browser’s tools for developers", "f12 S-f12 C-S-f12"], ["the browser’s tabs and windows", "C-t C-n C-w C-S-tab C-tab C-pageup C-pagedown C-S-pageup C-S-pagedown C-f4 C-# M-# C-m"],
+  ["the browser’s bookmarks", "C-d C-b"], ["the browser’s downloads", "C-j"], ["the browser’s « save »", "C-s"], ["the browser’s « open »", "C-o"], ["the browser’s « print »", "C-p"],
+  ["the browser’s source of the page", "C-u"], ["the browser’s history", "C-h"], ["the browser’s search bar", "C-k"], ["the browser’s page information", "C-i"],
+  ["the browser’s zoom", "C-+ C-- C-= C-S-+ C-S-= C-S--"], ["the browser’s back and forward", "M-left M-right"], ["the browser’s home page", "M-home"], ["the browser’s settings", "C-,"],
+  ["the browser’s « quit »", "C-q"], ["the browser’s tools (tabs opened again, private windows, developers…)", "C-S-@ C-S-# C-S-delete S-escape"], ["the browser’s text commands", "C-a C-c C-v C-x C-y C-z"],
+  ["the browser’s and the system’s menus, and the letters that Alt types", "M-@ M-S-@ M-S-#"], ["the system’s windows", "M-tab M-S-tab M-f1 M-f2 M-f3 M-f4 M-f5 M-f6 M-f7 M-f8 M-f9 M-f10 M-f11 M-f12 M-space M-escape"],
+  ["the system’s input methods", "C-space C-S-space"], ["the system", "C-M-@ C-M-S-@ C-M-# C-M-delete C-M-backspace C-M-tab C-M-space C-M-left C-M-right C-M-up C-M-down C-escape C-S-escape"]]
+
+(* Those that a page may take all the same, and where: anywhere; while a text is being written, as every text editor of the web does; out of a text, where Ceres
+   does what the browser would with a page of HTML, which it can't here, its page being drawn: a text or cells chosen copied, all of it chosen, what was done undone. *)
+allowedKeys = [["anywhere", "C-k"], ["text", "C-b C-i C-u C-a C-c C-v C-x C-y C-z C-S-z"], ["page", "C-a C-c C-v C-x C-y C-z C-S-z"]]
+
+keysIn(line) = text.Split(" ", line)   (* The keys of a line of the lists. *)
+
+defn keyLists()
+  (** The two lists by key: {Who, Text, Page}. *)
+  who = dict.Dict()
+  for x in reservedKeys
+    for k in keysIn(x[2])
+      who[k] = x[1]
+    end
+  end
+  at = where -> list.Flatten([keysIn(x[2]) for x in allowedKeys if x[1] == where or x[1] == "anywhere"])
+  {Who: who, Text: at("text"), Page: at("page")}
+end
+
+listsKept = cell(missing)
+
+defn listedKeys()
+  (** The lists by key, made once, at the first key asked: a page that asks none pays nothing. *)
+  if value.IsMissing(peek(listsKept))
+    put(keyLists(), listsKept)
+  end
+  peek(listsKept)
+end
+
+defn patterned(k)
+  (** The key k with its letter or its digit as the lists write any of them: "C-S-n" is "C-S-@". *)
+  c = text.Slice(value.Len(k), value.Len(k), k)
+  if value.Len(k) > 1 and text.Slice(value.Len(k) - 1, value.Len(k) - 1, k) != "-"
+    return k
+  end
+  low = text.Slice(1, value.Len(k) - 1, k)
+  if text.Contains(c, "0123456789") "$low#" else if text.Lower(c) != text.Upper(c) "$low@" else k end
+end
+
+defn Reserved(k, typing = false)
+  (** Who has the key k, as a button names its key ("C-d", "f6", "M-S-left"), in the browsers and the systems, or missing for a key that a page may take: there,
+      or with typing = true while a text is being written.
+
+        Reserved("C-d") --> "the browser’s bookmarks"
+        Reserved("C-b", typing = true) --> missing
+        Reserved("C-S-n") --> "the browser’s tools (tabs opened again, private windows, developers…)"
+        Reserved("M-up") --> missing *)
+  lists = listedKeys()
+  if k in (if typing lists.Text else lists.Page end)
+    return missing
+  end
+  who = dict.Get(k, lists.Who)
+  if value.IsSome(who) who else dict.Get(patterned(k), lists.Who) end
+end
+
+defn wholeChord(e)
+  (** A key event by its whole name, Shift said: "C-S-z". *)
+  on = name -> dict.GetOr(name, false, e)
+  shift = on("Shift") and not (value.Len(e.Key) == 1 and text.Lower(e.Key) == text.Upper(e.Key) and not (on("Ctrl") or on("Alt")))
+  "$(if on("Ctrl") "C-" else "" end)$(if on("Alt") "M-" else "" end)$(if shift "S-" else "" end)$(e.Key)"
+end
+
+yields(ui) = dict.GetOr("Yields", false, ui) == true   (* Does the page leave the browser its keys (web.App's yields)? *)
+
+leaves(e, ui) = yields(ui) and dict.Get("Asked", e) != true and value.IsSome(Reserved(wholeChord(e), typing = typing(ui) and ui.Boxes[ui.Focus].Node.Kind != "input"))   (* Is a key left to the browser? A field of one line has no bold nor link: Ctrl+B, I and U are the browser's there. Not the one by which it asks for a menu (Asked). *)
+
+keyLeft(k, ui) = yields(ui) and value.IsText(k) and value.IsSome(Reserved(k, typing = true))   (* Is the key k of an item none here, not said then? *)
+
+defn keyRefused(n, ui)
+  (** Stops a page that leaves the browser its keys when the widget n would take one; another page goes on, and a browser's console is told of it once (KeysTold). *)
+  k = dict.Get("Key", n)
+  if (yields(ui) or dict.Get("Host", ui) == "browser") and value.IsText(k) and k != ""
+    who = Reserved(k, typing = true)
+    if value.IsSome(who) and not yields(ui)
+      u = ui
+      u.KeysTold = dict.GetOr("KeysTold", dict.Dict(), u)
+      if not (k in u.KeysTold)
+        u.KeysTold[k] = "The key $k of « $(shown(n.Label)) » is $who: the page takes it from there. web.App(..., yields = true) refuses such keys."
+      end
+      return u
+    else if value.IsSome(who)
+      bug.Panic("The key $k of « $(shown(n.Label)) » is $who: a page of web.App(..., yields = true) can't take it. Give it another key, or a letter in web.Hints.")
+    end
+  end
+  ui
+end
+
+KeysLeft() = (l -> {Who: dict.Keys(l.Who), Text: l.Text, Page: l.Page})(listedKeys())   (* The lists as the browser's glue takes them. *)
+
+MenuHere(ui) = value.IsSome(ui.Kit) and value.IsFunction(dict.Get("MenuHere", ui.Kit)) and ui.Kit.MenuHere(ui)   (* Has what holds the focus a menu of the page's own, as a right click there opens? *)

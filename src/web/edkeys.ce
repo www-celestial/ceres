@@ -409,7 +409,7 @@ defn edKey(e, ui)
     st.Picked = here()
     st.Anchor = st.Head
     return pickSaid(id, touch(id, withEd(id, st, ui)))
-  else if ctrl and shift and (k == "up" or k == "down") and not n.ReadOnly
+  else if movesBlock(e, ui) and not n.ReadOnly
     return blocksShifted(id, here(), k == "up", ui)
   else if ctrl and k == "d" and not n.ReadOnly
     return blocksDuplicated(id, here(), ui)
@@ -423,9 +423,15 @@ defn edKey(e, ui)
     end
     (* or the atom beside it, where a click on it goes *)
     chip = if value.IsFunction(n.Atom) chipBeside(id, st.Head, ui) else missing end
+    took = if yields(ui) cardByKey(id, ui) else missing end
+    if value.IsSome(took)
+      return took   (* where Alt+Down moves the block *)
+    end
     return if value.IsSome(chip) and value.IsSome(chip.To) followed(chip.To, ui) else ui end
   else if ctrl and k == "enter"
     return blockActed(id, st.Head.Block, ui)
+  else if ctrl and k == "/" and yields(ui) and barShown(id, ui)
+    return edBarKey(dict.Merge(e, {Alt: true, Ctrl: false, Key: "f10"}), ui)   (* on chosen words, their format bar *)
   else if ((ctrl and k == "/") or k == "menu" or (k == "f10" and shift)) and not n.ReadOnly
     return menuByKey(id, here(), ui)
   end
@@ -462,6 +468,12 @@ defn edKey(e, ui)
     return seenSoon(id, erased(id, k == "backspace", ctrl, ui))
   end
   ui
+end
+
+defn movesBlock(e, ui)
+  (** Is the key the one that moves the block: Ctrl+Shift+Up and Down, or in a page that leaves the browser its keys, where those choose text, Alt+Up and Down? *)
+  on = name -> dict.GetOr(name, false, e)
+  e.Key in ["up", "down"] and if yields(ui) on("Alt") and not on("Ctrl") and not on("Shift") else on("Ctrl") and on("Shift") end
 end
 
 defn hrefAt(b, at)

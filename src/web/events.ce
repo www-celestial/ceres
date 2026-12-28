@@ -39,6 +39,9 @@ defn Handle(e, ui)
     fingered = dict.GetOr("Touch", false, e)
     u0 = fingerSaid(fingered, u0)
   end
+  if e.Kind == "key" and leaves(e, ui)
+    return ui   (* the browser's or the system's (web.App's yields) *)
+  end
   if e.Kind == "key" or e.Kind == "text" or e.Kind == "mouse" and e.Action == "down"
     u0.Acts += 1   (* what the person did, for what waits while he does nothing (a web.Editor's show) *)
   end
@@ -62,7 +65,7 @@ defn tookEvent(e, ui)
   (** The page once a widget took the event e, or the page itself (Handle), before its update. *)
   if e.Kind == "mouse" mouse(e, ui)
   else if e.Kind == "key" keyOrText(e, ui)
-  else if e.Kind == "text" if dict.GetOr("Loose", false, e) and not typing(ui) (if value.IsSome(ui.Kit) and "Letter" in ui.Kit ui.Kit.Letter(e.Text, ui) else ui end) else typed(e.Text, ui) end
+  else if e.Kind == "text" if dict.GetOr("Loose", false, e) and not typing(ui) letterKey(e.Text, ui) else typed(e.Text, ui) end
   else if e.Kind == "resize" resized(e, ui)
   else if e.Kind == "scheme" schemed(e.Dark, ui)
   else if e.Kind == "nav" navigated(e.Path, ui)
@@ -74,6 +77,34 @@ defn tookEvent(e, ui)
   else if e.Kind == "motion" stilled(e.Still == true, ui)
   else if e.Kind == "prefs" prefed(e, ui)
   else ui end
+end
+
+strayFor = 1   (* The seconds after a character typed out of a field in which another does no act: somebody writes, believing to be in one. *)
+
+calmNow(ui) = value.IsMissing(ui.Struck) or value.IsMissing(ui.Kit) or not value.IsFunction(dict.Get("Clock", ui.Kit)) or ui.Kit.Clock(ui) - ui.Struck > strayFor   (* Was nothing typed out of a field in the last second? *)
+
+defn letterKey(words, ui)
+  (** A character typed out of a field: the key of a web.Shortcut of one character (web.Hints's « , »), unless what is over the page or a cell of a table has the
+      keys; else for the widget around the focus whose letters are keys. In the second that follows another one it is no shortcut (strayFor). *)
+  if value.IsMissing(ui.Kit) or not ("Letter" in ui.Kit) or value.IsMissing(ui.Plus)
+    return ui
+  end
+  u = ui
+  calm = calmNow(u)
+  u.Struck = u.Kit.Clock(u)
+  under = value.IsMissing(popup(u)) and value.IsEmpty(u.Plus.Layers)
+  if calm and under and value.Len(words) == 1 and singleKeys(u) and not (u.Focus != 0 and u.Focus in u.Boxes and dict.Get("Pack", u.Boxes[u.Focus].Node) == "plus" and u.Kit.Gives(u))
+    b = keyed(u.Root, words, u)
+    if b != 0 and dict.Get("Is", u.Boxes[b].Node) == "shortcut"
+      u.Struck = missing   (* an act, not writing *)
+      return clicked(b, u)
+    end
+    m = if words == "m" u.Kit.RowMenu(u) else missing end
+    if value.IsSome(m)
+      return m
+    end
+  end
+  u.Kit.Letter(words, u)
 end
 
 defn keyOrText(e, ui)
@@ -997,21 +1028,17 @@ defn keyOn(e, ui)
       on. *)
   u = ui
   bare = not dict.GetOr("Ctrl", false, e) and not dict.GetOr("Alt", false, e)
-  if e.Key == "?" and bare and not typing(u) and singleKeys(u)
+  if e.Key == "?" and bare and not typing(u) and singleKeys(u) and (not yields(u) or calmNow(u) and (value.IsMissing(u.Plus) or value.IsEmpty(u.Plus.Layers)))
     (* the key of the keys: the button that key = "?" marks (a page's list of its keys) *)
     b = keyed(u.Root, "?", u)
     if b != 0
       return clicked(b, u)
     end
   end
-  if e.Key == "space" and bare and singleKeys(u) and looseSpace(u)
-    (* the space bar where no widget takes it: the button, or the web.Shortcut, that key = "space" marks (web.Hints) *)
-    b = keyed(u.Root, "space", u)
-    if b != 0
-      return clicked(b, u)
-    end
+  if e.Key == "space" and bare and (u.Focus == 0 or not (u.Focus in u.Boxes) or u.Boxes[u.Focus].Node.Kind == "link")
+    return pageKey(dict.Put("Key", if dict.GetOr("Shift", false, e) "pageup" else "pagedown" end, e), u)   (* the space bar scrolls the page, as in every browser *)
   end
-  if e.Key == "/" and singleKeys(u) and (u.Focus == 0 or not (u.Focus in u.Boxes) or u.Boxes[u.Focus].Node.Kind != "input")
+  if e.Key == "/" and singleKeys(u) and (not yields(u) or calmNow(u)) and (u.Focus == 0 or not (u.Focus in u.Boxes) or u.Boxes[u.Focus].Node.Kind != "input")
     (* the key of search: the field that hint = "/" marks *)
     f = hinted(u.Root, u)
     if f != 0
@@ -1066,6 +1093,10 @@ defn keyOn(e, ui)
     if c != 0
       return focus(c, u, ring = true)
     end
+    out = if typing(u) missing else zoneLeft(u) end
+    if value.IsSome(out)
+      return out
+    end
   end
   if bare and e.Key in ["up", "down", "home", "end"]
     (* a stop of a roving list (web.Roving): the stop before, after, the first or the last *)
@@ -1103,11 +1134,6 @@ defn keyOn(e, ui)
   else
     u
   end
-end
-
-defn looseSpace(ui)
-  (** Has the space bar nothing to do where the focus is: nowhere, or on a link, which only Enter follows? *)
-  ui.Focus == 0 or not (ui.Focus in ui.Boxes) or ui.Boxes[ui.Focus].Node.Kind == "link"
 end
 
 defn typing(ui)

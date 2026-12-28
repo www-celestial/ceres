@@ -1,4 +1,4 @@
-(* The hints of the keys (web.Hints): the space bar opens them where nothing else takes it, a letter does an act or shows a group, Escape goes back. *)
+(* The hints of the keys (web.Hints): « , » opens them out of a field, a letter does an act or shows a group, Escape goes back. *)
 use src/doc
 use src/headless
 use src/web
@@ -10,7 +10,7 @@ use std/value
 
 defn page(open, done)
   acts = [{Label: "Today", Key: "j", Go: () -> web.Set(done, "today")}, {Label: "Go to", Key: "a", Under: () -> [{Label: "Home", Go: () -> web.Set(done, "home")}, {Label: "Help", Go: () -> web.Set(done, "help")}]}]
-  p -> web.Stack([web.Shortcut(web.Text("Hello"), "space", "Keys", () -> web.Set(open, true)), web.Input(web.Signal(""), label = "Name"), web.Link("There", "/"), web.Button("Push", () -> web.Set(done, "push")), web.Hints(open, "What now?", acts)])
+  p -> web.Stack([web.Shortcut(web.Text("Hello"), ",", "Keys", () -> web.Set(open, true)), web.Input(web.Signal(""), label = "Name"), web.Link("There", "/"), web.Button("Push", () -> web.Set(done, "push")), web.Hints(open, "What now?", acts)])
 end
 
 letter(s, p) = headless.Settle(web.Handle({Kind: "text", Text: s, Loose: true}, p))
@@ -19,7 +19,7 @@ has(words, p) = text.Contains("\"$words\"", headless.Tree(p))
 defn isHintsByLetters()
   open = web.Signal(false)
   done = web.Signal("")
-  p = headless.Settle(headless.Press("space", headless.Open(web.App([web.Route("/", page(open, done))]), width = 900, height = 500)))
+  p = headless.Settle(letter(",", headless.Open(web.App([web.Route("/", page(open, done))]), width = 900, height = 500)))
   bug.Assert(web.Get(open) and has("Today", p) and has("Go to", p), headless.Tree(p))
   p = letter("a", p)
   bug.Assert(has("Home", p) and has("Help", p) and not has("Today", p), headless.Tree(p))
@@ -27,24 +27,20 @@ defn isHintsByLetters()
   bug.Assert(web.Get(open) and has("Today", p), headless.Tree(p))
   p = letter("e", letter("a", p))
   bug.Assert(web.Get(done) == "help" and not web.Get(open), "$(web.Get(done))\n$(headless.Tree(p))")
-  p = headless.Settle(headless.Press("escape", headless.Settle(headless.Press("space", p))))
+  p = headless.Settle(headless.Press("escape", headless.Settle(letter(",", p))))
   p = letter("j", p)
   bug.Assert(web.Get(done) == "help" and not web.Get(open), web.Get(done))
-  p = letter("j", headless.Settle(headless.Press("space", p)))
+  p = letter("j", headless.Settle(letter(",", headless.Pass(2, p))))
   web.Get(done) == "today"
 end
 
-defn isSpaceOfItsWidget()
-  (** In a field the space types, on a button it presses; on a link it opens the hints. *)
+defn isKeyOutOfField()
+  (** In a field « , » types; elsewhere it opens the hints. *)
   open = web.Signal(false)
-  done = web.Signal("")
-  p = headless.Press("tab", headless.Open(web.App([web.Route("/", page(open, done))]), width = 900, height = 500))
-  p = headless.Settle(headless.Press("space", p))
+  p = headless.Press("tab", headless.Open(web.App([web.Route("/", page(open, web.Signal("")))]), width = 900, height = 500))
+  p = letter(",", p)
   bug.Assert(not web.Get(open), "field")
-  p = headless.Press("tab", p)
-  p = headless.Settle(headless.Press("space", headless.Press("tab", p)))
-  bug.Assert(not web.Get(open) and web.Get(done) == "push", "button $(web.Get(done))")
-  p = headless.Settle(headless.Press("space", headless.Press("tab", p, shift = true)))
+  p = letter(",", headless.Press("tab", p))
   web.Get(open)
 end
 
@@ -73,4 +69,23 @@ defn isFingerSaid()
   bug.Assert(web.Get(over) and has("finger", p), headless.Tree(p))
   p = headless.Settle(headless.Press("enter", headless.Press("tab", p)))
   text.Contains("x4", list.First([l for l in text.Split("\n", headless.Tree(p)) if text.Contains("menuitem \"Copy\"", l)]))
+end
+
+defn isWritingNoKeys()
+  (** What somebody writes believing to be in a field: a comma after letters opens nothing; in the panel, a key that no line has shuts it, and what follows within a
+      second does nothing, « , » neither. *)
+  open = web.Signal(false)
+  done = web.Signal("")
+  p = headless.Open(web.App([web.Route("/", page(open, done))], yields = true), width = 900, height = 500)
+  for c in text.Chars("Oh, ja, j")
+    p = if c == " " headless.Settle(headless.Press("space", p)) else letter(c, p) end
+  end
+  bug.Assert(not web.Get(open) and web.Get(done) == "", "after letters $(web.Get(done))")
+  p = letter(",", headless.Pass(2, p))
+  bug.Assert(web.Get(open), "after a rest")
+  p = headless.Settle(headless.Press("space", p))
+  p = letter("j", letter(",", p))
+  bug.Assert(not web.Get(open) and web.Get(done) == "", "shut $(web.Get(done))")
+  p = letter("j", letter(",", headless.Pass(2, p)))
+  web.Get(done) == "today"
 end

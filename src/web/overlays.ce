@@ -184,6 +184,35 @@ defn openContext(a, x, y, ui)
   menuFocused(a, 1, u)
 end
 
+defn treeMenu(id, k, ui)
+  (** The menu among the actions of the row k of the tree id, or of the row its keys are at when k is missing, opened; missing when it has none. *)
+  c = ui.Boxes[id].Cache
+  if value.IsMissing(k)
+    k = indexWhere(r -> r.Item.Key == c.Keyed, c.Rows)
+  end
+  if value.IsMissing(k)
+    return missing
+  end
+  tools = dict.GetOr(text.Str(c.Rows[k].Item.Key), {Tools: []}, dict.GetOr("RowKids", dict.Dict(), ui.Boxes[id])).Tools
+  own = [m for m in list.FlatMap(t -> focusables(t, ui), tools) if dict.Get("Is", ui.Boxes[m].Node) == "menubutton"]
+  if value.IsEmpty(own) missing else openMenu(list.Last(own), ui) end
+end
+
+defn rowMenu(ui)
+  (** The letter M on a tree: the menu of its row, or missing. *)
+  if ui.Focus != 0 and ui.Focus in ui.Boxes and ui.Boxes[ui.Focus].Node.Kind == "tree" treeMenu(ui.Focus, missing, ui) else missing end
+end
+
+defn menuHere(ui)
+  (** Has what holds the focus a menu of ours, that a right click there opens: the browser then leaves it its Menu key and Shift+F10, whose event asks for a menu. *)
+  k = ui.Focus
+  if k == 0 or not (k in ui.Boxes)
+    return false
+  end
+  n = ui.Boxes[k].Node
+  n.Kind == "tree" or dict.Get("Is", n) == "editor" and not n.ReadOnly or upTo(k, "area", "context", ui) != 0
+end
+
 (* ---- What floats over the page: a tip, a menu, a dialog, a panel *)
 
 liftShade(a, t) = if dict.Get("Forced", t) == true 0 else if paged(t) 50 else a end   (* The alpha of the shadow under a menu, a dialog or a panel over the page: a, 50 in a page theme, none in forced colors. *)
@@ -567,6 +596,13 @@ defn layMenu(id, maxW, ui)
   n = ui.Boxes[id].Node
   if n.Kind == "control"
     return layMenuButton(id, maxW, ui)
+  end
+  if yields(ui)
+    for x in n.Items
+      if not isRule(x) and not isSub(x)
+        _ = keyRefused(x, ui)
+      end
+    end
   end
   footed = value.IsSome(dict.Get("Foot", n))
   asks = list.Prepend(["active", () -> Get(n.Active), 0], list.FlatMap(i -> itemAsks(i, n.Items[i], ui), 1..value.Len(n.Items)))
@@ -1076,6 +1112,10 @@ defn menuTyped(words, ui)
   end
   now = clock(ui)
   was = dict.GetOr("Typed", {At: -10, Text: ""}, ui.Plus)
+  own = if value.Len(words) == 1 list.FindFirst(i -> dict.Get("Key", n.Items[i]) == words and not isRule(n.Items[i]) and not isSub(n.Items[i]) and not itemOff(n.Items[i], ui), [i for i in 1..value.Len(n.Items)]) else missing end
+  if value.IsSome(own) and now - was.At >= 1
+    return chosen(id, own, ui)   (* the letter that the item shows as its key *)
+  end
   s = text.Lower(if now - was.At < 1 "$(was.Text)$words" else words end)
   u = ui
   u.Plus.Typed = {At: now, Text: s}
