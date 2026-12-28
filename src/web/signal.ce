@@ -16,18 +16,25 @@ end
 
 defn peek(c)
   (** The value of a cell. *)
-  v = fiber.Receive(c, timeout = 0).Value
+  v = takenOut(c).Value
   fiber.Send(v, c)
   v
 end
 
+defn takenOut(c)
+  (** What a cell holds, taken out of it: a Result. Another fiber may have been stopped as it read the cell, between taking its value and giving it back, when the
+      page is busy: it is waited for then, a moment. *)
+  got = fiber.Receive(c, timeout = 0)
+  if result.IsErr(got) fiber.Receive(c, timeout = 0.05) else got end
+end
+
 defn put(v, c)
   (** Puts v in a cell, in place of its value. *)
-  _ = fiber.Receive(c, timeout = 0)
+  _ = takenOut(c)
   fiber.Send(v, c)
 end
 
-lift(c) = fiber.Receive(c, timeout = 0).Value   (* The value of a cell taken out of it: the caller sends another at once. *)
+lift(c) = takenOut(c).Value   (* The value of a cell taken out of it: the caller sends another at once. *)
 
 defn drain(ch)
   (** The values waiting in a channel, oldest first, taken out of it. *)
