@@ -559,6 +559,9 @@ export function Drop(n) {
 const files = new Map()
 let fileCount = 0
 const listed = list => Array.from(list).map(f => { const n = ++fileCount; files.set(n, f); return [n, f.name, f.size, f.type || 'application/octet-stream'] })
+// The file n itself, for another script of the page (to keep it in the browser's storage), and a file of its own given to the page, as [n, name, size, type].
+export const FileOf = n => files.get(n)
+export const FileIn = f => listed([f])[0]
 // Opens the browser's dialog of files for the node id: accept as an <input type=file> takes it, multiple or one; tells
 // ['files', id, [[n, name, size, type]...]].
 export function Choose(id, accept, multiple) {
