@@ -262,11 +262,11 @@ defn relayNet(net, page, parts, leaving)
 end
 
 defn showOf(name, screen)
-  (** The show of a name, made when first asked for: {Signal, Tally, Came}, Tally its rows by their JSON, with their count, Came whether
+  (** The show of a name, made when first asked for: {Signal, Rows, Came}, Rows its rows, Came whether
       its first answer is there. *)
   shows = peek(screen.Shows)
   if not (name in shows)
-    shows[name] = {Signal: Signal([]), Tally: dict.Dict(), Came: Signal(false)}
+    shows[name] = {Signal: Signal([]), Rows: [], Came: Signal(false)}
     put(shows, screen.Shows)
   end
   shows[name]
@@ -453,15 +453,42 @@ defn Resolve(c, mine, screen)
   missing
 end
 
-defn tallied(tally, rows, sign)
-  (** The tally of rows with rows added (sign 1) or taken away (sign -1). *)
-  t = tally
+fewGone = 8   (* Rows that go in one message, looked for one by one; more are looked for by their text. *)
+
+defn without(rows, gone)
+  (** The rows without those gone, one for each, those that are not there left aside. A row's text costs far more than telling two rows apart: it is made
+      only where many go at once. *)
+  if value.IsEmpty(gone)
+    return rows
+  end
+  out = []
+  if value.Len(gone) <= fewGone
+    left = gone
+    for r in rows
+      k = if value.IsEmpty(left) missing else list.IndexOf(r, left) end
+      if value.IsMissing(k)
+        out = list.Append(r, out)
+      else
+        left = list.Concat(list.Take(k - 1, left), list.Skip(k, left))
+      end
+    end
+    return out
+  end
+  left = {}
+  for r in gone
+    k = json.Text(r)
+    left[k] = dict.GetOr(k, 0, left) + 1
+  end
   for r in rows
     k = json.Text(r)
-    n = dict.GetOr(k, {Row: r, N: 0}, t).N + sign
-    t = if n > 0 dict.Put(k, {Row: r, N: n}, t) else dict.Drop(k, t) end
+    n = dict.GetOr(k, 0, left)
+    if n > 0
+      left[k] = n - 1
+    else
+      out = list.Append(r, out)
+    end
   end
-  t
+  out
 end
 
 defn heard(m, screen)
@@ -469,11 +496,11 @@ defn heard(m, screen)
       (Status 401), the others get it. *)
   if "Show" in m
     sh = showOf(m.Show, screen)
-    t = if "Rows" in m tallied(dict.Dict(), m.Rows, 1) else tallied(tallied(sh.Tally, m.Added, 1), m.Removed, -1) end
+    rows = if "Rows" in m m.Rows else without(list.Concat(sh.Rows, m.Added), m.Removed) end
     shows = peek(screen.Shows)
-    shows[m.Show].Tally = t
+    shows[m.Show].Rows = rows
     put(shows, screen.Shows)
-    Set(sh.Signal, list.FlatMap(e -> list.Fill(e.Row, e.N), dict.Values(t)))
+    Set(sh.Signal, rows)
     Set(sh.Came, true)
   else if "Ack" in m
     answered(m.Ack, m, screen)
