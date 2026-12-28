@@ -37,15 +37,25 @@ defn Handle(e, ui)
     (* the last pointer a finger (Touch) or a mouse: a tree shows the actions of its rows to a finger, which has no
        hover *)
     fingered = dict.GetOr("Touch", false, e)
-    if fingered != dict.GetOr("Touched", false, ui)
-      u0.Touched = fingered
-      u0 = touchedTrees(u0)
-    end
+    u0 = fingerSaid(fingered, u0)
   end
   if e.Kind == "key" or e.Kind == "text" or e.Kind == "mouse" and e.Action == "down"
     u0.Acts += 1   (* what the person did, for what waits while he does nothing (a web.Editor's show) *)
   end
   Update(told(x -> tookEvent(e, x), u0))
+end
+
+defn fingerSaid(on, ui)
+  (** The page once its pointer is a finger (on) or a mouse: what a mouse finds by hovering shows, and web.LookOf's Touch says so. *)
+  if on == dict.GetOr("Touched", false, ui)
+    return ui
+  end
+  u = ui
+  u.Touched = on
+  if value.IsDict(dict.Get("Router", u)) and value.IsSome(dict.Get("Touch", u.Router))
+    Set(u.Router.Touch, on)
+  end
+  touchedTrees(u)
 end
 
 defn tookEvent(e, ui)
@@ -60,6 +70,7 @@ defn tookEvent(e, ui)
   else if e.Kind == "scrolled" scrolledBy(e, ui)
   else if e.Kind == "focus" focusedFrom(e.Id, ui)
   else if e.Kind == "fonts" restyled(ui)
+  else if e.Kind == "finger" fingerSaid(true, ui)
   else if e.Kind == "motion" stilled(e.Still == true, ui)
   else if e.Kind == "prefs" prefed(e, ui)
   else ui end
@@ -259,7 +270,7 @@ defn pageHit(x, y, ui)
   while k != 0 and not takesMouse(k, ui)
     k = ui.Boxes[k].Parent
   end
-  least = reachOf(ui.Theme)
+  least = if dict.GetOr("Touched", false, ui) and paged(ui.Theme) reach else reachOf(ui.Theme) end
   if least > 0 and (k == 0 or not (ui.Boxes[k].Node.Kind in targets or goesTo(k, ui)))
     (* in a page theme, a target smaller than a finger's on a phone (44) or than a pointer's on a desk (32), a chip
        or a reaction's pill, takes it within that around its middle *)
@@ -1096,7 +1107,7 @@ end
 
 defn looseSpace(ui)
   (** Has the space bar nothing to do where the focus is: nowhere, or on a link, which only Enter follows? *)
-  ui.Focus == 0 or not (ui.Focus in ui.Boxes) or ui.Boxes[ui.Focus].Node.Kind in ["link", "tree"]
+  ui.Focus == 0 or not (ui.Focus in ui.Boxes) or ui.Boxes[ui.Focus].Node.Kind == "link"
 end
 
 defn typing(ui)

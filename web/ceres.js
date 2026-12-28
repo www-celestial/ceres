@@ -1650,7 +1650,7 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
 const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount, e.Touch === true, e.Across === true, e.Ctrl === true, e.Shift === true, ...(e.Hold === true ? [true] : [])] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift, ...(e.Text ? [e.Text] : e.Loose ? [true] : [])]
   : e.Kind === 'text' ? ['text', e.Text, ...(e.Loose ? [true] : [])] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
-  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'motion' ? ['motion', e.Still] : e.Kind === 'prefs' ? ['prefs', e.Contrast, e.Colors, e.Text] : ['resize', e.Width, e.Height]
+  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'finger' ? ['finger'] : e.Kind === 'motion' ? ['motion', e.Still] : e.Kind === 'prefs' ? ['prefs', e.Contrast, e.Colors, e.Text] : ['resize', e.Width, e.Height]
 // Where the routes are in the address. A page whose canvas says data-base, the path of the page in its site ("" at the
 // root, "/admin" under it), has its routes as the paths under it, with the History API: /admin/users for the route
 // /users, as React Router's BrowserRouter (MIT) does; the server gives the page for each of those paths (Centauri's
@@ -1898,6 +1898,9 @@ export function Start(events, form, net) {
   addEventListener('ceres-icons', again)
   // the fonts of a page theme loaded (Fonts): the page laid out again in them, the scrollers' tiles painted again too
   addEventListener('ceres-fonts', () => { scrolls.stale(); send({ Kind: 'fonts' }) })
+  // a screen whose pointer is a finger (a phone, a tablet without a mouse) says so once the page is there, before any touch:
+  // what a mouse finds by hovering shows at once
+  if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && matchMedia('(hover: none)').matches) setTimeout(() => send({ Kind: 'finger' }), 0)
   const scheme = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
   if (scheme) scheme.addEventListener('change', () => send({ Kind: 'scheme', Dark: scheme.matches }))
   // the system's setting of less motion: nothing moves while it is on (web.Motion), and the page hears it change

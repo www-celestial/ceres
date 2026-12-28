@@ -3,6 +3,7 @@ use src/doc
 use src/headless
 use src/web
 use std/bug
+use std/dict
 use std/list
 use std/text
 use std/value
@@ -59,4 +60,17 @@ defn isTextLeft()
   p = headless.Press("escape", p)
   bug.Assert(not on(p), "left")
   on(headless.Press("enter", p))
+end
+
+defn isFingerSaid()
+  (** A pointer that is a finger, said at the start: what shows under a mouse shows, a menu's lines are 44 high, and web.LookOf tells it. *)
+  over = web.Signal(false)
+  told = web.Signal(false)
+  body = p -> web.Stack([web.Hovered(web.Text("A picture"), over), web.Menu("More", [web.MenuItem("Copy", () -> missing)]), () -> web.Text(if web.LookOf(p).Touch "finger" else "mouse" end)], pad = 20)
+  p = headless.Open(web.App([web.Route("/", body)], theme = web.PageLook(dict.Merge(web.Tokens.Web.Light, {MenuRow: 32}), "light", 0x2559c8, shape = {RControl: 3, RMenu: 4, RRow: 3})), width = 900, height = 500)
+  bug.Assert(not web.Get(over) and has("mouse", p), headless.Tree(p))
+  p = headless.Settle(web.Handle({Kind: "finger"}, p))
+  bug.Assert(web.Get(over) and has("finger", p), headless.Tree(p))
+  p = headless.Settle(headless.Press("enter", headless.Press("tab", p)))
+  text.Contains("x4", list.First([l for l in text.Split("\n", headless.Tree(p)) if text.Contains("menuitem \"Copy\"", l)]))
 end
