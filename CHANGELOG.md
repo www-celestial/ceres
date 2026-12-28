@@ -4,6 +4,7 @@
 
 ### Changed
 
+- `web.TextArea(…, most)`: a paste of more letters than it takes puts in what fits; the browser's field kept all of it, showed nothing and hid what was typed next (`tests/textarea.test.ce`).
 - `web.IconPack`, `web.TwoTone`: an app's icons in two tones, hundreds of them, as files beside its page, each theme read when one of its icons is first drawn; found by their words
   (`web.FindIcons`), given by a title (`web.TitleIcon`), and `web.Planet`, a drawing for an id that has no word (`docs/book/icons.md`, `tests/twotone.test.ce`).
 - `web.GiveIcons`: a server says with its titles the icons that they give (`doc.ReadIcons`, `doc.IconsOf`, `doc.DrawingOf`), and the page draws them at once without reading
