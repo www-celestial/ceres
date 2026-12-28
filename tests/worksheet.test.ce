@@ -1,6 +1,7 @@
 (* web.Worksheet: from cell to cell by the mouse and the keys, what changes a cell over it, a paste given whole, an edge dragged. *)
 use src/headless
 use src/web
+use std/dict
 use std/bug
 use std/list
 use std/text
@@ -50,4 +51,23 @@ defn isChangedInPlace()
   p = headless.Press("enter", p)
   p = headless.ClickOn("Cell b1", p)
   value.Equal(web.Get(s.At), {Key: "b1"}) and list.Last(web.Get(s.Heard)) == "kept" and web.Get(s.Open) == false
+end
+
+defn isSlidSideways()
+  (** What is wider than its place slides by the wheel across and by its bar. *)
+  p = headless.Open(web.App([web.Route("/", p -> web.Sideways(web.Row([web.Stack([], width = 500, height = 60), web.Button("Far", () -> missing)], gap = 0)))]), width = 400, height = 200)
+  far = q -> (n -> n.X)(found("Far", web.Semantics(q)))
+  start = far(p)
+  p = web.Handle({Kind: "mouse", Action: "wheel", X: 100, Y: 20, Button: 0, Amount: -1, Across: true}, p)
+  bug.Assert(far(p) == start - 48, "$start $(far(p))")
+  p = headless.Drag(100, 77, 60, 77, p)
+  far(p) > start - 48
+end
+
+defn found(name, n)
+  (** The node of a name in the tree. *)
+  if dict.GetOr("Name", "", n) == name
+    return n
+  end
+  list.FindFirst(value.IsSome, [found(name, k) for k in n.Kids])
 end
