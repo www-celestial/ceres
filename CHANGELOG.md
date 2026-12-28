@@ -8,6 +8,11 @@
   (`web.FindIcons`), given by a title (`web.TitleIcon`), and `web.Planet`, a drawing for an id that has no word (`docs/book/icons.md`, `tests/twotone.test.ce`).
 - `web.GiveIcons`: a server says with its titles the icons that they give (`doc.ReadIcons`, `doc.IconsOf`, `doc.DrawingOf`), and the page draws them at once without reading
   the pack; `web.TitleCame` says whether the icon of a title is known.
+- A title gives the icon of the word that carries it: no longer that of an article, a preposition, a month or a day, nor of a word that only its accent tells apart (`de`, `dé`);
+  the first word in French, the last of its group in English (`docs/book/icons.md`, `tests/twotone.test.ce`).
+- `doc.WriteIndex`, `doc.ReadIndex`: the icons of a pack as a server reads them, in a fifth of the time of the pack.
+- A page that opens waits up to 0.12 s, before its second frame, for the first rows of its live screens, unless the person acts: one frame instead of two, and all of it earlier
+  (`web.Awaited`, `tests/live.test.ce`).
 - A shadow isn't painted under the middle of its box, where nothing of it shows: large boxes with a shadow cost less to draw.
 - In a page theme a menu, a dialog, a popover and the list of a field come in over 140 ms, clear to whole and up by 4 pixels; they take the keys and the mouse from the first moment, and
   come at once with less motion. `web.Motion(…, "open")` does the same for what a press unfolds (`tests/motion.test.ce`).

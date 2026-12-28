@@ -40,7 +40,7 @@ defn Connect(url, headers = [], wake = missing, net = missing, settings = {}, te
       while down, Last "resumed" or "reloaded" after a break, at the time At; Conflicts a signal of the actions the app
       refused as their thing changed meanwhile (web.Connection shows them). *)
   s = {Url: url, Inbox: fiber.Channel(), Stop: fiber.Channel(), Out: cell(missing), Shows: cell(dict.Dict()),
-    Acts: cell(dict.Dict()), Next: cell(1), Up: Signal(false), Error: Signal(missing), Wake: wake, Ever: cell(false),
+    Acts: cell(dict.Dict()), Next: cell(1), Up: Signal(false), Error: Signal(missing), Wake: wake, Ever: cell(false), Told: cell(false),
     Net: if value.IsMissing(net) fiber.Channel() else net end, Given: settings, Settings: cell(dict.Merge(defaults, settings)),
     Outbox: cell([]), Who: cell(missing), State: cell({State: "connecting", Retry: missing, Last: missing, At: 0, Offline: false}),
     Status: Signal({State: "connecting", Waiting: 0, Retry: missing, Last: missing, At: 0, Offline: false, Error: missing}),
@@ -63,6 +63,8 @@ defn seqOf(m)
   k = text.ByteFind("}", 1, m)
   if value.IsMissing(k) 0 else text.Number(text.ByteSlice(9, k - 1, m)) end
 end
+
+isAwaited(s) = not peek(s.Told) and peek(s.State).State in ["connecting", "up"]   (* Does a screen wait for the first answer of its shows? *)
 
 defn dialing(s, headers)
   (** The fiber of a screen: connects, says hello, passes on each frame, pings and confirms, and connects again after a
@@ -572,6 +574,9 @@ defn pump(screen)
       if result.IsOk(got) and value.IsArray(got.Value)
         for m in got.Value
           if value.IsDict(m)
+            if "Show" in m
+              put(true, screen.Told)
+            end
             heard(m, screen)
           end
         end
