@@ -394,6 +394,47 @@ defn isFocusTakenWhenAsked()
   list.All([untaken, away, taken, web.Get(v) == "abx"])
 end
 
+defn isLetterOfGoneField()
+  (** Two fields of one text, the focus moved from one to the other, which then goes: the letter that the browser still typed in it is kept. *)
+  v = web.Signal("")
+  on = web.Signal(true)
+  asked = web.Signal(0)
+  page = () -> web.Stack([web.TextArea(v, label = "Real", focus = asked), () -> if web.Get(on) web.TextArea(v, label = "First", focus = web.Signal("now")) else web.Stack([]) end])
+  p = headless.Type("ab", headless.Open(web.App([web.Route("/", _ -> page)]), width = 600, height = 300))
+  id = p.Focus
+  web.Set(asked, 1)
+  p = web.Update(p)
+  web.Set(on, false)
+  p = web.Update(p)
+  p = headless.Tell(["edit", id, "abc", 3, 3, "ab", "typed", 2, 2], p)
+  p = headless.Type("d", p)
+  bug.Assert(not (id in p.Boxes) and web.Get(v) == "abcd", web.Get(v))
+  true
+end
+
+defn isLetterOfFieldMadeAgain()
+  (** The part around a field made again as one types: the letter that the browser still typed in the old one is kept. *)
+  v = web.Signal("")
+  n = web.Signal(0)
+  part = () -> web.Stack([web.Text(value.Text(web.Get(n))), web.TextArea(v, label = "Title", focus = web.Signal("now"))])
+  p = headless.Type("ab", headless.Open(web.App([web.Route("/", _ -> part)]), width = 600, height = 300))
+  id = p.Focus
+  web.Set(n, 1)
+  p = headless.Type("d", headless.Tell(["edit", id, "abc", 3, 3, "ab", "typed", 2, 2], web.Update(p)))
+  bug.Assert(not (id in p.Boxes) and web.Get(v) == "abcd", web.Get(v))
+  true
+end
+
+defn isFocusGivenNow()
+  (** An area first drawn by a press, its focus signal "now", has the caret as the press ends: what is typed next goes in it. *)
+  v = web.Signal("")
+  on = web.Signal(false)
+  page = () -> if web.Get(on) web.TextArea(v, label = "Title", focus = web.Signal("now")) else web.Button("New", () -> web.Set(on, true)) end
+  p = headless.Open(web.App([web.Route("/", _ -> page)]), width = 600, height = 300)
+  p = headless.Type("ab", headless.ClickOn("New", p))
+  web.Get(v) == "ab"
+end
+
 defn isFocusWithSelectionAtTheStart()
   (** focus and selection changed together: the area takes the focus with the selection given, not its caret at the
       end, even a selection that is where the area last told its caret was. *)
