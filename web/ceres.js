@@ -1825,6 +1825,7 @@ export function Start(events, form, net) {
       const [x, y] = at(ev); send(action === 'down' ? { Kind: 'mouse', Action: action, X: x, Y: y, Button: ev.button + 1, Amount: 0, Ctrl: ev.ctrlKey || ev.metaKey, Shift: ev.shiftKey }
         : { Kind: 'mouse', Action: action, X: x, Y: y, Button: ev.button + 1, Amount: 0 })
     })
+  document.documentElement.addEventListener('pointerleave', ev => { if (ev.pointerType !== 'touch') send({ Kind: 'mouse', Action: 'left', X: 0, Y: 0, Button: 0, Amount: 0 }) })
   addEventListener('popstate', () => { const p = routeOf(); send({ Kind: 'nav', Path: p === null ? (canvas.dataset.path || '/') : p }) })
   // A link of the hidden DOM that a screen reader follows (a click on it, which the mouse never gives: the layer lets
   // it through) goes to its route in the page, as a link of a single-page app does, not to the server: one of this
