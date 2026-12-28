@@ -5,13 +5,14 @@ use std/list
 use std/math
 use std/value
 
-defn Zone(item, label, role = "region")
+defn Zone(item, label, role = "region", out = missing)
   (** A part of a page with a name, label, that a screen reader lists among the page's landmarks: a region, or with
       role = "navigation" a navigation. It takes no room and changes nothing of how item is laid out and drawn. F6 goes
       to the next zone in reading order and Shift+F6 to the one before, wrapping around, after a web.Dock's own panes;
       the focus lands on the widget last focused in that zone, else on its current item (a node marked current, as a
       web.TabBar's tab, or a web.Roving's stop), else on its first widget that takes the focus. A zone with nothing
-      that takes the focus is skipped.
+      that takes the focus is skipped. out is the label of the zone that Escape goes to from this one, once nothing in it
+      takes that key; web.ToZone goes to one by its label.
 
         Zone(Text("Hi"), "Conversations").Zone.Label --> "Conversations"
         Zone(Text("Hi"), "Spaces", role = "navigation").Zone.Role --> "navigation" *)
@@ -20,7 +21,7 @@ defn Zone(item, label, role = "region")
     (* a zone made of a zone: one of its own around it *)
     n = Stack([n])
   end
-  n.Zone = {Label: label, Role: if role == "navigation" "navigation" else "region" end}
+  n.Zone = {Label: label, Role: if role == "navigation" "navigation" else "region" end, Out: out}
   n
 end
 
@@ -54,6 +55,58 @@ defn zoneTo(back, ui)
   end
   j = if value.IsMissing(here) (n if back else 1) else math.Mod(here - 1 + (-1 if back else 1) + n, n) + 1 end
   focus(landing(stops[j], ui), ui, ring = true)
+end
+
+defn ToZone(p, label)
+  (** Gives the focus, once what is open over the page p has closed, to the zone of that label (web.Zone): to the row chosen of a tree of it, else as F6 does. For
+      an act of the app, where F6 is the browser's (web.App's yields).
+
+        ToZone({Path: "/"}, "Pages") --> missing *)
+  r = dict.Get("Router", p)
+  if value.IsDict(r) and "ZoneAsked" in r
+    put(label, r.ZoneAsked)
+  end
+  missing
+end
+
+defn zoneAsked(ui)
+  (** The page with the focus in the zone that web.ToZone asked for. *)
+  if value.IsMissing(ui.Router) or value.IsMissing(peek(ui.Router.ZoneAsked)) or value.IsSome(ui.Plus) and not value.IsEmpty(ui.Plus.Layers)
+    return ui
+  end
+  label = peek(ui.Router.ZoneAsked)
+  put(missing, ui.Router.ZoneAsked)
+  got = intoZone(label, ui)
+  if value.IsMissing(got) ui else laidKept(got) end
+end
+
+defn intoZone(label, ui)
+  (** The focus in the zone of that label, or missing when none shows or it has nothing that takes it. *)
+  z = list.FindFirst(k -> shown(ui.Boxes[k].Node.Zone.Label) == label and not value.IsEmpty(focusables(k, ui)), zonesIn(ui.Root, ui))
+  if value.IsMissing(z)
+    return missing
+  end
+  tree = list.FindFirst(k -> chosenIn(k, ui), focusables(z, ui))
+  focus(if value.IsSome(tree) tree else landing(z, ui) end, ui, ring = true)
+end
+
+defn chosenIn(k, ui)
+  (** Is the box k a tree that shows the row chosen? *)
+  b = ui.Boxes[k]
+  b.Node.Kind == "tree" and value.IsDict(b.Cache) and value.IsSome(dict.Get("Chosen", b.Cache)) and list.Any([r.Item.Key == b.Cache.Chosen for r in b.Cache.Rows])
+end
+
+defn zoneLeft(ui)
+  (** Escape in a zone that says where it leads (its out): the page with the focus there, or missing. *)
+  k = ui.Focus
+  while k != 0 and k in ui.Boxes
+    z = dict.Get("Zone", ui.Boxes[k].Node)
+    if value.IsDict(z) and value.IsSome(dict.Get("Out", z))
+      return intoZone(shown(z.Out), ui)
+    end
+    k = ui.Boxes[k].Parent
+  end
+  missing
 end
 
 defn landing(z, ui)

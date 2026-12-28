@@ -27,10 +27,13 @@ use std/value
     stands around every page, made once and kept from route to route, as a web.Shell or a web.Dock: p is the page of
     the first route (its Nav, its Router, its Screen), page the live part that shows the page of the route shown.
 
+    yields = true leaves the browser and the system every key of theirs (web.Reserved, the list): none is taken, and a
+    widget whose key is one of them stops the page with an error that says who has it.
+
       App([], say = t -> if t == "Nothing here" "Rien ici" else t end).Say("Nothing here") --> "Rien ici"
       App([], theme = Dark).Theme.Name --> "dark"
       App([], density = "dense").Density --> "dense" *)
-App(routes, live = missing, title = "Ceres", say = missing, theme = missing, density = missing, frame = missing, look = "desktop", broken = missing) = {Routes: routes, Live: live, Title: title, Say: say, Theme: theme, Density: density, Frame: frame, Look: look, Broken: broken}
+App(routes, live = missing, title = "Ceres", say = missing, theme = missing, density = missing, frame = missing, look = "desktop", broken = missing, yields = false) = {Routes: routes, Live: live, Title: title, Say: say, Theme: theme, Density: density, Frame: frame, Look: look, Broken: broken, Yields: yields}
 
 said(say, t) = if value.IsMissing(say) t else say(t) end   (* One of Ceres's own texts, in the app's language. *)
 
@@ -383,7 +386,7 @@ defn SetLook(p, theme = missing, density = missing, singleKeys = missing, contra
 end
 
 defn LookOf(p)
-  (** The look of the page p: {Theme, Density, SingleKeys, Contrast, Motion, Text, Phone}, Theme "dark", "light", "system" or "own" (a
+  (** The look of the page p: {Theme, Density, SingleKeys, Contrast, Motion, Text, Phone, Touch}, Touch whether its pointer is a finger, as a tablet's from the start, Theme "dark", "light", "system" or "own" (a
       theme of the app's own), Density "dense", "compact" or "comfortable", SingleKeys whether the keys of one character
       work (web.SetLook's singleKeys, true unless a person turned them off), Contrast "more", "normal" or "system"
       (web.SetLook's contrast), Motion "less", "full" or "system" and Text a percent or "system" (web.SetLook's
@@ -400,12 +403,12 @@ defn LookOf(p)
         LookOf({Path: "/"}).Text --> "system" *)
   r = dict.Get("Router", p)
   if value.IsMissing(r)
-    return {Theme: "own", Density: "compact", SingleKeys: true, Contrast: "system", Motion: "system", Text: "system", Phone: false}
+    return {Theme: "own", Density: "compact", SingleKeys: true, Contrast: "system", Motion: "system", Text: "system", Phone: false, Touch: false}
   end
   l = Get(r.Look)
   phone = dict.Get("Phone", r)
   {Theme: nameOf(l.Theme), Density: l.Density, SingleKeys: dict.GetOr("SingleKeys", true, l) != false, Contrast: dict.GetOr("Contrast", "system", l),
-    Motion: dict.GetOr("Motion", "system", l), Text: dict.GetOr("Text", "system", l), Phone: value.IsSome(phone) and Get(phone) == true}
+    Motion: dict.GetOr("Motion", "system", l), Text: dict.GetOr("Text", "system", l), Phone: value.IsSome(phone) and Get(phone) == true, Touch: value.IsSome(dict.Get("Touch", r)) and Get(r.Touch) == true}
 end
 
 defn Keep(p, name, words)
@@ -651,6 +654,7 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   ui.Dark = dark
   ui.Store = store
   ui.Say = dict.Get("Say", app)
+  ui.Yields = dict.GetOr("Yields", false, app) == true
   ui.Now = now
   ui.Host = host
   parts = cell(dict.Dict())
@@ -671,8 +675,8 @@ defn Start(app, width, height, measure, origin = missing, path = "/", theme = mi
   dial = if value.IsSome(screen) {Base: "$(text.Replace("http", "ws", origin))$(app.Live)", Headers: headers, Wake: wake, Telemetry: telemetry} else missing end
   router = {Looks: looks, Nav: nav, Guard: cell(missing), Held: Signal(missing), Hist: cell({Shown: path, Back: [], Forward: [], Going: false}),
     Views: cell(dict.Dict()), Scrolls: cell(dict.Dict()), Look: Signal({Theme: choice, Density: density, SingleKeys: mine.Keys != false, Contrast: if value.IsSome(mine.Contrast) mine.Contrast else "system" end,
-      Motion: ui.Motion, Text: if value.IsSome(mine.Text) mine.Text else "system" end}), Phone: Signal(width < phoneWidth), Width: cell(width), Widths: cell(dict.Dict()), Store: store, Toast: Signal(missing), Toasts: cell(0), Said: cell([]), Wake: wake, Clip: clip,
-    Dial: dial, Parts: parts, Leaving: leaving}
+      Motion: ui.Motion, Text: if value.IsSome(mine.Text) mine.Text else "system" end}), Phone: Signal(width < phoneWidth), Touch: Signal(false), Width: cell(width), Widths: cell(dict.Dict()), Store: store, Toast: Signal(missing), Toasts: cell(0), Said: cell([]), Wake: wake, Clip: clip,
+    Dial: dial, Parts: parts, Leaving: leaving, ZoneAsked: cell(missing)}
   ui.LookSeen = version(router.Look)
   if value.IsDict(prefs) or value.IsSome(mine.Contrast) or value.IsSome(mine.Text)
     (* the system's contrast, its forced colors, its size of text, or a contrast or a size kept on the machine: the
@@ -765,6 +769,7 @@ defn Update(ui)
     (* a row of a tree is lifted: what it shows follows the page as it is now, or goes with it (treemove.ce) *)
     u = laidKept(flushed(treeKept(u)))
   end
+  u = zoneAsked(u)
   u = toastKept(u)
   u.Calm = false
   if not value.IsEmpty(u.Later)
@@ -1075,6 +1080,7 @@ defn Keys(ui)
   if k == "tabs" and value.IsSome(dict.Get("Dock", ui.Boxes[f].Node))
     own = list.Append(["M-S-arrows", "move the panel to that side"], own)
   end
+  own = if yields(ui) [x for x in own if not (x[1] in ["f6 S-f6", "C-j"])] else own end
   say = dict.Get("Say", ui)
   list.Concat(if value.IsMissing(say) own else [[say(x[1]), say(x[2])] for x in own] end, buttonKeys(ui.Root, ui))
 end

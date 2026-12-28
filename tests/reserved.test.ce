@@ -1,0 +1,59 @@
+(* The keys left to the browser and to the system (web.App's yields, web.Reserved): none is taken, and a widget that would take one is refused. *)
+use src/doc
+use src/headless
+use src/web
+use std/bug
+use std/fiber
+use std/list
+use std/result
+use std/text
+use std/value
+
+isReservedNamed() = (text.Contains("bookmarks", web.Reserved("C-d")) and value.IsSome(web.Reserved("C-7")) and value.IsSome(web.Reserved("C-S-n"))
+  and value.IsMissing(web.Reserved("C-k")) and value.IsMissing(web.Reserved("M-up")) and value.IsSome(web.Reserved("C-b")) and value.IsMissing(web.Reserved("C-b", typing = true)))
+
+defn pressedAll(p, yields)
+  ran = web.Signal([])
+  one = k -> web.Shortcut(web.Text(k), k, k, () -> web.Set(ran, list.Append(k, web.Get(ran))))
+  got = headless.Open(web.App([web.Route("/", _ -> web.Stack([one(k) for k in p]))], yields = yields), width = 900, height = 500)
+  for k in p
+    got = headless.Press(list.Last(text.Split("-", k)), got, ctrl = text.Contains("C-", k), alt = text.Contains("M-", k))
+  end
+  web.Get(ran)
+end
+
+defn isKeyRefused()
+  (** A page that yields stops at a key of the browser's; the others keep theirs, as they were. *)
+  bug.Assert(text.Join(" ", pressedAll(["C-d", "f6", "C-s"], false)) == "C-d f6 C-s", "kept")
+  bug.Assert(text.Join(" ", pressedAll(["C-k", "f2"], true)) == "C-k f2", "free")
+  got = fiber.Wait(fiber.Spawn(() -> pressedAll(["C-d"], true)))
+  result.IsErr(got) and text.Contains("bookmarks", got.Error.Message)
+end
+
+defn isTextKeysLeft()
+  (** In a text: Ctrl+D copies no block, Ctrl+Shift+Up chooses text, Alt+Up moves the block, Ctrl+B is the text's. *)
+  v = web.Signal(doc.New([doc.Block(k, "paragraph", [doc.Run(k)]) for k in ["one", "two"]]))
+  p = headless.Open(web.App([web.Route("/", _ -> web.Editor(v, "Text", "me"))], yields = true), width = 600, height = 300)
+  p = headless.Press("tab", p)
+  ids = () -> text.Join(" ", [b.Id for b in web.Get(v).Blocks])
+  p = headless.Press("d", p, ctrl = true)
+  p = headless.Press("down", p, ctrl = true, shift = true)
+  bug.Assert(ids() == "one two", value.Text(ids()))
+  p = headless.Press("home", p)
+  p = headless.Press("up", p, alt = true)
+  bug.Assert(ids() == "two one", value.Text(ids()))
+  true
+end
+
+defn isZoneAsked()
+  (** The zone asked by its label takes the focus,; Escape goes to the one it says. *)
+  at = p -> list.First([l for l in text.Split("\n", headless.Tree(p)) if text.Contains(" focused", l)])
+  tree = web.Tree([web.Item("One", key = "1"), web.Item("Two", key = "2")], label = "Rows", chosen = web.Signal("2"))
+  body = p -> web.Row([web.Zone(web.Stack([web.Button("First", () -> missing), tree], width = 300), "Pages", out = "The page"), web.Zone(web.Button("Go", () -> web.ToZone(p, "Pages")), "The page")])
+  p = headless.Open(web.App([web.Route("/", body)], yields = true), width = 900, height = 300)
+  p = headless.Settle(headless.ClickOn("Go", p))
+  bug.Assert(value.IsSome(at(p)), headless.Tree(p))
+  bug.Assert(text.Contains("First", at(p)), headless.Tree(p))
+  p = headless.Settle(headless.Press("escape", p))
+  text.Contains("Go", at(p))
+end
