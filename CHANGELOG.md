@@ -4,6 +4,12 @@
 
 ### Changed
 
+- Fixed: in `web.Editor` a color behind the letters, a code or a callout hid the selection, of which an edge alone showed: it is drawn over them, under the letters
+  (`tests/know-editor.test.ce`).
+- Fixed: in Firefox on Linux a light cut crossed the letters made of several pieces, as u and n in a title: the browsers that aren't Chromium take Figtree's faces with each letter
+  in one piece (`web/fonts-whole.js`, `tools/fonts.sh`).
+- Fixed: on a page zoomed at 110, 125 or 150 %, bits of other letters showed under the texts and the icons, and a large title could stop the page: what the atlas holds is on whole pixels,
+  and it is emptied when it starts again (`web/ceres.js`, `tests/web/ratio.html`).
 - Fixed: a `web.TextArea` whose `runs` are larger than the page's text grew by a few pixels at its first letter (`tests/below.test.ce`).
 - Fixed: a click was lost when the page moved between the press and its end, as when an answer of the app came in between: a button or a link that moved, or was made again, takes the
   click that began on it, as long as the pointer stayed. The pointer gone elsewhere still gives it up, and the button of another row never takes it (`tests/press.test.ce`).

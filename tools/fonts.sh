@@ -10,11 +10,14 @@
 #   five upright faces of 400 to 800 weigh 63 kB, and the face that Google Fonts serves, which the boards of the page
 #   look were drawn in) and its italic, cut to latin + latin-ext as WOFF2, and IBM's own split files of Plex Mono
 #   (Latin1 and Latin2) as they are, in base64;
+#   web/fonts-whole.js for the browsers that aren't Chromium: the five upright faces of 400 to 800 made from that same
+#   variable font, the pieces of each letter joined in one, which web/fonts.js imports there in its place: Firefox on
+#   Linux leaves a light cut across a letter where two pieces of it overlap (the stem and the bowl of u and n);
 #   web/fonts-code.js for the browser too: IBM's own split files of Plex Mono Medium and SemiBold (Latin1 and Latin2,
 #   the faces codeMedium and codeStrong) as they are, in base64, which a page loads the first time it draws one; this
 #   part is plain sh (sed, base64).
-# Each download is checked against its sha256. It needs curl, unzip, base64 and python3 with fontTools and brotli
-# (pip install fonttools brotli); PYTHON names another interpreter, as the one of a venv.
+# Each download is checked against its sha256. It needs curl, unzip, base64 and python3 with fontTools, brotli and
+# skia-pathops (pip install fonttools brotli skia-pathops); PYTHON names another interpreter, as the one of a venv.
 set -e
 cd "$(dirname "$0")/.."
 FIGTREE=v2.0.3
@@ -131,8 +134,15 @@ head = """// fonts.js: the fonts of the page look for the browser, as WOFF2 in b
 const FACES = [
 """
 tail = """]
-export function Load() {
-  return Promise.all(FACES.map(([family, weight, style, range, b]) => {
+// A browser that isn't Chromium (navigator.userAgentData) takes Figtree's upright faces one by one, each letter in one piece
+// (fonts-whole.js): Firefox on Linux leaves a light cut where the pieces of a letter of the variable font overlap.
+const whole = async () => {
+  if (navigator.userAgentData) return FACES
+  const [family, , style, range] = FACES[0]
+  try { return [...(await import('./fonts-whole.js')).WHOLE.map(([w, b]) => [family, w, style, range, b]), ...FACES.slice(1)] } catch { return FACES }
+}
+export async function Load() {
+  return Promise.all((await whole()).map(([family, weight, style, range, b]) => {
     const face = new FontFace(family, Uint8Array.from(atob(b), c => c.charCodeAt(0)), {weight, style, unicodeRange: range})
     document.fonts.add(face)
     return face.load()
@@ -144,6 +154,32 @@ with open(out, "w") as o:
     for fam, w, st, rng, data in rows:
         o.write("  ['%s', '%s', '%s', '%s', '%s'],\n" % (fam, w, st, rng, base64.b64encode(data).decode()))
     o.write(tail)
+PY
+
+# Browser, not Chromium: the upright faces one by one, their letters without overlaps, as wide as the variable font's
+"$PYTHON" -I - "$tmp/Figtree-Variable.woff2" web/fonts-whole.js <<'PY'
+import base64, io, sys
+from fontTools.ttLib import TTFont
+from fontTools.ttLib.removeOverlaps import removeOverlaps
+from fontTools.varLib import instancer
+with open(sys.argv[2], "w") as o:
+    o.write("""// fonts-whole.js: Figtree v2.0.3 at 400, 500, 600, 700 and 800, one face each, made from the variable font of fonts.js, the
+// overlapping pieces of each letter joined in one, as WOFF2 in base64 (SIL OFL 1.1, src/sdl/fonts/Figtree-OFL.txt).
+// tools/fonts.sh writes this file. fonts.js imports it in a browser that isn't Chromium, in place of its variable font.
+export const WHOLE = [
+""")
+    for w in (400, 500, 600, 700, 800):
+        f = instancer.instantiateVariableFont(TTFont(sys.argv[1]), {"wght": w})
+        wide = {g: f["hmtx"][g][0] for g in f.getGlyphOrder()}
+        removeOverlaps(f)
+        if wide != {g: f["hmtx"][g][0] for g in f.getGlyphOrder()}:
+            sys.exit("fonts.sh: a letter of %d changed its width" % w)
+        f.flavor = "woff2"
+        b = io.BytesIO()
+        f.save(b)
+        print("Figtree", w, len(b.getvalue()), "bytes")
+        o.write("  ['%d', '%s'],\n" % (w, base64.b64encode(b.getvalue()).decode()))
+    o.write("]\n")
 PY
 
 # Browser, the faces of code at 500 and 600 (codeMedium, codeStrong): IBM's own split files Latin1 and Latin2 of Plex
@@ -180,4 +216,4 @@ export function Load() {
 }
 JS
 } > web/fonts-code.js
-ls -l web/fonts.js web/fonts-code.js | awk '{print $5, $9}'
+ls -l web/fonts.js web/fonts-whole.js web/fonts-code.js | awk '{print $5, $9}'

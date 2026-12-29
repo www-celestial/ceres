@@ -30,6 +30,7 @@ cesia build --target wasm tests/web/bidi.ce
 cesia build --target wasm tests/web/editing.ce
 cesia build --target wasm tests/web/nesting.ce
 cesia build --target wasm tests/web/order.ce
+cesia build --target wasm tests/web/ratio.ce
 cesia build --target wasm tests/web/know.ce
 cesia build --target wasm tools/docshots/kit.ce
 axe=.cesia/webshot/axe-core.js

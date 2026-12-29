@@ -595,7 +595,11 @@ d'IBM Plex Mono, coupée en deux fichiers par plages de caractères :
 | Figtree italique 400 | Figtree v2.0.3 | la même découpe, 13 020 octets de WOFF2 |
 | IBM Plex Mono 400, deux fois | IBM Plex Mono 2.5.0 | les fichiers découpés d'IBM, Latin1 et Latin2, tels qu'IBM les a faits, 30 804 octets de WOFF2 ; ils couvrent latin et latin-ext |
 
-Le budget est de **`web/fonts.js` à 112 000 octets au plus** : il en fait 90 388, soit 66 140 octets de WOFF2 écrits en
+Un navigateur qui n'est pas Chromium prend les faces droites de Figtree dans **`web/fonts-whole.js`** (cinq fichiers d'une graisse, 68 Ko de WOFF2) à la
+place de la police variable : une lettre d'une police variable est faite de morceaux qui se recouvrent, et Firefox sous Linux y laisse une coupure claire.
+Là, chaque lettre est d'un seul morceau. Chromium ne va jamais chercher ce fichier.
+
+Le budget est de **`web/fonts.js` à 112 000 octets au plus** : il en fait 90 915, soit 66 140 octets de WOFF2 écrits en
 88 188 caractères de base64 (quatre chaînes, chacune complétée à part : 29 756 + 17 360 + 23 392 + 17 680), et un test
 (`tests/look.test.ce`) échoue quand le fichier dépasse le budget. Sur une connexion mobile lente (50 Ko/s, 400 ms pour
 un aller-retour), les fonts arrivent environ 2,2 secondes après le script de la page ; rien ne les attend.
@@ -617,7 +621,7 @@ Medium, SemiBold, Bold, ExtraBold et Italic, une face chacun, IBM Plex Mono Regu
 tools/fonts.sh
 ```
 
-Il demande `curl`, `unzip` et `python3` avec fontTools et brotli (`pip install fonttools brotli` ; `PYTHON=` nomme un autre
+Il demande `curl`, `unzip` et `python3` avec fontTools, brotli et skia-pathops (`pip install fonttools brotli skia-pathops` ; `PYTHON=` nomme un autre
 interpréteur, comme celui d'un environnement virtuel). Il vérifie chaque téléchargement par son sha256 (une empreinte du fichier, qu'un fichier changé ne peut garder), écrit les TTF et
 les licences dans `src/sdl/fonts`, et écrit `web/fonts.js`.
 

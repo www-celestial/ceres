@@ -572,7 +572,11 @@ Google Fonts serves Figtree), its italic, and IBM Plex Mono's one face, split in
 | Figtree italic 400 | Figtree v2.0.3 | the same cut, 13,020 bytes of WOFF2 |
 | IBM Plex Mono 400, twice | IBM Plex Mono 2.5.0 | IBM's own split files, Latin1 and Latin2, as IBM made them, 30,804 bytes of WOFF2; they cover latin and latin-ext |
 
-The budget is **`web/fonts.js` at 112,000 bytes at most**: it is 90,388, which is 66,140 bytes of WOFF2 written in
+A browser that isn't Chromium takes Figtree's upright faces from **`web/fonts-whole.js`** (five files of one weight, 68 kB of WOFF2) in place of the
+variable font: a letter of a variable font is made of pieces that overlap, and Firefox on Linux leaves a light cut where they do. There each
+letter is in one piece. Chromium never fetches that file.
+
+The budget is **`web/fonts.js` at 112,000 bytes at most**: it is 90,915, which is 66,140 bytes of WOFF2 written in
 88,188 characters of base64 (four strings, each padded on its own: 29,756 + 17,360 + 23,392 + 17,680), and a test
 (`tests/look.test.ce`) fails when the file passes the budget. On a slow mobile connection (50 KB/s, 400 ms for a round
 trip) the fonts arrive in about 2.2 seconds after the page's script; nothing waits for them.
@@ -593,9 +597,9 @@ Bold, ExtraBold and Italic, one face each, IBM Plex Mono Regular), unless `sdl.R
 tools/fonts.sh
 ```
 
-It needs `curl`, `unzip` and `python3` with fontTools and brotli (`pip install fonttools brotli`; `PYTHON=` names another
+It needs `curl`, `unzip` and `python3` with fontTools, brotli and skia-pathops (`pip install fonttools brotli skia-pathops`; `PYTHON=` names another
 interpreter, as the one of a virtual environment). It checks each download against its sha256 (a fingerprint of the file, which a changed file cannot keep), writes the TTFs and the
-licenses into `src/sdl/fonts`, and writes `web/fonts.js`.
+licenses into `src/sdl/fonts`, and writes `web/fonts.js` and `web/fonts-whole.js`.
 
 **Licenses.** Both fonts are under the SIL Open Font License 1.1; its text lies beside each TTF (`Figtree-OFL.txt`,
 `IBMPlexMono-OFL.txt`) and is named at the head of `web/fonts.js`. Figtree declares no Reserved Font Name, so it may be

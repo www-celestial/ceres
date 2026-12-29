@@ -286,7 +286,12 @@ export function painter(canvas) {
     if (s === undefined) { s = FONTS[f].replace(/^(italic )?(\d+ )?/, m => m + size + 'px '); css[f].set(size, s) }
     return s
   }
-  function restart() { runs = perFont(); shapes = new Map(); shelfX = shelfY = shelfH = 0; due0 = ATLAS; due1 = dueH = 0; strip.clearRect(0, 0, ATLAS, strip.canvas.height) }
+  // The atlas started again, its texture emptied too: what stood there would show at the edge of what comes in its place,
+  // where a text lies between two pixels of the screen.
+  function restart() {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, ATLAS, ATLAS, 0, gl.RED, gl.UNSIGNED_BYTE, null)
+    runs = perFont(); shapes = new Map(); shelfX = shelfY = shelfH = 0; due0 = ATLAS; due1 = dueH = 0; strip.clearRect(0, 0, ATLAS, strip.canvas.height)
+  }
 
   // The part of the strip drawn since the last upload, into the atlas at the shelf: how much the letters cover each
   // pixel, a byte. The fastest way differs by engine (20 words sent, n = 3, Intel HD 4600). Chromium's (the one engine
@@ -326,10 +331,10 @@ export function painter(canvas) {
       cstrip = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
       cstrip.canvas.width = COLORS
       cstrip.canvas.height = 64
-      gl.activeTexture(gl.TEXTURE1)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, COLORS, COLORS, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
-      gl.activeTexture(gl.TEXTURE0)
     }
+    gl.activeTexture(gl.TEXTURE1)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, COLORS, COLORS, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    gl.activeTexture(gl.TEXTURE0)
     cruns = perFont(); cshelfX = cshelfY = cshelfH = 0; cdue0 = COLORS; cdue1 = cdueH = 0
     cstrip.clearRect(0, 0, COLORS, cstrip.canvas.height)
   }
@@ -417,7 +422,7 @@ export function painter(canvas) {
     let e
     const [asc, desc] = boxOf(f, size * dpr)
     const line = (isIcon(f) ? size : lineOf(size)) * dpr, lead = (line - asc - desc) / 2, above = Math.max(0, Math.ceil(-lead))
-    const w = Math.min(ATLAS, Math.ceil(strip.measureText(text).width) + 2), h = line + 2 * above + 2
+    const w = Math.min(ATLAS, Math.ceil(strip.measureText(text).width) + 2), h = Math.ceil(line) + 2 * above + 2 // whole pixels, whatever the ratio: a part of one would show the top of the next shelf
     if (shelfX + w > ATLAS) { upload(); strip.clearRect(0, 0, ATLAS, strip.canvas.height); shelfX = 0; shelfY += shelfH; shelfH = 0 }
     if (shelfY + h > ATLAS) { flush(); restart(); return run(text, size, f, track) } // full: what is drawn so far is painted, then it starts again, as Cemacs does
     if (h > strip.canvas.height) { upload(); strip.canvas.height = h; stripFont = ''; return run(text, size, f, track) }
@@ -647,7 +652,7 @@ export function painter(canvas) {
     const [asc, desc] = boxOf(f, size * dpr), m = strip.measureText(text)
     const line = lineOf(size) * dpr, lead = (line - asc - desc) / 2, bl = Math.round(lead + asc)
     const above = Math.max(0, Math.ceil(-lead), Math.ceil(m.actualBoundingBoxAscent - bl), Math.ceil(m.actualBoundingBoxDescent - line + bl))
-    const w = Math.min(COLORS, Math.ceil(Math.max(m.width, m.actualBoundingBoxRight)) + 2), h = Math.min(COLORS, line + 2 * above + 2)
+    const w = Math.min(COLORS, Math.ceil(Math.max(m.width, m.actualBoundingBoxRight)) + 2), h = Math.min(COLORS, Math.ceil(line) + 2 * above + 2)
     if (cshelfX + w > COLORS) { cupload(); cstrip.clearRect(0, 0, COLORS, cstrip.canvas.height); cshelfX = 0; cshelfY += cshelfH; cshelfH = 0 }
     if (cshelfY + h > COLORS) { flush(); colors(); return glyph(text, size, f) } // full: as the atlas, it starts again
     if (h > cstrip.canvas.height) { cupload(); cstrip.canvas.height = h; cstripFont = ''; return glyph(text, size, f) }
