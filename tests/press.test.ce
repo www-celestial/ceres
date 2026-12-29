@@ -4,6 +4,7 @@
    high, and the page has a margin of 12. *)
 use src/headless
 use src/web
+use std/bug
 use std/dict
 use std/io
 use std/json
@@ -224,4 +225,66 @@ defn isTileKeepsItsHeightInAColumn()
     height = 600)
   got = [n for n in nodes("text", web.Semantics(p)) if n.Name == "after"]
   value.Len(got) == 1 and got[1].Y == 56 + 8
+end
+
+mouse(action, x, y) = {Kind: "mouse", X: x, Y: y, Button: 1, Amount: 0, Action: action}   (* The left button at x, y. *)
+
+defn named(name, n)
+  (** The node of the semantics tree that has this name, or missing. *)
+  if dict.Get("Name", n) == name and dict.Get("Role", n) == "button"
+    return n
+  end
+  for k in dict.GetOr("Kids", [], n)
+    got = named(name, k)
+    if value.IsSome(got)
+      return got
+    end
+  end
+  missing
+end
+
+defn heldWhile(change, p, name = "Add", away = 0)
+  (** The page once the button is pressed, change() done, then the mouse's button up at the same place, or away pixels lower. *)
+  b = named(name, web.Semantics(p))
+  p = web.Handle(mouse("down", b.X + 5, b.Y + 5), p)
+  change()
+  p = web.Update(p)
+  web.Handle(mouse("up", b.X + 5, b.Y + 5 + away), p)
+end
+
+defn isClickKeptAsPageMoves()
+  (** What comes above a button while it is held down, as an answer of the app, moves it: the click is kept. The pointer gone elsewhere gives it up. *)
+  above = web.Signal(false)
+  n = web.Signal(0)
+  app = web.App([web.Route("/", _ -> web.Stack([() -> if web.Get(above) web.Stack([web.Text("line $i") for i in 1..4]) else web.Text("") end, web.Button("Add", () -> web.Set(n, web.Get(n) + 1))]))])
+  p = heldWhile(() -> web.Set(above, true), headless.Open(app))
+  bug.Assert(web.Get(n) == 1, headless.Tree(p))
+  p = heldWhile(() -> web.Set(above, false), p, away = 60)
+  bug.Assert(web.Get(n) == 1, headless.Tree(p))
+  p = heldWhile(() -> missing, p)
+  web.Get(n) == 2
+end
+
+defn isClickKeptAsButtonIsMadeAgain()
+  (** A button drawn again while it is held down is clicked once, unless the new one is turned off. *)
+  v = web.Signal(1)
+  n = web.Signal(0)
+  p = headless.Open(web.App([web.Route("/", _ -> () -> web.Stack([web.Text("v $(web.Get(v))"), web.Button("Add", () -> web.Set(n, web.Get(n) + 1), disabled = () -> web.Get(v) == 3)]))]))
+  p = heldWhile(() -> web.Set(v, 2), p)
+  bug.Assert(web.Get(n) == 1, headless.Tree(p))
+  p = heldWhile(() -> web.Set(v, 3), p)
+  web.Get(n) == 1
+end
+
+defn isClickNeverOfAnotherRow()
+  (** A row that goes while its button is held down, the next one taking its place: the click never is the next one's. *)
+  for keyed in [true, false]
+    rows = web.Signal(["a", "b"])
+    gone = web.Signal([])
+    drop = r -> web.Button("Delete", () -> web.Set(gone, list.Append(r, web.Get(gone))))
+    body = if keyed web.Each(rows, r -> r, drop) else () -> web.Stack([drop(r) for r in web.Get(rows)]) end
+    p = heldWhile(() -> web.Set(rows, ["b"]), headless.Open(web.App([web.Route("/", _ -> web.Stack([body]))])), name = "Delete")
+    bug.Assert(not ("b" in web.Get(gone)), "$keyed $(web.Get(gone))")
+  end
+  true
 end

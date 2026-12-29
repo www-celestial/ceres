@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Fixed: a click was lost when the page moved between the press and its end, as when an answer of the app came in between: a button or a link that moved, or was made again, takes the
+  click that began on it, as long as the pointer stayed. The pointer gone elsewhere still gives it up, and the button of another row never takes it (`tests/press.test.ce`).
 - Fixed: a `web.Tooltip` whose text raises an error showed nothing, in place of the sentence that says so (`tests/guard.test.ce`).
 - `web.SearchBox`: `search(q)` may give a function of the hits, as `start` may: it runs again as a signal it read changes (`tests/searchbox.test.ce`).
 - `web.TextArea`: its `suggest` may give a function of its completions, as `web.Editor`'s: it runs again as a signal it read changes, and the popup opens by itself when what is

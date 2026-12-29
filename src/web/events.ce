@@ -611,6 +611,7 @@ defn mouseOn(e, ui)
   to = goesTo(h.Id, u)
   if k == "button" or k == "link" or k == "section" or to
     u.Pressed = h.Id
+    u.PressedOn = {X: e.X, Y: e.Y, Node: n}
     u = touch(h.Id, u)
     return if k == "link" or to or dict.GetOr("KeepFocus", false, n) u else focus(h.Id, u) end
   else if k in ["split", "tabs", "tree", "scroll", "nav", "chips", "picks", "asked", "vtabs", "date", "control", "area", "layer"]
@@ -775,18 +776,34 @@ defn released(e, ui)
     return u
   end
   was = u.Pressed
+  on = dict.Get("PressedOn", u)
   u.Pressed = 0
+  u.PressedOn = missing
   u = touch(was, u)
   h = hit(e.X, e.Y, u)
   if value.IsSome(h) and h.Id == was
-    u = clicked(was, u)
+    return clicked(was, u)
   end
-  u
+  if value.IsMissing(on) or math.Abs(e.X - on.X) > stillWithin or math.Abs(e.Y - on.Y) > stillWithin
+    return u   (* the pointer left what it pressed: the way to give a click up *)
+  end
+  (* the pointer stayed: the page moved under it, as when an answer of the app came between the two *)
+  if was in u.Boxes
+    return if isOver(was, e, u) u else clicked(was, u) end   (* still under the pointer, something came over it: no click *)
+  end
+  if value.IsSome(h) and isSameMade(on.Node, u.Boxes[h.Id].Node) clicked(h.Id, u, node = on.Node) else u end
 end
 
-defn clicked(id, ui)
-  (** Runs what a click on a button, a link or a box that goes to a route (web.Row's to) does. *)
-  n = ui.Boxes[id].Node
+stillWithin = 4   (* How many pixels the pointer may move between a press and its end and still be held to stay. *)
+
+(* Is the button or the link now what was pressed, made again? What is run is then what was pressed: in a list whose rows moved up,
+   the button of another row never takes the click. *)
+isSameMade(was, now) = was.Kind in ["button", "link"] and now.Kind == was.Kind and value.Equal(dict.Get("Label", now), dict.Get("Label", was))
+
+defn clicked(id, ui, node = missing)
+  (** Runs what a click on a button, a link or a box that goes to a route (web.Row's to) does: the box's, or that of node, which it
+      took the place of. *)
+  n = if value.IsSome(node) node else ui.Boxes[id].Node end
   if n.Kind == "button"
     (* a button turned off (web.Button's disabled) does nothing *)
     if not dict.GetOr("Off", false, dict.GetOr("Cache", {}, ui.Boxes[id]))
