@@ -106,6 +106,10 @@ text.Contains("button \"Reply\" focused", headless.Tree(s)) --> true
 there, the text or the cards: `web.ToZone` goes to it, and not to the first button above it. It comes back where one
 was in it; `first = true` goes to its start.
 
+A panel that opens beside the page is a zone too: `web.ToZone(p, label, byKey = true)` after what opens it puts the
+focus in it when a key did, and leaves it where it is after a press of the mouse. `web.Zone(panel, label, out = "The
+page", onLeave = close)` closes it at Escape, and the focus goes back to the page.
+
 ```cesia
 cards = web.Main(web.Stack([web.Button("Quote 12", none), web.Button("Quote 13", none)]))
 quotes = web.Zone(web.Stack([web.Button("Print", none), cards]), "Quotes")

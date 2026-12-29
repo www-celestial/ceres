@@ -4,6 +4,10 @@
 
 ### Changed
 
+- Fixed: in a page held by `web.Toasts` a small target took a finger, or a pointer, on its drawing alone where nothing else took it, as a tool of a bar: it takes 44 pixels on a phone again,
+  32 on a desk (`tests/look.test.ce`).
+- `web.Zone(..., onLeave = f)`: Escape runs `f()` before it goes to the zone's `out`, for a panel to close; `web.ToZone(..., byKey = true)` moves the focus only when the act was one of the
+  keys (`tests/zone.test.ce`).
 - Fixed: in `web.Editor` a color behind the letters, a code or a callout hid the selection, of which an edge alone showed: it is drawn over them, under the letters
   (`tests/know-editor.test.ce`).
 - Fixed: in Firefox on Linux a light cut crossed the letters made of several pieces, as u and n in a title: the browsers that aren't Chromium take Figtree's faces with each letter
