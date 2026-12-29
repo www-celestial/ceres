@@ -146,21 +146,29 @@ defn focusKept(ui)
     u.Adrift = missing
     return u
   end
-  if "adrift" in u.Plus.Timers or not value.IsEmpty(u.Plus.Layers) u else later("adrift", 0.4, x -> if x.Focus == 0 focusFound(x) else x end, u) end
+  if "adrift" in u.Plus.Timers or not value.IsEmpty(u.Plus.Layers) and dialogOver(u) == 0 u else later("adrift", 0.4, x -> if x.Focus == 0 focusFound(x) else x end, u) end
+end
+
+defn dialogOver(ui)
+  (** The box of the dialog open over all the rest, or 0: none is, or a menu or a tip is over it. *)
+  l = if value.IsSome(ui.Plus) and not value.IsEmpty(ui.Plus.Layers) list.Last(ui.Plus.Layers) else missing end
+  if value.IsSome(l) and l.Is == "dialog" and l.Root in ui.Boxes l.Root else 0 end
 end
 
 defn focusFound(ui)
-  (** The focus on what is nearest to where it was lost, in the zone that another leads to (web.Zone's out), the part of the page; anywhere when no zone says so. *)
+  (** The focus on what is nearest to where it was lost: in the dialog open over the page, whose parts may come after it opened; else in the zone that another leads to (web.Zone's out), the part of
+      the page; anywhere when no zone says so. *)
   u = ui
   was = u.Adrift
-  if value.IsMissing(was) or value.IsSome(u.Plus) and not value.IsEmpty(u.Plus.Layers)
+  over = dialogOver(u)
+  if value.IsMissing(was) or over == 0 and value.IsSome(u.Plus) and not value.IsEmpty(u.Plus.Layers)
     return u
   end
   u.Adrift = missing
   zones = zonesIn(u.Root, u)
   out = list.FindFirst(x -> value.IsSome(x), [dict.Get("Out", u.Boxes[z].Node.Zone) for z in zones])
   main = if value.IsSome(out) list.FindFirst(z -> shown(u.Boxes[z].Node.Zone.Label) == shown(out), zones) else missing end
-  all = focusables(if value.IsSome(main) main else u.Root end, u)
+  all = focusables(if over != 0 over else if value.IsSome(main) main else u.Root end, u)
   if value.IsEmpty(all)
     return u
   end
