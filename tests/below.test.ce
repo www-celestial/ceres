@@ -1,0 +1,112 @@
+(* web.Below: the card under a field while one writes in it, over the page. The window is 600 by 500, the page has a margin of 12. *)
+use src/headless
+use src/web
+use std/bug
+use std/dict
+use std/list
+use std/text
+use std/value
+
+words(n) = web.Stack([web.Text("line $i") for i in 1..n])
+
+defn made(card, before = 0)
+  (** A page of a field with a card under it, once something is written, a button after, and the signals of both. *)
+  s = web.Signal("")
+  n = web.Signal(0)
+  field = web.TextArea(s, label = "Sentence", rows = 1)
+  room = web.Stack([], height = before)
+  body = [room, web.Below(field, card, () -> web.Get(s) != "", label = "Help", width = 300), web.Button("After", () -> web.Set(n, web.Get(n) + 1))]
+  {P: headless.Open(web.App([web.Route("/", _ -> web.Stack(body))]), width = 600, height = 500), S: s, N: n}
+end
+
+defn named(name, n)
+  (** The node of this name in the semantics tree, or missing. *)
+  return n if dict.Get("Name", n) == name
+  for k in dict.GetOr("Kids", [], n)
+    got = named(name, k)
+    return got if value.IsSome(got)
+  end
+  missing
+end
+
+at(name, p) = named(name, web.Semantics(p))
+has(name, p) = value.IsSome(at(name, p))
+
+defn typed(x)
+  (** The page with a letter in its field. *)
+  headless.Settle(headless.Type("a", headless.Settle(headless.ClickOn("Sentence", x.P))))
+end
+
+defn isOverThePage()
+  (** The card comes under the field as one writes; what is under the field stays where it was, whatever the card's height, and the letters go on in the field. *)
+  lines = web.Signal(2)
+  x = made(() -> words(web.Get(lines)))
+  y = at("After", x.P).Y
+  bug.Assert(not has("Help", x.P), headless.Tree(x.P))
+  p = typed(x)
+  bug.Assert(has("Help", p) and at("Help", p).Y >= at("Sentence", p).Y + at("Sentence", p).H, headless.Tree(p))
+  bug.Assert(at("After", p).Y == y, headless.Tree(p))
+  h = at("Help", p).H
+  web.Set(lines, 6)
+  p = headless.Settle(headless.Type("b", p))
+  bug.Assert(at("Help", p).H > h and at("After", p).Y == y, headless.Tree(p))
+  web.Get(x.S) == "ab"
+end
+
+defn isAwayAsFocusLeaves()
+  (** A press elsewhere takes the card away and does what it does; the focus back in the field brings it back; nothing written, no card. *)
+  x = made(words(2))
+  p = typed(x)
+  p = headless.Settle(headless.Click(580, 480, p))
+  bug.Assert(not has("Help", p), headless.Tree(p))
+  p = headless.Settle(headless.ClickOn("Sentence", p))
+  bug.Assert(has("Help", p), headless.Tree(p))
+  web.Set(x.S, "")
+  p = headless.Settle(web.Update(p))
+  not has("Help", p)
+end
+
+defn isReachedByTab()
+  (** Tab goes from the field into the card, then to what follows the field, and back; Escape in the card goes back to the field. *)
+  taken = web.Signal(0)
+  x = made(web.Stack([web.Button("One", () -> web.Set(taken, 1)), web.Button("Two", () -> web.Set(taken, 2))]))
+  on = (name, p) -> text.Contains("\"$name\" focused", headless.Tree(p))
+  tab = p -> headless.Settle(headless.Press("tab", p))
+  p = tab(typed(x))
+  bug.Assert(on("One", p), headless.Tree(p))
+  p = tab(p)
+  p = headless.Settle(headless.Press("enter", p))
+  bug.Assert(web.Get(taken) == 2 and on("Two", p), headless.Tree(p))
+  p = headless.Settle(headless.Press("escape", p))
+  bug.Assert(has("Help", p) and named("Sentence", web.Semantics(p)).Focused, headless.Tree(p))
+  p = tab(tab(tab(p)))
+  on("After", p) and not has("Help", p)
+end
+
+defn isKeptInSight()
+  (** With little room under the field the card stands over it; taller than the room, it is cut to it. *)
+  x = made(words(3), before = 380)
+  p = typed(x)
+  c = at("Help", p)
+  bug.Assert(c.Y + c.H <= at("Sentence", p).Y, headless.Tree(p))
+  y = made(words(60))
+  p = typed(y)
+  c = at("Help", p)
+  c.Y + c.H <= 500 and c.H > 300
+end
+
+defn isFieldKeptAsWritten()
+  (** A field whose letters are larger than the page's is as tall empty as with its first letter: what is under it doesn't move. *)
+  s = web.Signal("")
+  field = web.TextArea(s, label = "Sentence", rows = 1, grows = 5, lineHeight = 32 / 15, runs = x -> [{Text: x, Size: 15}])
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([field, web.Button("After", () -> missing)]))]), width = 600, height = 500)
+  y = at("After", p).Y
+  p = typed({P: p})
+  web.Get(s) == "a" and at("After", p).Y == y
+end
+
+defn isAnyRunsTaken()
+  (** Runs that aren't those of the text asked, those of a space too, leave the field as it is: nothing stops. *)
+  p = headless.Open(web.App([web.Route("/", _ -> web.TextArea(web.Signal(""), label = "Sentence", rows = 1, runs = x -> ["no $x"]))]), width = 600, height = 500)
+  has("Sentence", p)
+end

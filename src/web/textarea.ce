@@ -725,7 +725,9 @@ defn layTextArea(id, maxW, ui)
   inner = list.Max(20, if n.Bare w else w - 2 * padX - 8 end)
   ink = if got.Value.Off role("Disabled", t) else t.Ink end
   asks = value.IsSome(n.Runs) and dict.Get("RunsOf", ed) != s
-  kept = if asks runsGiven(n.Runs(s), s, ink, t) else dict.Get("Runs", ed) end
+  isFirst = s == "" and not n.Bare and not phone and value.IsSome(n.Runs)
+  asked1 = if asks n.Runs(if isFirst " " else s end) else missing end
+  kept = if asks runsGiven(if isFirst [] else asked1 end, s, ink, t) else dict.Get("Runs", ed) end
   runs = if value.IsSome(n.Runs) and value.IsSome(kept) [runOf(x, {Font: missing}, ink, t) for x in kept] else missing end
   if value.IsSome(runs) and got.Value.Off
     runs = [dict.Put("Color", ink, r) for r in runs]
@@ -738,6 +740,11 @@ defn layTextArea(id, maxW, ui)
   was = u.Boxes[id].Cache
   lines = if not asks and value.IsDict(was) and value.Equal(dict.Get("Made", was), made) was.Lines
     else placedLines(if value.IsSome(runs) runLinesOf(runs, s, inner, size, lead, u) else linesOf(s, inner, size, u) end, lh) end
+  (* nothing written yet: as tall as its first letter makes it, the runs being those of a space, asked in place of those of no text *)
+  first = if asks and isFirst runsGiven(asked1, " ", ink, t) else dict.Get("First", ed) end
+  if isFirst and value.IsSome(first)
+    lines[1].H = list.Max(lines[1].H, runLinesOf([runOf(x, {Font: missing}, ink, t) for x in first], " ", inner, size, lead, u)[1].H)
+  end
   (* a text written right to left (bidi.ce): each line at the right of the text's room, its first letter at its right
      end, where the caret, the selection and the mouse find it (mirrored) *)
   rtl = directionOf(s) == "rtl"
@@ -750,6 +757,7 @@ defn layTextArea(id, maxW, ui)
   if asks
     fit.Face = face
     fit.RunsOf = s
+    fit.First = first
     fit.Runs = kept
   end
   ask = [got.Value.Ask]

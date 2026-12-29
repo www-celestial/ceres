@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Fixed: a `web.TextArea` whose `runs` are larger than the page's text grew by a few pixels at its first letter (`tests/below.test.ce`).
 - Fixed: a click was lost when the page moved between the press and its end, as when an answer of the app came in between: a button or a link that moved, or was made again, takes the
   click that began on it, as long as the pointer stayed. The pointer gone elsewhere still gives it up, and the button of another row never takes it (`tests/press.test.ce`).
 - Fixed: a `web.Tooltip` whose text raises an error showed nothing, in place of the sentence that says so (`tests/guard.test.ce`).
@@ -108,6 +109,8 @@
 
 ### Added
 
+- `web.Below(item, body, shown)`: a card under a field while one writes in it, over the page, so that nothing under the field moves (`src/web/below.ce`, `tests/below.test.ce`,
+  `docs/book/popover.md`).
 - `web.Editor(…, below = true)`: a click in the empty space under the text writes there, in the last line when it is empty, else in a new one after it (`tests/know-editor.test.ce`).
 - `web.Text(…, align = "center")`: each line in the middle of the widest (`tests/text.test.ce`).
 - `web.Editor(…, live, between)` and `web.Change(d, steps, group, unseen)`, `web.WriteAfter(d, block)`: the widget of an app's block follows a signal of it instead of being made again, widgets of the app show

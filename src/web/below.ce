@@ -1,0 +1,173 @@
+(* A card under a widget, over the page, while one writes in it (web.Below): what an app says of the text of a field as it is typed. The focus
+   stays in the field, and nothing under it moves. Unlike web.Popover's, no button opens it and it takes no key but Tab. *)
+use std/dict
+use std/list
+use std/value
+
+belowLeast = 300   (* The room under the widget that is enough: with less, the card goes on the side that has the most. Its own height doesn't choose, which changes as one types. *)
+
+defn Below(item, body, shown, label = "", width = 430, pad = 5, gap = 4)
+  (** item, a widget drawn as it is, a field most often, and body on a card under it, over the page: a widget, or a function that gives one, read again as its
+      signals change. The card shows while shown() is true and the focus is in item or in the card: what is under it stays where it is, and the letters go on in item.
+      A press elsewhere takes the focus out of item, and the card away; the focus back in item brings it back. Tab goes from item to the widgets of the card, then
+      to what follows item; Escape in the card goes back to item, whose own keys say what Escape does there. The card stands over item when there is little room
+      under it, and scrolls when it is taller than the room.
+
+      width is the card's, a number of pixels or a function that gives it, at most the window's; pad the room around body; gap what is between item and the card;
+      label names the card for a screen reader.
+
+        Below(Text("a"), Text("b"), () -> true).Is --> "below" *)
+  {Kind: "area", Is: "below", Body: body, Shown: shown, Label: label, Width: width, Pad: pad, Gap: gap, Kids: [kid(item)], Pack: "plus", Kit: plus, Fns: belowFns}
+end
+
+belowFns() = {Lay: layBelow, Turn: belowTurn}   (* The functions of what the card is under. *)
+
+belowCardFns() = {Lay: layBelowCard, Sem: (b, x, y, ui, inner) -> [dict.Put("Kids", inner, ownPopcard(b, x, y, ui))], Own: ownPopcard, Holds: true, Modal: belowModal, Place: placeBelow}   (* Those of the card. *)
+
+defn layBelow(id, maxW, ui)
+  (** Its widget, laid out as it would be alone, and whether the app wants the card; the page looks at the focus at each turn (Watch). *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> n.Shown() == true, ui)
+  u = got.Ui
+  c = u.Boxes[id].Kids[1]
+  u = layout(c, maxW, u.Boxes[id].Fit, u)
+  u = place(c, 0, 0, u)
+  u.Plus.Watch = dict.Put(id, true, dict.GetOr("Watch", dict.Dict(), u.Plus))
+  boxed(id, u.Boxes[c].W, u.Boxes[c].H, kidGroups(u.Boxes[id], u), {Wants: got.Value}, u)
+end
+
+defn belowTurn(id, ui)
+  (** The card asked for, or let go, as the app and the focus say. *)
+  key = "b$id"
+  l = layerOf(key, ui)
+  inCard1 = value.IsSome(l) and ui.Focus != 0 and isFrom(ui.Focus, l.Root, ui)
+  b = ui.Boxes[id]
+  wants = value.IsDict(b.Cache) and b.Cache.Wants
+  u = ui
+  if inCard1 and not wants
+    u = belowBack(id, u)   (* what the focus was in goes *)
+  end
+  want = wants and (inCard1 or ui.Focus != 0 and within(ui.Focus, id, ui))
+  if want or value.IsSome(l) askLayer(key, id, want, v -> belowOpened(id, v), u) else u end
+end
+
+defn isFrom(id, root, ui)
+  (** Is the box id in the layer of root, or in one that a widget of that layer opened, a menu or a popover? *)
+  k = id
+  for _ in 1..8
+    r = rootOf(k, ui)
+    return true if r == root
+    l = list.FindFirst(x -> x.Root == r, ui.Plus.Layers)
+    return false if value.IsMissing(l)
+    k = l.Anchor
+  end
+  false
+end
+
+defn belowOpened(id, ui)
+  (** The card of the box id over the page, the focus where it is. *)
+  n = ui.Boxes[id].Node
+  layer("b$id", "below", id, {Kind: "layer", Is: "belowcard", Label: n.Label, Width: n.Width, Pad: n.Pad, Gap: n.Gap, Room: 0, Kids: [Scroll(Stack([n.Body], gap = 0))], Pack: "plus", Kit: plus, Fns: belowCardFns}, false, ui)
+end
+
+defn belowBack(id, ui)
+  (** The focus in the first widget of the box id that takes it. *)
+  all = focusables(id, ui)
+  if value.IsEmpty(all) focus(0, ui) else focus(all[1], ui, ring = ui.Ring) end
+end
+
+defn layBelowCard(id, maxW, ui)
+  (** The card: framed as a popover's, as tall as its body, at most Room. *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> if value.IsFunction(n.Width) n.Width() else n.Width end, ui)
+  u = got.Ui
+  t = u.Theme
+  w = list.Min(maxW - 8, got.Value)
+  c = u.Boxes[id].Kids[1]
+  most = list.Max(40, n.Room - 2 * n.Pad)
+  u = layout(c, list.Max(0, w - 2 * n.Pad), false, u, h = most)
+  u = place(c, n.Pad, n.Pad, u)
+  h = list.Min(most, u.Boxes[u.Boxes[c].Kids[1]].H) + 2 * n.Pad
+  out = list.Append(frame(0, 0, w, h, liftEdge(t), cardRound(t)), list.Concat(cardBack(w, h, t), kidGroups(u.Boxes[id], u)))
+  boxed(id, w, h, out, {Text: shown(n.Label)}, u, over = 1)
+end
+
+defn placeBelow(l, ui)
+  (** The card under its widget, or over it, inside the window; out of sight while its widget is, scrolled away. *)
+  a = l.Anchor
+  if not (a in ui.Boxes)
+    return ui
+  end
+  p = at(a, ui)
+  ah = ui.Boxes[a].H
+  gap = ui.Boxes[l.Root].Node.Gap
+  under = seenHeight(ui) - 4 - (p.Y + ah + gap)
+  over = p.Y - gap - 4
+  isUnder = under >= belowLeast or under >= over
+  room = list.Max(80, if isUnder under else over end)
+  u = ui
+  if u.Boxes[l.Root].Node.Room != room
+    u.Boxes[l.Root].Node.Room = room
+    u = touch(l.Root, u)
+    u = layout(l.Root, u.Width, false, u, h = seenHeight(u))
+  end
+  b = u.Boxes[l.Root]
+  if not isScrolledTo(a, u)
+    return place(l.Root, -b.W - 100, u.ScrollY, u)
+  end
+  y = if isUnder p.Y + ah + gap else p.Y - gap - b.H end
+  place(l.Root, list.Max(4, list.Min(p.X, u.Width - b.W - 4)), y + u.ScrollY, u)
+end
+
+defn isScrolledTo(id, ui)
+  (** Is some of the height of the box id in sight in the web.Scrolls that it is in? *)
+  top = at(id, ui).Y
+  bottom = top + ui.Boxes[id].H
+  k = ui.Boxes[id].Parent
+  while k != 0 and k in ui.Boxes
+    if ui.Boxes[k].Node.Kind == "scroll"
+      y = at(k, ui).Y
+      return false if bottom <= y or top >= y + ui.Boxes[k].H
+    end
+    k = ui.Boxes[k].Parent
+  end
+  true
+end
+
+defn belowModal(l, e, ui)
+  (** The events while the card shows. A press elsewhere takes the focus out, and goes on; Tab goes from the widget to the card, and past it to what follows; Escape in the
+      card goes back to the widget. The rest goes on as usual. *)
+  a = l.Anchor
+  if not (a in ui.Boxes)
+    return missing
+  end
+  if e.Kind == "mouse"
+    if e.Action != "down" or isOver(a, e, ui) or list.Any([x.Root in ui.Boxes and isOver(x.Root, e, ui) for x in ui.Plus.Layers])
+      return missing
+    end
+    return if ui.Focus == 0 missing else beyond(e, mouseOn, focus(0, ui)) end
+  end
+  if e.Kind != "key"
+    return missing
+  end
+  inside = inLayer(ui.Focus, l.Root, ui)
+  if e.Key == "escape"
+    return if inside belowBack(a, ui) else missing end
+  else if e.Key != "tab"
+    return missing
+  end
+  back = dict.GetOr("Shift", false, e)
+  own = focusables(a, ui)
+  all = focusables(l.Root, ui)
+  if inside
+    i = list.IndexOf(ui.Focus, all)
+    j = if value.IsMissing(i) 0 else i + (if not back 1 else -1 end) end
+    if j >= 1 and j <= value.Len(all)
+      return focus(all[j], ui, ring = true)
+    else if value.IsEmpty(own)
+      return missing
+    end
+    return if back focus(list.Last(own), ui, ring = true) else tabbed(false, focus(list.Last(own), ui)) end
+  end
+  if not back and not value.IsEmpty(all) and not value.IsEmpty(own) and ui.Focus == list.Last(own) focus(all[1], ui, ring = true) else missing end
+end

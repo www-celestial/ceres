@@ -55,6 +55,21 @@ page = headless.Type("sun", headless.Settle(headless.ClickOn("Icon", page)))
 web.Get(q) --> "sun"
 ```
 
+## A card under a field, while one writes
+
+`web.Below(item, body, shown)` puts a card under a field without a button: `body` shows while `shown()` is true and the focus is in the field, or in the
+card. The letters go on in the field, and what is under it stays where it is, whatever the height of the card.
+
+```cesia
+name = web.Signal("")
+help = () -> web.Text("Hello $(web.Get(name))")
+page = one(web.Stack([web.Below(web.Input(name, label = "Name"), help, () -> web.Get(name) != "", label = "Help", width = 240), web.Button("Save", () -> missing)]))
+page = headless.Settle(headless.Type("Ana", headless.Settle(headless.ClickOn("Name", page))))
+text.Contains("dialog \"Help\"", headless.Tree(page)) --> true
+```
+
+Tab goes from the field into the card, then on to what follows the field. A press elsewhere takes the card away; the focus back in the field brings it back.
+
 ## Which one to take
 
 | What opens | Widget |
@@ -62,6 +77,7 @@ web.Get(q) --> "sun"
 | a list of actions | [`web.Menu`](menu.md): the arrows, and a letter goes to an item |
 | widgets, texts, a small form | `web.Popover` |
 | a question to answer before going on | [`web.Dialog`](dialog.md): it dims the page |
+| what the page says of a text as it is written | `web.Below` |
 | a word on what a button does | [`web.Tooltip`](tooltip.md) |
 
 ## Keys
