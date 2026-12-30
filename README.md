@@ -11,7 +11,7 @@ headless in your tests. Data that changes lives in signals, and only the parts t
 In a project made with `cesia new`:
 
 ```bash
-cesia pkg add github.com/www-celestial/ceres@v0.1.0 src/web src/form src/browser src/sdl src/headless web
+cesia pkg add github.com/www-celestial/ceres@v0.2.0 src/web src/form src/browser src/sdl src/headless web
 ```
 
 It needs Cesia 1.4 or later. `web` holds the JavaScript that paints a page in a browser. A desktop window also needs

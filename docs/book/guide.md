@@ -16,12 +16,12 @@ cesia = "1.4"
 
 [deps.ceres]
 from = "github.com/www-celestial/ceres"
-version = "v0.1.0"
+version = "v0.2.0"
 take = ["src/web", "src/form", "src/serve", "src/sdl", "src/headless"]
 
 [deps.cepheus]
 from = "github.com/www-celestial/cepheus"
-version = "v0.1.0"
+version = "v0.2.0"
 take = ["cesia/cepheus"]
 ```
 

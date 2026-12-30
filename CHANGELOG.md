@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-30)
+
+Ceres now needs Cesia 1.4. Versions below v1.0.0 are experimental: the API may still change with what real apps teach.
+
+- **An editor of rich text**: `web.Editor` and the package `doc`, for pages with titles, lists, tables, columns and links, written by several people at once.
+- **Conversations**: `web.Chat`, a list anchored at its end, with emoji, files to send and fields that grow with their text.
+- **Pictures, films, sounds and PDF** read in the page, files dropped or pasted on it.
+- **A new look for pages**, light and dark, its colours and shapes yours to set with `web.PageLook`.
+- **For everyone**: larger texts, stronger contrast, less motion, right-to-left paragraphs, and a screen reader told of what changes.
+- **Drag and drop**, by the mouse, by a finger and by the keys.
 
 ### Changed
 
