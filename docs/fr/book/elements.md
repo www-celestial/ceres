@@ -15,6 +15,7 @@ ordinateur. Chacun a sa page, avec une page qui s'en sert, les touches qu'il pre
 | une boîte de dialogue | `web.Dialog` | [Boîte de dialogue](dialog.md) |
 | un menu, un menu contextuel | `web.Menu`, `web.ContextMenu` | [Menu et menu contextuel](menu.md) |
 | des widgets sur une carte sous un bouton | `web.Popover` | [Popover](popover.md) |
+| de petites choses parmi lesquelles choisir | `web.Cells` | [Cells](cells.md) |
 | un mot sur ce qui vient d'arriver | `web.Toast`, `web.Toasts` | [Toast](toast.md) |
 | une infobulle | `web.Tooltip` | [Infobulle](tooltip.md) |
 | une grille de données | `web.Grid` | [Grille](grid.md) |

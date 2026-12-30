@@ -37,7 +37,7 @@ the app's server reads it (`X-Frame-Options`, `frame-ancestors`), and the app th
 Two headers of the app's server go with a frame. A `Content-Security-Policy`, the list of what a page may load, names
 the sites it may show, or the browser shows none:
 
-```
+```text
 Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; frame-src https://maps.example https://videos.example
 ```
 

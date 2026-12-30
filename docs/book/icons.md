@@ -78,9 +78,10 @@ On the server, `doc` reads the same files and finds the same icons, without any 
 
 ```cesia norun
 use deps/www-celestial/ceres/src/doc
+use std/sys
 
-known = doc.ReadIcons(dataOf("two-tone.js"))                (* the text of Data, read once *)
-office = doc.ReadDrawings(dataOf("two-tone-office.js"))
+known = doc.ReadIcons(sys.Read("icons/two-tone.txt")!)                (* the text of Data of two-tone.js, kept in a file, read once *)
+office = doc.ReadDrawings(sys.Read("icons/two-tone-office.txt")!)
 ids = doc.IconsOf(["Meeting on Monday", "Untitled"], known)   (* ["calendar", missing] *)
 drawn = doc.DrawingOf("calendar", known, office)              (* one text, to send *)
 ```
@@ -103,6 +104,8 @@ id, always the same, on every machine and in every version. It needs no pack. `w
 a planet too, so that one can be chosen.
 
 ```cesia norun
+use std/value
+
 defn mark(row)
   icon = web.TitleIcon(row.Title, pack)
   if value.IsSome(icon) web.TwoTone(icon, pack) else web.Planet(row.Id) end

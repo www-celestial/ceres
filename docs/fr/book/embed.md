@@ -39,7 +39,7 @@ montre alors un signet.
 Deux en-têtes du serveur de l'application vont avec un cadre. Une `Content-Security-Policy`, la liste de ce qu'une page
 peut charger, nomme les sites qu'elle peut montrer, sinon le navigateur n'en montre aucun :
 
-```
+```text
 Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; frame-src https://maps.example https://videos.example
 ```
 

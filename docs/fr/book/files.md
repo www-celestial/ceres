@@ -23,7 +23,7 @@ bouton.
 ```cesia
 opened = web.Signal(false)
 page = one(web.FileCard("Quote.xlsx", size = 46000, open = () -> web.Set(opened, true), download = "/files/12"))
-page = headless.Settle(headless.ClickOn("Quote.xlsx, Spreadsheet · 46 kB", page))
+page = headless.Settle(headless.ClickOn("Quote.xlsx", page))
 web.Get(opened) --> true
 web.FileSize(1234567) --> "1.2 MB"
 web.FileKind("Plan.pdf") --> "pdf"

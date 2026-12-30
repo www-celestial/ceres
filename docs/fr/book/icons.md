@@ -9,7 +9,7 @@ use deps/www-celestial/ceres/src/web
 
 pack = web.IconPack("two-tone.js")
 
-web.Row([web.TwoTone("calendar", pack), web.Text("Réunions")], align = "center")
+web.Row([web.TwoTone("calendar", pack), web.Text("Meetings")], align = "center")
 ```
 
 ![Une page avec un champ, à côté le calendrier que son titre a donné, et dessous trois icônes trouvées, un graphique, un calendrier et une
@@ -54,12 +54,48 @@ même. Les noms qui commencent ainsi viennent d'abord, puis les mots, puis ce qu
 
 `web.TitleIcon(title, pack)` donne l'id de l'icône qu'un titre appelle de lui-même, ou `missing` :
 
-- des mots entiers, au singulier ou au pluriel, sans regarder majuscules ni accents : `Travaux`, `travail` ;
-- la correspondance du plus grand nombre de mots l'emporte : `Clé de voiture` est une voiture avant d'être une clé ; sinon la première du titre ;
+- des mots entiers, au singulier ou au pluriel, sans regarder majuscules ni accents : `Travaux`, `travail`. Un accent compte là où il fait un autre mot : `Dé` est un dé,
+  `de` n'est rien ; `Thé` est du thé, `The` n'est rien ;
+- un petit mot ne donne aucune icône : articles, prépositions, pronoms, mois, jours (`Fin de mois`, `The end of May`) ;
+- le mot qui porte le titre l'emporte : le premier en français (`Contrat de travail` est un contrat), le dernier de son groupe en anglais (`Team meeting` est une réunion, et
+  `Meeting with the team` aussi) ;
+- un mot qui dit seulement quelle sorte de page c'est, une liste, un fichier, un rapport, laisse la place aux autres : `Liste des ventes` parle de ventes, `Liste` seul est une liste ;
+- des mots qu'une icône a ensemble l'emportent sur chacun d'eux : avec `clé de voiture` parmi les mots d'une voiture, `Clé de voiture` est une voiture, et non une clé ;
 - les mots d'une icône passent avant le nom d'une autre, et une icône sans mot n'est donnée par aucun titre ;
-- un mot de deux langues (*pain*, douleur en anglais) veut dire ce qu'il dit dans la première langue du pack.
+- la langue d'un titre est celle dont il a le plus de mots, la première du pack quand deux sont à égalité ; l'autre est regardée ensuite. Ces règles sont connues pour `fr` et `en` ;
+  dans une autre langue chaque mot compte, et le premier l'emporte.
 
 Elle ne dépend que du titre, jamais de qui lit : deux personnes voient la même icône.
+
+`web.TitleCame(title, pack)` dit si cela est connu, qu'un titre n'en donne aucune aussi : demandez-le d'abord là où une planète montrée un instant, avant l'icône, se remarquerait.
+
+## Dite par votre serveur
+
+Une application dont le serveur connaît les titres de son premier écran peut dire leurs icônes avec eux. La page les dessine alors dans sa première image, et ne lit aucun
+pack avant qu'un titre soit tapé ou que des icônes soient cherchées.
+
+Sur le serveur, `doc` lit les mêmes fichiers et trouve les mêmes icônes, sans aucune interface :
+
+```cesia norun
+use deps/www-celestial/ceres/src/doc
+use std/sys
+
+known = doc.ReadIcons(sys.Read("icons/two-tone.txt")!)                (* the text of Data of two-tone.js, kept in a file, read once *)
+office = doc.ReadDrawings(sys.Read("icons/two-tone-office.txt")!)
+ids = doc.IconsOf(["Meeting on Monday", "Untitled"], known)   (* ["calendar", missing] *)
+drawn = doc.DrawingOf("calendar", known, office)              (* one text, to send *)
+```
+
+Sur la page, `web.GiveIcons(pack, titles = {}, icons = [])` prend ce qui est venu : l'icône de chaque titre (`""` pour aucune) et les dessins.
+
+```cesia norun
+web.GiveIcons(pack, titles = {"Meeting on Monday": "calendar", "Untitled": ""}, icons = [drawn])
+```
+
+Un serveur qui démarre souvent lit un index à la place du pack, en un cinquième du temps : écrivez `doc.WriteIndex(known)` dans un fichier quand vous faites le pack, et lisez-le
+avec `doc.ReadIndex(text)`, un Ok du même `known` pour `doc.IconOf`, `doc.IconsOf` et `doc.DrawingOf`.
+
+Ce qui n'est pas donné est lu dans le pack comme avant. Envoyez chaque dessin une seule fois : une ligne qui montre une icône déjà envoyée n'a besoin que de son id.
 
 ## Une planète pour le reste
 
@@ -68,13 +104,13 @@ de l'id, toujours les mêmes, sur chaque machine et dans chaque version. Elle ne
 `web.Planet` prend aussi une telle planète, pour qu'on puisse en choisir une.
 
 ```cesia norun
+use std/value
+
 defn mark(row)
   icon = web.TitleIcon(row.Title, pack)
   if value.IsSome(icon) web.TwoTone(icon, pack) else web.Planet(row.Id) end
 end
 ```
-
-Demandez d'abord `web.PackCame(pack)` là où une planète montrée un instant, avant l'icône, se remarquerait.
 
 ## Votre propre pack
 

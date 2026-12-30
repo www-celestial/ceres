@@ -35,6 +35,17 @@ Le champ a pris le focus à l'ouverture de la boîte, son curseur à la fin de s
 
 ![La boîte de dialogue Rename the file par-dessus la page assombrie : son titre, un bouton de fermeture en haut à droite, le champ New name qui contient invoice-1017.pdf avec le focus, et les boutons Cancel et Rename en bas.](../../book/images/elements-dialog-dark.png)
 
+## Où elle se tient
+
+Une boîte de dialogue se tient un peu au-dessus du milieu de la fenêtre. `top = true` la met près du haut, où elle reste
+quand son contenu grandit, comme une palette dont les résultats viennent sous le champ ; `top = 72` la met à ce nombre de
+pixels. `bare = true` dessine le contenu seul, d'un bord à l'autre. La couleur qui assombrit la page en dessous est celle
+du look : `Veil` et `VeilAt`, dans [un look à vous](look.md).
+
+```cesia
+web.Dialog(web.Signal(true), "Go to", web.Text("…"), top = 72, bare = true).Top --> 72
+```
+
 ## Touches
 
 | Touche | Ce qu'elle fait |

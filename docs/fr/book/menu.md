@@ -79,6 +79,20 @@ web.Get(thrown) --> true
 
 ![Le menu Actions ouvert : Rename avec un crayon, un trait, Move to the trash avec son icône, les deux en rouge, puis un trait et dessous, en petites lettres grises, Last changed by Ana, today at 10:12.](../../book/images/elements-menu-foot-dark.png)
 
+## Un réglage qu'on allume et qu'on éteint
+
+`web.MenuItem(…, checked = on, switch = true)` dessine `checked` comme un interrupteur à droite de l'élément, à la place
+de la marque avant lui : pour un réglage qui agit aussitôt, comme la largeur d'une page.
+
+```cesia
+wide = web.Signal(false)
+page = one(web.Menu("Page", [web.MenuItem("Full width", () -> web.Set(wide, not web.Get(wide)), checked = wide, switch = true)]))
+page = headless.Press("enter", headless.ClickOn("Page", page))
+web.Get(wide) --> true
+```
+
+![Le menu Page ouvert : Rename, puis un trait, puis Full width avec son interrupteur allumé à droite.](../../book/images/elements-menu-switch-light.png)
+
 Une liste de personnes, un formulaire, tout ce qui n'est pas une liste d'actions va plutôt dans un
 [popover](popover.md).
 
