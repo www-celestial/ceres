@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Fixed: a finger drawn across a page made of texts, chips and tables alone, or of a desktop tool's parts, stopped on `This dictionary has no key: "Deepest"`: it moves nothing there, as
+  before (`src/browser/browser.test.ce`).
 - Fixed: with the keys, what had the focus in a `web.Dialog` went as the rest of it arrived, and nothing had the focus any more: the nearest widget of the dialog takes it
   (`tests/zone.test.ce`).
 - Fixed: in a page held by `web.Toasts` a small target took a finger, or a pointer, on its drawing alone where nothing else took it, as a tool of a bar: it takes 44 pixels on a phone again,
