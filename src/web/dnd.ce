@@ -54,7 +54,7 @@ end
 
 defn Arrows(item)
   (** item, that holds web.Draggable or web.TimeBar widgets, among which the arrows go by where they are: Up and Down to the one over and under, Left and Right to
-      the nearest of the column beside.
+      the nearest of the column beside. An item that holds none of them has the arrows go the same way among its buttons, the cards of a grid.
 
         Arrows(Stack([])).Arrows --> true *)
   dict.Put("Arrows", true, kid(item))
@@ -66,23 +66,46 @@ defn cardsIn(id, ui)
   if dict.Get("Is", b.Node) in ["draggable", "timebar"] [id] else list.FlatMap(k -> cardsIn(k, ui), b.Kids) end
 end
 
-defn cardStep(key, ui)
-  (** An arrow on one of the widgets of a web.Arrows: the focus on the next one that way, or missing when none is there. *)
-  id = ui.Focus
+defn buttonsIn(id, ui)
+  (** The buttons under the box id that can be pressed. *)
+  b = ui.Boxes[id]
+  if b.Node.Kind == "button"
+    return if dict.GetOr("Off", false, dict.GetOr("Cache", {}, b)) [] else [id] end
+  end
+  list.FlatMap(k -> buttonsIn(k, ui), b.Kids)
+end
+
+defn arrowsAround(id, ui)
+  (** The nearest web.Arrows that holds the box id, or 0. *)
   k = id
   while k != 0 and not dict.GetOr("Arrows", false, ui.Boxes[k].Node)
     k = ui.Boxes[k].Parent
   end
-  if k == 0
-    return missing
-  end
+  k
+end
+
+defn buttonStep(key, ui)
+  (** An arrow on a button of a web.Arrows that holds nothing to drag: the focus on the next button that way, or missing when none is there. *)
+  k = arrowsAround(ui.Focus, ui)
+  if k == 0 or not value.IsEmpty(cardsIn(k, ui)) missing else stepAmong(buttonsIn(k, ui), key, ui) end
+end
+
+defn cardStep(key, ui)
+  (** An arrow on one of the widgets of a web.Arrows: the focus on the next one that way, or missing when none is there. *)
+  k = arrowsAround(ui.Focus, ui)
+  if k == 0 missing else stepAmong(cardsIn(k, ui), key, ui) end
+end
+
+defn stepAmong(cards, key, ui)
+  (** The focus on the one of cards that is the nearest to it the way of the arrow key, or missing. *)
+  id = ui.Focus
   isOver1 = key == "up" or key == "down"
   sign = if key == "down" or key == "right" 1 else -1 end
   alone = dict.Get("Is", ui.Boxes[id].Node) == "timebar"   (* bars on a scale: one a line, wherever it begins *)
   here = at(id, ui)
   b = ui.Boxes[id]
   best = missing
-  for x in cardsIn(k, ui)
+  for x in cards
     p = at(x, ui)
     c = ui.Boxes[x]
     isBeside = p.X >= here.X + b.W or p.X + c.W <= here.X

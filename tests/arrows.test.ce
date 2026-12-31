@@ -1,0 +1,70 @@
+(** The arrows among the buttons of a web.Arrows: a grid of cards walked both ways, and what drags left as it was. *)
+use src/headless
+use src/web
+use std/list
+use std/text
+
+on(name, p) = text.Contains("\"$name\" focused", headless.Tree(p))   (* Is the widget of this name in focus? *)
+
+defn page(item)
+  (** A page of item alone, its first widget in focus. *)
+  headless.Press("tab", headless.Open(web.App([web.Route("/", _ -> web.Stack([item]))])))
+end
+
+defn cards(names)
+  (** Buttons in three columns, « Off » turned off. *)
+  web.Arrows(web.Tracks([web.Button(x, () -> missing, face = web.Stack([web.Text(x)], pad = 10), disabled = x == "Off") for x in names], [web.Fr(), web.Fr(), web.Fr()], gap = 10))
+end
+
+defn isGridWalked()
+  p = page(cards(["A", "B", "C", "D", "E"]))
+  first = on("A", p)
+  p = headless.Press("right", p)
+  right = on("B", p)
+  p = headless.Press("down", p)
+  down = on("E", p)
+  p = headless.Press("left", p)
+  left = on("D", p)
+  p = headless.Press("up", p)
+  list.All([first, right, down, left, on("A", p)])
+end
+
+defn isEndHeld()
+  (** Where no button is that way, the focus stays. *)
+  p = page(cards(["A", "B", "C", "D"]))
+  up = on("A", headless.Press("up", p))
+  p = headless.Press("right", headless.Press("right", p))
+  list.All([up, on("C", p), on("C", headless.Press("down", p)), on("C", headless.Press("right", p))])
+end
+
+defn isOffPassed()
+  p = page(cards(["A", "Off", "C"]))
+  on("C", headless.Press("right", p))
+end
+
+defn isTabKept()
+  (** Tab still goes to each, in the order of the page. *)
+  p = page(cards(["A", "B"]))
+  on("B", headless.Press("tab", p))
+end
+
+defn isDragLeftAlone()
+  (** A button beside what drags doesn't take the arrows, and what drags doesn't go to it. *)
+  p = page(web.Arrows(web.Stack([web.Button("Add", () -> missing), web.Draggable(web.Text("One"), 1, "One"), web.Draggable(web.Text("Two"), 2, "Two")])))
+  still = on("Add", headless.Press("down", p))
+  p = headless.Press("down", headless.Press("tab", p))
+  list.All([still, on("Two", p), on("One", headless.Press("up", headless.Press("up", p)))])
+end
+
+isPlainLeftAlone() = on("A", headless.Press("right", page(web.Row([web.Button("A", () -> missing), web.Button("B", () -> missing)]))))   (* Without web.Arrows, the arrows leave a button where it is. *)
+
+defn isFaceStretched()
+  (** Cards that are buttons, one with more lines than the others: as high as one another in web.Tracks, each its own height with align = "start". *)
+  card = n -> web.Button("Card $n", () -> missing, face = web.Stack([web.Text("line") for _ in 1..n], pad = 10))
+  high = align -> [n.H for n in found(web.Semantics(page(web.Tracks([card(1), card(3), card(2)], [web.Fr(), web.Fr(), web.Fr()], align = align))))]
+  all = high("stretch")
+  own = high("start")
+  list.All([all[1] == all[2], all[2] == all[3], own[1] < own[3], own[3] < own[2], own[2] == all[2]])
+end
+
+found(n) = if n.Role == "button" [n] else list.FlatMap(k -> found(k), n.Kids) end   (* The buttons under a node. *)

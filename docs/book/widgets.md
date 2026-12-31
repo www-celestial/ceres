@@ -282,6 +282,14 @@ Space lifts what has the focus, the arrows move it, Space drops it, Escape puts 
 `web.Arrows(item)` lets the arrows go from one to another when nothing is lifted, up, down and to the column beside. `key`
 names a widget wherever it is drawn: dropped in another list, it keeps the focus.
 
+An item that holds nothing to drag has the arrows go the same way among its buttons, as the cards of a grid:
+
+```cesia
+four = web.Tracks([web.Button(x, () -> missing) for x in ["One", "Two", "Three", "Four"]], [web.Fr(), web.Fr()])
+grid = headless.Press("down", headless.Press("tab", one(web.Arrows(four))))
+text.Contains("\"Three\" focused", headless.Tree(grid)) --> true
+```
+
 ```cesia
 use std/list
 
