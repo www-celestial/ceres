@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-31)
 
 - `web.Arrows` over an item that holds nothing to drag: the arrows go among its buttons, up, down and to the column beside, as the cards of a grid (`tests/arrows.test.ce`).
 - Fixed: in `web.Tracks`, a button drawn as a stack or a row (`face`) is as high as its row, as a stack is: the cards of a row have the same height.
