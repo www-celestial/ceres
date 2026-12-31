@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A drawing given as an icon (of a menu, a command, a cell of `web.Cells`, a line of text) keeps the colours that the app's own theme adds, by their name, and follows the theme shown;
+  a role of web's own, as "Ink", is still drawn as the icon is (`tests/know-cells.test.ce`).
+
 ## 0.2.1 (2026-12-31)
 
 - `web.Arrows` over an item that holds nothing to drag: the arrows go among its buttons, up, down and to the column beside, as the cards of a grid (`tests/arrows.test.ce`).
