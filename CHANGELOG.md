@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 (2026-12-31)
 
 - A drawing given as an icon (of a menu, a command, a cell of `web.Cells`, a line of text) keeps the colours that the app's own theme adds, by their name, and follows the theme shown;
   a role of web's own, as "Ink", is still drawn as the icon is (`tests/know-cells.test.ce`).
