@@ -39,17 +39,19 @@ dndMove = 4   (* The pixels a press moves before it lifts. *)
 dndEdge = 40   (* The pixels from the edge of a scroll where the pointer scrolls it. *)
 dndStep = 16   (* The most pixels a frame scrolls. *)
 
-defn Draggable(item, data, label = "", handle = missing, open = missing, key = missing)
+defn Draggable(item, data, label = "", handle = missing, open = missing, key = missing, through = false)
   (** item, which the mouse, a finger or the keys move to another place of a web.DropZone: data is what it carries,
       which the zone's onDrop gets, label its name for a screen reader (its item's own words when it has none). handle, a widget drawn before item (a grip, ⋮⋮),
       is then the only part a press lifts it by; item keeps its own presses. open() runs on a click that lifted nothing
       and on Enter: a card that opens and moves. The widget, or its handle, takes the focus,
       where Space lifts it. For a screen reader it is a button that says it can be dragged. key, a text or a number, names it wherever it is: dropped by the keys
-      in another list, which draws it anew, it keeps the focus.
+      in another list, which draws it anew, it keeps the focus. With through = true, item holds a web.Menu or a web.Popover that has the press as well, as the title of a
+      column: one that moves lifts the whole widget, one that stays opens it as it comes up. The widget is then no stop of Tab, and says nothing of its own to a screen reader:
+      what is in it does, and its menu should offer the same move to the keys.
 
         Draggable(Text("Row 1"), 1, "Row 1").Is --> "draggable" *)
   face = if value.IsSome(handle) Row([handle, item], gap = 4) else item end
-  {Kind: "control", Is: "draggable", Face: kid(face), Data: data, Label: label, Handle: value.IsSome(handle), Open: open, Name: key, Pack: "plus", Kit: plus, Fns: dragFns}
+  {Kind: "control", Is: "draggable", Face: kid(face), Data: data, Label: label, Handle: value.IsSome(handle), Open: open, Name: key, Through: through, Pack: "plus", Kit: plus, Fns: dragFns}
 end
 
 defn Arrows(item)
@@ -141,7 +143,44 @@ defn DropZone(item, accept = missing, onDrop = missing, axis = "y", label = "", 
 end
 
 dragFns() = {Lay: layDraggable, Sem: semDraggable, Down: dragDown, Liftable: onGrip, Drag: dragMoved, Up: dragUp, Key: dragKey, Hover: dragHover,
-  Act: (id, ui, part = missing) -> dragOpened(id, ui), Tabs: (id, ui) -> true}   (* The functions of a widget that can be dragged. *)
+  Act: (id, ui, part = missing) -> dragOpened(id, ui), Tabs: (id, ui) -> not ui.Boxes[id].Node.Through}   (* The functions of a widget that can be dragged. *)
+
+defn throughAbove(id, ui)
+  (** The web.Draggable around the box id that what is in it is pressed through (through), or 0. *)
+  k = ui.Boxes[id].Parent
+  while k != 0 and k in ui.Boxes
+    n = ui.Boxes[k].Node
+    if dict.Get("Is", n) == "draggable"
+      return if n.Through k else 0 end
+    end
+    k = ui.Boxes[k].Parent
+  end
+  0
+end
+
+defn throughDown(k, h, e, ui)
+  (** A press on h, in the web.Draggable k pressed through: held until it moves or comes up; a finger held still lifts k at once. *)
+  u = ui
+  u.Drag = {Kind: "plus", Box: k, Part: missing, X: e.X, Y: e.Y, Clicks: 1, Inner: h}
+  if dict.GetOr("Hold", false, e)
+    u.Drag.Lifted = true
+    u.Drag.Hold = true
+    return retarget(liftedAt(k, e.X, e.Y, false, u))
+  end
+  u
+end
+
+defn throughUp(h, e, ui)
+  (** The press that stayed where it was, given to what it was on: down, then up. *)
+  if not (h.Id in ui.Boxes)
+    return ui
+  end
+  f = hook(ui.Boxes[h.Id].Node, "Down", ui)
+  u = if value.IsSome(f) f(h, e, ui) else ui end
+  d = u.Drag
+  u.Drag = missing
+  if value.IsSome(d) and d.Box in u.Boxes and dict.Get("Kind", d) == "plus" upPlus(d, e, u) else u end
+end
 
 zoneFns() = {Lay: layZone, Sem: (b, x, y, ui, inner) -> inner}   (* The functions of a zone where it can be dropped. *)
 
@@ -471,7 +510,7 @@ defn dragUp(d, e, ui)
     return liftEnded(true, ui)
   end
   if not dict.GetOr("Lifted", false, d) and not dict.GetOr("Off", false, d) and not dict.GetOr("Done", false, d) and math.Abs(e.X - d.X) <= dndMove and math.Abs(e.Y - d.Y) <= dndMove
-    return dragOpened(d.Box, ui)
+    return if "Inner" in d throughUp(d.Inner, e, ui) else dragOpened(d.Box, ui) end
   end
   ui
 end
@@ -687,6 +726,9 @@ end
 defn semDraggable(b, x, y, ui, inner)
   (** The widget for a screen reader: a button named by its label (its item's words when it has none) that says it is
       dragged by Space, holding its item's nodes; with a handle, the handle's button, the item's nodes after it. *)
+  if b.Node.Through
+    return inner
+  end
   say = dict.Get("Say", ui)
   one = node("button", if b.Cache.Text != "" b.Cache.Text else saidOf(inner) end, b, x, y, ui)
   one.RoleDesc = said(say, "draggable")

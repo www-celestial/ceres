@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `web.Draggable(..., through = true)` holds a `web.Menu` or a `web.Popover` that is pressed as well, as the title of a column: a press that moves lifts the widget, one that stays opens
+  the menu (`tests/know-dnd.test.ce`).
+
 ## 0.2.2 (2026-12-31)
 
 - A drawing given as an icon (of a menu, a command, a cell of `web.Cells`, a line of text) keeps the colours that the app's own theme adds, by their name, and follows the theme shown;

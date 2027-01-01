@@ -282,6 +282,14 @@ Space lifts what has the focus, the arrows move it, Space drops it, Escape puts 
 `web.Arrows(item)` lets the arrows go from one to another when nothing is lifted, up, down and to the column beside. `key`
 names a widget wherever it is drawn: dropped in another list, it keeps the focus.
 
+With `through = true`, the item holds a menu that has the press too, as the title of a column: a press that moves lifts it, one
+that stays opens the menu. Tab stops at the menu alone, which should then offer the same move to the keys:
+
+```cesia
+title = web.Draggable(web.Menu("Price", [web.MenuItem("Move left", () -> missing)]), "price", label = "Price", through = true)
+title.Is --> "draggable"
+```
+
 An item that holds nothing to drag has the arrows go the same way among its buttons, as the cards of a grid:
 
 ```cesia

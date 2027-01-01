@@ -230,3 +230,27 @@ defn isBoardByKeys()
   at("Card 3", headless.Press("right", p))
   true
 end
+
+defn isMenuPressedThrough()
+  (** With through, a press on the menu that a draggable holds opens it when it stays, and lifts the whole widget when it moves; the menu alone is a stop of Tab. *)
+  got = web.Signal([])
+  one = n -> web.Draggable(web.Menu(n, [web.MenuItem("Rename $n", () -> missing)], face = web.Stack([web.Text(n)], width = 100, height = 30)), n, label = n, through = true)
+  app = web.App([web.Route("/", _ -> web.Stack([web.DropZone(web.Row([one("A"), one("B"), one("C")], gap = 0), onDrop = (x, i) -> web.Set(got, [x, i]), axis = "x", label = "Columns")]))])
+  p = headless.Open(app, width = 600, height = 300)
+  tree = web.Semantics(p)
+  at = (name, q) -> list.First([n for n in allIn(web.Semantics(q)) if n.Name == name and n.Role == "button"])
+  a = at("A", p)
+  event = (action, x, q) -> web.Handle({Kind: "mouse", Action: action, X: x, Y: a.Y + 10, Button: 1, Amount: 0}, q)
+  held = event("down", a.X + 20, p)
+  shut = not text.Contains("Rename A", headless.Tree(held))
+  q = event("up", a.X + 21, held)
+  opens = text.Contains("Rename A", headless.Tree(q)) and value.IsEmpty(web.Peek(got))
+  q = headless.Press("escape", q)
+  q = event("up", a.X + 280, event("move", a.X + 280, event("move", a.X + 40, event("down", a.X + 20, q))))
+  moved = value.Equal(web.Peek(got), ["A", 4]) and not text.Contains("Rename A", headless.Tree(q))
+  q = headless.Press("tab", headless.Press("tab", p))
+  tabs = text.Contains("\"B\" focused", headless.Tree(q))
+  value.Equal([shut, opens, moved, tabs], [true, true, true, true])
+end
+
+allIn(n) = list.Prepend(n, list.FlatMap(k -> allIn(k), n.Kids))   (* A node and all those under it. *)
