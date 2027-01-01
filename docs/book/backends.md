@@ -105,7 +105,8 @@ and macOS. `sdl.Run(app, origin = ...)` opens a window and runs the app until it
 `--allow ffi=SDL3,ffi=SDL3_ttf` and `read=` for the fonts, Adwaita Sans and its italic, Noto Sans Medium and JetBrains
 Mono in `src/sdl/fonts`, all under the SIL Open Font License. A still page sleeps in SDL until an event comes: no frame is
 drawn while nothing changes. It wakes every 50 ms when it has a live screen, to take in what the app pushed, and every
-250 ms without one. Closing the window ends `sdl.Run`, and so do TERM and INT, as in Cemacs: under `cesia run --watch`,
+250 ms without one; `rest = () -> 20` gives these milliseconds itself, asked at each turn, for a program whose own fibers
+hear a socket and change its signals. Closing the window ends `sdl.Run`, and so do TERM and INT, as in Cemacs: under `cesia run --watch`,
 a change of the code closes the window and opens it again. `driver = "dummy"` runs it without a screen, and
 `hidden = true` in a window of the screen's own driver, drawn by its GPU, that the screen doesn't show.
 

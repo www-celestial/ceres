@@ -998,11 +998,17 @@ defn dark(w)
   if t == 2 true else if t == 1 false else missing end
 end
 
-defn Run(app, origin = missing, title = missing, width = 1100, height = 860, path = "/", fonts = missing, driver = missing, hidden = false)
+defn restOf(rest, live)
+  (** The most milliseconds that a still window sleeps. *)
+  if value.IsMissing(rest) (50 if live else 250) else list.Max(1, list.Min(250, whole(rest()))) end
+end
+
+defn Run(app, origin = missing, title = missing, width = 1100, height = 860, path = "/", fonts = missing, driver = missing, hidden = false, rest = missing)
   (** Opens a window and runs the app in it until the window is closed: an Ok of missing, or an Err of the kind "sdl".
       Its live screen, if it has one, opens at origin, as "http://127.0.0.1:8080". A frame is drawn only when the page
       changed or the window asks for one; a still page waits in SDL, waking every 50 ms with a live screen, so that
-      what the app pushes is drawn, and every 250 ms without. driver and hidden are as for Open. The files of Ceres's
+      what the app pushes is drawn, and every 250 ms without; rest(), asked at each turn, gives these milliseconds
+      instead, 1 to 250, for a program whose own fibers change its signals: they run between two sleeps. driver and hidden are as for Open. The files of Ceres's
       web/ that a widget asks for (web.Emojis's) are read from disk: read=web in cesia.toml, or
       read=deps/www-celestial/ceres/web in a project that takes Ceres, lets the program read them. Without fonts, an
       app of the page look (web.App's look "page", or a theme as web.PageDark) is drawn in its own, Figtree and IBM
@@ -1013,7 +1019,7 @@ defn Run(app, origin = missing, title = missing, width = 1100, height = 860, pat
   ui.Disk = ownFile
   (* an address of the web or of mail that a link of a text follows (a run's Href), in the system's browser or mail *)
   ui.Open = href -> openUrl(href, w)
-  rest = 50 if value.IsSome(app.Live) and value.IsSome(origin) else 250
+  live = value.IsSome(app.Live) and value.IsSome(origin)
   copies = 0
   while true
     events = Events(w)
@@ -1048,7 +1054,7 @@ defn Run(app, origin = missing, title = missing, width = 1100, height = 860, pat
       ui = web.Ahead(ui)
     else
       (* a timer of the page (a tip shown after a pause, a spinner's next step) ends the wait when it is due *)
-      _ = w.Sdl.Wait(missing, if value.IsMissing(ui.Due) rest else list.Max(0, list.Min(rest, whole((ui.Due - sys.Now()) * 1000))) end)
+      _ = w.Sdl.Wait(missing, if value.IsMissing(ui.Due) restOf(rest, live) else list.Max(0, list.Min(restOf(rest, live), whole((ui.Due - sys.Now()) * 1000))) end)
       sys.Sleep(0.000001)
     end
   end

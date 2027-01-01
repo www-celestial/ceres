@@ -1,0 +1,32 @@
+(* How long a still window sleeps, over SDL's dummy driver: a program whose own fibers hear a socket says so. It passes
+   without a word on a machine that has no SDL3. *)
+use src/web
+use std/fiber
+use std/list
+use std/result
+use std/sys
+use std/value
+
+app() = web.App([web.Route("/", p -> web.Text("still"))], title = "Rest")
+
+defn isRestAsked()
+  (* rest is asked at each turn: short, it lets a fiber of the program have many turns where the 250 ms of a still page
+     would give it two *)
+  turns = fiber.Channel(size = 1)
+  fiber.Send(0, turns)
+  ran = fiber.Spawn(() -> Run(app(), driver = "dummy", rest = defn ()
+    fiber.Send(fiber.Receive(turns).Value + 1, turns)
+    10
+  end))
+  sys.Sleep(0.6)
+  ended = fiber.Wait(ran, timeout = 0)
+  if result.IsOk(ended)
+    return true   (* No SDL3 here. *)
+  end
+  fiber.Cancel(ran)
+  fiber.Receive(turns).Value >= 10
+end
+
+defn isRestBounded()
+  list.All([restOf(missing, true) == 50, restOf(missing, false) == 250, restOf(() -> 20, false) == 20, restOf(() -> 0, false) == 1, restOf(() -> 9000, true) == 250])
+end
