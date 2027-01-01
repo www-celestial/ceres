@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 0.2.5 (2027-01-01)
 
 - `web.Each(..., axis = "x")` puts its widgets one beside the other, `align` their place across it: the titles of the columns of a table, a menu open in one of which stays open while another
   comes, goes or moves (`tests/know-dnd.test.ce`).
