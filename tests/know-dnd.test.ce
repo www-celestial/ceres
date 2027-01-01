@@ -253,4 +253,26 @@ defn isMenuPressedThrough()
   value.Equal([shut, opens, moved, tabs], [true, true, true, true])
 end
 
+defn isMenuKeptBeside()
+  (** A web.Each along x: its widgets one beside the other, in the middle of its height; the menu open in one stays open while another comes, goes or takes another place, and a drop finds its place. *)
+  got = web.Signal([])
+  names = web.Signal(["A", "B", "C"])
+  one = n -> web.Draggable(web.Menu(n, [web.MenuItem("Rename $n", () -> missing)], face = web.Stack([web.Text(n)], width = 100, height = if n == "A" 50 else 30 end)), n, label = n, through = true)
+  app = web.App([web.Route("/", _ -> web.Stack([web.DropZone(web.Each(names, n -> n, one, gap = 0, axis = "x", align = "center"), onDrop = (x, i) -> web.Set(got, [x, i]), axis = "x", label = "Columns")]))])
+  p = headless.Open(app, width = 600, height = 300)
+  at = (name, q) -> list.First([n for n in allIn(web.Semantics(q)) if n.Name == name and n.Role == "button"])
+  [a, b, c] = [at(n, p) for n in ["A", "B", "C"]]
+  bug.Assert(value.Equal([b.X - a.X, c.X - a.X, b.Y - a.Y], [100, 200, 10]), "$a $b $c")
+  event = (action, x, q) -> web.Handle({Kind: "mouse", Action: action, X: x, Y: a.Y + 20, Button: 1, Amount: 0}, q)
+  q = event("up", b.X + 20, event("down", b.X + 20, p))
+  for now in [["A", "B", "C", "D"], ["B", "C", "D"], ["D", "C", "B"]]
+    web.Set(names, now)
+    q = headless.Settle(q)
+    bug.Assert(text.Contains("Rename B", headless.Tree(q)), "$now $(headless.Tree(q))")
+  end
+  q = headless.Press("escape", q)
+  q = event("up", a.X + 280, event("move", a.X + 280, event("move", a.X + 40, event("down", a.X + 20, q))))
+  value.Equal(web.Peek(got), ["D", 4])
+end
+
 allIn(n) = list.Prepend(n, list.FlatMap(k -> allIn(k), n.Kids))   (* A node and all those under it. *)

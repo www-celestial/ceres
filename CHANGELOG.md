@@ -2,6 +2,8 @@
 
 ## Not released yet
 
+- `web.Each(..., axis = "x")` puts its widgets one beside the other, `align` their place across it: the titles of the columns of a table, a menu open in one of which stays open while another
+  comes, goes or moves (`tests/know-dnd.test.ce`).
 - Fixed: a `web.Select` or a date field reached by Tab was drawn with the focus while the browser kept it on what was before: a screen reader said nothing of it. Its element takes the
   focus (`tests/web/glue.js`).
 - Fixed: the open list of a `web.Select` was written in the code font under a theme whose fields are in another (`tests/field.test.ce`).

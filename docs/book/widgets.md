@@ -273,6 +273,14 @@ headless.Tree(web.Update(page)) -->
 
 ![Before and after: the list Ana, Bo; a click on Change the rows sets the signal to Bo, Cy, and the list shows Bo, Cy, the widget of Bo kept.](images/widgets-each.png)
 
+With `axis = "x"` the widgets stand one beside the other, as in a `web.Row`, and `align` says their place across it. The
+titles of a table whose columns change are such a list: a menu open in one stays open while another column comes.
+
+```cesia
+columns = web.Signal([{Id: 1, Name: "Name"}, {Id: 2, Name: "Price"}])
+web.Each(columns, c -> c.Id, c -> web.Text(c.Name), axis = "x", align = "center").Axis --> "x"
+```
+
 ## Draggable, DropZone and Arrows
 
 `web.Draggable(item, data, label)` is moved by the mouse, by a finger held on it or by the keys, and put in a
