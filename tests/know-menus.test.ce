@@ -15,7 +15,7 @@ own = {MenuRow: 32, MenuIcon: 0x7c828c, MenuLit: 0xeaedf4, MenuEdge: 0xe6e8ec, T
 boards = web.PageLook(dict.Merge(web.Tokens.Web.Light, own), "light", 0x2559c8, shape = {RControl: 3, RMenu: 4, RRow: 3})
 plain = web.PageLook(web.Tokens.Web.Light, "light", 0x2559c8, shape = {RControl: 3, RMenu: 4, RRow: 3})
 
-shown(body, theme = boards) = headless.Open(web.App([web.Route("/", body)], theme = theme), width = 900, height = 500)   (* A page of its own, at rest. *)
+shown(body, theme = boards, width = 900) = headless.Open(web.App([web.Route("/", body)], theme = theme), width = width, height = 500)   (* A page of its own, at rest. *)
 
 drawn(part, p) = [l for l in text.Split("\n", headless.Draw(p)) if text.Contains(part, l)]   (* The lines of the drawing that hold part. *)
 
@@ -214,6 +214,40 @@ defn isLongMenuScrolled()
   p = headless.Press("up", headless.ClickOn("More", shown(long(made))))
   y = text.Number(text.Split(",", text.Split(" ", text.Trim(drawn("\"Row 30\"", p)[1]))[2])[2])
   bug.Assert(y > 400 and y < 490, "by the keys, Row 30 at $y")
+  true
+end
+
+defn isMenuSeenWhole()
+  (** A menu, or a card, that has no room under its button nor over it, in a window it fits in, stands beside the button, seen whole; on a narrow one over it.
+      The arrows then never bring a row that is out of sight. *)
+  for kind in ["menu", "card"]
+    for where in [{W: 900, Left: 20, Beside: "right"}, {W: 900, Left: 700, Beside: "left"}, {W: 320, Left: 20, Beside: "over"}]
+      rows = [web.MenuItem("Row $k", () -> missing) for k in 1..12]
+      opener = if kind == "menu" web.Menu("More", rows, width = 220) else web.Popover("More", () -> web.Stack([web.Text("Row $k") for k in 1..12], gap = 11), width = 220) end
+      p = shown(_ -> web.Stack([web.Stack([], height = 200), web.Row([web.Stack([], width = where.Left), opener], gap = 0)], gap = 0), width = where.W)
+      p = headless.Press("up", headless.ClickOn("More", p))
+      for k in [1, 12]
+        y = text.Number(text.Split(",", text.Split(" ", text.Trim(drawn("\"Row $k\"", p)[1]))[2])[2])
+        bug.Assert(y >= 4 and y < 480, "$kind $(where.Beside): Row $k at $y")
+      end
+      x = text.Number(text.Split(",", text.Split(" ", text.Trim(drawn("\"Row 1\"", p)[1]))[2])[1])
+      bug.Assert(if where.Beside == "right" x > 60 else if where.Beside == "left" x < 700 - 220 + 40 else x < 60 end, "$kind $(where.Beside): x $x")
+    end
+  end
+  true
+end
+
+defn isTallCardScrolled()
+  (** A card taller than the window scrolls by the wheel to its end, the page still. *)
+  p = shown(_ -> web.Stack(list.Concat([web.Popover("More", () -> web.Stack([web.Text("Row $k") for k in 1..60], gap = 11), width = 220)], [web.Text("Line $k") for k in 1..100]), pad = 20))
+  p = headless.ClickOn("More", p)
+  bug.Assert(value.IsEmpty(drawn("\"Row 60\"", p)), "the last row shows at once")
+  for _ in 1..30
+    p = headless.Wheel(150, 250, -5, p)
+  end
+  bug.Assert(p.ScrollY == 0, "the page moved to $(p.ScrollY)")
+  y = text.Number(text.Split(",", text.Split(" ", text.Trim(drawn("\"Row 60\"", p)[1]))[2])[2])
+  bug.Assert(y > 400 and y < 490, "Row 60 at $y")
   true
 end
 

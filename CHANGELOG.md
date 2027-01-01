@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a `web.Menu` or a `web.Popover` that fitted neither under its button nor over it went out of the window by its foot, its last rows out of reach. It stands beside its button, seen
+  whole; a `web.Popover` taller than the window scrolls (`tests/know-menus.test.ce`).
+
 ## 0.2.3 (2027-01-01)
 
 - Fixed: the wheel over a `web.Cells` that holds more than it shows moved nothing in a browser where the page scrolls by itself. Its `bar` keeps the room of its scroll bar, which the mouse
