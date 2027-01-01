@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.4 (2027-01-01)
 
 - Fixed: a `web.Menu` or a `web.Popover` that fitted neither under its button nor over it went out of the window by its foot, its last rows out of reach. It stands beside its button, seen
   whole; a `web.Popover` taller than the window scrolls (`tests/know-menus.test.ce`).
