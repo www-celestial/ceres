@@ -183,3 +183,21 @@ defn isThemeColourKept()
   bug.Assert(fills("#abcdef", p) >= 1 and fills("#123456", p) == 0, headless.Draw(p))
   true
 end
+
+defn isBarTaken()
+  (** More cells than it shows, over a page that the back-end scrolls: the wheel is its own there (web.Encoded's 13), and the bar at its right takes the mouse, its thumb dragged to the end, a press over it going back by what shows. *)
+  one = k -> {Key: k, Label: "n$k", Face: "$k"}
+  got = web.Signal(0)
+  p = shown(web.Stack([web.Cells([{Items: [one(k) for k in 1..800]}], k -> web.Set(got, k), label = "Nombres", cell = [38, 36], height = 200, bar = 12)], width = 340))
+  box = list.FindFirst(n -> n.Role == "listbox", nodesOf(web.Semantics(p)))
+  labels = q -> [n.Name for n in nodesOf(web.Semantics(q)) if n.Role == "option"]
+  bug.Assert("n1" in labels(p) and value.Len(p.Takers) == 1, "$(labels(p))")
+  x = box.X + box.W - 6
+  mouse = (action, y, q) -> headless.Settle(web.Handle({Kind: "mouse", Action: action, X: x, Y: box.Y + y, Button: if action == "move" 0 else 1 end, Amount: 0}, q))
+  p = mouse("up", 400, mouse("move", 400, mouse("down", 5, p)))
+  bug.Assert("n800" in labels(p) and web.Get(got) == 0, "$(labels(p))")
+  p = mouse("up", 5, mouse("down", 5, p))
+  not ("n800" in labels(p)) and not ("n1" in labels(p)) and web.Get(got) == 0
+end
+
+nodesOf(n) = list.Prepend(n, list.FlatMap(k -> nodesOf(k), n.Kids))   (* A node and all those under it. *)

@@ -6,7 +6,7 @@ use std/list
 use std/math
 use std/value
 
-defn Cells(groups, onPick, label = "", columns = 8, cell = [36, 36], gap = [0, 0], chosen = missing, height = missing, size = 22, none = "", ring = true, titleHeight = 26)
+defn Cells(groups, onPick, label = "", columns = 8, cell = [36, 36], gap = [0, 0], chosen = missing, height = missing, size = 22, none = "", ring = true, titleHeight = 26, bar = 0)
   (** Cells to choose among, in rows of columns: onPick(key) runs with the Key of the one picked, by a click, or Enter or
       Space on the one active. groups is a list, or a function of one read again as its signals change, of {Title, Items,
       Columns, Cell}: Title, a line over its cells, and Columns and Cell, its own in place of the widget's, may be left
@@ -18,7 +18,9 @@ defn Cells(groups, onPick, label = "", columns = 8, cell = [36, 36], gap = [0, 0
       edge to edge of the room. gap[2] is what is between two rows. chosen, a function of a key's signal or a signal of a
       key, is the cell chosen, ringed, unless ring is false: a Face may then draw it. none is the line shown when there is
       no item. With texts or drawings for faces, height, in pixels, is the most it shows, the wheel and the arrows going to the rest,
-      and the cells out of sight cost nothing: the thousands of emoji.
+      and the cells out of sight cost nothing: the thousands of emoji. bar, in pixels, is the room kept at its right for its scroll bar,
+      12 for instance, where the mouse takes it: the thumb dragged, a press over or under it moving by what shows; without it the bar is
+      drawn past the edge and only tells where one is.
 
       The widget is one stop of Tab, at the cell chosen or the first: the arrows go to the cell beside, over or under, Home
       and End to the first and the last, Page Up and Page Down by what it shows.
@@ -26,29 +28,24 @@ defn Cells(groups, onPick, label = "", columns = 8, cell = [36, 36], gap = [0, 0
         Cells([{Items: [{Key: "sun", Label: "Sun", Face: "☀️"}]}], k -> missing, label = "Emoji").Is --> "cells" *)
   first = if value.IsFunction(groups) [] else groups end
   widgets = [one.Face for one in list.FlatMap(g -> g.Items, first) if not isLight(one)]
-  {Kind: "control", Is: "cells", Groups: groups, On: onPick, Label: label, Columns: columns, Cell: cell, Gap: gap, Chosen: chosen, Height: height, Size: size, None: none, Ring: ring, TitleHeight: titleHeight,
-    Active: Signal(0), Off: Signal(0), Kids: kids(widgets), Pack: "plus", Kit: plus, Fns: cellsFns}
+  {Kind: "control", Is: "cells", Groups: groups, On: onPick, Label: label, Columns: columns, Cell: cell, Gap: gap, Chosen: chosen, Height: height, Bar: bar, Size: size, None: none, Ring: ring, TitleHeight: titleHeight,
+    Active: Signal(0), Off: Signal(0), Plan: planHeld(), Kids: kids(widgets), Pack: "plus", Kit: plus, Fns: cellsFns}
 end
 
-cellsFns() = {Lay: layCells, Sem: semCells, Key: cellsKey, Down: cellsDown, Up: cellsUp, Hover: cellsHover, Wheel: cellsWheel, Act: cellsAct}   (* The functions of a web.Cells. *)
+cellsFns() = {Lay: layCells, Sem: semCells, Key: cellsKey, Down: cellsDown, Up: cellsUp, Hover: cellsHover, Wheel: cellsWheel, Drag: cellsDrag, Act: cellsAct}   (* The functions of a web.Cells. *)
 
 isLight(one) = "Draw" in one or value.IsText(one.Face)   (* Is a cell drawn by the widget itself, without a widget of its own? *)
 
-defn layCells(id, maxW, ui)
-  (** The titles and the cells in sight: the one under the mouse lit, the one chosen ringed, the one active ringed while the
-      keyboard has the focus there, each face in the middle of its cell; a bar at the right when it holds more than it shows. *)
-  n = ui.Boxes[id].Node
-  got = trackBox(id, () -> {Groups: if value.IsFunction(n.Groups) n.Groups() else n.Groups end, Chosen: if value.IsSome(n.Chosen) valueOf(n.Chosen) else missing end, Active: Get(n.Active), Off: Get(n.Off)})
-  u = if value.IsEmpty(got.Reads) unfollow(id, ui) else follow(id, "box", got.Reads, ui) end
-  t = u.Theme
-  faces = u.Boxes[id].Kids
-  th = n.TitleHeight   (* the line of a title: by default 18 of a small line, 4 over it and under *)
+planHeld() = cell(missing)   (* Where a web.Cells keeps its plan. *)
+
+defn cellsPlan(groups, room, n, th)
+  (** Where each cell and each title of the groups stands in a room so wide, whatever is in sight: made once for them, as the wheel turns. At, the place of each key. *)
   spots = []
   lines = []
   items = []
   y = 0
   face = 0
-  for g in got.Value.Groups
+  for g in groups
     columns = dict.GetOr("Columns", n.Columns, g)
     c = dict.GetOr("Cell", n.Cell, g)
     if not value.IsEmpty(items) and y > 0 and value.IsMissing(dict.Get("Title", g))
@@ -59,8 +56,8 @@ defn layCells(id, maxW, ui)
       lines = list.Append({Title: g.Title, Y: y}, lines)
       y += th
     end
-    w = if c[1] > 0 c[1] else (maxW - n.Gap[1] * (columns - 1)) / columns end
-    step = if columns < 2 0 else if c[1] > 0 (maxW - w) / (columns - 1) else w + n.Gap[1] end
+    w = if c[1] > 0 c[1] else (room - n.Gap[1] * (columns - 1)) / columns end
+    step = if columns < 2 0 else if c[1] > 0 (room - w) / (columns - 1) else w + n.Gap[1] end
     count = value.Len(g.Items)
     for k in 1..count
       one = g.Items[k]
@@ -79,6 +76,34 @@ defn layCells(id, maxW, ui)
       y += c[2]
     end
   end
+  at1 = dict.Dict()
+  for k in 1..value.Len(items)
+    if not (items[k].Key in at1)
+      at1[items[k].Key] = k
+    end
+  end
+  {Groups: groups, Room: room, Title: th, Spots: spots, Lines: lines, Items: items, High: y, At: at1}
+end
+
+defn layCells(id, maxW, ui)
+  (** The titles and the cells in sight: the one under the mouse lit, the one chosen ringed, the one active ringed while the
+      keyboard has the focus there, each face in the middle of its cell; a bar at the right when it holds more than it shows. *)
+  n = ui.Boxes[id].Node
+  room = maxW - n.Bar
+  got = trackBox(id, () -> {Groups: if value.IsFunction(n.Groups) n.Groups() else n.Groups end, Chosen: if value.IsSome(n.Chosen) valueOf(n.Chosen) else missing end, Active: Get(n.Active), Off: Get(n.Off)})
+  u = if value.IsEmpty(got.Reads) unfollow(id, ui) else follow(id, "box", got.Reads, ui) end
+  t = u.Theme
+  faces = u.Boxes[id].Kids
+  th = n.TitleHeight   (* the line of a title: by default 18 of a small line, 4 over it and under *)
+  plan = peek(n.Plan)
+  if value.IsMissing(plan) or plan.Room != room or plan.Title != th or not value.Equal(plan.Groups, got.Value.Groups)
+    plan = cellsPlan(got.Value.Groups, room, n, th)
+    put(plan, n.Plan)
+  end
+  spots = plan.Spots
+  lines = plan.Lines
+  items = plan.Items
+  y = plan.High
   m = value.Len(items)
   if m == 0
     small = grownBy(13, t)
@@ -87,7 +112,7 @@ defn layCells(id, maxW, ui)
   end
   view = if value.IsSome(n.Height) and value.IsEmpty(faces) list.Min(y, n.Height) else y end
   off = list.Max(0, list.Min(got.Value.Off, y - view))
-  chosen = if value.IsMissing(got.Value.Chosen) 0 else (k -> if value.IsSome(k) k else 0 end)(list.FindFirst(k -> value.Equal(items[k].Key, got.Value.Chosen), 1..m)) end
+  chosen = if value.IsMissing(got.Value.Chosen) 0 else dict.GetOr(got.Value.Chosen, 0, plan.At) end
   focused = u.Focus == id
   active = if got.Value.Active > 0 list.Min(m, got.Value.Active) else list.Max(1, chosen) end
   hover = if u.Hover == id dict.Get("HoverPart", u) else missing end
@@ -99,13 +124,27 @@ defn layCells(id, maxW, ui)
       inside = list.Append(words(0, l.Y - off + math.Div(th - lineOf(small, u), 2), l.Title, small, role("Faint", t), "strong"), inside)
     end
   end
-  sight = [k for k in 1..m if spots[k].Y - off + spots[k].H > 0 and spots[k].Y - off < view]
+  top = 1   (* the first cell in sight, halving: they come in order *)
+  last = m
+  while top < last
+    half = math.Div(top + last, 2)
+    if spots[half].Y + spots[half].H > off
+      last = half
+    else
+      top = half + 1
+    end
+  end
+  last = top
+  while last < m and spots[last + 1].Y - off < view
+    last += 1
+  end
+  sight = [k for k in top..last if spots[k].Y - off + spots[k].H > 0 and spots[k].Y - off < view]
   drawn = if list.Any(["Draw" in items[k] for k in sight]) trackBox(id, () -> dict.Dict([{Key: k, Value: items[k].Draw()} for k in sight if "Draw" in items[k]])) else {Value: {}, Reads: []} end
   if not value.IsEmpty(drawn.Reads)
     u = follow(id, "box", list.Unique(list.Concat(got.Reads, drawn.Reads)), u)
   end
   seen = []
-  for k in 1..m
+  for k in sight
     s = spots[k]
     sy = s.Y - off
     if sy + s.H > 0 and sy < view
@@ -133,14 +172,19 @@ defn layCells(id, maxW, ui)
     end
   end
   (* a ring goes 4 pixels out of its cell *)
-  out = if view < y [group(-4, 0, maxW + 8, view, true, [group(4, 0, maxW, view, false, inside)])] else inside end
+  out = if view < y [group(-4, 0, room + 8, view, true, [group(4, 0, room, view, false, inside)])] else inside end
   if view < y
-    bar = list.Max(20, math.Div(view * view, y))
-    out = list.Append({Kind: "rect", X: maxW + 4, Y: math.Div((view - bar) * off, y - view), W: 3, H: bar, Color: t.Muted, Radius: 1, Alpha: 140}, out)
+    bar = thumbOf(view, y)
+    out = list.Append({Kind: "rect", X: room + 4, Y: math.Div((view - bar) * off, y - view), W: 3, H: bar, Color: t.Muted, Radius: 1, Alpha: 140}, out)
   end
-  boxed(id, maxW, view, list.Concat(out, kidGroups(u.Boxes[id], u)), {Items: items, Spots: spots, Seen: seen, Count: m, View: view, Off: off, Most: y - view, Active: active, Chosen: chosen,
+  if view < y and not (id in u.Takers)
+    u.Takers[id] = true   (* it takes the wheel itself, where the back-end scrolls the page (web.Encoded's 13s) *)
+  end
+  boxed(id, maxW, view, list.Concat(out, kidGroups(u.Boxes[id], u)), {Items: items, Spots: spots, Seen: seen, Count: m, View: view, Off: off, Offset: off, Most: y - view, Room: room, Active: active, Chosen: chosen,
     Text: shown(n.Label)}, u)
 end
+
+thumbOf(view, high) = list.Max(20, math.Div(view * view, high))   (* How long the thumb of the bar is, for view pixels shown of high. *)
 
 wholeOf(x) = math.Div(math.Round(x), 1)   (* x to the nearest whole number, as one. *)
 
@@ -202,7 +246,7 @@ defn cellsKey(e, ui)
     return cellPicked(id, a, ui)
   end
   to = if k == "right" list.Min(c.Count, a + 1) else if k == "left" list.Max(1, a - 1) else if k == "home" 1 else if k == "end" c.Count
-    else if k == "down" cellOver(c, a, 1, 0) else if k == "up" cellOver(c, a, -1, 0) else if k == "pagedown" cellOver(c, a, 1, c.View) else if k == "pageup" cellOver(c, a, -1, c.View) else missing end
+  else if k == "down" cellOver(c, a, 1, 0) else if k == "up" cellOver(c, a, -1, 0) else if k == "pagedown" cellOver(c, a, 1, c.View) else if k == "pageup" cellOver(c, a, -1, c.View) else missing end
   if value.IsMissing(to)
     return ui
   end
@@ -238,7 +282,32 @@ defn cellOver(c, a, way, far)
   best
 end
 
-cellsDown(h, e, ui) = pressed(h.Id, e, ui, part = cellAt(ui.Boxes[h.Id].Cache, h.X, h.Y))   (* A press on a cell is held until the button comes up over it. *)
+defn cellsDown(h, e, ui)
+  (** A press on a cell is held until the button comes up over it; on the bar it takes the thumb, or moves by what shows, and the focus stays where it is. *)
+  c = ui.Boxes[h.Id].Cache
+  if c.Count == 0 or c.Most <= 0 or h.X < c.Room
+    return pressed(h.Id, e, ui, part = cellAt(c, h.X, h.Y))
+  end
+  thumb = thumbOf(c.View, c.View + c.Most)
+  top = math.Div((c.View - thumb) * c.Off, c.Most)
+  u = ui
+  if h.Y < top or h.Y >= top + thumb
+    _ = cellsWheel(h.Id, if h.Y < top 0 - c.View else c.View end, u)
+    return u
+  end
+  u.Drag = {Kind: "plus", Box: h.Id, Part: missing, X: e.X, Y: e.Y, Clicks: 1, From: c.Off}
+  u
+end
+
+defn cellsDrag(d, e, ui)
+  (** The thumb of the bar follows the mouse. *)
+  c = ui.Boxes[d.Box].Cache
+  if "From" in d and dict.GetOr("Most", 0, c) > 0
+    free = list.Max(1, c.View - thumbOf(c.View, c.View + c.Most))
+    Set(ui.Boxes[d.Box].Node.Off, list.Max(0, list.Min(c.Most, math.Div(math.Round(d.From * free + (e.Y - d.Y) * c.Most), free))))
+  end
+  ui
+end
 
 defn cellsUp(d, e, ui)
   (** The button comes up over the cell pressed: it is picked. *)

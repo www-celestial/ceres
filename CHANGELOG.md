@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: the wheel over a `web.Cells` that holds more than it shows moved nothing in a browser where the page scrolls by itself. Its `bar` keeps the room of its scroll bar, which the mouse
+  then takes (`tests/know-cells.test.ce`).
 - `web.Draggable(..., through = true)` holds a `web.Menu` or a `web.Popover` that is pressed as well, as the title of a column: a press that moves lifts the widget, one that stays opens
   the menu (`tests/know-dnd.test.ce`).
 
