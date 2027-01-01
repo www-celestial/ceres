@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 (2027-01-01)
 
 - Fixed: the wheel over a `web.Cells` that holds more than it shows moved nothing in a browser where the page scrolls by itself. Its `bar` keeps the room of its scroll bar, which the mouse
   then takes (`tests/know-cells.test.ce`).
