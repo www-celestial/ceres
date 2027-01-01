@@ -74,7 +74,7 @@ function mistakes(tree) {
   }
   walk(tree, layer)
   // An element that the browser can't focus (a table's) leaves the focus where it was.
-  if (focus && document.activeElement !== focus && focus.matches('input, textarea, button, a[href]')) bad.push('focus not on ' + focus.getAttribute('aria-label'))
+  if (focus && document.activeElement !== focus && focus.matches('input, textarea, button, a[href], [role=combobox], [role=tree], [role=tablist]')) bad.push('focus not on ' + focus.getAttribute('aria-label'))
   return bad
 }
 addEventListener('ceres-check', ev => {

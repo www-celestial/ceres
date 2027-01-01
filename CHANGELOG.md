@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released yet
+
+- Fixed: a `web.Select` or a date field reached by Tab was drawn with the focus while the browser kept it on what was before: a screen reader said nothing of it. Its element takes the
+  focus (`tests/web/glue.js`).
+- Fixed: the open list of a `web.Select` was written in the code font under a theme whose fields are in another (`tests/field.test.ce`).
+
 ## 0.2.4 (2027-01-01)
 
 - Fixed: a `web.Menu` or a `web.Popover` that fitted neither under its button nor over it went out of the window by its foot, its last rows out of reach. It stands beside its button, seen

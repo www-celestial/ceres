@@ -1037,7 +1037,9 @@ export function painter(canvas) {
 export const TAGS = { heading: 'h2', button: 'button', link: 'a', textbox: 'input', list: 'ul', listitem: 'li', article: 'article', region: 'section', navigation: 'nav' }
 const NAMED = { text: true, heading: true, cell: true, columnheader: true } // roles whose element holds its name as text
 export const EXTRAS = ['Href', 'Parts', 'Invalid', 'Secret', 'Expanded', 'Count', 'Index', 'Level', 'Selected', 'Pressed', 'Current', 'Disabled', 'Skip', 'Busy', 'Picked', 'Why']
-const FOCUSED = { tree: true, tablist: true, table: true } // roles of widgets that take the focus, on a <div>
+const FOCUSED = { tree: true, tablist: true, table: true, combobox: true } // roles of widgets that take the focus, on a <div>
+// Whether the element of a role needs a tabindex to take the focus: the <input> of a combobox that one types in takes it by itself.
+const needsTab = (role, tag) => tag === 'div' && FOCUSED[role] === true
 // Where a node stands, by its role: a row among its table's rows (aria-rowindex) and a table's number of rows
 // (aria-rowcount); an item of a set (a radio, an option, a tab...) its place in it and the set's size (aria-posinset,
 // aria-setsize); no other role takes either, which a screen reader would not read and axe calls a mistake.
@@ -1107,7 +1109,7 @@ export function mirror(layer, host) {
       // a scroller's nodes are in it (place), where the browser scrolls them with what it shows; the mouse is the page's
       // contained: a row that comes or goes in it is laid out alone, nothing around it
       if (role === 'scroller') { el.id = 'ceres-scroller-' + e[0]; el.style.pointerEvents = 'none'; el.style.contain = 'strict' }
-      if (FOCUSED[role]) el.tabIndex = -1; else if (el.hasAttribute('tabindex') && tag === 'div') el.removeAttribute('tabindex')
+      if (needsTab(role, tag)) el.tabIndex = -1; else if (el.hasAttribute('tabindex') && tag === 'div') el.removeAttribute('tabindex')
     }
     if (o[2] !== e[2] || o[1] !== role) {
       // a text is named by its text alone: an aria-label is prohibited on an element without a role (ARIA 1.2)
@@ -1125,7 +1127,7 @@ export function mirror(layer, host) {
       if (current !== field(o, 'Current')) { if (current !== undefined) el.setAttribute('aria-current', current); else el.removeAttribute('aria-current') }
       // a stop of a roving list but its current one (web.Roving) is out of the browser's order of Tab, as the page's
       const skip = field(e, 'Skip')
-      if (skip !== field(o, 'Skip')) { if (skip) el.tabIndex = -1; else if (!FOCUSED[role]) el.removeAttribute('tabindex') }
+      if (skip !== field(o, 'Skip')) { if (skip) el.tabIndex = -1; else if (!needsTab(role, tag)) el.removeAttribute('tabindex') }
       // a button turned off (web.Button's disabled) says so, in a page without the controls' glue too
       const disabled = field(e, 'Disabled')
       if (disabled !== field(o, 'Disabled')) { if (disabled !== undefined) el.setAttribute('aria-disabled', disabled); else el.removeAttribute('aria-disabled') }

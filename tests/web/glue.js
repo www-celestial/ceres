@@ -128,5 +128,11 @@ for (const says of [true, false]) for (const [key, code] of [['Tab', 9], ['Enter
 check('the IME\'s own key', composed('Tab', 229, false), [])
 check('an arrow in what is composed', composed('ArrowLeft', 37, false), [])
 
+// the focus that the page gives to a choice (web.Select, a <div role=combobox>) reaches it in the browser too: without a
+// tabindex the browser left it where it was, and a screen reader said nothing; a field that one types in needs none
+const glue = fs.readFileSync(path.join(__dirname, '../../web/ceres.js'), 'utf8')
+const needsTab = new Function(glue.match(/^const FOCUSED = .*$/m)[0] + '\n' + glue.match(/^const needsTab = .*$/m)[0] + '\nreturn needsTab')()
+check('what needs a tabindex', [['combobox', 'div'], ['combobox', 'input'], ['tree', 'div'], ['text', 'div'], ['button', 'button']].map(x => needsTab(...x)), [true, false, true, false, false])
+
 console.log(bad ? 'FAILED' : 'ok ' + count)
 process.exit(bad ? 1 : 0)
