@@ -7,6 +7,9 @@
 - `web.Input`'s `focus`, a signal, gives the field the focus as it first shows when its value is `"now"`, as `web.TextArea`'s does (`tests/field.test.ce`).
 - `web.Button(..., key = "escape")`: the button that goes back or gives up, pressed by Escape from anywhere in the page, when nothing open over it takes that key; the button shows it,
   in the app's language (`tests/field.test.ce`).
+- `web.Button(..., showKey = true)`: a quiet button, as those of a `web.Toolbar`, shows its key beside its label (`tests/field.test.ce`).
+- In a window, the shapes of a `web.Vector` have smooth edges, as in a browser, and are made faster: a curve of 60 points filled, 300 by 46, took 200 ms and takes 15, its line 88 and 6
+  (`src/sdl/smooth.test.ce`).
 
 ## 0.2.5 (2027-01-01)
 

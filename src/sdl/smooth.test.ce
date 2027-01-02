@@ -1,0 +1,45 @@
+(* The shapes of a web.Vector under SDL's dummy driver: drawn smooth, each made once whatever its color, and a bounded number of them kept. It passes without a
+   word on a machine that has no SDL3. *)
+use src/web
+use std/c
+use std/list
+use std/result
+use std/value
+
+hasSdl() = result.IsOk(c.Open("SDL3", version = 0)) and result.IsOk(c.Open("SDL3_ttf", version = 0))
+
+shapeItem(d, color, size, w) = web.Frame(web.Start(web.App([web.Route("/", p -> web.Vector([web.Shape(d, fill = color)], size, size, view = [0, 0, 20, 20]))]), 400, 400, Measure(w)))
+
+defn shapesIn(items)
+  (** The shape items of a draw list, at any depth. *)
+  out = []
+  for one in items
+    out = if one.Kind == "shape" list.Append(one, out) else if one.Kind == "group" list.Concat(out, shapesIn(one.Items)) else out end
+  end
+  out
+end
+
+defn isMadeOnce()
+  if not hasSdl()
+    return true
+  end
+  w = Open("smooth", 400, 400, vsync = false, driver = "dummy").Value
+  a = shapesIn(shapeItem("M2 2H18V18Z", 0xff0000, 20, w))[1]
+  b = a
+  b.Color = 0x00ff00
+  one = shapeMask(a, w)
+  two = shapeMask(b, w)
+  kept = value.Len(peek(w.Smooth))
+  for k in 1..200
+    x = a
+    x.D = "M2 2H18V$(k)Z"
+    shapeAt(x, 10, 10, missing, w)
+  end
+  most = value.Len(peek(w.Smooth))
+  large = a
+  large.W = 3000
+  large.H = 3000
+  huge = shapeMask(large, w)
+  Close(w)
+  one.W == 20 and value.Equal(one, two) and kept == 1 and most <= maxShapes and value.IsMissing(huge)
+end
