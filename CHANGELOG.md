@@ -8,6 +8,7 @@
 - `web.Editor`: « … » of the tools of a finger opens the menu of the line, which went as soon as it came (`tests/holding.test.ce`).
 - In a browser, a file dragged over a page that the browser scrolls shows where it goes and is taken when it is dropped; the browser opened it in place of the page. A finger that cuts a picture there is where it is, too (`web/plus.js`, `tests/web/dropped.html`).
 - In a browser, the ink of a letter past the start or the end of its text, such as the tail of a j, is drawn whole: it was cut there, and showed as a speck beside another text (`web/ceres.js`, `tests/web/tails.html`).
+- In a browser, a file of icons that can't come (`web.IconPack`), without a network or while the app starts again, is asked for again a little later and as soon as the network is back: its icons were missing for as long as the page lived (`web/plus.js`, `tests/web/late.html`).
 
 ## 0.2.7 (2027-01-02)
 

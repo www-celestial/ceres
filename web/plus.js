@@ -712,17 +712,27 @@ export function Emojis(lang) {
 // time the page asks for it, once what asked is drawn. Pack(file) answers as Emojis does: the text of its Data, false for a file that can't come,
 // null meanwhile; the page is told when it comes (['pack', 0, file]), and asks again. Files asked together are told of together, once the last is there
 // or the first has waited 150 ms, so that the page is drawn once for them, not once each. A file is one of the page's own folder, by its name.
-const packs = {}
+// One that can't come, without a network or while the app starts again, is asked for again a little later, and as soon as the network is back: an icon whose
+// drawing was late isn't missing for as long as the page lives. It is given up after PACKTRIES with a network.
+const packs = {}, PACKTRIES = 6
 let packsDue = 0, packsWait = 0
 export function Pack(file) {
   const f = textOf(file), had = packs[f]
   if (had) return had.data !== undefined ? had.data : had.failed ? false : null
-  const got = packs[f] = {}
+  const got = packs[f] = { tries: 0, asks: 0 }
   const say = () => { clearTimeout(packsWait); packsWait = 0; tell('pack', 0, f) }
   const done = () => { if (--packsDue === 0) say(); else if (!packsWait) packsWait = setTimeout(say, 150) }
   if (!/^[\w.-]+\.js$/.test(f)) { got.failed = true; return false }
-  packsDue++
-  requestAnimationFrame(() => setTimeout(() => import('./' + f).then(m => { got.data = m.Data; done() }, () => { got.failed = true; done() })))
+  // an address of its own each time: a browser may keep that a module failed
+  const ask = () => { packsDue++; import('./' + f + (got.asks++ ? '?' + got.asks : '')).then(m => { got.data = m.Data; done() }, () => { packsDue--; late() }) }
+  const late = () => {
+    if (navigator.onLine !== false && ++got.tries >= PACKTRIES) { got.failed = true; packsDue++; done(); return }
+    let timer = 0
+    const again = () => { clearTimeout(timer); removeEventListener('online', again); ask() }
+    addEventListener('online', again)
+    if (navigator.onLine !== false) timer = setTimeout(again, 500 * 2 ** got.tries)
+  }
+  requestAnimationFrame(() => setTimeout(ask))
   return null
 }
 

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ceres late pack test</title>
+<script type="module">
+// The test that a file of icons that couldn't come is asked for again (Pack of web/plus.js): the server refuses /tests/late.js, which is the address of the
+// first time, and gives it under those that follow. It writes in the title "done late", or "done off: " and what is off.
+import { more } from '/tests/ceres.js'
+import { Pack } from '/tests/plus.js'
+const bad = [], told = [], wait = ms => new Promise(r => setTimeout(r, ms))
+more.tell = m => told.push(m)
+const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 25) await wait(25); return ok() }
+// with a network: a little later, by itself
+if (Pack('late.js') !== null) bad.push('it is there at once')
+if (!await until(() => Pack('late.js') === 'here', 6000)) bad.push(`refused once, it is ${Pack('late.js')}`)
+if (told.length !== 1 || told[0][0] !== 'pack' || told[0][2] !== 'late.js') bad.push(`told ${JSON.stringify(told)}`)
+// without one: nothing until it is back, then at once
+let line = false
+Object.defineProperty(navigator, 'onLine', { get: () => line, configurable: true })
+Pack('late-away.js')
+await wait(1500)
+if (Pack('late-away.js') !== null) bad.push(`without a network it is ${Pack('late-away.js')}`)
+line = true
+dispatchEvent(new Event('online'))
+if (!await until(() => Pack('late-away.js') === 'here', 900)) bad.push(`the network back, it is ${Pack('late-away.js')}`)
+// no name of a file of the folder: never asked for
+if (Pack('../late.js') !== false) bad.push('a file of another folder is asked for')
+document.title = 'done ' + (bad.length ? 'off: ' + bad.join('; ') : 'late')
+</script>

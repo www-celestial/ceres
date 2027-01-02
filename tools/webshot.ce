@@ -188,6 +188,7 @@ selfChecks = [["announce.html?ceres-check", "done announced"], ["feed.html?ceres
   ["ratio.html?ceres-check", "done clean"],
   ["tails.html?ceres-check", "done clean"],
   ["dropped.html?ceres-check", "done clean"],
+  ["late.html?ceres-check", "done late"],
   ["editing.html?ceres-check", "done editing", ["Tab", "Escape", "x", "Backspace", "Escape", "Shift+ArrowDown", "Ctrl+x", {Key: "/", Code: "Slash", Vk: 191, Ctrl: true}, "Escape", "Shift+End", "Ctrl+k", "Escape", "Ctrl+z", "Escape", {Key: " ", Code: "Space", Vk: 32, Text: " "}, "ArrowUp", {Key: " ", Code: "Space", Vk: 32, Text: " "}]]]
 
 (* A page of tests/web that checks itself, at the server at, played as its entry says: [page, want], with the keys it is
@@ -219,7 +220,7 @@ defn main()
   paths = req -> http.FileResponse("tests/web/paths.html")
   (* the test pages again under /bare, without the fonts of the page look, as a page whose fonts never come *)
   app = http.App() then live.Route("/live", server.Screen(store), actions = server.Actions(store)) then http.Get("/paths", paths) then http.Get("/paths/*", paths) then http.Get("/go", sentBack(l))
-    then http.Static("/tests", "tests/web") then http.Get("/bare/fonts.js", req -> http.NotFound()) then http.Static("/bare", "tests/web")
+    then http.Get("/tests/late.js", late) then http.Get("/tests/late-away.js", late) then http.Static("/tests", "tests/web") then http.Get("/bare/fonts.js", req -> http.NotFound()) then http.Static("/bare", "tests/web")
     then http.Static("", "examples/invoices")
   fiber.Spawn(() -> http.Serve(app, listener = l))
   at = "http://127.0.0.1:$(net.Port(l))"
@@ -245,6 +246,9 @@ defn main()
   result.Ok(list.Concat(list.Concat([page, dark, light, emojiDark, emojiLight, pickerDark, pickerLight, fonts, bare, routes, deep, real, realDeep, realOld], own), audits))
 end
 
+(* The file of icons that tests/web/late.html asks for: refused at its first address, given at the next, which have a query. *)
+late(req) = if value.IsEmpty(req.Query) http.NotFound() else http.FileResponse("tests/web/late.js") end
+
 (* The answer to /go at the server that listens on l: to tests/web/guest.html, as the site of the page that plays, what a site
    shown in it may do to come back to it (tests/web/media.html). *)
 sentBack(l) = req -> http.Redirect("http://127.0.0.1:$(net.Port(l))/tests/guest.html?$(req.Query)")
@@ -253,7 +257,7 @@ defn onlyThose(exe, only)
   (** The pages of tests/web that check themselves whose address holds only, then the pages of the gallery whose route
       holds it: an Ok of their titles. *)
   l = net.Listen(0)?
-  fiber.Spawn(() -> http.Serve(http.App() then http.Get("/go", sentBack(l)) then http.Static("/tests", "tests/web"), listener = l))
+  fiber.Spawn(() -> http.Serve(http.App() then http.Get("/go", sentBack(l)) then http.Get("/tests/late.js", late) then http.Get("/tests/late-away.js", late) then http.Static("/tests", "tests/web"), listener = l))
   own = []
   for one in selfChecks
     if text.Contains(only, one[1])
