@@ -231,6 +231,27 @@ defn isBoardByKeys()
   true
 end
 
+defn isLiftKeptWhenRedrawn()
+  (** Someone else's change draws the board again while a card is lifted by the keys: the card stays lifted and the arrows still move it; its own going ends the lift. *)
+  where = web.Signal({a: ["1", "2"], b: [], c: ["3"]})
+  title = web.Signal("one")
+  moves = web.Signal([])
+  board = () -> web.Kanban([{Key: k, Name: k} for k in ["a", "b", "c"]], c -> [{Key: k, Label: "Card $k"} for k in web.Get(where)[c.Key]], c -> web.Text(c.Label), (card, from, to, i) -> web.Set(moves, list.Append([card.Key, from, to, i], web.Get(moves))), c -> web.Text(c.Name), open = c -> missing)
+  (* another shape of page for each title, so that every box under it is made anew *)
+  app = web.App([web.Route("/", _ -> (() -> if web.Get(title) == "one" web.Stack([board()]) else if web.Get(title) == "two" web.Row([web.Stack([board()])]) else web.Text("none") end))])
+  lifted = () -> headless.Press("space", headless.Press("tab", headless.Open(app, width = 1000, height = 500)))
+  p = lifted()
+  web.Set(title, "two")
+  p = headless.Settle(p)
+  p = headless.Press("space", headless.Press("right", p))
+  bug.Assert(value.Equal(web.Get(moves), [["1", "a", "b", 1]]), "$(web.Get(moves))")
+  web.Set(title, "one")
+  p = lifted()
+  web.Set(title, "none")
+  p = headless.Press("space", headless.Press("right", headless.Settle(p)))
+  value.Len(web.Get(moves)) == 1
+end
+
 defn isMenuPressedThrough()
   (** With through, a press on the menu that a draggable holds opens it when it stays, and lifts the whole widget when it moves; the menu alone is a stop of Tab. *)
   got = web.Signal([])

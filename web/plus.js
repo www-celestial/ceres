@@ -118,7 +118,7 @@ function fingered(ev) {
   if (down ? finger !== null || !grabbed(ev.clientX, ev.clientY) : ev.pointerId !== finger) return
   finger = down || ev.type === 'pointermove' ? ev.pointerId : null
   ev.stopImmediatePropagation()
-  const c = document.querySelector('canvas').getBoundingClientRect()
+  const c = more.canvas.getBoundingClientRect()
   grabs.host.event({ Kind: 'mouse', Action: down ? 'down' : finger === null ? 'up' : 'move', X: Math.floor(ev.clientX - c.left), Y: Math.floor(ev.clientY - c.top), Button: 1, Amount: 0, Touch: true })
 }
 
@@ -596,15 +596,18 @@ async function squared(id, n, side) {
   files.delete(n)
   tell('squared', id, n, out)
 }
+// Files dragged over the page and dropped there. Its container is listened to: the canvas lets the mouse through to the scrollers under it, which have
+// what is under the mouse, and a browser opens by itself a file dropped where nobody listens.
 let over = null
 function drops(canvas) {
+  const box = canvas.parentNode
   const at = ev => { const r = canvas.getBoundingClientRect(); return [Math.floor(ev.clientX - r.left), Math.floor(ev.clientY - r.top)] }
   const has = ev => ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes('Files')
   // the media types of what is dragged, all a browser says of files before they are dropped
   const kinds = ev => Array.from(ev.dataTransfer.items || []).filter(i => i.kind === 'file').map(i => i.type)
-  canvas.addEventListener('dragover', ev => { if (has(ev)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; const p = at(ev); if (!over || over[0] !== p[0] || over[1] !== p[1]) { over = p; tell('over', 0, p[0], p[1], kinds(ev)) } } })
-  canvas.addEventListener('dragleave', () => { over = null; tell('over', 0, -1, -1) })
-  canvas.addEventListener('drop', ev => { if (has(ev)) { ev.preventDefault(); over = null; const p = at(ev); tell('dropped', 0, p[0], p[1], listed(ev.dataTransfer.files)) } })
+  box.addEventListener('dragover', ev => { if (has(ev)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; const p = at(ev); if (!over || over[0] !== p[0] || over[1] !== p[1]) { over = p; tell('over', 0, p[0], p[1], kinds(ev)) } } })
+  box.addEventListener('dragleave', ev => { if (ev.relatedTarget && box.contains(ev.relatedTarget)) return; over = null; tell('over', 0, -1, -1) })
+  box.addEventListener('drop', ev => { if (has(ev)) { ev.preventDefault(); over = null; const p = at(ev); tell('dropped', 0, p[0], p[1], listed(ev.dataTransfer.files)) } })
 }
 // Sends the file n to url as a Centauri app's upload takes it (api.Upload): POST, its bytes from the offset that the
 // app holds, with an Idempotency-Key, its length and its offset; a cut, a 5xx or a 429 waits (full jitter, a quarter
@@ -747,6 +750,5 @@ export function Link() {
   TAGS.textarea = 'textarea'
   for (const f in ARIA) if (!EXTRAS.includes(f)) EXTRAS.push(f)
   EXTRAS.push('Sel', 'Font', 'Runs', 'Area', 'Grab', 'Away', 'Jump')
-  const canvas = document.querySelector('canvas')
-  if (canvas) drops(canvas)
+  if (more.canvas) drops(more.canvas)
 }

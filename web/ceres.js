@@ -402,8 +402,8 @@ export function painter(canvas) {
     return Math.round((lineOf(size) - a - d) / 2 + a)
   }
 
-  // A text run in the atlas, drawn once by the browser's own text engine: {u0, v0, u1, v1, w, h, y} in css pixels, y
-  // where the top of its line is in it; or, for a text with emoji, its parts ({parts}, split).
+  // A text run in the atlas, drawn once by the browser's own text engine: {u0, v0, u1, v1, w, h, x, y} in css pixels, x
+  // and y where the start and the top of its line are in it; or, for a text with emoji, its parts ({parts}, split).
   // track, the letter spacing in css pixels (web.Text's spacing), drawn by the browser after each letter, its kerning kept.
   function run(text, size, f, track = 0) {
     let bySize = runs[f].get(size)
@@ -422,7 +422,9 @@ export function painter(canvas) {
     let e
     const [asc, desc] = boxOf(f, size * dpr)
     const line = (isIcon(f) ? size : lineOf(size)) * dpr, lead = (line - asc - desc) / 2, above = Math.max(0, Math.ceil(-lead))
-    const w = Math.min(ATLAS, Math.ceil(strip.measureText(text).width) + 2), h = Math.ceil(line) + 2 * above + 2 // whole pixels, whatever the ratio: a part of one would show the top of the next shelf
+    // the ink of a letter may pass the start or the end of its text, the tail of a j, an italic f: it has its room, or it would be cut here and show in the run beside
+    const m = strip.measureText(text), left = 1 + Math.max(0, Math.ceil(m.actualBoundingBoxLeft || 0))
+    const w = Math.min(ATLAS, left + Math.ceil(Math.max(m.width, m.actualBoundingBoxRight || 0)) + 1), h = Math.ceil(line) + 2 * above + 2 // whole pixels, whatever the ratio: a part of one would show the top of the next shelf
     if (shelfX + w > ATLAS) { upload(); strip.clearRect(0, 0, ATLAS, strip.canvas.height); shelfX = 0; shelfY += shelfH; shelfH = 0 }
     if (shelfY + h > ATLAS) { flush(); restart(); return run(text, size, f, track) } // full: what is drawn so far is painted, then it starts again, as Cemacs does
     if (h > strip.canvas.height) { upload(); strip.canvas.height = h; stripFont = ''; return run(text, size, f, track) }
@@ -432,12 +434,12 @@ export function painter(canvas) {
     // browser's engine, which orders its letters and joins them; its left edge where the page placed it all the same
     const rtl = RTL.test(text) && rtlOf(text)
     if (rtl) { strip.direction = 'rtl'; strip.textAlign = 'left' }
-    strip.fillText(text, shelfX + 1, 1 + above + Math.round(lead + asc))
+    strip.fillText(text, shelfX + left, 1 + above + Math.round(lead + asc))
     if (rtl) { strip.direction = 'ltr'; strip.textAlign = 'start' }
     if (shelfX < due0) due0 = shelfX
     if (shelfX + w > due1) due1 = shelfX + w
     if (h > dueH) dueH = h
-    e = { u0: shelfX / ATLAS, v0: shelfY / ATLAS, u1: (shelfX + w) / ATLAS, v1: (shelfY + h) / ATLAS, w: w / dpr, h: h / dpr, y: (1 + above) / dpr }
+    e = { u0: shelfX / ATLAS, v0: shelfY / ATLAS, u1: (shelfX + w) / ATLAS, v1: (shelfY + h) / ATLAS, w: w / dpr, h: h / dpr, x: left / dpr, y: (1 + above) / dpr }
     bySize.set(key, e)
     shelfX += w; shelfH = Math.max(shelfH, h)
     return e
@@ -715,7 +717,7 @@ export function painter(canvas) {
   function pieces(parts, x, y, size, f) {
     for (let i = 0; i < parts.length; i += 3) {
       const emoji = parts[i + 2], e = emoji ? glyph(parts[i + 1], size, f) : run(parts[i + 1], size, f)
-      quad(x + parts[i] - 1 / dpr, y - e.y, e.w, e.h, emoji ? -2 : -1, 0, e.u0, e.v0, e.u1, e.v1)
+      quad(x + parts[i] - (emoji ? 1 / dpr : e.x), y - e.y, e.w, e.h, emoji ? -2 : -1, 0, e.u0, e.v0, e.u1, e.v1)
     }
   }
   function flush() {
@@ -804,7 +806,7 @@ export function painter(canvas) {
           const text = whole ? all.substring(place[start], place[start + len]) : dec.decode(tb.subarray(start, start + len))
           const e = run(text, size, face, track)
           color(f[k + 4], f[k + 5])
-          if (e.parts === undefined) quad(x - 1 / dpr, y - e.y, e.w, e.h, -1, 0, e.u0, e.v0, e.u1, e.v1)
+          if (e.parts === undefined) quad(x - e.x, y - e.y, e.w, e.h, -1, 0, e.u0, e.v0, e.u1, e.v1)
           else pieces(e.parts, x, y, size, face)
         } else iconsMissed.add(f[k + 6] & 15)
         if (op === 9) next += len
@@ -1780,6 +1782,7 @@ export function Start(events, form, net) {
   layer.setAttribute('role', 'main')
   // the events are the container's: the canvas, over the scrollers, lets them through to them
   const box = canvas.parentNode
+  more.canvas = canvas // the page's own, for web/plus.js: its scrollers have theirs, before it in the document
   box.style.position = 'relative'
   box.style.touchAction = 'none'
   // the system's forced colors are painted by the page itself (its theme in them): the browser leaves the canvas and the

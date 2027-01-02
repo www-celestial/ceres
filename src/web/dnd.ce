@@ -125,12 +125,51 @@ defn stepAmong(cards, key, ui)
 end
 
 defn droppedAt(ui)
-  (** The widget that the keys dropped a moment ago, drawn anew where it is now, by its key; or missing. *)
-  d = if value.IsSome(ui.Plus) dict.Get("Dropped", ui.Plus) else missing end
-  if value.IsMissing(d) or clock(ui) - d.At > 3
-    return missing
+  (** The widget that the keys hold, or dropped a moment ago, drawn anew where it is now, by its key; or missing. *)
+  l = liftOf(ui)
+  if value.IsSome(l) and l.Keys and value.IsSome(dict.Get("Name", l))
+    return cardNamed(l.Name, ui)
   end
-  list.FindFirst(k -> value.Equal(dict.Get("Name", ui.Boxes[k].Node), d.Name), cardsIn(ui.Root, ui))
+  d = if value.IsSome(ui.Plus) dict.Get("Dropped", ui.Plus) else missing end
+  if value.IsMissing(d) or clock(ui) - d.At > 3 missing else cardNamed(d.Name, ui) end
+end
+
+cardNamed(name, ui) = list.FindFirst(k -> value.Equal(dict.Get("Name", ui.Boxes[k].Node), name), cardsIn(ui.Root, ui))   (* The widget that can be dragged whose key is name, or missing. *)
+
+defn liftAgain(ui)
+  (** The page whose widget lifted by the keys, or its zone, was drawn anew (someone else changed the list meanwhile): still lifted, where it is now, and going to
+      the same zone of the page; or put back, when it is there no more. *)
+  l = liftOf(ui)
+  if value.IsMissing(l) or not l.Keys or dict.GetOr("Own", false, l)
+    return ui
+  end
+  if value.IsEmpty([k for k in [l.Src, l.Zone, l.Home.Zone] if k != 0 and not (k in ui.Boxes)])
+    return ui
+  end
+  id = if value.IsSome(dict.Get("Name", l)) cardNamed(l.Name, ui) else missing end
+  if value.IsMissing(id)
+    return liftEnded(false, ui)
+  end
+  u = ui
+  z = upTo(u.Boxes[id].Parent, "area", "dropzone", u)
+  if z == 0
+    return liftEnded(false, u)
+  end
+  was = l.Home.Zone
+  l.Src = id
+  l.Data = u.Boxes[id].Node.Data
+  l.Home = {Zone: z, I: placeIn(id, z, u)}
+  zs = dropZonesIn(u.Root, l.Data, u)
+  n = dict.GetOr("Nth", 0, l)
+  to = if l.Zone != was and n > 0 and n <= value.Len(zs) zs[n] else z end
+  l.I = if to == z l.Home.I else list.Min(l.I, value.Len(placesOf(to, u)) + 1) end
+  l.Zone = to
+  l.Ok = accepts(to, l.Data, u)
+  u.Plus.Lift = l
+  for one in [id, z, to]
+    u = touch(one, u)
+  end
+  u
 end
 
 defn DropZone(item, accept = missing, onDrop = missing, axis = "y", label = "", inner = 0)
@@ -311,7 +350,7 @@ defn liftedAt(id, x, y, keys, ui)
   home = if z != 0 {Zone: z, I: placeIn(id, z, u)} else {Zone: 0, I: 0} end
   p = at(id, u)
   l = {Src: id, Data: n.Data, Label: dragName(id, u), Home: home, Zone: home.Zone, I: home.I, Ok: z != 0 and accepts(z, n.Data, u), X: x, Y: y, Ox: x - p.X, Oy: y - p.Y,
-    Keys: keys}
+    Keys: keys, Name: dict.Get("Name", n)}
   u.Plus.Lift = l
   u = touch(id, u)
   if z != 0
@@ -643,6 +682,11 @@ defn liftKey(e, ui)
   if not l.Keys
     return missing
   end
+  u = liftAgain(u)
+  l = liftOf(u)
+  if value.IsMissing(l)
+    return u
+  end
   if e.Key == "space" or e.Key == "enter"
     return liftEnded(true, u)
   end
@@ -681,6 +725,7 @@ defn liftKey(e, ui)
       return u
     end
     z = zs[j]
+    l.Nth = j
     m = value.Len(placesOf(z, u)) + (if z == l.Home.Zone 0 else 1 end)
     i = list.Max(1, list.Min(m, s.I))
   end

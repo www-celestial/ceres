@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ceres dropped test</title>
+<style>html, body { margin: 0; } #page { width: 420px; height: 720px; }</style>
+<div id="page"><canvas></canvas></div>
+<script type="module" src="/tests/dropped.js"></script>
+<script type="module">
+// The test that a file dragged over the page, where the browser scrolls the text by itself, shows where it would go, and is taken once dropped: on what is under
+// the mouse, as a browser says it, in tests/web/dropped.ce. It writes in the title "done clean", or "done off: " and what is off.
+import { Tree } from '/tests/ceres.js'
+const errors = [], bad = []
+addEventListener('error', e => errors.push(e.message))
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const until = async f => { for (let t = 0; t < 5000; t += 50) { if (f()) return true; await wait(50) } return false }
+await until(() => Tree() && Tree().includes('Line 5.'))
+await wait(400)
+const all = n => [n, ...(n.Kids || []).flatMap(all)], line = all(JSON.parse(Tree())).find(n => n.Name === 'Line 5.')
+const page = document.getElementById('page').getBoundingClientRect(), x = page.x + line.X + 30, y = page.y + line.Y + line.H - 2
+if (!(document.elementFromPoint(x, y) instanceof HTMLCanvasElement)) bad.push('the text is in no scroller of the browser')
+const files = new DataTransfer()
+files.items.add(new File(['x'], 'wall.png', { type: 'image/png' }))
+for (const kind of ['dragenter', 'dragover', 'drop']) {
+  const e = new DragEvent(kind, { dataTransfer: files, clientX: x, clientY: y, bubbles: true, cancelable: true })
+  document.elementFromPoint(x, y).dispatchEvent(e)
+  if (kind !== 'dragenter' && !e.defaultPrevented) bad.push(`${kind} is left to the browser, which opens the file`)
+  await wait(100)
+}
+if (!await until(() => Tree().includes('got wall.png after b5'))) bad.push('the file is not taken')
+document.title = 'done ' + (errors.length || bad.length ? 'off: ' + bad.concat(errors).join('; ') : 'clean')
+</script>

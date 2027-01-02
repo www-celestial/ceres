@@ -4,6 +4,10 @@
 
 - `web.Editor`: a letter typed in a long text costs its own block and no more. The blocks before it and after it are taken from the last layout a whole run at a time, and what a screen reader hears of them no longer copies its list at each block
   (`tests/know-editor.test.ce`, which changes a page 150 times and compares it each time with the same page opened anew).
+- A widget lifted by the keys (`web.Draggable`, `web.Kanban`) stays lifted when the page draws its list again meanwhile, as when someone else changes a card: an arrow key stopped the page there (`tests/know-dnd.test.ce`).
+- `web.Editor`: « … » of the tools of a finger opens the menu of the line, which went as soon as it came (`tests/holding.test.ce`).
+- In a browser, a file dragged over a page that the browser scrolls shows where it goes and is taken when it is dropped; the browser opened it in place of the page. A finger that cuts a picture there is where it is, too (`web/plus.js`, `tests/web/dropped.html`).
+- In a browser, the ink of a letter past the start or the end of its text, such as the tail of a j, is drawn whole: it was cut there, and showed as a speck beside another text (`web/ceres.js`, `tests/web/tails.html`).
 
 ## 0.2.7 (2027-01-02)
 
