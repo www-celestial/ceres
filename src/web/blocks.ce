@@ -367,6 +367,17 @@ end
 defn layBlockText(b, x, w, no, c)
   (** A block of text: its box (a callout's fill, a code's), its marker, its lines, its kids; in the roles of
       the palette its Color and its Back name, its text and its background. *)
+  (* a block without kids that is as it was, where it was, is drawn as it was: a letter typed in a long text lays out its
+     block alone. What else it is drawn from, the same for all the blocks, is looked at once (Steady, layEditor) *)
+  was = dict.Get(b.Id, c.Memo)
+  drew = if value.IsSome(was) and dict.GetOr("Steady", false, c) dict.Get("Drew", was) else missing end
+  if value.IsSome(drew) and drew.Top == c.Y and drew.X == x and drew.W == w and drew.No == no and value.Equal(drew.Block, b) and dict.Get("Ph", c) != b.Id
+    c.Kept[b.Id] = was
+    c.Items = list.Concat(c.Items, drew.Items)
+    c.Spots = list.Append(drew.Spot, c.Spots)
+    c.Y = drew.Y
+    return c
+  end
   u = c.U
   t = u.Theme
   k = b.Kind
@@ -402,7 +413,6 @@ defn layBlockText(b, x, w, no, c)
   tw = list.Max(20, w - pad[4] - pad[2])
   (* the lines of the last layout when nothing they come from changed (a caret moved, a blink, a hover): the block's
      runs and attributes, its look, its width and the theme's styles; kept by block in the editor's box (Memo) *)
-  was = dict.Get(b.Id, c.Memo)
   runs = b.Runs
   saidBy = missing   (* the runs and the faces those of the lines were said by: the same, the same words *)
   if "Faces" in c.Node
@@ -489,6 +499,9 @@ defn layBlockText(b, x, w, no, c)
   end
   if k == "quote"
     c1.Items = list.Append(rect(mx(x, quoteBar), top, quoteBar, c1.Y - top, t.Ink), c1.Items)
+  end
+  if value.IsEmpty(b.Kids) and s != "" and "Steady" in c1
+    c1.Kept[b.Id].Drew = {Block: b, X: x, W: w, No: no, Top: top, Y: c1.Y, Items: list.Skip(boxAt - 1, c1.Items), Spot: spot}
   end
   c1
 end

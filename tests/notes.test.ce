@@ -3,7 +3,9 @@ use src/web
 use src/headless
 use src/doc
 use std/bug
+use std/dict
 use std/list
+use std/math
 use std/text
 use std/value
 
@@ -63,4 +65,39 @@ defn isSeenBlockTold()
   bug.Assert(value.IsMissing(web.Get(hold.Seen)), "$(web.Get(hold.Seen))")
   p = headless.Settle(headless.Wheel(650, 300, -10, x.P))
   value.IsText(web.Get(hold.Seen)) and topOf("Note one", p) < 0
+end
+
+defn isSeenToldByTheBackEnd()
+  (** As a back-end that scrolls by itself says where the text stands (web.Scroll's page), web.Hold says the first block in sight. *)
+  hold = web.Hold()
+  d = web.Signal(doc.New([doc.Block("p$k", "paragraph", [doc.Run("Line $k")]) for k in 1..200]))
+  page = p -> web.Stack([web.Text("Title"), web.Grow(web.Over(web.Scroll(web.Editor(d, "T", "me"), hold = hold, page = 0xfafafa), [web.At(() -> web.Text("at $(web.Get(hold.Seen))"), right = 0, top = 0)]))], gap = 0)
+  p = web.Start(web.App([web.Route("/", page)]), 600, 400, headless.Measure, native = 0)
+  p = web.Painted(web.Patch(web.Encoded(headless.Settle(p)).Ui).Ui)
+  s = list.FindFirst(k -> p.Boxes[k].Node.Kind == "scroll", dict.Keys(p.Boxes))
+  q = headless.Settle(web.Handle({Kind: "scrolled", Id: s, Y: 900}, p))
+  bug.Assert(text.Contains("at p32", headless.Tree(q)), headless.Tree(q))
+  web.Get(hold.Seen) == "p32"
+end
+
+defn isALongTextAsDrawnAnew()
+  (** A long text whose blocks change one at a time, a line more, one less, one of another kind: its frame has the bytes of a page opened on it, though the blocks that
+      didn't change are not laid out again, and the nodes that stay are not said again. *)
+  kinds = ["heading", "paragraph", "bullet", "number", "todo", "quote", "code", "paragraph"]
+  blocks = [doc.Block("p$k", kinds[1 + math.Mod(k, 8)], [doc.Run("Line $k of the text")]) for k in 1..120]
+  opened = d -> web.Encoded(headless.Settle(web.Start(web.App([web.Route("/", p -> web.Stack([web.Scroll(web.Editor(d, "T", "me"), height = 500)]))], theme = web.PageLight), 700, 600, headless.Measure)))
+  d = web.Signal(doc.New(blocks))
+  p = web.Painted(web.Patch(opened(d).Ui).Ui)
+  said = blks -> [doc.New(blks)][1]
+  steps = [b -> list.Concat([doc.Block("p1", "heading", [doc.Run("Another")])], list.Skip(1, b)),
+    b -> [if x.Id == "p60" doc.Block("p60", "paragraph", [doc.Run(words(80))]) else x end for x in b],
+    b -> [x for x in b if x.Id != "p20"],
+    b -> [if x.Id == "p90" doc.Block("p90", "callout", [doc.Run("Lit")]) else x end for x in b]]
+  for f in steps
+    web.Set(d, said(f(web.Get(d).Blocks)))
+    e = web.Encoded(headless.Settle(web.Update(p)))
+    bug.Assert(e.Bytes == opened(web.Signal(web.Get(d))).Bytes, "a frame unlike the one of a page opened anew")
+    p = web.Painted(web.Patch(e.Ui).Ui)
+  end
+  true
 end

@@ -129,6 +129,8 @@ defn Encoded(ui)
       a table keep the bytes of their items. {Ui, Bytes}: a back-end gives the Ui to the next frame. *)
   u = chunked(ui.Root, ui)
   c = u.Boxes[u.Root].Enc
+  c.Nums = bytesOf(c.Nums)
+  c.Texts = bytesOf(c.Texts)
   t = u.Theme
   root = u.Boxes[u.Root]
   head = encoded([rect(0, 0, u.Width, u.Height, t.Back)], 0, seq = true)
@@ -216,13 +218,16 @@ defn chunked(id, ui)
       got = encoded(g.Items, 0, seq = true, icon = ic)
       e = {Nums: text.Join("", got.Chunks), Count: got.Count, Texts: text.Join("", got.Texts)}
     end
-    inner = list.Append(text.Str(text.FromNumbers("f32", [6, g.X, g.Y, g.W, g.H, 1 if g.Clip else 0]), e.Nums, text.FromNumbers("f32", [7])), inner)
+    before = text.FromNumbers("f32", [6, g.X, g.Y, g.W, g.H, 1 if g.Clip else 0])
+    inner = if value.IsText(e.Nums) list.Append(text.Str(before, e.Nums, text.FromNumbers("f32", [7])), inner)
+    else list.Concat(inner, [before, e.Nums, text.FromNumbers("f32", [7])]) end
     innerTexts = list.Append(e.Texts, innerTexts)
     inCount += 6 + e.Count + 1
   end
   if value.IsSome(native)
     (* a scroller that the back-end scrolls by itself: its children where they are in it, after its head *)
-    texts = text.Join("", innerTexts)
+    texts = text.Join("", [bytesOf(one) for one in innerTexts])
+    innerTexts = [texts]
     nums = list.Append(text.FromNumbers("f32", [12, native.Id, wrap.X, wrap.Y, wrap.W, wrap.H, native.Content, native.AskY, native.Ask, inCount,
       text.ByteLength(texts), native.Back, native.Thumb]), nums)
     count += 13
@@ -239,9 +244,32 @@ defn chunked(id, ui)
     ts = list.Append(text.Join("", after.Texts), ts)
     count += after.Count
   end
-  u.Boxes[id].Enc = {Laid: b.Laid, Icon: ic, Nums: text.Join("", nums), Count: count, Texts: text.Join("", ts)}
+  u.Boxes[id].Enc = {Laid: b.Laid, Icon: ic, Nums: inParts(nums, count), Count: count, Texts: inParts(ts, count)}
   u
 end
+
+partsFrom = 2000   (* From how many numbers a box keeps its bytes in parts. *)
+
+defn inParts(parts, count)
+  (** The bytes of a box of count numbers, a text; or, of many, a list of texts: those of a child that has such a list stay as they
+      are, not copied at each of the boxes that hold it, so that a row lit in a long page doesn't copy the page ten times. *)
+  if count < partsFrom
+    return text.Join("", [bytesOf(one) for one in parts])
+  end
+  out = []
+  run = []
+  for one in parts
+    if value.IsText(one)
+      run = list.Append(one, run)
+    else
+      out = list.Concat(list.Append(text.Join("", run), out), one)
+      run = []
+    end
+  end
+  list.Append(text.Join("", run), out)
+end
+
+bytesOf(bytes) = if value.IsText(bytes) bytes else text.Join("", bytes) end   (* The bytes of a box (inParts) in one text. *)
 
 defn wheelTakers(ui)
   (** The places that take the wheel themselves, a table or a panel that holds more than it shows: [13, scroller, x, y,

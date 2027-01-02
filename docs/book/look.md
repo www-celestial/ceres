@@ -138,6 +138,7 @@ changes; none of the two themes here has them.
 | `TreeRow` | the height of a row of a `web.Tree` | 28 |
 | `TreeOn`, `TreeOnInk`, `TreeEdge` | the fill of the row chosen of a `web.Tree`, its words, and a frame around it | `Soft`, `SoftInk`, no frame |
 | `TreeDot` | a dot of 6 at the right of the row chosen, while nothing else stands there | no dot |
+| `CellEdge` | the frame around the cells chosen of a `web.Worksheet` | `Primary` |
 | `Veil`, `VeilAt` | the color that dims the page under a dialog, and how much it covers, in percents | near black, 45 |
 
 ```cesia

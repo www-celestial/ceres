@@ -28,6 +28,13 @@
 - `web.Notes(d, keys, place, item)`: notes in the margin of a `web.Editor`, each at the height of the words it is about, none over another, following the text as it is written (`tests/notes.test.ce`).
 - `web.Hold()` has `Seen`, the first block in sight of the text it holds, for contents that say where one is; the `show` of a `web.Editor` takes `Top: true`, which brings a block near the top. The wheel over a layer that lies on a `web.Scroll` scrolls it.
 - `web.Hints(..., look, room, note, way)`: a panel on a ground of its own that leaves the page in sight, its acts in columns by their `Group`; `way` tells the page which letters to write on its buttons (`tests/hints.test.ce`).
+- `web.Scroll(..., page = ground)`: what the window is for, the text or the table that one reads, is scrolled by the browser itself, as the page of a
+  `web.Shell` is, and draws nothing again but what comes in sight, however much it holds; so is a `soft` one, whose fades the browser shows
+  (`tests/native.test.ce`, `tests/notes.test.ce`).
+- Faster where there is much: a letter typed in a long text lays out its block alone and says again only the nodes that changed
+  (`tests/notes.test.ce`); what is under the mouse is looked up once for all the `web.Hovered` of a page; a row lit in a long page no longer
+  copies the page's bytes at each box that holds it.
+- A look may give the frame of the cells chosen of a `web.Worksheet` a color of its own: `CellEdge` (`tests/know-look.test.ce`).
 - `web.Drawn(item, go)`: a finger drawn across a row does `go("left")` or `go("right")`; `web.Taller(p, 620)` says whether the window is that high, the keyboard of a phone taken off; `web.Sideways(..., bar = false)` draws no bar
   (`tests/drawn.test.ce`).
 - Fixed: in a browser where the page scrolls by itself, a finger drawn across what is wider than the window (`web.Sideways`, a large table) slid nothing (`tests/web/glue.js`).

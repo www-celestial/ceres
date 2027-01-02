@@ -26,7 +26,7 @@ defn Panel(title, body, icon = missing, key = missing)
     View: Scroll(Stack([Grow(body)], pad = 4, gap = 0))}
 end
 
-defn Scroll(item, height = missing, hold = missing, soft = missing, show = missing)
+defn Scroll(item, height = missing, hold = missing, soft = missing, show = missing, page = missing)
   (** A widget in a place of a given height, a panel's or height pixels, that the wheel scrolls when it is taller:
       a thin bar at its right shows where it is, and takes the mouse as a system's does: its thumb dragged, a press
       above or under it moves by what it shows; under the mouse it widens on its track.
@@ -38,9 +38,12 @@ defn Scroll(item, height = missing, hold = missing, soft = missing, show = missi
       more above or below. On a phone's width no bar shows; in the system's forced colors nothing fades and the bar always shows.
       With show, a signal or a function of the key of a row of a web.Tree in it, that row is brought in sight each time the key
       changes, by the least that clears it of the fades: once, so that who scrolls away from it stays where he went.
+      With page, the color of the ground it is on, it is what the window is for, the text or the table that one reads: a
+      browser scrolls it by itself, its own bar at its right, as it does the page of a web.Shell, and draws nothing again
+      but what comes in sight, however much it holds.
 
         Scroll(Text("a")).Kind --> "scroll" *)
-  {Kind: "scroll", Kids: [kid(item)], Offset: if value.IsSome(hold) hold.Offset else Signal(0) end, Height: height, Kit: kit, Hold: hold, Soft: soft, Show: show}
+  {Kind: "scroll", Kids: [kid(item)], Offset: if value.IsSome(hold) hold.Offset else Signal(0) end, Height: height, Kit: kit, Hold: hold, Soft: soft, Show: show, Page: page}
 end
 
 (** Where a web.Scroll stands, kept by who makes it: for its hold. Seen, a signal, holds the Id of the first block in sight of the web.Editor in it, missing at the top of the
@@ -362,7 +365,7 @@ end
 defn kit()
   (** The functions of the widgets of a desktop tool, as a page calls them. *)
   {Lay: layDesk, Mounted: restored, Sem: semDesk, Patch: patchDesk, Drop: dropItems, Hover: hoverDesk, Down: dockDown,
-    Drag: dockDrag, Up: dockUp, Wheel: wheelDesk, Reveal: reveal, Key: keyDesk, Fold: foldKey, AreaChosen: areaChosen, Pane: paneTo, Modal: deskModal, Popup: datePopup}
+    Drag: dockDrag, Up: dockUp, Wheel: wheelDesk, Stood: stood, Reveal: reveal, Key: keyDesk, Fold: foldKey, AreaChosen: areaChosen, Pane: paneTo, Modal: deskModal, Popup: datePopup}
 end
 
 defn deskModal(e, ui)
@@ -617,9 +620,10 @@ defn layScroll(id, maxW, ui)
   t = u.Theme
   h = if value.IsSome(b.Gh) b.Gh else if value.IsSome(n.Height) n.Height else 300 end
   c = b.Kids[1]
-  main = u.Native and dict.GetOr("Main", false, n)
+  own = value.IsSome(dict.Get("Soft", n)) and dict.Get("Forced", t) != true   (* a soft one: its thumb over what it holds *)
+  main = u.Native and (dict.GetOr("Main", false, n) or (value.IsSome(dict.Get("Page", n)) or own) and above(id, "layer", u) == 0)
   (* the page of a shell where the back-end scrolls it: beside the back-end's bar, which keeps its place *)
-  u = layout(c, maxW - (u.Bar if main else 0), false, u, h = h if fills(c, u) else missing)
+  u = layout(c, maxW - (u.Bar if main and not own else 0), false, u, h = h if fills(c, u) else missing)
   ch = u.Boxes[c].H
   most = list.Max(0, ch - h)
   off = list.Max(0, list.Min(most, math.Round(got.Value)))   (* a widget it is brought to may stand between two pixels *)
@@ -657,7 +661,7 @@ defn layScroll(id, maxW, ui)
   end
   u = place(c, 0, -off, u)
   if main
-    return nativeScroll(id, c, maxW, h, ch, most, off, u)
+    return nativeScroll(id, c, maxW, h, ch, most, off, if value.IsSome(seen) seen.Shown else missing end, u)
   end
   under = []
   parts = [group(0, -off, u.Boxes[c].W, ch, false, u.Boxes[c].Items)]
@@ -785,6 +789,21 @@ defn blockHeld(id, was, asked, most, u)
   first = list.FindFirst(q -> y + q.Y > off - 8 and y + q.Y < low, places)   (* its first line in sight, but for a few pixels *)
   p = if value.IsSome(first) first else list.Last([q for q in places if y + q.Y < off]) end
   {Off: off, Moved: false, Kept: {Text: e, W: w, Block: p.Id, Top: y + p.Y, H: p.H, Off: asked}}
+end
+
+defn stood(id, y, u)
+  (** The scroll id stands at y, its back-end said (scrolledBy): its web.Hold keeps the block in sight there, and says it (Seen), as layScroll does when it lays it out. *)
+  n = u.Boxes[id].Node
+  if value.IsMissing(dict.Get("Hold", n))
+    return u
+  end
+  held = blockHeld(id, peek(n.Hold.Kept), y, u.Boxes[id].Cache.Most, u)
+  put(held.Kept, n.Hold.Kept)
+  first = if value.IsSome(held.Kept) held.Kept.Block else missing end
+  if isSignal(dict.Get("Seen", n.Hold)) and not value.Equal(Peek(n.Hold.Seen), first)
+    Set(n.Hold.Seen, first)
+  end
+  u
 end
 
 defn editorIn(id, u)
@@ -1210,7 +1229,7 @@ defn litRow(id, ui)
   if value.IsDict(st) and value.IsDict(e.Cache) and known(st.Key, e.Cache.Keys) e.Cache.Keys[st.Key] else 0 end
 end
 
-defn nativeScroll(id, c, maxW, h, ch, most, off, ui)
+defn nativeScroll(id, c, maxW, h, ch, most, off, shown, ui)
   (** The page of a web.Shell on a back-end that scrolls by itself (web.Start's native): a scroller of the draw list,
       its child where it is in it, without a bar (the back-end's own shows); asked to stand at off when Ceres moved it
       (a key, the view shown again), not when the back-end told where it stands. *)
@@ -1220,10 +1239,12 @@ defn nativeScroll(id, c, maxW, h, ch, most, off, ui)
   was = if value.IsDict(b.Cache) b.Cache else {} end
   ask = dict.GetOr("Ask", 0, was) + (1 if off != dict.GetOr("Synced", 0, was) else 0)
   k = dict.Get("Tokens", t)
-  back = if value.IsDict(k) k.Ground else t.Back end
+  soft = value.IsSome(dict.Get("Soft", b.Node)) and dict.Get("Forced", t) != true
+  on = if soft b.Node.Soft else dict.Get("Page", b.Node) end
+  back = if value.IsSome(on) tone(on, t) else if value.IsDict(k) k.Ground else t.Back end
   wrap = group(0, 0, maxW, h, true, [group(0, 0, u.Boxes[c].W, ch, false, u.Boxes[c].Items)])
-  wrap.Native = {Id: id, Content: ch, AskY: off, Ask: ask, Back: back, Thumb: t.Muted}
-  boxed(id, maxW, h, [wrap], {Most: most, Offset: off, Seen: h, Bar: [0, 0], Synced: off, Ask: ask, Native: true}, u, wrap = true)
+  wrap.Native = {Id: id, Content: ch, AskY: off, Ask: ask, Back: back, Thumb: if soft 0 - t.Line - 1 else if value.IsSome(on) t.Line else t.Muted end}   (* under 0: a soft one, web/ceres.js *)
+  boxed(id, maxW, h, [wrap], {Most: most, Offset: off, Seen: h, Bar: [0, 0], Synced: off, Ask: ask, Native: true, Shown: shown}, u, wrap = true)
 end
 
 defn layTabs(id, maxW, ui)

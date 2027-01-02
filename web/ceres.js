@@ -1370,6 +1370,7 @@ function scrollers(container, base, send, wheel, bar) {
   const ratio = () => window.devicePixelRatio || 1
   const rgb = c => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255, 1]
   const hex = c => '#' + (c | 0).toString(16).padStart(6, '0')
+  const beside = s => s.soft ? 0 : bar // the width of its bar, which a soft one has over what it holds
   function make(id) {
     const el = document.createElement('div')
     // will-change: without it, Chrome at a device pixel ratio of 1 may keep the scroller in the page's layer and wait for
@@ -1394,6 +1395,31 @@ function scrollers(container, base, send, wheel, bar) {
     // scrolls), but on the places that take it themselves
     all.set(id, s)
     return s
+  }
+  // A scroller without a bar at rest (web.Scroll's soft), whose ends fade into its ground where there is more: its thumb
+  // shows while the mouse is over it, thin, over what it holds; each fade is a strip that stays at its end (sticky),
+  // shown while that end of what it holds is out of sight, which the browser says by itself (no frame of the page).
+  function softened(s, thumb, back) {
+    const st = s.el.style, lit = () => { st.scrollbarColor = (s.over ? s.look : 'transparent') + ' transparent' }
+    s.look = thumb
+    st.scrollbarWidth = 'thin'; st.scrollbarGutter = 'auto'; lit()
+    const ground = (d, way) => { d.strip.style.background = `linear-gradient(to ${way}, ${back}, ${back}00)` }
+    if (!s.fades) {
+      s.el.addEventListener('pointerenter', ev => { if (ev.pointerType === 'mouse') { s.over = true; lit() } }, { passive: true })
+      s.el.addEventListener('pointerleave', () => { s.over = false; lit() }, { passive: true })
+      s.ends = new IntersectionObserver(es => { for (const x of es) for (const d of s.fades) if (d.at === x.target) d.strip.style.opacity = x.isIntersecting ? 0 : 1 }, { root: s.el })
+      s.fades = ['top', 'bottom'].map(side => {
+        const held = document.createElement('div'), strip = document.createElement('div'), at = document.createElement('div')
+        held.style.cssText = `position:sticky;${side}:0;height:0;z-index:2;pointer-events:none`
+        strip.style.cssText = `position:absolute;left:0;right:0;${side}:0;height:20px;opacity:0`
+        at.style.cssText = `position:absolute;left:0;${side}:0;width:1px;height:1px;visibility:hidden;pointer-events:none`
+        held.appendChild(strip); s.inner.appendChild(at)
+        s.el.insertBefore(held, side === 'top' ? s.inner : null)
+        return { strip, at }
+      })
+      for (const d of s.fades) s.ends.observe(d.at)
+    }
+    ground(s.fades[0], 'bottom'); ground(s.fades[1], 'top')
   }
   // Where the scroller stands, told to the page, its zone there; the tiles it now shows painted.
   function moved(s) {
@@ -1459,7 +1485,7 @@ function scrollers(container, base, send, wheel, bar) {
     let t = s.tiles.get(k)
     if (!s.sigs || s.sigT !== s.h) signed(s)
     if (t && t.sig === s.sigs[k]) return
-    const T = s.h, w = Math.max(1, s.w - bar) // beside the bar, as the page laid its items out
+    const T = s.h, w = Math.max(1, s.w - beside(s)) // beside the bar, as the page laid its items out
     if (!t) {
       t = s.spare.pop()
       if (!t) {
@@ -1482,7 +1508,7 @@ function scrollers(container, base, send, wheel, bar) {
   // (soon), so that no frame waits for them and the wheel finds them painted; those further away leave, their canvas
   // emptied (its memory given back) and kept for a tile to come.
   function tiles(s) {
-    if (!s.bytes || s.h <= 0 || s.w <= 0) return
+    if (!s.bytes || !s.pf || s.h <= 0 || s.w <= 0) return // without its items (stale) until the next frame
     const T = s.h, top = s.el.scrollTop, n = Math.max(1, Math.ceil(s.H / T))
     const v0 = Math.min(n - 1, Math.floor(top / T)), v1 = Math.min(n - 1, Math.floor((top + s.h - 1) / T))
     const a = Math.max(0, v0 - 1), b = Math.min(n - 1, v1 + 1)
@@ -1517,7 +1543,7 @@ function scrollers(container, base, send, wheel, bar) {
     if (!s.hop) { s.hop = true; queue.push(s); post(); return }
     s.hop = false; s.due = false
     if (glue && glue.pending()) { post(); return }
-    if (all.get(s.id) === s && s.bytes && s.h > 0) { const k = ahead(s); if (k !== null) { tile(s, k); if (ahead(s) !== null) soon(s) } }
+    if (all.get(s.id) === s && s.bytes && s.pf && s.h > 0) { const k = ahead(s); if (k !== null) { tile(s, k); if (ahead(s) !== null) soon(s) } }
     post()
   }
   const same = (a, b) => { if (!a || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true }
@@ -1548,7 +1574,13 @@ function scrollers(container, base, send, wheel, bar) {
       }
       if (s.H !== H) { s.inner.style.height = H + 'px'; s.H = H; s.sigs = null }
       const bg = f[k + 11], thumb = f[k + 12]
-      if (s.bgc !== bg) { s.bg = rgb(bg); s.bgc = bg; st.background = s.up ? 'transparent' : hex(bg); st.scrollbarColor = hex(thumb) + ' ' + hex(bg) }
+      const wasSoft = s.soft
+      s.soft = thumb < 0
+      if (s.bgc !== bg || s.thumb !== thumb) {
+        s.bg = rgb(bg); s.bgc = bg; s.thumb = thumb; st.background = s.up ? 'transparent' : hex(bg)
+        if (s.soft) softened(s, hex(-1 - thumb), hex(bg)); else st.scrollbarColor = hex(thumb) + ' ' + hex(bg)
+        if (wasSoft !== s.soft) for (const t of s.tiles.values()) t.sig = -1
+      }
       const k0 = k + 13, k1 = k0 + nf, pf = fv.subarray(k0, k1), pt = tv.subarray(next, next + nt)
       if (!same(s.pf, pf) || !same(s.pt, pt)) {
         // its items changed: kept as a draw list of their own (its numbers, its texts), its tiles painted again
@@ -1603,7 +1635,7 @@ function scrollers(container, base, send, wheel, bar) {
   function done() {
     const cov = base.covered()
     for (const [id, s] of all) {
-      if (!seen.has(id)) { s.io.disconnect(); s.el.remove(); all.delete(id); continue }
+      if (!seen.has(id)) { s.io.disconnect(); if (s.ends) s.ends.disconnect(); s.el.remove(); all.delete(id); continue }
       // over the canvas where nothing is painted over it, transparent on the canvas's hole, which holds its background
       // (filled); under it where something is (z-index 2 or 0, the canvas 1), opaque, shown through the hole
       const up = cov[s.hole] === false
