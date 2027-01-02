@@ -11,6 +11,7 @@ use std/fiber
 use std/json
 use std/list
 use std/math
+use std/result
 use std/text
 use std/value
 
@@ -412,6 +413,59 @@ defn edited(d, render = missing, live = false, between = missing, onSteps = miss
   (** An editor of d in a page, with the options of its app's blocks. *)
   ed = web.Editor(d, "Page", "me", width = 708, render = render, live = live, between = between, onSteps = onSteps, suggest = suggest, readOnly = readOnly)
   headless.Open(web.App([web.Route("/", _ -> web.Stack([ed]))], theme = look.Light), width = 1000, height = 700)
+end
+
+defn isLaidAsAnew()
+  (** A page whose blocks are changed one after the other, whatever their kind, is drawn and heard each time as the same page opened anew: what the layout keeps from the last one
+      is never what is no more. *)
+  kinds = ["paragraph", "number", "number", "bullet", "paragraph", "todo", "quote", "heading", "code", "callout", "divider", "toggle", "table", "columns", "paragraph"]
+  made = defn (kind, id)
+    p = (k, words) -> doc.Block("$id$k", "paragraph", [run(words)])
+    if kind == "table"
+      return doc.Block(id, kind, kids = [doc.Block("$(id)r", "row", kids = [p("x", "case $id"), p("y", "")])])
+    else if kind == "columns"
+      return doc.Block(id, kind, kids = [doc.Block("$(id)c", "column", kids = [p("x", "gauche $id")]), doc.Block("$(id)d", "column", kids = [p("y", "droite $id")])])
+    else if kind == "divider"
+      return doc.Block(id, kind)
+    end
+    doc.Block(id, kind, if text.EndsWith("7", id) [] else [run("bloc $id")] end, if kind == "toggle" {Open: true} else if kind == "heading" {Level: 2} else if kind == "todo" {Done: text.EndsWith("2", id)} else {} end,
+      kids = if kind in ["toggle", "bullet", "number"] and text.EndsWith("1", id) [p("k", "sous $id")] else [] end)
+  end
+  shown = d -> headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Editor(d, "Page", "me", width = 300, placeholder = "Écrire")]))], theme = look.Light), width = 500, height = 9000)
+  d = web.Signal(doc.New([made(kinds[math.Mod(i, 15) + 1], "b$i") for i in 1..40]))
+  p = shown(d)
+  seed = 7
+  for turn in 1..150
+    seed = math.Mod(seed * 1103 + 12345, 65536)
+    now = web.Get(d).Blocks
+    i = math.Mod(math.Div(seed, 7), value.Len(now)) + 1
+    b = now[i]
+    other = now[math.Mod(math.Div(seed, 11), value.Len(now)) + 1]
+    act = math.Mod(seed, 9)
+    step = if act <= 2 and doc.HoldsText(b)
+      doc.Replace(b.Id, 0, 0, [run(if act == 2 "des mots assez longs pour aller à la ligne dans une page étroite " else "a" end)])
+    else if act == 3 and doc.HoldsText(b)
+      doc.Replace(b.Id, 0, doc.Length(b), [])
+    else if act == 4 and value.Len(now) > 20
+      doc.Remove([b.Id])
+    else if act == 5 and other.Id != b.Id
+      doc.Move(b.Id, after = other.Id)
+    else if act == 6 and doc.HoldsText(b)
+      doc.Set(b.Id, kind = kinds[math.Mod(math.Div(seed, 13), 10) + 1])
+    else if act == 7 and doc.HoldsText(b)
+      doc.Split(b.Id, math.Div(doc.Length(b), 2), "s$turn")
+    else
+      doc.Insert([made(kinds[math.Mod(math.Div(seed, 17), 15) + 1], "n$turn")], after = b.Id)
+    end
+    got = doc.Apply(web.Get(d), step)
+    bug.Assert(result.IsOk(got), "$turn: $(value.Text(step)) $(value.Text(got))")
+    web.Set(d, got.Value)
+    p = headless.Settle(p)
+    anew = shown(d)
+    bug.Assert(headless.Draw(p) == headless.Draw(anew), "$turn: $(value.Text(step))")
+    bug.Assert(headless.Tree(p) == headless.Tree(anew), "$turn: $(value.Text(step)), heard")
+  end
+  true
 end
 
 defn isBetweenShown()

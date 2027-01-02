@@ -263,6 +263,97 @@ defn layBlocks(blocks, x, y, w, c)
   cx
 end
 
+defn layAgain(blocks, x, w, c, was)
+  (** The blocks of an editor laid out from x, 0 as layBlocks does. Those that are as they were at its last layout, was ({Rows, X, W, Items, Spots, Places} or
+      missing), and where they were, are taken from it a whole run at a time: a letter typed in a long text costs its own block, however long the text. c with
+      LaidBlocks, what the next layout is given as was. *)
+  ready = value.IsSome(was) and c.Steady and was.X == x and was.W == w and not value.IsFunction(dict.Get("Aside", c.Node))
+  rows = if ready was.Rows else [] end   (* of each block: itself, its number, its top, its end, how many items, spots and places it has, and whether it is all in them (Plain) *)
+  m = value.Len(rows)
+  n = value.Len(blocks)
+  least = list.Min(m, n)
+  head = 0
+  while head < least and value.Equal(rows[head + 1].Block, blocks[head + 1])
+    head += 1
+  end
+  tail = 0
+  while tail < least - head and value.Equal(rows[m - tail].Block, blocks[n - tail])
+    tail += 1
+  end
+  cx = c
+  cx.Y = 0
+  if ready
+    cx.Kept = c.Memo
+    for r in rows[head + 1..m - tail]
+      cx.Kept = unkept(r.Block, cx.Kept)
+    end
+  end
+  made = []
+  prev = missing
+  no = 0
+  i = 1
+  k = 1   (* the next of rows, with the items, the spots and the places of those before it *)
+  ki = 0
+  ks = 0
+  kp = 0
+  while i <= n
+    b = blocks[i]
+    no = if b.Kind == "number" no + 1 else 0 end
+    if no == 1
+      no = dict.GetOr("Start", 1, b.Attrs)
+    end
+    top = cx.Y + if cx.First 0 else topOf(b, prev) end
+    j = if i <= head i else if i > n - tail i - n + m else 0 end
+    if j > 0 and rows[j].Plain and rows[j].Top == top and rows[j].No == no
+      while k < j
+        ki += rows[k].Items
+        ks += rows[k].Spots
+        kp += rows[k].Places
+        k += 1
+      end
+      ii = ki
+      ss = ks
+      pp = kp
+      last = if i <= head head else m end
+      while k <= last and rows[k].Plain
+        ki += rows[k].Items
+        ks += rows[k].Spots
+        kp += rows[k].Places
+        k += 1
+      end
+      cx.Items = list.Concat(cx.Items, was.Items[ii + 1..ki])
+      cx.Spots = list.Concat(cx.Spots, was.Spots[ss + 1..ks])
+      cx.Places = list.Concat(cx.Places, was.Places[pp + 1..kp])
+      made = list.Concat(made, rows[j..k - 1])
+      cx.Y = rows[k - 1].Y
+      no = rows[k - 1].No
+      i += k - j
+    else
+      ii = value.Len(cx.Items)
+      ss = value.Len(cx.Spots)
+      pp = value.Len(cx.Places)
+      cx.Y = top
+      cx = layBlock(b, x, w, no, cx)
+      isPlain = b.Kind == "divider" or b.Id in cx.Kept and "Drew" in cx.Kept[b.Id]
+      made = list.Append({Block: b, No: no, Top: top, Y: cx.Y, Items: value.Len(cx.Items) - ii, Spots: value.Len(cx.Spots) - ss, Places: value.Len(cx.Places) - pp, Plain: isPlain}, made)
+      i += 1
+    end
+    cx.First = false
+    prev = blocks[i - 1]
+  end
+  cx.LaidBlocks = {Rows: made, X: x, W: w, Items: cx.Items, Spots: cx.Spots, Places: cx.Places}
+  cx
+end
+
+defn unkept(b, kept)
+  (** What the layout keeps by block without the block b and those under it. *)
+  out = dict.Drop(b.Id, kept)
+  for one in b.Kids
+    out = unkept(one, out)
+  end
+  out
+end
+
 defn withBetween(blocks, between)
   (** blocks with what an app shows between them (web.Editor's between), each a block of the kind "between" that has its widget in its Attrs. *)
   if not value.IsArray(between) or value.IsEmpty(between)

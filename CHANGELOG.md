@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released
+
+- `web.Editor`: a letter typed in a long text costs its own block and no more. The blocks before it and after it are taken from the last layout a whole run at a time, and what a screen reader hears of them no longer copies its list at each block
+  (`tests/know-editor.test.ce`, which changes a page 150 times and compares it each time with the same page opened anew).
+
 ## 0.2.7 (2027-01-02)
 
 - `web.Editor(..., emoji = true)` asks `suggest(":", q)` for the word typed after « : », as it does for « @ »; `web.FindEmojis(q)` gives its emojis. `web.EmojiToned(e, tone)` gives an emoji its color of skin, and the emojis go up to Emoji 17.0; those that the
