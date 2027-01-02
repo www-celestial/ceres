@@ -1,0 +1,130 @@
+(* Notes in the margin of a text: each widget stands at the height of the place of the text it is about, and gives way to the next where two would
+   lie one on the other, as the comments in the margin of Google Docs and Notion do. *)
+use std/dict
+use std/list
+use std/math
+use std/value
+
+defn Notes(d, keys, place, item, at = missing, gap = 12, from = missing, low = missing)
+  (** The notes of a text, in a column beside it: one widget, item(key), for each of keys(), a list of texts read again as its signals change, as web.Each keeps them. d is the
+      document's signal given to the web.Editor of the same page; place(key) gives where the note is about, {Block, Offset}, or missing, which puts it after the one before it in
+      keys(). Each stands at the height of that line, and follows it as the text is written. Two that would touch are gap pixels apart: the later one goes down; with at, a signal
+      of a key, that note is at the height of its line and those before it go up. None goes over from(), pixels from the top of the column, 0 without it.
+      low, a signal, holds how many pixels the last one goes under the foot of what they lie over (web.Over), 0 when none does: the room to leave under a text shorter than its
+      notes.
+
+      Laid in a layer over the page (web.At), it moves nothing of the text.
+
+        Notes(Signal(missing), () -> [], k -> missing, k -> Text(k)).Is --> "notes" *)
+  rows = Memo(keys)
+  {Kind: "area", Is: "notes", Doc: d, Keys: () -> Get(rows), PlaceOf: place, At: at, Gap: gap, From: from, Low: low, Kids: [Each(rows, k -> k, item, gap = gap)], Pack: "plus", Kit: plus, Fns: notesFns}
+end
+
+notesFns() = {Lay: layNotes, Turn: notesTurn}   (* The functions of a web.Notes. *)
+
+defn layNotes(id, maxW, ui)
+  (** Its widgets, each at the height found by the last look at the text (notesTurn). *)
+  n = ui.Boxes[id].Node
+  got = watched(id, () -> {Keys: n.Keys(), Places: [n.PlaceOf(k) for k in n.Keys()], At: valueOf(n.At), From: if value.IsFunction(n.From) n.From() else 0 end}, ui)
+  u = got.Ui
+  e = u.Boxes[id].Kids[1]
+  u = layout(e, maxW, false, u)
+  kids = u.Boxes[e].Kids
+  lines = dict.GetOr("Lines", [], u.Boxes[id])
+  asked = got.Value
+  tall = 0
+  if value.Len(kids) == value.Len(asked.Keys) and value.Len(lines) == value.Len(kids) and not value.IsEmpty(kids)
+    tops = notesApart(lines, [u.Boxes[k].H for k in kids], if value.IsSome(asked.At) list.IndexOf(asked.At, asked.Keys) else missing end, n.Gap, asked.From)
+    for i in 1..value.Len(kids)
+      u = place(kids[i], u.Boxes[kids[i]].X, tops[i], u)
+      tall = list.Max(tall, tops[i] + u.Boxes[kids[i]].H)
+    end
+    u.Boxes[e].Items = kidGroups(u.Boxes[e], u)
+    u.Boxes[e].H = tall
+  end
+  u = place(e, 0, 0, u)
+  u.Plus.Watch = dict.Put(id, true, dict.GetOr("Watch", dict.Dict(), u.Plus))
+  boxed(id, maxW, tall, kidGroups(u.Boxes[id], u), {Places: missing, Asked: asked.Places}, u)
+end
+
+defn notesApart(lines, highs, kept, gap, from)
+  (** The tops of notes as high as highs, each wanted at its line, in the order they come down the page: none touches the one before it; the one numbered kept at its line, or as
+      near as from, under which all are, lets it be.
+
+        notesApart([10, 20, 200], [50, 50, 50], missing, 10, 0) --> [10, 70, 200]
+        notesApart([10, 20, 200], [50, 50, 50], 2, 10, 0) --> [0, 60, 200]
+        notesApart([100, 120], [50, 50], 2, 10, 0) --> [60, 120] *)
+  n = value.Len(lines)
+  order = list.SortBy(i -> lines[i] * 1000 + i, [i for i in 1..n])
+  tops = [0 for _ in 1..n]
+  k = if value.IsSome(kept) list.IndexOf(kept, order) else missing end
+  (* those before the one kept go up from it, each only as far as it must *)
+  if value.IsSome(k) and k > 1
+    foot = lines[kept]
+    i = k - 1
+    while i >= 1
+      o = order[i]
+      tops[o] = list.Min(lines[o], foot - gap - highs[o])
+      foot = tops[o]
+      i -= 1
+    end
+  end
+  (* then all go down, from the first, as far as they must *)
+  top = from
+  for i in 1..n
+    o = order[i]
+    want = if value.IsSome(k) and i < k tops[o] else lines[o] end
+    tops[o] = list.Max(top, want)
+    top = tops[o] + highs[o] + gap
+  end
+  tops
+end
+
+defn notesTurn(id, ui)
+  (** Once the page is laid out, the heights of the lines the notes are about, as the editor has them; laid again when one moved. *)
+  b = ui.Boxes[id]
+  n = b.Node
+  if isSignal(n.Low)
+    k = above(b.Parent, "over", ui)
+    under = if k == 0 or not value.IsDict(b.Cache) 0 else list.Max(0, at(id, ui).Y + b.H - at(k, ui).Y - ui.Boxes[k].H) end
+    if Peek(n.Low) != under
+      Set(n.Low, under)
+    end
+  end
+  if not value.IsDict(b.Cache) or value.IsEmpty(b.Cache.Asked)
+    return ui
+  end
+  e = dict.GetOr("Text", 0, b)
+  if not (isTextOf(e, n.Doc, ui))
+    e = list.FindFirst(k -> isTextOf(k, n.Doc, ui), dict.Keys(ui.Boxes))
+  end
+  if value.IsMissing(e) or not value.IsDict(ui.Boxes[e].Cache)
+    return ui
+  end
+  u = ui
+  spots = edSpots(e, u)
+  over = at(e, u).Y - at(id, u).Y
+  lines = []
+  last = 0
+  for p in b.Cache.Asked
+    i = if value.IsSome(p) spotIndex(spots, p.Block) else 0 end
+    block = if value.IsSome(p) and i == 0 list.FindFirst(q -> q.Id == p.Block, u.Boxes[e].Cache.Places) else missing end
+    last = if i > 0 over + edCaretAt(spots[i], list.Max(0, list.Min(p.Offset, value.Len(spots[i].Text))), u).Y else if value.IsSome(block) over + block.Y else last end
+    lines = list.Append(math.Round(last), lines)
+  end
+  if dict.GetOr("Text", 0, b) != e
+    u.Boxes[id].Text = e
+  end
+  if value.Equal(lines, dict.Get("Lines", b))
+    return u
+  end
+  u.Boxes[id].Lines = lines
+  touch(id, u)
+end
+
+defn isTextOf(k, d, ui)
+  (** Is the box k the editor of the document of the signal d? *)
+  return false if not (k in ui.Boxes)
+  n = ui.Boxes[k].Node
+  n.Kind == "control" and value.IsSome(dict.Get("Doc", n)) and isSignal(n.Doc) and isSignal(d) and n.Doc.Id == d.Id and dict.Get("Is", n) != "notes"
+end

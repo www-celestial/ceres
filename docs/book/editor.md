@@ -82,6 +82,27 @@ headless.Settle(page).ScrollY > 500 --> true
 A block hidden in a toggle that is shut is shown as the toggle; one that is not in the document yet is
 waited for (a link to a block of a page still being loaded), until the person moves his caret or scrolls.
 
+`Top: true` brings the block near the top instead, as a press on a heading of the page's contents does.
+
+## Notes in the margin
+
+`web.Notes(d, keys, place, item)` stands its widgets beside the text, each at the height of the words it is about: `keys()` gives their keys,
+`place(key)` the place, `{Block, Offset}`, and `item(key)` the widget. Lay it over the page with `web.At`, and it moves nothing of the text:
+
+```cesia
+text2 = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("First")]), doc.Block("b", "paragraph", [doc.Run("Second")])]))
+about = {one: {Block: "b", Offset: 0}}
+notes = web.Notes(text2, () -> ["one"], k -> about[k], k -> web.Text("To check"))
+page = headless.Settle(one(web.Over(web.Editor(text2, "Page", "me", width = 300), [web.At(notes, left = 340, top = 0, width = 160)])))
+text.Contains("To check", headless.Draw(page)) --> true
+```
+
+A note follows its line as the text over it is written. Two that would touch stand one under the other; with `at`, a signal of a key, the note one looks at
+keeps its line and those before it go up. `from()` keeps the top of the column free, and `low`, a signal, says how far the notes go under a short text.
+
+The contents of the page go well with them: `web.Hold()`, given to the `hold` of the `web.Scroll` around the text, has `Seen`, a signal of the first block in
+sight. The heading at it or before it is the part one reads.
+
 ## A page linked by its name of now
 
 An atom, a page linked in the text or a person named, is one letter that keeps what it names: `doc.Atom("page", {Page: 7})`.

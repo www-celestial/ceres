@@ -150,3 +150,18 @@ defn isFocusAtSaid()
   bug.Assert(says("at Left button", a) and says("at Left button", b) and web.Get(times) == n, headless.Draw(b))
   says("at Right input", headless.Press("tab", b))
 end
+
+defn isNoTipWhereAsked()
+  (** The focus that web.ToZone gives to a button with a tip shows none, so that one Escape closes the panel; the Tab key shows it. *)
+  open = web.Signal(false)
+  side = () -> web.Zone(web.Stack([web.Tooltip(web.Button("Close", () -> missing), "Shut it"), web.Button("More", () -> missing)]), "Beside", out = "Page", onLeave = () -> web.Set(open, false))
+  page = p -> web.Row([web.Zone(web.Button("Open", () -> both1(web.Set(open, true), web.ToZone(p, "Beside"))), "Page"), () -> if web.Get(open) side() else web.Text("None") end])
+  p = headless.Open(web.App([web.Route("/", page)]), width = 900, height = 500)
+  p = headless.Settle(headless.Press("enter", headless.Press("tab", p)))
+  bug.Assert(focused("Close", p) and not text.Contains("Shut it", headless.Draw(p)), headless.Draw(p))
+  back = headless.Settle(headless.Press("tab", headless.Press("tab", p), shift = true))
+  bug.Assert(text.Contains("Shut it", headless.Draw(back)), headless.Draw(back))
+  web.Set(open, true)
+  p = headless.Settle(headless.Press("escape", p))
+  text.Contains("None", headless.Draw(p))
+end

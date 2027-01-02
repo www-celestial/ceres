@@ -23,7 +23,7 @@ use std/text
 use std/value
 
 defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wait = 0.25, width = missing, hint = missing, most = 8, query = missing,
-  inline = false, start = missing)
+  inline = false, start = missing, aside = missing, high = 472, lit = missing, also = missing)
   (** A field that searches as one types. search(q) gives the hits of the text q: a list, a page {Rows, Total}, a
       result of one (web.Act's Ok or Err), a signal of one that comes later, as web.Act gives, or a function of one, run
       again as a signal it read changes, as the people of a list still on its way; or search is what
@@ -69,6 +69,10 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
       keys; Escape then closes a list that floats, and is the dialog's when the list is inline. With none, the list
       stays closed while the field is empty.
 
+      aside, a widget, lies at the right of the hits, for what one sees of the hit active before opening it: inline alone, on a desk. The hits then scroll in high pixels, in rows of 40, and
+      keep that room whatever they are; where a hit is (Near) stands at its right; and the list stays while the focus is in aside, as Tab takes it there. lit, a signal, holds the hit
+      active, for aside to read, or missing. also(hit) runs with Ctrl Enter on the hit active, as Enter runs choose: to open it elsewhere.
+
         SearchBox(q -> []).Is --> "searchbox"
         SearchBox(q -> [], hint = "/").Kids[1].Hint --> "/"
         SearchBox(q -> [], inline = true).Kids[2].Is --> "searchrows"
@@ -85,8 +89,13 @@ defn SearchBox(search, label = "Search", placeholder = "", choose = missing, wai
     field.Head = true   (* the head of a palette in a page theme on a desk (layInput) *)
   end
   inside = small or inline == true
-  kids = if inside [field, {Kind: "area", Is: "searchrows", Kids: [], Pack: "plus", Kit: plus, Fns: searchRowsFns}] else [field] end
-  {Kind: "area", Is: "searchbox", Kids: kids, Value: v, Find: find, Choose: pick, Wait: wait, Label: label, Most: most, Inline: inside, Small: small, Start: start, Pack: "plus", Kit: plus,
+  rows = {Kind: "area", Is: "searchrows", Kids: [], Pack: "plus", Kit: plus, Fns: searchRowsFns}
+  wide = inline == true and value.IsSome(aside)
+  if wide
+    rows = Row([Grow(Scroll(rows, height = high)), aside], gap = 0, align = "start")
+  end
+  kids = if inside [field, rows] else [field] end
+  {Kind: "area", Is: "searchbox", Kids: kids, Value: v, Find: find, Choose: pick, Wait: wait, Label: label, Most: most, Inline: inside, Small: small, Start: start, Wide: wide, LitTo: lit, Also: also, Pack: "plus", Kit: plus,
     Fns: searchFns}
 end
 
@@ -141,11 +150,22 @@ defn listOf(id, ui)
       the root of its layer over the page; 0 while it is closed. *)
   b = ui.Boxes[id]
   if b.Node.Inline
-    return if wants(stateOf(id, ui)) b.Kids[2] else 0 end
+    return if wants(stateOf(id, ui)) rowsUnder(b.Kids[2], ui) else 0 end
   end
   l = layerOf("d$id", ui)
   if value.IsSome(l) and l.Root in ui.Boxes l.Root else 0 end
 end
+
+defn rowsUnder(id, ui)
+  (** The box of the hits in the page: id, or the first under it when they scroll beside an aside. *)
+  k = id
+  while dict.GetOr("Is", "", ui.Boxes[k].Node) != "searchrows"
+    k = ui.Boxes[k].Kids[1]
+  end
+  k
+end
+
+isWide(a, ui) = dict.GetOr("Wide", false, ui.Boxes[a].Node)   (* Has the search box a an aside? *)
 
 waits(st) = (isSignal(st.Reply) or value.IsFunction(st.Reply)) and value.IsMissing(Peek(st.Reply))   (* Is the reply to the text asked still to come? *)
 
@@ -232,7 +252,7 @@ defn laySearch(id, maxW, ui)
     st.Open = true   (* the field takes the focus: the hits of the empty field *)
   end
   st.Had = u.Focus == f
-  if u.Focus != f and st.Open
+  if u.Focus != f and st.Open and not n.Wide
     (* the focus left the field: its list closes *)
     st.Open = false
     st.Active = 0
@@ -271,6 +291,11 @@ defn laySearch(id, maxW, ui)
   if n.Inline
     (* its list, laid out again with the box: what the box keeps may have changed *)
     r = b.Kids[2]
+    k = rowsUnder(r, u)
+    while k != r
+      u.Boxes[k].Dirty = true
+      k = u.Boxes[k].Parent
+    end
     u.Boxes[r].Dirty = true
     u = layout(r, maxW, false, u)
     rh = u.Boxes[r].H
@@ -282,7 +307,50 @@ defn laySearch(id, maxW, ui)
   else
     u.Plus.Want[id] = wants(st)
   end
+  if value.IsSome(n.LitTo)
+    (* said once laid out: what reads it is laid out then *)
+    i = if wants(st) activeOf(id, st, u) else 0 end
+    hit = if i > 0 and i <= value.Len(found.Rows) found.Rows[i] else missing end
+    if not sameHit(hit, Peek(n.LitTo))
+      u = later("l$id", 0, x -> litTold(id, x), u)
+    end
+  end
   boxed(id, w, h, kidGroups(u.Boxes[id], u), {Found: found, Says: saysOf(found, u)}, u)
+end
+
+defn sameHit(a, b)
+  (** Are two hits one, as far as is seen of them and where they lead? Their functions aside. *)
+  own = h -> if value.IsDict(h) dict.Dict([{Key: k, Value: h[k]} for k in dict.Keys(h) if k != "Icon" and not value.IsFunction(h[k])]) else h end
+  value.Equal(own(a), own(b))
+end
+
+defn litTold(id, ui)
+  (** The hit active put in the signal lit of the search box id. *)
+  if not (id in ui.Boxes)
+    return ui
+  end
+  st = stateOf(id, ui)
+  rows = foundOf(st).Rows
+  i = if wants(st) activeOf(id, st, ui) else 0 end
+  Set(ui.Boxes[id].Node.LitTo, if i > 0 and i <= value.Len(rows) rows[i] else missing end)
+  ui
+end
+
+defn litSeen(a, ui)
+  (** The page with the hit active of the search box a in sight, once it is laid out, where its hits scroll. *)
+  later("v$a", 0, defn (x)
+    r = if a in x.Boxes listOf(a, x) else 0 end
+    if r == 0 or not value.IsDict(x.Boxes[r].Cache) or not x.Boxes[a].Node.Inline
+      return x
+    end
+    i = activeOf(a, stateOf(a, x), x)
+    spots = x.Boxes[r].Cache.Spots
+    if i < 1 or i > value.Len(spots)
+      return x
+    end
+    top = if i == 1 0 else spots[i].Y - 4 end   (* the first with the kind over it *)
+    inSight(r, top, spots[i].Y + spots[i].H + 4 - top, x)
+  end, ui)
 end
 
 defn asked(id, ui)
@@ -340,7 +408,8 @@ defn searchKey(a, e, ui)
   n = ui.Boxes[a].Node
   st = stateOf(a, ui)
   k = e.Key
-  if dict.GetOr("Ctrl", false, e) or dict.GetOr("Shift", false, e) or dict.GetOr("Alt", false, e) and k != "down" and k != "up"
+  other = dict.GetOr("Ctrl", false, e) and k == "enter" and value.IsFunction(n.Also)   (* Ctrl Enter: the hit active opened the other way *)
+  if dict.GetOr("Ctrl", false, e) and not other or dict.GetOr("Shift", false, e) or dict.GetOr("Alt", false, e) and k != "down" and k != "up"
     return missing
   end
   if not (k in ["down", "up", "enter", "escape"])
@@ -384,7 +453,7 @@ defn searchKey(a, e, ui)
     if act == 0
       act = indexWhere(h -> not (value.IsDict(h) and dict.GetOr("Skip", false, h) == "always"), list.Take(n.Most, f.Rows))
     end
-    return if value.IsMissing(act) ui else hitPicked(a, act, ui) end
+    return if value.IsMissing(act) ui else hitPicked(a, act, ui, other = other) end
   end
   if not st.Open
     st.Open = true
@@ -395,7 +464,7 @@ defn searchKey(a, e, ui)
     cur = activeOf(a, st, ui)
     st = wentTo(st, if k == "down" math.Mod(cur, m) + 1 else if cur <= 1 m else cur - 1 end)
   end
-  kept1(a, st, ui)
+  litSeen(a, kept1(a, st, ui))
 end
 
 defn activeOf(a, st, ui)
@@ -451,8 +520,8 @@ defn hitAgain(hit, at, rows)
   at
 end
 
-defn hitPicked(a, i, ui)
-  (** The hit i of the search box a chosen: its list closes, the text stays, and its choose runs. *)
+defn hitPicked(a, i, ui, other = false)
+  (** The hit i of the search box a chosen: its list closes, the text stays, and its choose runs, or its also with other. *)
   if not (a in ui.Boxes)
     return ui
   end
@@ -465,8 +534,9 @@ defn hitPicked(a, i, ui)
   st.Open = false
   st.Active = 0
   u = kept1(a, st, ui)
-  if value.IsFunction(n.Choose)
-    _ = n.Choose(f.Rows[i])
+  does = if other n.Also else n.Choose end
+  if value.IsFunction(does)
+    _ = does(f.Rows[i])
   end
   u
 end
@@ -567,7 +637,7 @@ defn laySearchRows(id, maxW, ui)
       of its first most hits, as tall as what it shows; nothing while it is closed. The hit that the mouse comes over is
       made active, as in the list over the page, by the mouse's event (hitOver); in a page theme on a desk, the first
       once hits came, as the palette board's (activeOf). It writes nothing: laid out again, the page is the same. *)
-  a = ui.Boxes[id].Parent
+  a = ownerOf(id, ui)
   st = stateOf(a, ui)
   if not wants(st)
     u = iconsMade(id, [], missing, ui).Ui   (* its icons that are widgets go with it *)
@@ -601,6 +671,7 @@ defn listed(id, a, w, room, floats, ui)
   (* as a menu (SearchBox's inline = "menu"): rows as high as a menu's, side to side *)
   small1 = pal and a in u.Boxes and dict.GetOr("Small", false, u.Boxes[a].Node)
   own = pal and not small1 and value.IsNumber(dict.Get("MenuRow", t))   (* as the palette of a look that gives its menus' rows *)
+  wide = own and a in u.Boxes and isWide(a, u)   (* beside an aside: rows of 40, where a hit is at its right *)
   lh = if pal math.Round(size * 1.5) else lineOf(size, u) end
   small = if own grownBy(13, t) else small end
   sh = if own math.Round(small * 1.5) else lineOf(small, u) end
@@ -629,7 +700,7 @@ defn listed(id, a, w, room, floats, ui)
        line in a palette 1.5 times its size, as the board's and as its rows' *)
     headOf = (kind, before) -> if page and kind != "" and kind != before (if small1 10 else if own 14 else 12 end) + (if pal math.Round(12 * 1.5) else hl end) else 0 end
     over = if small1 math.Div(list.Max(dict.GetOr("MenuRow", 32, t), lh) - lh, 2) else if pal 7 else 6 end   (* the room over a hit's title *)
-    overOf = lined1 -> if not own over else if lined1 8 else 6.5 end
+    overOf = lined1 -> if not own over else if lined1 8 else if wide math.Div(40 - lh, 2) else 6.5 end
     (* the rows that fit in room, at least one *)
     while i <= value.Len(rows) and (i == 1 or value.IsMissing(room) or y + headOf(kindOf(rows[i]), last) + 2 * over + lh + sh + 2 <= room)
       hit = rows[i]
@@ -661,12 +732,13 @@ defn listed(id, a, w, room, floats, ui)
         u = place(k, tx, if kb.H <= lh or own y + over + math.Div(lh - kb.H, 2) else y + math.Div(rh - kb.H, 2) end, u)
         tx += kb.W + (if pal 10 else 8 end)
       else if value.IsText(icon) or isDrawing(icon)
-        out = list.Append(iconItem(tx, if small1 y + math.Div(2 * over + lh + 1 - 16, 2) else y + over + math.Div(lh - 16, 2) end, icon, 16, if small1 or own dict.GetOr("MenuIcon", t.Muted, t) else if lit role("Link", t) else t.Muted end, t = t), out)
-        tx += 16 + (if pal 10 else 8 end)
+        slot = if wide 2 else 0 end   (* as wide as a tile, so that the titles line up *)
+        out = list.Append(iconItem(tx + slot, if small1 y + math.Div(2 * over + lh + 1 - 16, 2) else y + over + math.Div(lh - 16, 2) end, icon, 16, if small1 or own dict.GetOr("MenuIcon", t.Muted, t) else if lit role("Link", t) else t.Muted end, t = t), out)
+        tx += 16 + 2 * slot + (if pal 10 else 8 end)
       end
       (* at the right, from its edge: the key Enter on the hit active (a palette's), its note, its kind (outside a page theme) *)
       right = w - in1 - (if pal and not small1 10 else 8 end)
-      if pal and lit and not isOff(hit) and not (own and note != "")
+      if pal and lit and not isOff(hit) and not (own and note != "") and not wide
         kc = keycap(0, 0, said(say, "Enter"), t, u, on = t.Tokens.Dropdown, plain = true)
         right -= kc.W
         out = list.Concat(out, [moved1(one, right, y + math.Div(rh - 18, 2)) for one in kc.Items])
@@ -687,7 +759,7 @@ defn listed(id, a, w, room, floats, ui)
       kw = if kind != "" and not page widthOf(kind, small, "body", u) + 12 else 0 end
       (* in a palette's taller line, its letters in its middle, as a browser sets them *)
       dy = if own and line.Text != "" math.Div(lh - lineOf(size, u) - 1, 2) else if pal math.Div(lh - lineOf(size, u) + 1, 2) else 0 end
-      face = if own and line.Text != "" "medium" else "body" end
+      face = if own and (wide or line.Text != "") "medium" else "body" end
       (* where it is, after the title: it takes what the title leaves, a third of the row at least when both are long *)
       near = if value.IsDict(hit) shown(dict.GetOr("Near", "", hit)) else "" end
       room1 = right - tx - kw
@@ -697,7 +769,7 @@ defn listed(id, a, w, room, floats, ui)
         ns = grownBy(12.5, t)
         most = list.Max(math.Div(room1, 3), room1 - tw - 16)
         near = if widthOf(near, ns, "body", u) > most cutText(near, most, ns, "body", u) else near end
-        tr = list.Min(tw, room1 - widthOf(near, ns, "body", u) - 16)
+        tr = if wide room1 - widthOf(near, ns, "body", u) - 8 else list.Min(tw, room1 - widthOf(near, ns, "body", u) - 16) end
         out = list.Append(words(tx + tr + 8, y + over + math.Div(lh - lineOf(ns, u) + 1, 2), near, ns, role("Faint", t)), out)
         room1 = tr
       end
@@ -878,7 +950,7 @@ end
 defn hitOver(id, i, ui)
   (** The page with the hit i of the list id in the page made active, as the mouse comes over it: run by the event
       of the mouse (the Then of searchRowsHover), never while the list is laid out. *)
-  a = ui.Boxes[id].Parent
+  a = ownerOf(id, ui)
   st = wentTo(stateOf(a, ui), i)
   u = ui
   all = u.Plus.Search
@@ -887,4 +959,15 @@ defn hitOver(id, i, ui)
   u
 end
 
-ownerOf(id, ui) = dict.GetOr("Owner", ui.Boxes[id].Parent, ui.Boxes[id].Node)   (* The search box of a list: the Owner of one over the page, the parent of one in it. *)
+defn ownerOf(id, ui)
+  (** The search box of a list: the Owner of one over the page, the one that holds one in it. *)
+  a = dict.Get("Owner", ui.Boxes[id].Node)
+  if value.IsSome(a)
+    return a
+  end
+  a = ui.Boxes[id].Parent
+  while dict.GetOr("Is", "", ui.Boxes[a].Node) != "searchbox"
+    a = ui.Boxes[a].Parent
+  end
+  a
+end

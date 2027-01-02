@@ -1,0 +1,66 @@
+(** The notes in the margin of a text (web.Notes): each at the height of its line, none over another; and the block in sight of a scroll (web.Hold). *)
+use src/web
+use src/headless
+use src/doc
+use std/bug
+use std/list
+use std/text
+use std/value
+
+words(n) = text.Join(" ", ["word" for _ in 1..n])
+
+defn page1(at = missing, low = missing, hold = web.Hold(), from = missing)
+  d = web.Signal(doc.New([doc.Block("b$k", if k in [1, 6, 11, 16, 21, 26] "heading" else "paragraph" end, [doc.Run(words(30))]) for k in 1..30]))
+  keys = web.Signal(["one", "two", "three"])
+  place = k -> {Block: (if k == "one" "b2" else if k == "two" "b3" else "b20" end), Offset: 0}
+  note = k -> web.Stack([web.Button("Note $k", () -> missing)], height = 150)
+  body = web.Over(web.Editor(d, "The text", "me", show = web.Signal(missing), width = 500), [web.At(web.Notes(d, () -> web.Get(keys), place, note, at = at, low = low, from = from), left = 600, top = 0, width = 200)])
+  p = headless.Open(web.App([web.Route("/", _ -> web.Scroll(body, height = 500, hold = hold))], theme = web.PageLight), width = 900, height = 500)
+  {P: headless.Settle(p), D: d, Keys: keys}
+end
+
+defn topOf(words, p)
+  (** The top in the window of the line of the tree that has words. *)
+  line = list.FindFirst(l -> text.Contains(words, l), text.Split("\n", headless.Tree(p)))
+  bug.Assert(value.IsSome(line), "no $words in\n$(headless.Tree(p))")
+  text.Number(text.Split(",", text.Split(" ", text.Split(" at ", line)[2])[1])[2])
+end
+
+defn isAtItsLine()
+  (** The first at its line, the next under it when it would touch it, one further down at its own line; all go with the text. *)
+  x = page1()
+  a = topOf("Note one", x.P)
+  b = topOf("Note two", x.P)
+  c = topOf("Note three", x.P)
+  bug.Assert(a > 20 and b == a + 162 and c > b + 400, "$a $b $c")
+  web.Set(x.D, doc.Apply(web.Get(x.D), doc.Replace("b1", 0, 0, [doc.Run(words(60))]))!)
+  p = headless.Settle(web.Update(x.P))
+  bug.Assert(topOf("Note one", p) > a + 20 and topOf("Note three", p) > c + 20, headless.Tree(p))
+  web.Set(x.Keys, ["two", "three"])
+  p = headless.Settle(web.Update(p))
+  topOf("Note two", p) < topOf("Note three", p) and not text.Contains("Note one", headless.Tree(p))
+end
+
+defn isOneKeptAtItsLine()
+  (** The note looked at is at its line, the one before it goes up; and how far they go under the text is told. *)
+  at = web.Signal(missing)
+  low = web.Signal(0)
+  x = page1(at = at, low = low)
+  a = topOf("Note one", x.P)
+  web.Set(at, "two")
+  p = headless.Settle(web.Update(x.P))
+  bug.Assert(topOf("Note one", p) < a and topOf("Note two", p) == topOf("Note one", p) + 162, headless.Tree(p))
+  bug.Assert(web.Get(low) == 0, "$(web.Get(low))")
+  web.Set(x.D, doc.New(list.Take(3, web.Get(x.D).Blocks)))
+  p = headless.Settle(web.Update(p))
+  web.Get(low) > 100
+end
+
+defn isSeenBlockTold()
+  (** web.Hold says the first block in sight; and the wheel over a note scrolls the text under it. *)
+  hold = web.Hold()
+  x = page1(hold = hold)
+  bug.Assert(value.IsMissing(web.Get(hold.Seen)), "$(web.Get(hold.Seen))")
+  p = headless.Settle(headless.Wheel(650, 300, -10, x.P))
+  value.IsText(web.Get(hold.Seen)) and topOf("Note one", p) < 0
+end

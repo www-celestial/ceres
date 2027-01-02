@@ -680,3 +680,25 @@ defn isFunctionFollowed()
   p = headless.Settle(p)
   told(headless.Tree(p), ["option \"Bob\""]) and not text.Contains("option \"Ana\"", headless.Tree(p))
 end
+
+defn isSeenBesideItsHits()
+  (** With an aside: the hit active is in lit, kept in sight as the keys go down, opened by Ctrl Enter through also; Tab goes in the aside and the hits stay. *)
+  lit = web.Signal(missing)
+  other = web.Signal("")
+  many = [{Title: "Page $k", Near: "Private", Label: "Pages", Path: "/p/$k"} for k in 1..30]
+  aside = web.Stack([() -> web.Text(if value.IsSome(web.Get(lit)) "Seen: $(web.Get(lit).Title)" else "Nothing" end), web.Button("Star", () -> missing)], width = 200)
+  box = web.SearchBox(q -> many, label = "Search", inline = true, wait = 0, most = 40, start = many, aside = aside, high = 300, lit = lit, also = h -> web.Set(other, h.Title))
+  p = headless.Settle(headless.Press("tab", headless.Open(web.App([web.Route("/", _ -> box)], theme = web.PageLight), width = 1000, height = 500)))
+  first = told(headless.Tree(p), ["Seen: Page 1"])
+  for _ in 1..19
+    p = headless.Press("down", p)
+  end
+  p = headless.Settle(p)
+  line = list.FindFirst(l -> text.Contains("option \"Page 20, Pages\"", l), text.Split("\n", headless.Tree(p)))
+  y = text.Number(text.Split(",", text.Split(" ", text.Split(" at ", line)[2])[1])[2])
+  bug.Assert(y > 50 and y < 350, line)
+  q = headless.Settle(headless.Press("tab", p))
+  stays = told(headless.Tree(q), ["Seen: Page 20", "option \"Page 20, Pages\""])
+  _ = headless.Press("enter", p, ctrl = true)
+  first and stays and web.Get(other) == "Page 20"
+end

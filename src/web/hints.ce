@@ -6,7 +6,7 @@ use std/math
 use std/text
 use std/value
 
-defn Hints(open, title, acts, back = "Back")
+defn Hints(open, title, acts, back = "Back", look = missing, room = missing, note = "", way = missing)
   (** A panel at the foot of the window, while the signal open is true, that lists acts by letter: a letter typed does its
       act, and closes the panel, or shows the acts of its group; a key that no line has closes it, and what is typed within a second does nothing. Escape and Backspace go back one group, then close it; a
       press on a line does as its letter, so that it works by finger too. acts is a list or a function that gives one, read
@@ -15,13 +15,21 @@ defn Hints(open, title, acts, back = "Back")
       Chord the key that does it from anywhere ("C-k"), shown at its right. title names the panel, as its first
       line does; back is the word of its button back.
 
+      Acts with a Group, a text, stand under it, a column for each group, in the order they come. look, {Fill, Ink, Muted, Cap, CapInk}, colors, draws the panel on a ground of its own and
+      leaves the page undimmed, so that the page can show the letters on its own buttons while open is true; room gives its place, () -> {Left, Right, Bottom}, in pixels from the edges of the
+      window; note is said at the right of its title. way, a signal, holds the letters typed since it opened, [] at its first
+      acts: the letters of the page's buttons are those of these alone.
+
       Opened by « , », with web.Shortcut(item, ",", ...).
 
         Hints(Signal(false), "What do you want to do?", [{Label: "New", Key: "n", Go: () -> missing}]).Is --> "dialog" *)
-  path = Signal([])
-  body = () -> hintsBody(open, title, acts, path, back)
+  path = if value.IsSome(way) way else Signal([]) end
+  body = () -> hintsBody(open, title, acts, path, back, look, note)
   out = Dialog(open, title, {Kind: "area", Is: "hints", Stop: true, Letters: true, Open: open, Acts: acts, Path: path, Title: title, Kids: [{Kind: "live", Fn: body}], Pack: "plus", Kit: plus, Fns: hintsFns}, width = 940, bare = true)
   out.Bottom = true
+  out.Clear = value.IsSome(look)
+  out.Room = room
+  out.Ground = if value.IsSome(look) look.Fill else missing end
   out.Back = () -> hintsBack(path)
   out.Opens = () -> Set(path, [])
   out
@@ -83,27 +91,44 @@ defn hintsAt(acts, path)
   {Acts: now, Said: names}
 end
 
-defn hintsBody(open, title, acts, path, back)
+defn hintsBody(open, title, acts, path, back, look, note)
   (** The panel: its title and the groups gone through, then its acts in columns. *)
   if not Get(open)
     return Stack([], gap = 0)
   end
   way = Get(path)
+  muted = if value.IsSome(look) look.Muted else "Muted" end
+  ink = if value.IsSome(look) look.Ink else missing end
   at = hintsAt(acts, way)
   words = if value.IsEmpty(at.Said) shown(title) else text.Join(" › ", at.Said) end
   (* the columns as wide as the longest name, about 6.8 a letter, its key, its icon and its arrow beside it *)
   wide = list.Max(216, list.Min(340, 84 + math.Round(6.8 * list.Max(list.Prepend(1, [value.Len(shown(x.Label)) + (if value.IsText(dict.Get("Chord", x)) 5 else 0 end) for x in at.Acts])))))
-  up = if value.IsEmpty(way) Stack([], gap = 0) else Button(back, () -> hintsBack(path), face = Row([Keycap("Esc"), Text(back, size = 12, color = "Muted")], gap = 6, pad = [4, 6])) end
-  head = Row([Grow(Text(words, font = "strong", size = 13)), up], height = 30, gap = 8)
-  Stack([head, Row([hintLine(open, path, x, wide) for x in at.Acts], gap = 4, wrap = true)], gap = 6, pad = [8, 14, 12, 14])
+  up = if value.IsEmpty(way) Text(note, size = 12.5, color = muted, lines = 1) else Button(back, () -> hintsBack(path), face = Row([hintCap("Esc", look), Text(back, size = 12, color = muted)], gap = 6, pad = [4, 6])) end
+  head = Row([Grow(Text(words, font = "strong", size = if value.IsSome(look) 15 else 13 end, color = ink)), up], height = 30, gap = 8)
+  lines = xs -> [hintLine(open, path, x, wide, look) for x in xs]
+  groups = list.Unique([dict.Get("Group", x) for x in at.Acts if value.IsText(dict.Get("Group", x))])
+  rows = if value.IsEmpty(groups) Row(lines(at.Acts), gap = 4, wrap = true)
+    else Row([Stack(list.Prepend(Stack([Text(g, size = 12, font = "strong", color = muted, lines = 1)], pad = [4, 6], gap = 0), [Stack([l], gap = 0) for l in [hintLine(open, path, x, missing, look) for x in at.Acts if value.Equal(dict.Get("Group", x), g)]]), gap = 0, width = hintColumn) for g in groups], gap = 8, wrap = true, align = "start") end
+  Stack([head, rows], gap = 6, pad = if value.IsSome(look) [12, 14, 14, 14] else [8, 14, 12, 14] end)
 end
 
-defn hintLine(open, path, x, wide)
+hintColumn = 214   (* The width of the column of a group. *)
+
+defn hintCap(key, look)
+  (** The cap of a letter, in the colors of the panel's look when it has one. *)
+  if value.IsMissing(look)
+    return Keycap(key)
+  end
+  Stack([Text(text.Upper(key), size = 11.5, font = "code", color = look.CapInk, lines = 1, lineHeight = 1.3)], height = 20, width = if value.Len(key) == 1 20 else missing end, pad = [2.5, if value.Len(key) == 1 0 else 6 end, 0], radius = 3, fill = look.Cap, align = "center", gap = 0)
+end
+
+defn hintLine(open, path, x, wide, look)
   (** One act: its letter, its name, and an arrow before a group, or the key that does it from anywhere. *)
-  icon = dict.Get("Icon", x)
+  icon = if value.IsSome(look) missing else dict.Get("Icon", x) end   (* its letter is its mark there *)
+  muted = if value.IsSome(look) look.Muted else "Muted" end
   chord = dict.Get("Chord", x)
-  end1 = if value.IsSome(dict.Get("Under", x)) Text("›", size = 15, color = "Muted") else if value.IsText(chord) Text(keyName(chord), size = 11, color = "Muted") else Stack([], gap = 0) end
-  line = Row(list.Flatten([[Keycap(if value.IsText(x.Key) x.Key else "·" end)], if value.IsDict(icon) [icon] else [] end, [Grow(Text(shown(x.Label), size = 13, lines = 1)), end1]]), width = wide, height = 32, gap = 9, pad = [0, 6], align = "center")
+  end1 = if value.IsSome(dict.Get("Under", x)) Text("›", size = 15, color = muted) else if value.IsText(chord) Text(keyName(chord), size = 11, color = muted) else Stack([], gap = 0) end
+  line = Row(list.Flatten([[hintCap(if value.IsText(x.Key) x.Key else "·" end, look)], if value.IsDict(icon) [icon] else [] end, [Grow(Text(shown(x.Label), size = if value.IsSome(look) 14 else 13 end, lines = 1, color = if value.IsSome(look) look.Ink else missing end)), end1]]), width = wide, height = if value.IsSome(look) 28 else 32 end, gap = 9, pad = [0, 6], align = "center")
   Button(shown(x.Label), () -> hintDone(open, path, x), face = line)
 end
 

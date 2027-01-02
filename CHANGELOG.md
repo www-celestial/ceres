@@ -24,6 +24,11 @@
 - `web.Editor(..., emoji = true)` asks `suggest(":", q)` for the word typed after « : », as it does for « @ »; `web.FindEmojis(q)` gives its emojis. `web.EmojiToned(e, tone)` gives an emoji its color of skin, and the emojis go up to Emoji 17.0; those that the
   system can't draw are left out (`tests/emoji-find.test.ce`, `tests/know-editor.test.ce`).
 - `web.FocusAt(p)` says in which zone the focus is and what holds it, for a line that tells the keys of where one is (`tests/zone.test.ce`).
+- `web.SearchBox(..., aside = widget, lit = signal, also = f)`: what one sees of the hit active before opening it, at the right of the hits; Tab goes there, and Ctrl Enter does `also(hit)` (`tests/searchbox.test.ce`).
+- `web.Notes(d, keys, place, item)`: notes in the margin of a `web.Editor`, each at the height of the words it is about, none over another, following the text as it is written (`tests/notes.test.ce`).
+- `web.Hold()` has `Seen`, the first block in sight of the text it holds, for contents that say where one is; the `show` of a `web.Editor` takes `Top: true`, which brings a block near the top. The wheel over a layer that lies on a `web.Scroll` scrolls it.
+- `web.Hints(..., look, room, note, way)`: a panel on a ground of its own that leaves the page in sight, its acts in columns by their `Group`; `way` tells the page which letters to write on its buttons (`tests/hints.test.ce`).
+- Fixed: a button with a tip that `web.ToZone` gave the focus to showed its tip, which took the first Escape (`tests/zone.test.ce`).
 - `web.Checkbox(..., onEnter = f)`: Enter runs it, and the arrows of a `web.Arrows` go from such a box to the next, as in a list of tasks (`tests/arrows.test.ce`).
 - `web.Toasts(page, foot = 60)` lifts the words over a bar at the foot of the page (`tests/know-over.test.ce`).
 - A look may draw the chosen row of a `web.Tree` its own way: `TreeRow`, `TreeOn`, `TreeOnInk`, `TreeEdge`, `TreeDot` (`tests/know-tree.test.ce`).

@@ -135,6 +135,24 @@ web.Get(open) --> false
 The comma opened the panel, `g` showed what is under *Go to*, and `h` did its act and closed it. A press on a line does
 as its letter.
 
+With many acts, give each a `Group`: every group has its column. `look` draws the panel in colors of its own and leaves the page undimmed, so that the
+page can write the letters on its own buttons. `way` holds the letters typed so far, `[]` when those of the buttons count:
+
+```cesia
+open = web.Signal(false)
+way = web.Signal([])
+acts = [{Label: "Home", Key: "h", Group: "Go", Go: () -> missing}, {Label: "New page", Key: "n", Group: "Make", Go: () -> missing}]
+navy = {Fill: 0x14213d, Ink: 0xffffff, Muted: 0xb8c0d0, Cap: 0xf5a524, CapInk: 0x14213d}
+cap = () -> web.Text(if web.Get(open) and value.IsEmpty(web.Get(way)) "Home (H)" else "Home" end)
+page = one(web.Stack([cap, web.Hints(open, "What now?", acts, look = navy, way = way)]))
+web.Set(open, true)
+page = headless.Settle(page)
+text.Contains("Home (H)", headless.Draw(page)) --> true
+text.Contains("\"Make\"", headless.Draw(page)) --> true
+```
+
+`room`, a function that gives `{Left, Right, Bottom}`, says how far the panel stands from the edges of the window, and `note` is said beside its title.
+
 ```cesia
 found = web.Signal(0)
 opener = web.Button("Open the column", () -> missing)

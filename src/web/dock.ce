@@ -43,10 +43,11 @@ defn Scroll(item, height = missing, hold = missing, soft = missing, show = missi
   {Kind: "scroll", Kids: [kid(item)], Offset: if value.IsSome(hold) hold.Offset else Signal(0) end, Height: height, Kit: kit, Hold: hold, Soft: soft, Show: show}
 end
 
-(** Where a web.Scroll stands, kept by who makes it: for its hold.
+(** Where a web.Scroll stands, kept by who makes it: for its hold. Seen, a signal, holds the Id of the first block in sight of the web.Editor in it, missing at the top of the
+    text: the heading over it is the part one reads.
 
       Get(Hold().Offset) --> 0 *)
-Hold() = {Offset: Signal(0), Kept: cell(missing)}
+Hold() = {Offset: Signal(0), Kept: cell(missing), Seen: Signal(missing)}
 
 defn Tabs(panels, chosen = 1, label = "")
   (** Panels one over the other, the tabs of their titles above: a click on a tab shows its panel, and so do Left and
@@ -637,6 +638,10 @@ defn layScroll(id, maxW, ui)
   if value.IsSome(dict.Get("Hold", n))
     hold = blockHeld(id, peek(n.Hold.Kept), math.Round(got.Value), most, u)
     put(hold.Kept, n.Hold.Kept)
+    first = if value.IsSome(hold.Kept) hold.Kept.Block else missing end
+    if isSignal(dict.Get("Seen", n.Hold)) and not value.Equal(Peek(n.Hold.Seen), first)
+      u.Later = list.Append(() -> Set(n.Hold.Seen, first), u.Later)
+    end
     if hold.Moved
       quiet(n.Offset, hold.Off)
     end
@@ -1783,6 +1788,7 @@ defn wheelDesk(id, by, ui)
   (** The wheel over the box id scrolls the nearest panel above it that has more than it shows, by pixels: whether
       one did. *)
   s = scrollAbove(id, ui)
+  s = if s == 0 scrollUnder(id, ui) else s end
   if s == 0
     return false
   end
@@ -1917,6 +1923,18 @@ defn above(id, kind, u)
   while k != 0 and k in u.Boxes
     return k if u.Boxes[k].Node.Kind == kind
     k = u.Boxes[k].Parent
+  end
+  0
+end
+
+defn scrollUnder(id, u)
+  (** The scroll that a layer of web.Over with the box id in it lies over, when it has more than it shows, or 0: the wheel over what floats there is the scroll's. *)
+  k = above(id, "over", u)
+  while k != 0
+    base = u.Boxes[k].Kids[1]
+    c = u.Boxes[base].Cache
+    return base if u.Boxes[base].Node.Kind == "scroll" and value.IsDict(c) and c.Most > 0
+    k = above(u.Boxes[k].Parent, "over", u)
   end
   0
 end

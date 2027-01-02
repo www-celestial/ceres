@@ -393,7 +393,8 @@ defn layDialog(id, maxW, ui)
     return cached(id, 0, 0, [], {Open: got.Value}, u)
   end
   t = ui.Theme
-  w = list.Max(120, list.Min(n.Width, ui.Width - 32))
+  room = if value.IsFunction(dict.Get("Room", n)) n.Room() else missing end   (* the place of the page where it stands, {Left, Right, Bottom} from the edges of the window (web.Hints) *)
+  w = if value.IsSome(room) list.Max(120, ui.Width - room.Left - room.Right) else list.Max(120, list.Min(n.Width, ui.Width - 32)) end
   panel = ui.Boxes[id].Kids[1]
   u = layout(panel, w, false, ui)
   ph = u.Boxes[panel].H
@@ -404,12 +405,15 @@ defn layDialog(id, maxW, ui)
   u = place(panel, 0, -off, u)
   r = if value.IsNumber(dict.Get("Corner", n)) n.Corner else shape("RDialog", t, if paged(t) and dict.GetOr("Bare", false, n) 14 else shape("RMenu", t, dict.GetOr("Radius", 4, t) + 2) end) end
   out = list.Concat(lifted("Dialog", w, h, r, t, [{Kind: "rect", X: 2, Y: 6, W: w, H: h, Color: 0x000000, Radius: r, Alpha: liftShade(70, t)}]),
-    [rect(0, 0, w, h, role(if paged(t) "Raised" else "Panel" end, t), r), group(0, 0, w, h, true, kidGroups(u.Boxes[id], u)), frame(0, 0, w, h, liftEdge(t), r)])
-  over = 1
+    [rect(0, 0, w, h, if value.IsSome(dict.Get("Ground", n)) tone(n.Ground, t) else role(if paged(t) "Raised" else "Panel" end, t) end, r), group(0, 0, w, h, true, kidGroups(u.Boxes[id], u))])
+  if not dict.GetOr("Clear", false, n)
+    out = list.Append(frame(0, 0, w, h, liftEdge(t), r), out)
+  end
+  over = if dict.GetOr("Clear", false, n) 0 else 1 end
   if ph > h
     bar = list.Max(20, math.Div(h * h, ph))
     out = list.Append(rect(w - 6, math.Div((h - bar) * off, ph - h), 4, bar, t.Muted, 2), out)
-    over = 2
+    over += 1
   end
   (* its name: its title as it shows, or in a bare one, which doesn't show it, read here *)
   name = if dict.GetOr("Bare", false, n) wordsRead(panel, [["title", () -> shown(n.Title), noWords(u)]], u) else {Value: [firstWords(u.Boxes[panel].Kids[1], u)], Ui: u} end
@@ -453,7 +457,7 @@ defn openDialog(a, ui)
   end
   panel = if bare Stack(parts, gap = 0, pad = 1) else Stack(parts, gap = 16, pad = 20) end
   u = layer("d$a", "dialog", a, {Kind: "layer", Is: "dialog", Title: n.Title, Alert: n.Alert, Close: n.Close, Open: n.Open, Width: n.Width, Off: Signal(0),
-    Top: dict.GetOr("Top", false, n), Bottom: dict.GetOr("Bottom", false, n), Back: dict.Get("Back", n), Bare: bare, Corner: dict.Get("Corner", n), Kids: [panel], Pack: "plus", Kit: plus, Fns: dialogFns}, true, ui)
+    Top: dict.GetOr("Top", false, n), Bottom: dict.GetOr("Bottom", false, n), Clear: dict.GetOr("Clear", false, n), Room: dict.Get("Room", n), Ground: dict.Get("Ground", n), Back: dict.Get("Back", n), Bare: bare, Corner: dict.Get("Corner", n), Kids: [panel], Pack: "plus", Kit: plus, Fns: dialogFns}, true, ui)
   l = layerOf("d$a", u)
   p = u.Boxes[l.Root].Kids[1]
   parts = u.Boxes[p].Kids
@@ -519,7 +523,9 @@ defn placeDialog(l, ui)
     y = list.Max(16, list.Min(near, seenHeight(ui) - b.H - 16))
   end
   if dict.GetOr("Bottom", false, b.Node)
-    y = seenHeight(ui) - b.H - 16   (* web.Hints, at the foot of the window *)
+    room = if value.IsFunction(dict.Get("Room", b.Node)) b.Node.Room() else missing end
+    x = if value.IsSome(room) room.Left else x end
+    y = seenHeight(ui) - b.H - (if value.IsSome(room) room.Bottom else 16 end)   (* web.Hints, at the foot of the window *)
   end
   place(l.Root, x, y + ui.ScrollY, ui)
 end

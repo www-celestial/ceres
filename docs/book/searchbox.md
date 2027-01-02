@@ -143,6 +143,29 @@ box = web.SearchBox(q -> places, start = places, inline = "menu", label = "Move 
 box.Kids[1].Tall --> 34
 ```
 
+## The hit seen before it is opened
+
+In the palette of a desk, `aside` is a widget at the right of the hits, for what one wants to see of the active hit before opening it. `lit`, a signal,
+holds that hit, or `missing`; the hits scroll in `high` pixels, so the dialog keeps its height whatever is found:
+
+```cesia
+lit = web.Signal(missing)
+about = () -> web.Text(if value.IsSome(web.Get(lit)) "About $(web.Get(lit).Title)" else "Nothing yet" end)
+beside = web.Signal("")
+rooms = q -> [{Title: "Kitchen", Path: "/1"}, {Title: "Cellar", Path: "/2"}]
+box = web.SearchBox(rooms, inline = true, wait = 0, aside = about, lit = lit, also = hit -> web.Set(beside, hit.Title))
+desk = headless.Open(web.App([web.Route("/", _ -> box)], theme = web.PageLight), width = 1000, height = 600)
+page = headless.Settle(headless.Type("e", headless.Press("tab", desk)))
+text.Contains("About Kitchen", headless.Draw(page)) --> true
+page = headless.Settle(headless.Press("down", page))
+text.Contains("About Cellar", headless.Draw(page)) --> true
+page = headless.Settle(headless.Press("enter", page, ctrl = true))
+web.Get(beside) --> "Cellar"
+```
+
+Enter opens the hit, Ctrl Enter does `also(hit)`: here, open it elsewhere. Tab takes the keys into `aside`, where buttons may act on the hit, and the list
+stays meanwhile.
+
 ## What a screen reader hears
 
 The field is a real `<input>` with the role `combobox`, `aria-autocomplete="list"`, `aria-expanded` while the list shows,
