@@ -16,7 +16,7 @@ cesia = "1.4"
 
 [deps.ceres]
 from = "github.com/www-celestial/ceres"
-version = "v0.2.5"
+version = "v0.2.6"
 take = ["src/web", "src/form", "src/serve", "src/sdl", "src/headless"]
 
 [deps.cepheus]
