@@ -937,7 +937,11 @@ defn tableDown(h, ui)
 end
 
 defn tableRow(i, c)
-  (** The row i of a table, if it is in sight (its box keeps those), or missing. *)
+  (** The row i of a table: any of a table that has them all, and of web.Pages those in sight (its box keeps those), or missing. *)
+  all = dict.Get("Sorted", c)
+  if value.IsDict(all) and i >= 1 and i <= value.Len(all.Rows)
+    return all.Rows[i]
+  end
   rows = dict.GetOr("Slice", [], c)
   j = i - c.First + 1
   if j >= 1 and j <= value.Len(rows) rows[j] else missing end
@@ -1255,6 +1259,12 @@ defn pageKey(e, ui)
   if by == 0 ui else scrolled(ui.ScrollY + by, ui) end
 end
 
+defn pickedAt(n, c)
+  (** The place of the row that a table marks as shown, or missing when it isn't among its rows. *)
+  key = Get(n.Picked)
+  if value.IsMissing(key) missing else list.FindFirst(i -> (row -> value.IsSome(row) and n.KeyOf(row) == key)(tableRow(i, c)), 1..c.Count) end
+end
+
 defn tableKey(e, ui)
   (** Keys of a table in focus scroll it; in a table that opens its rows (open), Up and Down choose the row above or
       under, which shows, and Enter opens the row chosen. *)
@@ -1263,7 +1273,8 @@ defn tableKey(e, ui)
   c = b.Cache
   body = b.H - dict.GetOr("Head", c.Row, c)
   if value.IsFunction(dict.Get("Open", n)) and (e.Key == "down" or e.Key == "up" or e.Key == "enter")
-    now = Get(n.Chosen)
+    isFollowed = dict.GetOr("Follow", false, n) and value.IsSome(dict.Get("Picked", n)) and value.IsFunction(dict.Get("KeyOf", n))
+    now = if isFollowed pickedAt(n, c) else Get(n.Chosen) end
     i = if e.Key == "enter" now else if value.IsMissing(now) c.First else list.Max(1, list.Min(c.Count, now + (1 if e.Key == "down" else -1))) end
     if value.IsMissing(i)
       return ui
@@ -1273,7 +1284,7 @@ defn tableKey(e, ui)
     if want != c.Offset
       _ = scrollTable(ui.Focus, want - c.Offset, ui)
     end
-    if e.Key == "enter"
+    if e.Key == "enter" or isFollowed
       choose(n, i, c)
     else
       Set(n.Chosen, i)

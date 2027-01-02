@@ -1,0 +1,52 @@
+(* The tile of a metric, and the plain cells of a table of a server. *)
+use src/headless
+use src/web
+use std/dict
+use std/list
+use std/text
+use std/value
+
+defn isTileBroken()
+  (** A line for each run of values, none over the time that has none; its figure and its unit are said. *)
+  values = [1, 2, 3, missing, missing, 2, 1, missing]
+  p = headless.Open(web.App([web.Route("/", _ -> web.Metric("Delay", i -> "38", () -> [{Values: values, Tone: "S1"}], unit = "ms", tile = true))], theme = web.Dark), width = 300)
+  lines = [x for x in allOf(web.Frame(p)) if x.Kind == "line"]
+  value.Equal([math2(value.Len(x.Points)) for x in lines], [3, 2]) and text.Contains("Delay: 38 ms", headless.Tree(p))
+end
+
+math2(n) = n / 2
+allOf(items) = list.FlatMap(one -> if dict.Has("Items", one) list.Prepend(one, allOf(one.Items)) else [one] end, items)
+
+defn isEmptyTileDrawn()
+  p = headless.Open(web.App([web.Route("/", _ -> web.Metric("Delay", i -> "–", () -> [{Values: [], Tone: "S1"}], tile = true))], theme = web.Dark), width = 300)
+  text.Contains("Delay", headless.Draw(p))
+end
+
+defn isPlainCell()
+  (** A plain pill has a dot and a word, no tint; a column may be in the code font. *)
+  rows = [{Path: "/a", Code: 500}]
+  p = headless.Open(web.App([web.Route("/", _ -> web.Table(rows, [web.Column("Path", r -> r.Path, font = "code"), web.Column("Code", r -> web.Pill("$(r.Code)", tone = "Danger", plain = true), font = "code")]))], theme = web.Dark), width = 300)
+  texts = [x for x in allOf(web.Frame(p)) if x.Kind == "text" and x.Text in ["/a", "500"]]
+  value.Equal([x.Font for x in texts], ["code", "code"])
+end
+
+defn isFollowed()
+  (** Up and Down open the row beside the one shown, wherever the rows that came since put it. *)
+  rows = web.Signal([{Id: 3}, {Id: 2}, {Id: 1}])
+  at = web.Signal(missing)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Table(rows, [web.Column("Id", r -> "n$(r.Id)")], key = r -> r.Id, picked = at, open = r -> web.Set(at, r.Id), follow = true))], theme = web.Dark), width = 300)
+  p = headless.Press("down", headless.Press("tab", p))
+  one = web.Peek(at)
+  p = web.Update(headless.Press("down", p))
+  two = web.Peek(at)
+  web.Set(rows, [{Id: 5}, {Id: 4}, {Id: 3}, {Id: 2}, {Id: 1}])
+  p = headless.Press("up", web.Update(p))
+  one == 3 and two == 2 and web.Peek(at) == 3
+end
+
+defn isBrowsed()
+  p = headless.Open(web.App([web.Route("/", p -> web.Stack([web.Button("Site", () -> web.Browse(p, "https://a.example/")), web.Button("File", () -> web.Browse(p, "file:///etc/passwd"))]))], theme = web.Dark))
+  p = web.Update(headless.ClickOn("Site", p))
+  p = web.Update(headless.ClickOn("File", p))
+  value.Equal(headless.Opened(p), ["https://a.example/"])
+end

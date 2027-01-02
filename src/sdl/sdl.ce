@@ -483,12 +483,14 @@ defn shifted(points, x, y)
 end
 
 defn thick(points, width, color, alpha)
-  (** The vertices of a line of some width, a quad for each segment, as SDL_Vertex: x, y, r, g, b, a, u, v. *)
+  (** The vertices of a line of some width, three quads for each segment, as SDL_Vertex: x, y, r, g, b, a, u, v. *)
   r = red(color) / 255.0
   g = green(color) / 255.0
   b = blue(color) / 255.0
   a = alpha / 255.0
-  half = width / 2.0
+  (* Its edges fade over the last pixel, as a browser's: the full color within, none outside. *)
+  inner = width / 2.0 - 0.5
+  outer = width / 2.0 + 0.5
   n = math.Div(value.Len(points), 2) - 1
   if n < 1
     return []
@@ -502,10 +504,14 @@ defn thick(points, width, color, alpha)
     if len == 0
       return []
     end
-    nx = -(y2 - y1) / len * half
-    ny = (x2 - x1) / len * half
-    [x1 + nx, y1 + ny, r, g, b, a, 0.0, 0.0, x2 + nx, y2 + ny, r, g, b, a, 0.0, 0.0, x2 - nx, y2 - ny, r, g, b, a, 0.0, 0.0,
-      x1 + nx, y1 + ny, r, g, b, a, 0.0, 0.0, x2 - nx, y2 - ny, r, g, b, a, 0.0, 0.0, x1 - nx, y1 - ny, r, g, b, a, 0.0, 0.0]
+    ux = -(y2 - y1) / len
+    uy = (x2 - x1) / len
+    strip = defn (d, da, e, ea)
+      (* between the lines at d and at e from the middle, their opacities da and ea *)
+      [x1 + ux * d, y1 + uy * d, r, g, b, da, 0.0, 0.0, x2 + ux * d, y2 + uy * d, r, g, b, da, 0.0, 0.0, x2 + ux * e, y2 + uy * e, r, g, b, ea, 0.0, 0.0,
+        x1 + ux * d, y1 + uy * d, r, g, b, da, 0.0, 0.0, x2 + ux * e, y2 + uy * e, r, g, b, ea, 0.0, 0.0, x1 + ux * e, y1 + uy * e, r, g, b, ea, 0.0, 0.0]
+    end
+    list.Concat(strip(outer, 0.0, inner, a), list.Concat(strip(inner, a, -inner, a), strip(-inner, a, -outer, 0.0)))
   end, 1..n)
 end
 

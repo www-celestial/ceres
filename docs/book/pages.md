@@ -136,6 +136,12 @@ reader; with a button to take it back, or in a page without a `web.Shell`, see [
 
 ## A board of graphs
 
+A table of what comes as it comes, as the requests of a server, shows each row beside itself: `picked` holds the key of the
+row shown, `open` shows one, and with `follow = true` Up and Down go from one to the next. `web.Column(..., font = "code")`
+puts its times and its paths in the code font, and `web.Pill("500", tone = "Danger", plain = true)` is a dot and a word, for
+a table whose every row has one. `web.Metric(..., tile = true)` is a small graph for the row above it, and a button opens an
+address in the browser with `web.Browse(p, href)`.
+
 `web.Strip(items)` is a line of states at the top of a board, a thin line between two. `web.Metric(title, figure,
 series, unit, note, at, cross, style)` is a small graph on its card: its number, its unit and a note, the graph of
 its series (`"area"`, `"line"`, or `"bars"` stacked), the top of its scale and the times under it. Graphs given the same

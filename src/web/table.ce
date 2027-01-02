@@ -8,7 +8,7 @@ use std/text
 use std/value
 
 defn Table(source, columns, height = 400, rowHeight = missing, width = missing, label = "", checks = missing, key = missing, open = missing, picked = missing,
-  title = missing)
+  title = missing, follow = false)
   (** A table of rows under a header, with a scroll bar: source is a signal of a list of rows, a list, or web.Pages,
       the rows the app gives a window at a time; columns are web.Column. Only the rows in sight are drawn. A click on
       the title of a column that sorts sorts by it, a second click the other way. The wheel scrolls it, and so do Up,
@@ -19,23 +19,30 @@ defn Table(source, columns, height = 400, rowHeight = missing, width = missing, 
       key(row) tells its rows apart, for these: checks, a signal of a dictionary of the keys checked, puts a box to
       check before each row and one in the header for all the rows shown (web.Bulk acts on them); open(row) runs when a
       row is chosen, as a click on it or Enter does, to show it (its address, web.Go); picked, a signal of the key of
-      the row shown, marks that row chosen while it holds it, as the address of a row opened does. In web.Dark and
+      the row shown, marks that row chosen while it holds it, as the address of a row opened does; with follow = true, for rows
+      that show beside the table, Up and Down open the row before or after that one at once, and it stays the one marked when others come before it. In web.Dark and
       web.Light, a row is striped, lit under the mouse, and in a web.Shell on a phone (a window under 760 pixels) drawn
       as a card of two lines: title(row) as its title (its first columns when title is missing), the others under it,
       its amount and its pill at its right, its box to check before it; a column with card = false stays off the cards.
 
         Table([{N: 1}], [Column("N", r -> r.N)]).Kind --> "table" *)
   {Kind: "table", Source: source, Columns: columns, Height: height, RowHeight: rowHeight, Width: width, Label: label,
-    Offset: Signal(0), Sort: Signal(missing), Chosen: Signal(missing), Checks: checks, KeyOf: key, Open: open, Picked: picked, Title: title}
+    Offset: Signal(0), Sort: Signal(missing), Chosen: Signal(missing), Checks: checks, KeyOf: key, Open: open, Picked: picked, Title: title, Follow: follow}
 end
 
-defn Pill(words, tone = "Muted", dot = true)
+defn Pill(words, tone = "Muted", dot = true, plain = false)
   (** A short word of a state in a pill of its color, as Paid, Unpaid or Overdue: tone a role of the theme, "Ok",
       "Warn", "Danger", "Info", "Link" or "Muted"; the pill holds a dot before the word unless dot = false. A state
-      always says its word, never a color alone. A cell of a web.Table may give one.
+      always says its word, never a color alone. A cell of a web.Table may give one; plain = true leaves its dot and its word alone there, in the
+      font of the column, for a table whose every row has one, as the codes of a server.
 
-        Pill("Paid", tone = "Ok").Kind --> "pill" *)
-  {Kind: "pill", Text: words, Tone: tone, Dot: dot, Role: "text", Kit: kit}
+        Pill("Paid", tone = "Ok").Kind --> "pill"
+        Pill("200", tone = "Ok", plain = true).Plain --> true *)
+  out = {Kind: "pill", Text: words, Tone: tone, Dot: dot, Role: "text", Kit: kit}
+  if plain
+    out.Plain = true
+  end
+  out
 end
 
 isPill(x) = value.IsDict(x) and dict.Get("Kind", x) == "pill"   (* Is this a pill? *)
@@ -95,16 +102,17 @@ end
 
 words1(x, y, s, size, color, font = "body") = {Kind: "text", X: x, Y: y, Text: s, Size: size, Color: color, Font: font}   (* A text item. *)
 
-defn Column(title, cell, sort = missing, align = missing, width = missing, card = true)
+defn Column(title, cell, sort = missing, align = missing, width = missing, card = true, font = missing)
   (** A column of a web.Table: its title, and cell(row), what it shows of a row: a value, or a text widget as
       web.Money gives. sort is the field the rows are sorted by when its title is clicked, missing for a column that
       doesn't sort; align is "left" or "right", and by default numbers and amounts go right, in the code font, and
       the rest left; width in pixels, else the columns share the width left. card = false keeps it off the cards of a
-      phone, as an id that the card's title says better.
+      phone, as an id that the card's title says better. font = "code" draws the column in the code font, in web.Dark and web.Light too, as times
+      and paths whose letters stand one under the other.
 
         Column("Total", r -> r.Total, align = "right").Align --> "right"
         Column("Id", r -> r.Id, card = false).Card --> false *)
-  {Title: title, Cell: cell, Sort: sort, Align: align, Width: width, Card: card}
+  {Title: title, Cell: cell, Sort: sort, Align: align, Width: width, Card: card, Font: font}
 end
 
 defn Pages(name, p, chunk = 100)
@@ -505,20 +513,29 @@ defn checkItems(x, y, on, t)
   [rect(x, y, 14, 14, k.Input, 3), frame(x, y, 14, 14, k.InputLineHigh, 3)]
 end
 
-defn cellItems(got, x, y, w, rh, ty, right, on, t, u, strong = false)
+defn cellItems(got, x, y, w, rh, ty, right, on, t, u, strong = false, face = missing)
   (** The items of a cell at x, y (its row's), w wide: a pill, or its text in its font and color, white in the row
       chosen; a cell made of a text widget keeps its color. {Items, Text}. *)
+  if isPill(got) and dict.Has("Plain", got)
+    s = shown(got.Text)
+    font = if value.IsMissing(face) "body" else face end
+    size = if font == "code" t.Size - 1 else t.Size end
+    dw = if got.Dot 13 else 0 end
+    px = if right w - 10 - dw - widthOf(s, size, font, u) else 10 end
+    word = withBytes(words(x + px + dw, y + math.Div(rh - lineOf(size, u), 2), s, size, if on t.ChosenInk else t.Ink end, font))
+    return {Items: if got.Dot [rect(x + px, y + math.Div(rh - 7, 2), 7, 7, toneColor(got.Tone, t), 3.5), word] else [word] end, Text: s}
+  end
   if isPill(got)
     p = pillItems(0, 0, shown(got.Text), got.Tone, dict.GetOr("Dot", true, got), t, u, on = on)
     px = if right w - 10 - p.W else 10 end
     return {Items: [group(x + px, y + math.Div(rh - p.H, 2), p.W, p.H, false, p.Items)], Text: shown(got.Text)}
   end
   (* the look has one face: numbers and amounts in it too, at the right of their column *)
-  font = if strong "strong" else if fontOf(got) == "code" "body" else fontOf(got) end
+  font = if strong "strong" else if value.IsSome(face) face else if fontOf(got) == "code" "body" else fontOf(got) end
   s = shown(got)
   own = if value.IsDict(got) and dict.Get("Kind", got) == "text" and value.IsSome(dict.Get("Color", got)) tone(got.Color, t) else missing end
   ink = if on t.ChosenInk else if value.IsSome(own) own else if font == "strong" role("Strong", t) else t.Ink end
-  size = if value.IsDict(got) and dict.Get("Kind", got) == "text" and value.IsSome(dict.Get("Size", got)) sizeOf(got, t) else t.Size end
+  size = if value.IsDict(got) and dict.Get("Kind", got) == "text" and value.IsSome(dict.Get("Size", got)) sizeOf(got, t) else if face == "code" t.Size - 1 else t.Size end
   cx = if right w - 10 - widthOf(s, size, font, u) else 10 end
   {Items: [withBytes(words(x + cx, y + math.Div(rh - lineOf(size, u), 2), s, size, ink, font))], Text: s}
 end
@@ -546,7 +563,7 @@ defn tokenLine(i, row, on, lit, ticked, box, columns, cw, rights, inner, rh, ty,
   texts = []
   for c in 1..value.Len(columns)
     got = if value.IsMissing(row) "…" else columns[c].Cell(row) end
-    one = cellItems(got, 0, y, cw[c], rh, ty, rights[c], on, t, u)
+    one = cellItems(got, 0, y, cw[c], rh, ty, rights[c], on, t, u, face = dict.Get("Font", columns[c]))
     cells = list.Append(if value.Len(one.Items) == 1 one.Items[1] else group(0, 0, cw[c], 0, false, one.Items) end, cells)
     texts = list.Append(one.Text, texts)
   end

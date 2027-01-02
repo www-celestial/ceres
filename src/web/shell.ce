@@ -254,7 +254,7 @@ defn Strip(items)
   {Kind: "strip", Kids: kids(items), Kit: kit}
 end
 
-defn Metric(title, figure, series, unit = "", note = "", at = missing, cross = missing, style = "area", most = missing, label = "", say = missing)
+defn Metric(title, figure, series, unit = "", note = "", at = missing, cross = missing, style = "area", most = missing, label = "", say = missing, tile = false)
   (** A graph of a dashboard, small, on its card: its title; figure(i), its number, at the point i under the
       crosshair, or the last for missing; unit beside it and note at the right, muted; series, a function that gives
       the lines: [{Values, Tone}], the values one a point, Tone a slot of the charts ("S1" to "S5") or a role ("Warn",
@@ -262,10 +262,12 @@ defn Metric(title, figure, series, unit = "", note = "", at = missing, cross = m
       scale (the largest value made round by default); at(i), the time of the point i, for the readout and the axis.
       cross, a signal shared by the graphs of a board: the mouse over one draws the crosshair at that point in all of
       them, each with its value there. label names it for a screen reader; say gives its word "now" in the app's
-      language.
+      language. tile = true draws it smaller, for a few of them in a row over what they measure: its title and its number on one line, the graph
+      under them from edge to edge, without a scale nor times; a value missing at the end of a line, as a measure that stopped coming, ends the line there.
 
-        Metric("Requests", i -> "312", () -> []).Kind --> "metric" *)
-  {Kind: "metric", Title: title, Figure: figure, Series: series, Unit: unit, Note: note, At: at, Cross: cross, Style: style, Most: most, Label: if label == "" title else label end,
+        Metric("Requests", i -> "312", () -> []).Kind --> "metric"
+        Metric("Requests", i -> "312", () -> [], tile = true).Tile --> true *)
+  {Kind: "metric", Tile: tile, Title: title, Figure: figure, Series: series, Unit: unit, Note: note, At: at, Cross: cross, Style: style, Most: most, Label: if label == "" title else label end,
     Now: said1(say, "now"), Kit: kit}
 end
 
@@ -1152,6 +1154,9 @@ defn layMetric(id, maxW, ui)
   k = dict.Get("Tokens", t)
   z = sizesOf(t)
   series = got.Value.Series
+  if n.Tile
+    return metricTile(id, maxW, n, series, got.Value.Cross, u)
+  end
   count = if value.IsEmpty(series) 0 else value.Len(series[1].Values) end
   cross = if value.IsNumber(got.Value.Cross) and got.Value.Cross >= 1 and got.Value.Cross <= count got.Value.Cross else missing end
   small = t.Size - 1.5
@@ -1245,6 +1250,60 @@ defn layMetric(id, maxW, ui)
   items[1] = rect(0, 0, maxW, h, card, 4)
   items[2] = frame(0, 0, maxW, h, if value.IsDict(k) k.Divider else t.Grid end, 4)
   cached(id, maxW, h, items, {Text: "$(shown(n.Label)): $fig $unit", Chart: [gx, y - gh - 3, gw, gh], Count: count, Bars: n.Style == "bars"}, u)
+end
+
+defn metricTile(id, w, n, series, cross, u)
+  (** A metric as a tile: {title, number and unit} on a line, its lines under them, from edge to edge. *)
+  t = u.Theme
+  k = dict.Get("Tokens", t)
+  count = if value.IsEmpty(series) 0 else value.Len(series[1].Values) end
+  cross = if value.IsNumber(cross) and cross >= 1 and cross <= count cross else missing end
+  h = 80
+  top = 42
+  gh = h - top
+  fs = 18
+  fig = shown(n.Figure(cross))
+  unit = shown(n.Unit)
+  title = if value.IsSome(cross) and value.IsFunction(n.At) shown(n.At(cross)) else shown(n.Title) end
+  card = if value.IsDict(k) role("Well", t) else t.Paper end
+  grid = if value.IsDict(k) k.Grid else t.Grid end
+  lh = lineOf(t.Size, u)
+  y = 11
+  uw = widthOf(unit, t.Size, "body", u)
+  fx = w - 14 - uw - (if unit == "" 0 else 7 end) - widthOf(fig, fs, "strong", u)
+  items = [rect(0, 0, w, h, card, 4), rect(0, top + math.Div(gh, 2) - 2, w, 1, grid),
+    group(14, y, list.Max(0, fx - 22), lh, true, [words(0, 0, title, t.Size, t.Ink, "body")]),
+    words(fx, y + lh - lineOf(fs, u) + 2, fig, fs, if value.IsDict(k) role("Strong", t) else t.Ink end, "strong"),
+    words(w - 14 - uw, y, unit, t.Size, t.Ink, "body")]
+  highest = list.Reduce((m, s) -> list.Reduce((a, v) -> if value.IsMissing(v) or v < a a else v end, m, s.Values), 0, series)
+  most = if value.IsSome(n.Most) n.Most else if highest <= 0 1 else highest * 1.15 end
+  for j in 1..value.Len(series)
+    c = seriesColor(series[j].Tone, t)
+    vs = series[j].Values
+    xOf = i -> w * (i - 1) / (count - 1)
+    yOf = i -> h - 2 - (gh - 4) * list.Min(1, vs[i] / most)
+    steps = [i for i in list.Range(1, count - 1) if value.IsSome(vs[i]) and value.IsSome(vs[i + 1])]
+    if not value.IsEmpty(steps)
+      if j == 1 and n.Style == "area"
+        items = list.Append({Kind: "tris", Points: list.FlatMap(i -> [xOf(i), yOf(i), xOf(i + 1), yOf(i + 1), xOf(i + 1), h, xOf(i), yOf(i), xOf(i + 1), h, xOf(i), h], steps), Color: c, Alpha: 72}, items)
+      end
+      (* a line for each run of values: none crosses the time without any *)
+      from = steps[1]
+      for m in 1..value.Len(steps)
+        if m == value.Len(steps) or steps[m + 1] != steps[m] + 1
+          items = list.Append({Kind: "line", Points: list.FlatMap(i -> [xOf(i), yOf(i)], from..(steps[m] + 1)), Color: c, Width: 2}, items)
+          if m < value.Len(steps)
+            from = steps[m + 1]
+          end
+        end
+      end
+    end
+  end
+  if value.IsSome(cross) and count > 1
+    cx = w * (cross - 1) / (count - 1)
+    items = list.Append({Kind: "line", Points: [cx, top, cx, h], Color: if value.IsDict(k) k.Icon else t.Muted end, Width: 1, Dash: 3}, items)
+  end
+  cached(id, w, h, items, {Text: "$(shown(n.Label)): $fig $unit", Chart: [0, top, w, gh], Count: count, Bars: false}, u)
 end
 
 (* ---- The mouse, the keys and the palette over the page *)

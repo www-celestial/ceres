@@ -10,6 +10,11 @@
 - `web.Button(..., showKey = true)`: a quiet button, as those of a `web.Toolbar`, shows its key beside its label (`tests/field.test.ce`).
 - In a window, the shapes of a `web.Vector` have smooth edges, as in a browser, and are made faster: a curve of 60 points filled, 300 by 46, took 200 ms and takes 15, its line 88 and 6
   (`src/sdl/smooth.test.ce`).
+- `web.Metric(..., tile = true)`: a small graph of one line of words, for a row of them; a value missing leaves a gap in its line (`tests/tile.test.ce`).
+- `web.Pill(..., plain = true)`: in a table, its dot and its word alone; `web.Column(..., font = "code")`: a column in the code font (`tests/tile.test.ce`).
+- `web.Table(..., follow = true)`: Up and Down open the row before or after the one shown (`tests/tile.test.ce`).
+- `web.Browse(p, href)`: a button opens an address in the browser (`tests/tile.test.ce`).
+- In a window, a line of 2 pixels or more has smooth edges.
 - Fixed: a window given all its fonts looked for Ceres's own too, and stopped when it had no right to read their folder.
 
 ## 0.2.5 (2027-01-01)
