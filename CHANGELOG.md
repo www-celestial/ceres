@@ -10,6 +10,7 @@
 - `web.Button(..., showKey = true)`: a quiet button, as those of a `web.Toolbar`, shows its key beside its label (`tests/field.test.ce`).
 - In a window, the shapes of a `web.Vector` have smooth edges, as in a browser, and are made faster: a curve of 60 points filled, 300 by 46, took 200 ms and takes 15, its line 88 and 6
   (`src/sdl/smooth.test.ce`).
+- Fixed: a window given all its fonts looked for Ceres's own too, and stopped when it had no right to read their folder.
 
 ## 0.2.5 (2027-01-01)
 
