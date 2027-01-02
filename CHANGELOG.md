@@ -4,6 +4,7 @@
 
 - `sdl.Run(..., rest = f)`: `f()`, asked at each turn, gives the milliseconds that a still window sleeps, for a program whose own fibers change its signals (`src/sdl/rest.test.ce`).
 - `web.Copy(p, words)` puts a text that the page chose in the clipboard, in a browser as in a window (`tests/copy.test.ce`).
+- `web.Input`'s `focus`, a signal, gives the field the focus as it first shows when its value is `"now"`, as `web.TextArea`'s does (`tests/field.test.ce`).
 
 ## 0.2.5 (2027-01-01)
 
