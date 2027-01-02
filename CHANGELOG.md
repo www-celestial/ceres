@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released
+## 0.2.8 (2027-01-02)
 
 - `web.Editor`: a letter typed in a long text costs its own block and no more. The blocks before it and after it are taken from the last layout a whole run at a time, and what a screen reader hears of them no longer copies its list at each block
   (`tests/know-editor.test.ce`, which changes a page 150 times and compares it each time with the same page opened anew).
