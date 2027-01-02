@@ -28,6 +28,9 @@
 - `web.Notes(d, keys, place, item)`: notes in the margin of a `web.Editor`, each at the height of the words it is about, none over another, following the text as it is written (`tests/notes.test.ce`).
 - `web.Hold()` has `Seen`, the first block in sight of the text it holds, for contents that say where one is; the `show` of a `web.Editor` takes `Top: true`, which brings a block near the top. The wheel over a layer that lies on a `web.Scroll` scrolls it.
 - `web.Hints(..., look, room, note, way)`: a panel on a ground of its own that leaves the page in sight, its acts in columns by their `Group`; `way` tells the page which letters to write on its buttons (`tests/hints.test.ce`).
+- `web.Drawn(item, go)`: a finger drawn across a row does `go("left")` or `go("right")`; `web.Taller(p, 620)` says whether the window is that high, the keyboard of a phone taken off; `web.Sideways(..., bar = false)` draws no bar
+  (`tests/drawn.test.ce`).
+- Fixed: in a browser where the page scrolls by itself, a finger drawn across what is wider than the window (`web.Sideways`, a large table) slid nothing (`tests/web/glue.js`).
 - Fixed: a button with a tip that `web.ToZone` gave the focus to showed its tip, which took the first Escape (`tests/zone.test.ce`).
 - `web.Checkbox(..., onEnter = f)`: Enter runs it, and the arrows of a `web.Arrows` go from such a box to the next, as in a list of tasks (`tests/arrows.test.ce`).
 - `web.Toasts(page, foot = 60)` lifts the words over a bar at the foot of the page (`tests/know-over.test.ce`).

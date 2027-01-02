@@ -28,12 +28,12 @@ check('prefs', listed({ Kind: 'prefs', Contrast: 'more', Colors: [0, 16777215, 2
 check('prefs off', listed({ Kind: 'prefs', Contrast: 'no-preference', Colors: null, Text: 100 }), ['prefs', 'no-preference', null, 100])
 
 // touch: a finger dragged on a canvas, at times of this test's clock, its fling run frame by frame
-function dragged(moves) {
+function dragged(moves, scroller = null) {
   let now = 0, frames = []
   const sent = [], handlers = {}
   const canvas = { addEventListener: (name, f) => { handlers[name] = f } }
   const touch = touchOf({ now: () => now }, f => { frames.push(f); return frames.length }, () => { frames = [] }, () => 0, () => { })
-  touch(canvas, ev => [ev.x, ev.y], e => sent.push(e), { at: () => null, sync: () => { } })
+  touch(canvas, ev => [ev.x, ev.y], e => sent.push(e), { at: () => scroller, sync: () => { } })
   const ev = (x, y) => ({ pointerType: 'touch', x, y, target: null })
   handlers.pointerdown(ev(...moves[0]))
   for (const [x, y] of moves.slice(1)) { now += 10; handlers.pointermove(ev(x, y)) }
@@ -52,6 +52,16 @@ const across = dragged([[100, 30], [76, 32], [52, 34]])
 check('finger across', across.moved, [wheel(2 / 48), wheel(-24 / 48, { Across: true }), wheel(2 / 48), wheel(-24 / 48, { Across: true })])
 check('finger across flings across', across.flung.some(e => e.Across === true && e.Amount < 0), true)
 check('finger across flings its down as before', across.flung.filter(e => !e.Across).every(e => e.Amount > 0), true)
+// over a scroller of the browser, the part across alone: it pans down by itself, and nothing across
+const over = dragged([[100, 30], [76, 32], [52, 34]], {})
+check('finger across a scroller', over.moved, [wheel(-24 / 48, { Across: true }), wheel(-24 / 48, { Across: true })])
+check('finger down a scroller', dragged([[100, 30], [102, 6]], {}), { moved: [], flung: [] })
+// drawn across more than 60 pixels: told once, from where it began, whichever way (web.Drawn)
+const told = moves => dragged(moves).moved.filter(e => e.Kind !== 'mouse')
+check('drawn to the left', told([[200, 30], [150, 30], [130, 30], [60, 30]]), [{ Kind: 'drawn', Way: 'left', X: 200, Y: 30 }])
+check('drawn to the right', told([[200, 30], [250, 30], [270, 30]]), [{ Kind: 'drawn', Way: 'right', X: 200, Y: 30 }])
+check('drawn from the left edge', told([[10, 30], [60, 30], [90, 30]]).map(e => e.Key), ['edge-right'])
+check('drawn listed', listed({ Kind: 'drawn', Way: 'left', X: 200, Y: 30 }), ['drawn', 'left', 200, 30])
 // a finger that barely moves is a tap: a press and its release where it went down
 const tap = dragged([[100, 30], [103, 32]])
 check('tap', tap.moved.map(e => e.Action), ['down', 'up'])

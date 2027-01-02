@@ -1309,9 +1309,9 @@ function touch(canvas, at, send, scrolls) {
     if (asked) asked = p
     if (!panning && Math.abs(p[1] - start[1]) + Math.abs(p[0] - start[0]) > 8) { panning = true; clearTimeout(hold); across = Math.abs(p[0] - start[0]) > Math.abs(p[1] - start[1]) }
     if (panning && across && start[0] <= 32 && p[0] - start[0] > 40) { start = null; send({ Kind: 'key', Key: 'edge-right', Ctrl: false, Alt: false, Shift: false }); return } // drawn from the left edge
-    if (panning && across && !drawn && start[0] - p[0] > 60) { drawn = true; send({ Kind: 'key', Key: 'edge-left', Ctrl: false, Alt: false, Shift: false }) } // drawn to the left, told once: what stands at the left goes back there
-    if (panning && !native) {
-      const dx = across ? p[0] - last[0] : 0, dy = p[1] - last[1], dt = Math.max(1, now - last[2])
+    if (panning && across && !drawn && Math.abs(start[0] - p[0]) > 60) { drawn = true; send({ Kind: 'drawn', Way: p[0] < start[0] ? 'left' : 'right', X: start[0], Y: start[1] }) } // drawn across, told once: what is under it takes it (web.Drawn), or what stands at the left goes back there
+    if (panning && (!native || across)) { // across, a scroller pans nothing by itself: what slides sideways in it does
+      const dx = across ? p[0] - last[0] : 0, dy = native ? 0 : p[1] - last[1], dt = Math.max(1, now - last[2])
       if (dy) wheel(start[0], start[1], dy, false)
       if (dx) wheel(start[0], start[1], dx, true)
       vx = dx / dt; vy = dy / dt; last = [...p, now]
@@ -1327,7 +1327,7 @@ function touch(canvas, at, send, scrolls) {
     if (held) { mouse('up', held); held = null; return }
     if (asked) { late = asked; asked = null }
     if (!panning) { scrolls.sync(); mouse('down', [x, y]); mouse('up', [x, y]); return }
-    if (native) return
+    if (native && !across) return
     let t = performance.now()
     const step = now => {
       const dt = now - t, k = Math.pow(0.995, dt); t = now; vx *= k; vy *= k
@@ -1665,7 +1665,7 @@ const text = b => typeof b === 'string' ? b : dec.decode(b)
 // on events, as JSON text or, with form "lists", as lists. Gives the page its width, height, origin and first path.
 const listed = e => e.Kind === 'mouse' ? ['mouse', e.Action, e.X, e.Y, e.Button, e.Amount, e.Touch === true, e.Across === true, e.Ctrl === true, e.Shift === true, ...(e.Hold === true ? [true] : [])] : e.Kind === 'key' ? ['key', e.Key, e.Ctrl, e.Alt, e.Shift, ...(e.Text ? [e.Text] : e.Loose ? [true] : [])]
   : e.Kind === 'text' ? ['text', e.Text, ...(e.Loose ? [true] : [])] : e.Kind === 'scheme' ? ['scheme', e.Dark] : e.Kind === 'nav' ? ['nav', e.Path] : e.Kind === 'told' ? ['told', e.Message]
-  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'finger' ? ['finger'] : e.Kind === 'motion' ? ['motion', e.Still] : e.Kind === 'prefs' ? ['prefs', e.Contrast, e.Colors, e.Text] : ['resize', e.Width, e.Height]
+  : e.Kind === 'scrolled' ? ['scrolled', e.Id, e.Y] : e.Kind === 'focus' ? ['focus', e.Id] : e.Kind === 'fonts' ? ['fonts'] : e.Kind === 'finger' ? ['finger'] : e.Kind === 'drawn' ? ['drawn', e.Way, e.X, e.Y] : e.Kind === 'motion' ? ['motion', e.Still] : e.Kind === 'prefs' ? ['prefs', e.Contrast, e.Colors, e.Text] : ['resize', e.Width, e.Height]
 // Where the routes are in the address. A page whose canvas says data-base, the path of the page in its site ("" at the
 // root, "/admin" under it), has its routes as the paths under it, with the History API: /admin/users for the route
 // /users, as React Router's BrowserRouter (MIT) does; the server gives the page for each of those paths (Centauri's

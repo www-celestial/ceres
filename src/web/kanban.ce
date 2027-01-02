@@ -4,12 +4,13 @@ use std/list
 use std/math
 use std/value
 
-defn Sideways(item)
+defn Sideways(item, bar = true)
   (** item as wide as it asks, cut to the width it is given, which slides sideways when it is wider: by the wheel across (Shift and the wheel), a finger,
-      the bar under it, the keyboard as it goes from one of its widgets to the next, and what is dragged near its edge.
+      the bar under it, the keyboard as it goes from one of its widgets to the next, and what is dragged near its edge. bar = false draws no bar and keeps no room for it: for a line of
+      buttons on a phone, which the edge cuts.
 
         Sideways(Row(["a", "b"])).Is --> "sideways" *)
-  {Kind: "area", Is: "sideways", Kids: [kid(item)], Pack: "plus", Kit: plus, Fns: sidewaysFns}
+  {Kind: "area", Is: "sideways", Bare: not bar, Kids: [kid(item)], Pack: "plus", Kit: plus, Fns: sidewaysFns}
 end
 
 sidewaysFns() = {Lay: laySideways, Down: sideDown, Drag: sideDragged}   (* The functions of a web.Sideways. *)
@@ -21,6 +22,7 @@ defn laySideways(id, maxW, ui)
   u = ui
   k = u.Boxes[id].Kids[1]
   c = u.Boxes[id].Cache
+  bare = dict.GetOr("Bare", false, u.Boxes[id].Node)
   slid = if value.IsDict(c) c.Slid else 0 end
   u = layout(k, 100000, true, u)
   if u.Boxes[k].W < maxW
@@ -30,10 +32,10 @@ defn laySideways(id, maxW, ui)
   most = list.Max(0, full - maxW)
   slid = list.Max(0, list.Min(most, slid))
   u = place(k, 0 - slid, 0, u)
-  h = u.Boxes[k].H + (if most > 0 slideBar else 0 end)
+  h = u.Boxes[k].H + (if most > 0 and not bare slideBar else 0 end)
   bar = missing
   over = []
-  if most > 0
+  if most > 0 and not bare
     u.Takers[id] = true
     long = list.Max(40, math.Div(maxW * maxW, full))
     bar = [math.Div((maxW - long) * slid, most), long]
@@ -69,7 +71,7 @@ end
 defn sideDown(h, e, ui)
   (** A press on the bar holds it; one beside it goes there. *)
   c = ui.Boxes[h.Id].Cache
-  if c.Most == 0 or h.Y < ui.Boxes[h.Id].H - slideBar
+  if c.Most == 0 or value.IsMissing(c.Bar) or h.Y < ui.Boxes[h.Id].H - slideBar
     return ui
   end
   u = ui

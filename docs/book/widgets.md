@@ -204,6 +204,22 @@ page = headless.Settle(headless.Move(20, 20, page))
 web.Get(over) --> true
 ```
 
+### What a finger draws
+
+`web.Drawn(item, go)` runs `go("left")` or `go("right")` when a finger is drawn across `item`, as on the rows of a list of
+messages. Who can't draw must have another way to the same act: a menu, a button.
+
+```cesia
+said = web.Signal("")
+page = one(web.Drawn(web.Stack([web.Text("A message")], pad = 20), way -> web.Set(said, way)))
+page = headless.Settle(web.Handle({Kind: "drawn", Way: "left", X: 20, Y: 20}, page))
+web.Get(said) --> "left"
+```
+
+`web.Sideways(item, bar = false)` is a line of buttons wider than a phone, which the finger slides; without `bar = false` a
+bar under it says that there is more. `web.Taller(p, 620)` says whether the window is at least that high: the keyboard of
+a phone takes its height from the window, so a bar at the foot of the page can give its place to the text.
+
 ## Input
 
 A field of one line, bound to a signal of a text: typing changes the signal, and a change of the signal shows. Its text

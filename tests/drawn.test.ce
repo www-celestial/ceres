@@ -1,0 +1,36 @@
+(** A finger drawn across a row (web.Drawn), and a page that follows the height of its window (web.Taller). *)
+use src/headless
+use src/web
+use std/list
+use std/text
+use std/value
+
+drawn(way, x, y, p) = headless.Settle(web.Handle({Kind: "drawn", Way: way, X: x, Y: y}, p))   (* As the browser tells it, from where the finger began. *)
+
+defn isRowDrawn()
+  (** The row under the finger takes it, and the one way to the left that the page had (edge-left) takes what no row does. *)
+  told = web.Signal("")
+  say = s -> web.Set(told, "$(web.Peek(told))$s ")
+  row = name -> web.Drawn(web.Stack([web.Text(name)], height = 40, gap = 0), way -> say("$name:$way"))
+  page = web.Stack([row("One"), row("Two"), web.Shortcut(web.Button("Close", () -> say("closed")), "edge-left", "Close", () -> say("closed"))], gap = 0)
+  p = headless.Settle(headless.Open(web.App([web.Route("/", _ -> page)]), width = 390, height = 800))
+  two = list.FindFirst(l -> text.Contains("\"Two\"", l), text.Split("\n", headless.Tree(p)))
+  at = text.Split(",", text.Split(" ", list.Last(text.Split(" at ", two)))[1])
+  [x, y] = [text.Number(at[1]), text.Number(at[2])]
+  p = drawn("left", x + 5, y + 5, p)
+  p = drawn("right", x + 5, y - 35, p)
+  p = drawn("left", x + 5, 700, p)
+  p = drawn("right", x + 5, 700, p)
+  web.Peek(told) == "Two:left One:right closed "
+end
+
+defn isHeightFollowed()
+  (** What reads web.Taller is made again as the window crosses that height, the keyboard of a phone on the screen. *)
+  page = p -> web.Stack([() -> web.Text(if web.Taller(p, 620) "a bar" else "the text alone" end)])
+  p = headless.Settle(headless.Open(web.App([web.Route("/", page)]), width = 390, height = 844))
+  tall = text.Contains("a bar", headless.Tree(p))
+  p = headless.Settle(web.Handle({Kind: "resize", Width: 390, Height: 500}, p))
+  low = text.Contains("the text alone", headless.Tree(p))
+  p = headless.Settle(web.Handle({Kind: "resize", Width: 390, Height: 844}, p))
+  tall and low and text.Contains("a bar", headless.Tree(p))
+end
