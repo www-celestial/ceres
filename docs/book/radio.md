@@ -13,7 +13,8 @@ one(w) = headless.Open(web.App([web.Route("/", _ -> w)]), width = 600, height = 
 `web.RadioGroup(v, options, key, label)` is bound to `v`, a signal that holds the key of the chosen option, or
 `missing`: `options` is a list or a signal of one, `key(o)` gives the key of an option and `label(o)` its text, as for
 `web.Select`. `name` names the group for a screen reader; `row = true` puts the options side by side, on the next line
-when they don't fit; `note(o)` puts a muted line under an option's text.
+when they don't fit; `note(o)` puts a muted line under an option's text. `cards = true` frames each option, as wide as
+its place, for a choice that matters: the whole card answers, and in a row they share the width.
 
 ```cesia
 size = web.Signal("M")

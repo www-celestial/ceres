@@ -15,6 +15,7 @@
 - `web.Table(..., follow = true)`: Up and Down open the row before or after the one shown (`tests/tile.test.ce`).
 - `web.Browse(p, href)`: a button opens an address in the browser (`tests/tile.test.ce`).
 - In a window, a line of 2 pixels or more has smooth edges.
+- `web.RadioGroup(..., cards = true)`: each option in a frame as wide as its place, the chosen one in the accent's color (`tests/tile.test.ce`).
 - Fixed: in a window (`src/sdl`), a field, a text area and an editor copy, cut and paste by the system's clipboard; only what
   was copied elsewhere in the page reached it (`tests/field.test.ce`, `tests/sdl`).
 - Fixed: Ctrl+C copies the text chosen even where a button has it as its key (`tests/tile.test.ce`).

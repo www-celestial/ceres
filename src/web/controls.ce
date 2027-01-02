@@ -188,16 +188,17 @@ checkAct(id, ui) = flipped(id, ui)   (* A screen reader's click on it. *)
 
 (* ---- RadioGroup *)
 
-defn RadioGroup(v, options, key, label, name = "", row = false, disabled = missing, note = missing)
+defn RadioGroup(v, options, key, label, name = "", row = false, disabled = missing, note = missing, cards = false)
   (** One choice among options, each shown with its round mark, bound to a signal v that holds the key of the chosen
       one, or missing: options is a signal of a list or a list, key(o) gives the key of an option, label(o) its text,
       as for web.Select. The group takes the focus once, at its chosen option: Up and Down (Left and Right) choose the
       option before or after, Home and End the first and the last, Space chooses the one in focus. name names the
       group for a screen reader; row puts the options side by side, on the next line when they don't fit; note, a line
-      under each option's text, note(o), or missing.
+      under each option's text, note(o), or missing. cards = true frames each option, as wide as its place, the chosen one in the
+      accent's color, for a choice that matters; with row they share the width, each note beside its text where it fits.
 
         RadioGroup(Signal("a"), ["a", "b"], o -> o, o -> o).Is --> "radios" *)
-  {Kind: "control", Is: "radios", Value: v, Options: options, Key: key, Label: label, Name: name, Row: row, Disabled: disabled, Note: note,
+  {Kind: "control", Is: "radios", Value: v, Options: options, Key: key, Label: label, Name: name, Row: row, Disabled: disabled, Note: note, Cards: cards,
     Cursor: Signal(missing), Pack: "plus", Kit: plus, Fns: radioFns}
 end
 
@@ -226,6 +227,9 @@ defn layRadios(id, maxW, ui)
   y = 0
   widest = 0
   lineH = 0
+  if dict.GetOr("Cards", false, n)
+    return radioCards(id, maxW, {Options: opts, Keys: keys, Chosen: chosen, Cursor: cursor, Off: got.Value.Off, Ink: ink, Accent: accent, Field: field}, u)
+  end
   for i in 1..value.Len(opts)
     o = opts[i]
     note = if value.IsFunction(dict.Get("Note", n)) n.Note(o) else missing end
@@ -258,6 +262,65 @@ defn layRadios(id, maxW, ui)
   end
   total = if n.Row y + lineH else y end
   cached(id, if value.IsEmpty(opts) 0 else widest end, total, out, {Spots: spots, Keys: keys, Texts: [value.Text(n.Label(o)) for o in opts], Chosen: chosen, Cursor: cursor}, u)
+end
+
+defn radioCards(id, maxW, g, u)
+  (** The options of a radio group as cards: as wide as their place, or sharing it in a row. *)
+  n = u.Boxes[id].Node
+  t = u.Theme
+  k = dict.Get("Tokens", t)
+  m = value.Len(g.Options)
+  gap = 8
+  pad = 12
+  inRow = n.Row and m > 0 and math.Div(maxW - gap * (m - 1), list.Max(1, m)) >= 140
+  w = if inRow math.Div(maxW - gap * (m - 1), m) else maxW end
+  room = list.Max(40, w - 2 * pad - 24)
+  lh = lineOf(t.Size, u)
+  labs = []
+  for o in g.Options
+    note = if value.IsFunction(dict.Get("Note", n)) n.Note(o) else missing end
+    words1 = value.Text(n.Label(o))
+    wide = widthOf(words1, t.Size, "strong", u)
+    beside = inRow and value.IsText(note) and wide + 8 + widthOf(note, t.Size, "body", u) <= room
+    lab = labelItems(24, 0, words1, if beside missing else note end, room, g.Ink, u)
+    (* its text stands out, and its note is read as easily on the color of the chosen one *)
+    strong = if g.Off g.Ink else if value.IsDict(k) k.FgStrong else t.Ink end
+    lab.Items = [if one.Size == t.Size dict.Merge(one, {Font: "strong", Color: strong}) else dict.Put("Color", g.Ink, one) end for one in lab.Items]
+    if beside
+      lab.Items = list.Append(words(24 + wide + 8, 0, note, t.Size, g.Ink, "body"), lab.Items)
+    end
+    labs = list.Append(lab, labs)
+  end
+  tall = list.Max(list.Concat([lh], [lab.H for lab in labs]))
+  out = []
+  spots = []
+  x = 0
+  y = 0
+  for i in 1..m
+    lab = labs[i]
+    h = (if inRow tall else list.Max(lh, lab.H) end) + 2 * (pad - 1)
+    on = value.IsSome(g.Chosen) and g.Chosen == i
+    isOver1 = u.Hover == id and u.HoverPart == i and not g.Off
+    edge = if on g.Accent else edgeOf(if isOver1 0 else -1 end, n, u) end
+    if on
+      out = list.Append({Kind: "rect", X: x, Y: y, W: w, H: h, Color: g.Accent, Radius: 4, Alpha: 82}, out)
+    end
+    cy = y + math.Div(h - 16, 2)
+    mark = if on [rect(x + pad, cy, 16, 16, g.Accent, 8), rect(x + pad + 5, cy + 5, 6, 6, if value.IsDict(k) k.SelectInk else t.Paper end, 3)]
+      else [rect(x + pad, cy, 16, 16, g.Field, 8), frame(x + pad, cy, 16, 16, edge, 8)] end
+    out = list.Concat(list.Append(frame(x, y, w, h, edge, 4), out), mark)
+    if u.Focus == id and u.Ring and i == g.Cursor
+      out = list.Concat(out, [moved1(one, x - 2, y - 2) for one in ringItems(w + 4, h + 4, t, r = 6)])
+    end
+    out = list.Concat(out, [moved1(one, x + pad, y + math.Div(h - lab.H, 2)) for one in lab.Items])
+    spots = list.Append([x, y, w, h], spots)
+    if inRow and i < m
+      x += w + gap
+    else
+      y += h + gap
+    end
+  end
+  cached(id, if m == 0 0 else maxW end, list.Max(0, y - gap), out, {Spots: spots, Keys: g.Keys, Texts: [value.Text(n.Label(o)) for o in g.Options], Chosen: g.Chosen, Cursor: g.Cursor}, u)
 end
 
 defn semRadios(b, x, y, ui, inner)
