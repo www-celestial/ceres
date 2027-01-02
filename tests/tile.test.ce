@@ -52,3 +52,26 @@ defn isBrowsed()
   p = web.Update(headless.ClickOn("File", p))
   value.Equal(headless.Opened(p), ["https://a.example/"])
 end
+
+defn isActionsAtRight()
+  (** The actions of a dialog stand at the right of its foot. *)
+  p = headless.Open(web.App([web.Route("/", _ -> web.Dialog(web.Signal(true), "Sure?", web.Text("It goes."), actions = [web.Button("Yes", () -> missing)], width = 400))], theme = web.Dark), width = 1000, height = 600)
+  line = list.FindFirst(l -> text.Contains("button \"Yes\"", l), text.Split("\n", headless.Tree(p)))
+  text.Number(text.Split(",", text.Split(" at ", line)[2])[1]) > 600
+end
+
+defn isChosenCopiedFirst()
+  (** Ctrl+C is the button's, but for the text chosen, in a field as in a text. *)
+  n = web.Signal(0)
+  v = web.Signal("field")
+  kept = web.Signal({Text: ""})
+  clip = {Write: forms -> web.Set(kept, forms), Read: () -> web.Peek(kept)}
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Input(v, label = "F"), web.Button("Address", () -> web.Set(n, web.Peek(n) + 1), key = "C-c"), web.Selectable(web.Text("Some words"))]))], theme = web.Dark), clip = clip)
+  p = headless.Press("c", p, ctrl = true)
+  one = web.Peek(n)
+  p = headless.Press("a", headless.Press("tab", p), ctrl = true) then headless.Press("c", it, ctrl = true)
+  at = text.Split(" ", text.Split(" at ", list.FindFirst(l -> text.Contains("\"Some words\"", l), text.Split("\n", headless.Tree(p))))[2])[1]
+  xy = [text.Number(x) for x in text.Split(",", at)]
+  p = headless.Press("c", headless.Drag(xy[1] + 1, xy[2] + 5, xy[1] + 200, xy[2] + 5, p), ctrl = true)
+  value.Equal([one, web.Peek(kept).Text, p.Plus.Copied, web.Peek(n)], [1, "field", "Some words", 1])
+end

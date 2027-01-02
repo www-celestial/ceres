@@ -69,7 +69,8 @@ sdlSpecs = {Version: ["SDL_GetVersion", [], "i32"], Init: ["SDL_Init", ["u32"], 
   Read: ["SDL_RenderReadPixels", ["ptr", "ptr"], "ptr"], Convert: ["SDL_ConvertSurface", ["ptr", "u32"], "ptr"],
   DestroySurface: ["SDL_DestroySurface", ["ptr"], "void"], DestroyRenderer: ["SDL_DestroyRenderer", ["ptr"], "void"],
   DestroyWindow: ["SDL_DestroyWindow", ["ptr"], "void"], Quit: ["SDL_QuitSubSystem", ["u32"], "void"], SetTitle: ["SDL_SetWindowTitle", ["ptr", "text"], "bool"],
-  SystemTheme: ["SDL_GetSystemTheme", [], "i32"], SetClipboard: ["SDL_SetClipboardText", ["text"], "bool"], OpenUrl: ["SDL_OpenURL", ["text"], "bool"],
+  SystemTheme: ["SDL_GetSystemTheme", [], "i32"], SetClipboard: ["SDL_SetClipboardText", ["text"], "bool"], GetClipboard: ["SDL_GetClipboardText", [], "ptr"], Free: ["SDL_free", ["ptr"], "void"],
+  OpenUrl: ["SDL_OpenURL", ["text"], "bool"],
   Mods: ["SDL_GetModState", [], "u16"],
   Target: ["SDL_SetRenderTarget", ["ptr", "ptr"], "bool"], Render: ["SDL_RenderTexture", ["ptr", "ptr", "ptr", "ptr"], "bool"], DestroyTexture: ["SDL_DestroyTexture", ["ptr"], "void"]}
 
@@ -1095,6 +1096,24 @@ defn restOf(rest, live)
   if value.IsMissing(rest) (50 if live else 250) else list.Max(1, list.Min(250, whole(rest()))) end
 end
 
+defn Clipboard(w, origin)
+  (** The system's clipboard, as web.Start takes one: the text alone. A route goes there with the origin before it. *)
+  put = defn (s)
+    _ = w.Sdl.SetClipboard(s)
+    missing
+  end
+  {Put: s -> put(if text.StartsWith("/", s) and value.IsSome(origin) "$origin$s" else s end), Write: forms -> put(dict.GetOr("Text", "", forms)),
+    Read: defn ()
+      at = w.Sdl.GetClipboard()   (* SDL's own copy, to give back *)
+      if value.IsMissing(at)
+        return missing
+      end
+      words = c.Text(at)
+      w.Sdl.Free(at)
+      {Text: words}
+    end}
+end
+
 defn Run(app, origin = missing, title = missing, width = 1100, height = 860, path = "/", fonts = missing, driver = missing, hidden = false, rest = missing)
   (** Opens a window and runs the app in it until the window is closed: an Ok of missing, or an Err of the kind "sdl".
       Its live screen, if it has one, opens at origin, as "http://127.0.0.1:8080". A frame is drawn only when the page
@@ -1107,7 +1126,7 @@ defn Run(app, origin = missing, title = missing, width = 1100, height = 860, pat
       Plex Mono, any other in Ceres's. *)
   fonts = fontsFor(app, fonts)
   w = Open(if value.IsMissing(title) app.Title else title end, width, height, fonts = fonts, driver = driver, hidden = hidden)?
-  ui = web.Start(app, width, height, Measure(w), origin = origin, path = path, dark = dark(w), guard = true, host = "window")
+  ui = web.Start(app, width, height, Measure(w), origin = origin, path = path, dark = dark(w), clip = Clipboard(w, origin), guard = true, host = "window")
   ui.Disk = ownFile
   (* an address of the web or of mail that a link of a text follows (a run's Href), in the system's browser or mail *)
   ui.Open = href -> openUrl(href, w)

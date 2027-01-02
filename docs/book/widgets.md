@@ -201,7 +201,8 @@ web.Get(name) --> "Ana"
 
 Its text is selected as in any field: `Ctrl+A` takes the whole, `Shift` with an arrow, `Home` or `End` goes on from the caret, by
 words with `Ctrl` too; a double click takes a word, a third the whole, a drag what it goes over. What is typed or pasted
-takes the place of what is selected.
+takes the place of what is selected. `Ctrl+C`, `Ctrl+X` and `Ctrl+V` copy, cut and paste by the system's clipboard, in a
+browser as in a window; a secret is never copied, and the ends of lines pasted in a field of one line go.
 
 ```cesia
 name = web.Signal("Ana")

@@ -212,3 +212,27 @@ defn isQuietKeyShown()
   none = headless.Draw(headless.Open(bar(false)))
   text.Contains("\"Ctrl N\"", with) and text.Contains("\"Échap\"", with) and not text.Contains("Ctrl N", none) and not text.Contains("Échap", none)
 end
+
+defn isClipped()
+  (** Where the page is given a clipboard, as in a window: a field and a text area copy, cut and paste by it; a secret is pasted in, never
+      copied out, and a field keeps one line. *)
+  kept = web.Signal({Text: "b\r\nc\n"})
+  clip = {Write: forms -> web.Set(kept, forms), Read: () -> web.Peek(kept)}
+  a = web.Signal("one")
+  s = web.Signal("")
+  t = web.Signal("x")
+  p = headless.Open(web.App([web.Route("/", _ -> web.Stack([web.Input(a, label = "A"), web.Input(s, label = "S", secret = true), web.TextArea(t, label = "T")]))]), clip = clip)
+  p = ctrl("v", headless.Press("tab", p))
+  pasted = web.Peek(a)
+  p = ctrl("x", ctrl("a", p))
+  cut = [web.Peek(a), web.Peek(kept).Text]
+  p = ctrl("c", p)
+  p = ctrl("c", ctrl("a", ctrl("v", headless.Press("tab", p))))
+  secret = [web.Peek(s), web.Peek(kept).Text]
+  web.Set(kept, {Text: "1\r\n2"})
+  p = ctrl("x", ctrl("a", ctrl("v", headless.Press("tab", p))))
+  area = [web.Peek(t), web.Peek(kept).Text]
+  p = ctrl("z", p)
+  bug.Assert(value.Equal([pasted, cut, secret, area], ["onebc", ["", "onebc"], ["onebc", "onebc"], ["", "1\n2x"]]) and web.Peek(t) == "1\n2x", "$pasted $cut $secret $area $(web.Peek(t))")
+  true
+end

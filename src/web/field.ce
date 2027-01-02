@@ -79,12 +79,52 @@ defn fieldNow(got, s, ui)
   fieldPut(got.A, got.C, got.S, ui)
 end
 
+defn fieldChosen(ui)
+  (** The text chosen in the field in focus, "" when there is none, or when it is a secret. *)
+  n = ui.Boxes[ui.Focus].Node
+  s = fieldText(n)
+  g = fieldSel(s, ui)
+  if isSecret(n) or g.Hi == g.Lo "" else text.Slice(g.Lo + 1, g.Hi, s) end
+end
+
 isSecret(n) = dict.GetOr("Secret", false, n) == true   (* Is a field the one of a password? *)
+
+defn clipOwn(ui)
+  (** The clipboard that the page's back-end gives it, {Write: forms -> missing, Read: () -> forms} (a window's, a test's), or missing:
+      a browser copies and pastes by itself. *)
+  r = dict.Get("Router", ui)
+  clip = if value.IsSome(r) dict.Get("Clip", r) else missing end
+  if value.IsDict(clip) and value.IsFunction(dict.Get("Write", clip)) and value.IsFunction(dict.Get("Read", clip)) clip else missing end
+end
+
+defn clipKey(e, chosen, ui)
+  (** What Ctrl+C, Ctrl+X and Ctrl+V do in a field where the text chosen is chosen ("" for none, or for a secret): the text to put in its
+      place, missing when it stays as it is. *)
+  clip = clipOwn(ui)
+  if value.IsMissing(clip) or not dict.GetOr("Ctrl", false, e) or dict.GetOr("Alt", false, e)
+    return missing
+  end
+  if e.Key == "v"
+    forms = clip.Read()
+    words = if value.IsDict(forms) dict.Get("Text", forms) else missing end
+    return if value.IsText(words) and words != "" text.Replace("\r\n", "\n", words) else missing end
+  end
+  if (e.Key == "c" or e.Key == "x") and chosen != ""
+    clip.Write({Text: chosen})
+    return if e.Key == "x" "" else missing end
+  end
+  missing
+end
 
 defn edited(e, ui)
   (** The keys that edit the text of an input in focus. *)
   n = ui.Boxes[ui.Focus].Node
   s = fieldText(n)
+  words = clipKey(e, fieldChosen(ui), ui)
+  if value.IsSome(words)
+    (* a field has one line: the ends of lines pasted in it go, as in a browser *)
+    return typed(text.Replace("\n", "", words), ui)
+  end
   got = lineKey(e, s, fieldSel(s, ui), isSecret(n))
   if value.IsSome(got)
     return fieldNow(got, s, ui)
