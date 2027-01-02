@@ -28,6 +28,16 @@ page = headless.Press("space", page)
 web.Get(remember) --> false
 ```
 
+`onEnter` makes of a list of boxes one that the keys walk: in a `web.Arrows`, Up and Down go from a box to the next, Space checks it, and Enter runs `onEnter()`, as opening the page of a task.
+
+```cesia
+done = web.Signal(false)
+seen = web.Signal("")
+list1 = web.Arrows(web.Stack([web.Checkbox(done, "Call Ana", onEnter = () -> web.Set(seen, "Ana")), web.Checkbox(web.Signal(false), "Send the quote", onEnter = () -> web.Set(seen, "quote"))]))
+page = headless.Press("enter", headless.Press("down", headless.Press("tab", one(list1))))
+web.Get(seen) --> "quote"
+```
+
 The whole row takes the mouse and a finger, the box and its label, 24 pixels high at least (WCAG 2.2, 2.5.8), though
 the box is drawn 16 pixels wide.
 

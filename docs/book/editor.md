@@ -264,6 +264,19 @@ text.Contains("option \"A plain link\"", headless.Tree(page)) --> true
 Ctrl+K on chosen words makes them a link. When a button of the page has Ctrl+K for its key, the button gets it, unless the
 editor has `linkKey = true`: chosen words then take the key, and the button has it when no word is chosen.
 
+### Emojis by their name
+
+With `emoji = true`, `:` and the start of a word ask `suggest(":", q)` too, as `:hea` for ❤️. A `:` after a letter or before a space asks nothing, so that `10:30` and `Note: ok` stay as they are. `web.FindEmojis(q)` finds
+among all of them by their names, once their list came; here the page offers one of its own.
+
+```cesia
+named = (trigger, q, at) -> if trigger == ":" and text.StartsWith(q, "rocket") [web.Command("Rocket", insert = "🚀", icon = "🚀")] else [] end
+d6 = web.Signal(doc.New([doc.Block("a", "paragraph", [doc.Run("Go")])], 1))
+page = headless.Press("end", headless.Press("tab", one(web.Editor(d6, "Notes", "me", suggest = named, emoji = true))))
+page = headless.Press("enter", headless.Type(" :roc", page))
+text.Contains("Go 🚀", headless.Tree(page)) --> true
+```
+
 ## What changed in a text
 
 To show a page as it was with what a change did to it, give the words it put the mark `"added"`, those it took the mark

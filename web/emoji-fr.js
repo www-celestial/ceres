@@ -1,10 +1,11 @@
-// emoji-fr.js: the emoji of web.Emojis("fr") and web.EmojiButton(..., lang = "fr"): 1898 emoji, with their names and
+// emoji-fr.js: the emoji of web.Emojis("fr") and web.EmojiButton(..., lang = "fr"): 1914 emoji, with their names and
 // keywords in French, from emojibase-data 18.0.0 (https://github.com/milesj/emojibase, https://www.npmjs.com/package/emojibase-data,
 // MIT), whose names and keywords come from Unicode CLDR (https://cldr.unicode.org, Unicode License v3); both licences below. tools/emoji.sh
-// writes this file, without the tones of skin, the components and the emoji after Emoji 15.1. web/plus.js imports it the first
+// writes this file, without the components and the emoji after Emoji 17.0. web/plus.js imports it the first
 // time a page asks for its emoji (a page that never asks fetches nothing of it); the headless and SDL back-ends read it
 // from disk. Data is a line for each: a group's name, or an emoji, its name, its keywords between |, and how old it is
-// (0 for Emoji 1.0 and before, 1 to 5.0, 2 to 12.1, 3 after), between tabs.
+// (0 for Emoji 1.0 and before, 1 to 5.0, 2 to 12.1, 3 to 15.1, 4 after), and the places of its letters that take a
+// tone of skin, if any, as 1 or 1,4, between tabs.
 //
 // The names and keywords are those of Unicode CLDR, under this licence:
 //
@@ -129,6 +130,7 @@ export const Data = `smileys
 😪	visage endormi	fatigué|larme|pleurer|sommeil|triste|émoticône	0
 🤤	visage qui bave	baver|délicieux|mmh|émoticône	1
 😴	visage somnolent	bonne nuit|coucher|dormir|endormi|fatigué|sieste|sommeil|zzz|émoticône	0
+🫩	visage avec des valises sous les yeux	ensommeilé|fatigué|sommeil|épuisé	4
 😷	visage avec masque	bactéries|dentiste|docteur|germes|malade|masque chirurgical|médecin|rhume|émoticône	0
 🤒	visage avec thermomètre	indisposé|malade	0
 🤕	visage avec bandage autour de la tête	aïe|blessure|bobo|pansement|tête avec un bandage|émoticône	0
@@ -156,6 +158,7 @@ export const Data = `smileys
 😯	visage ébahi	incroyable|omd|sans voix|stupeur|stupéfait|surpris|visage sans voix|visage à la bouche ouverte|émoticône	0
 😲	visage stupéfait	choc|choqué|impossible|incroyable|omd|émoticône|étonné	0
 😳	visage qui rougit	chaud|comment|gêné|impressionné|incroyable|incrédule|quoi|rouge|ébahi|émoticône|étonné	0
+🫪	visage déformé	anxiété|bouffi|choc|gonflé|panique|surprise|vulnérabilité	4
 🥺	visage implorant	embarrassé|excuse|gros yeux|pardon|pitié|supplication|supplie|s’il te plaît|yeux de chiens battus	2
 🥹	visage retenant ses larmes	admiration|fierté|gratitude|larmes de joie|pleurs|retenir ses larmes|triste|ému	3
 😦	visage mécontent avec bouche ouverte	déçu|effrayé|peur|pris au dépourvu|surpris|visage déçu avec bouche ouverte|émoticône	0
@@ -229,6 +232,7 @@ export const Data = `smileys
 💋	trace de rouge à lèvres	baiser|bise|bisou|bouche|embrasser|rendez-vous|sexy	0
 💯	cent points	100|score	0
 💢	symbole de colère	BD|bande dessinée|dessin|furieux	0
+🫯	nuage de colère	bagarre|combat|discussion|dispute|désaccord|grabuge|lutte	4
 💥	explosion	BD|bande dessinée|bombe|boum|collision|détonation|étincelles	0
 💫	étourdissement	BD|bande dessinée|tournis|voir des étoiles|étincelles|étoile|étoile filante	0
 💦	gouttes de sueur	BD|bande dessinée|eau|effort|entraînement|éclabousser|éclaboussures	0
@@ -241,57 +245,57 @@ export const Data = `smileys
 💭	bulle de pensée	BD|bande dessinée|idée|imaginer|inventer|invention|penser|rêve|rêver	0
 💤	endormi	BD|bande dessinée|bonne nuit|dormir|fatigué|ronfler|zzz	0
 people
-👋	signe de la main	au revoir|bonjour|bye|coucou|hello|il y a quelqu’un ?|main qui salue|salut|à bientôt|à plus tard	0
-🤚	dos de main levée		1
-🖐️	main levée doigts écartés	paume|stop	0
-✋	main levée	feuille|paume de la main|stop|tope là	0
-🖖	salut vulcain	Spock|Star Trek|doigts|main	0
-🫱	main vers la droite	serrer la main|tenir la main|vers la droite	3
-🫲	main vers la gauche	serrer la main|tenir la main|vers la gauche	3
-🫳	main paume vers le bas	chasser|choisir|faire partir|laisser tomber|ouste|rejeter	3
-🫴	main paume vers le haut	appeler de la main|attirer|faire venir|offre	3
-🫷	main qui pousse vers la gauche	arrêter|attendre|bloquer|halte|high five|pousser|refuser|stop|tape m’en cinq|top là	3
-🫸	main qui pousse vers la droite	arrêter|attendre|bloquer|halte|high five|pousser|refuser|stop|tape m’en cinq|top là	3
-👌	ok	compris|d’accord|geste|main|nickel|parfait|super|tout va bien	0
-🤌	bout des doigts joints	agacement|argumentation|geste|interrogation|main|parler avec les mains|patience|silence !	3
-🤏	pouce et index rapprochés	petit|petite|petite quantité|petite somme|peu|un peu|à deux doigts	2
-✌️	V de la victoire	ciseaux|doigts|main|paix et amour|peace and love	0
-🤞	doigts croisés	bonne chance|chance|main	1
-🫰	main avec index et pouce croisés	amour|argent|cher|claquer des doigts|cœur	3
-🤟	signe je t’aime	ILY|amour|geste pour je t’aime|je t’aime|main|trois doigts	1
-🤘	cornes avec les doigts	cornes du diable|main|rock|rock’n roll|yeah	0
-🤙	signe appel téléphonique avec les doigts	main|téléphone	1
-👈	main avec index pointant à gauche	doigt|index pointé vers la gauche	0
-👉	main avec index pointant à droite	doigt|index pointé vers la droite	0
-👆	main avec index pointant vers le haut	doigt|index vers le haut|montrer	0
-🖕	doigt d’honneur	main|majeur	0
-👇	main avec index pointant vers le bas	doigt|index vers le bas|montrer	0
-☝️	index pointant vers le haut	doigt|index pointé vers le haut|main|moi	0
-🫵	index pointant vers l’utilisateur	pointer|toi	3
-👍	pouce vers le haut	+1|OK|bien|compris|d’accord|génial|oui|super	0
-👎	pouce vers le bas	main|mauvais|non|nul|pouce baissé	0
-✊	poing levé	main|pierre|poing serré|solidarité	0
-👊	poing de face	absolument|battre|boum|correct|coup de poing|d’accord|main|mon pote|serrer	0
-🤛	poing à gauche	fistbump|main	1
-🤜	poing à droite	main	1
-👏	applaudissements	bien joué|bon travail|bravo|formidable|félicitations|geste|mains|mains qui applaudissent|super	0
-🙌	mains levées	air|geste|hourra|mains en l’air|youpi	0
-🫶	mains qui forment un cœur	amour	3
-👐	mains ouvertes	main|mains écartées|ouvert	0
-🤲	paume contre paume doigts vers le haut	espérer|mains|paumes des mains ensemble|prier|prière	1
-🤝	poignée de main	d’accord|mains|marché conclu|présentation|rencontre|serrer la main	1
-🙏	mains en prière	demander|félicitations|mains l’une contre l’autre|merci|prier|salut|se taper dans la main|s’il te plaît|s’il vous plaît|tope là	0
-✍️	main qui écrit	écrire	0
-💅	vernis à ongles	cosmétiques|manucure|maquillage|peu importe|s’ennuyer	0
-🤳	selfie	appareil photo|photo|téléphone	1
-💪	biceps contracté	BD|bande dessinée|bodybuilding|corps|culturisme|entraînement|exercice|force|haltérophilie|muscle|muscles|soulever	0
+👋	signe de la main	au revoir|bonjour|bye|coucou|hello|il y a quelqu’un ?|main qui salue|salut|à bientôt|à plus tard	0	1
+🤚	dos de main levée		1	1
+🖐️	main levée doigts écartés	paume|stop	0	1
+✋	main levée	feuille|paume de la main|stop|tope là	0	1
+🖖	salut vulcain	Spock|Star Trek|doigts|main	0	1
+🫱	main vers la droite	serrer la main|tenir la main|vers la droite	3	1
+🫲	main vers la gauche	serrer la main|tenir la main|vers la gauche	3	1
+🫳	main paume vers le bas	chasser|choisir|faire partir|laisser tomber|ouste|rejeter	3	1
+🫴	main paume vers le haut	appeler de la main|attirer|faire venir|offre	3	1
+🫷	main qui pousse vers la gauche	arrêter|attendre|bloquer|halte|high five|pousser|refuser|stop|tape m’en cinq|top là	3	1
+🫸	main qui pousse vers la droite	arrêter|attendre|bloquer|halte|high five|pousser|refuser|stop|tape m’en cinq|top là	3	1
+👌	ok	compris|d’accord|geste|main|nickel|parfait|super|tout va bien	0	1
+🤌	bout des doigts joints	agacement|argumentation|geste|interrogation|main|parler avec les mains|patience|silence !	3	1
+🤏	pouce et index rapprochés	petit|petite|petite quantité|petite somme|peu|un peu|à deux doigts	2	1
+✌️	V de la victoire	ciseaux|doigts|main|paix et amour|peace and love	0	1
+🤞	doigts croisés	bonne chance|chance|main	1	1
+🫰	main avec index et pouce croisés	amour|argent|cher|claquer des doigts|cœur	3	1
+🤟	signe je t’aime	ILY|amour|geste pour je t’aime|je t’aime|main|trois doigts	1	1
+🤘	cornes avec les doigts	cornes du diable|main|rock|rock’n roll|yeah	0	1
+🤙	signe appel téléphonique avec les doigts	main|téléphone	1	1
+👈	main avec index pointant à gauche	doigt|index pointé vers la gauche	0	1
+👉	main avec index pointant à droite	doigt|index pointé vers la droite	0	1
+👆	main avec index pointant vers le haut	doigt|index vers le haut|montrer	0	1
+🖕	doigt d’honneur	main|majeur	0	1
+👇	main avec index pointant vers le bas	doigt|index vers le bas|montrer	0	1
+☝️	index pointant vers le haut	doigt|index pointé vers le haut|main|moi	0	1
+🫵	index pointant vers l’utilisateur	pointer|toi	3	1
+👍	pouce vers le haut	+1|OK|bien|compris|d’accord|génial|oui|super	0	1
+👎	pouce vers le bas	main|mauvais|non|nul|pouce baissé	0	1
+✊	poing levé	main|pierre|poing serré|solidarité	0	1
+👊	poing de face	absolument|battre|boum|correct|coup de poing|d’accord|main|mon pote|serrer	0	1
+🤛	poing à gauche	fistbump|main	1	1
+🤜	poing à droite	main	1	1
+👏	applaudissements	bien joué|bon travail|bravo|formidable|félicitations|geste|mains|mains qui applaudissent|super	0	1
+🙌	mains levées	air|geste|hourra|mains en l’air|youpi	0	1
+🫶	mains qui forment un cœur	amour	3	1
+👐	mains ouvertes	main|mains écartées|ouvert	0	1
+🤲	paume contre paume doigts vers le haut	espérer|mains|paumes des mains ensemble|prier|prière	1	1
+🤝	poignée de main	d’accord|mains|marché conclu|présentation|rencontre|serrer la main	1	1
+🙏	mains en prière	demander|félicitations|mains l’une contre l’autre|merci|prier|salut|se taper dans la main|s’il te plaît|s’il vous plaît|tope là	0	1
+✍️	main qui écrit	écrire	0	1
+💅	vernis à ongles	cosmétiques|manucure|maquillage|peu importe|s’ennuyer	0	1
+🤳	selfie	appareil photo|photo|téléphone	1	1
+💪	biceps contracté	BD|bande dessinée|bodybuilding|corps|culturisme|entraînement|exercice|force|haltérophilie|muscle|muscles|soulever	0	1
 🦾	bras mécanique	accessibilité|bras robot|handicap|prothèse|prothèse de bras	2
 🦿	jambe mécanique	accessibilité|handicap|jambe artificielle|jambe robot|prothèse|prothèse de jambe	2
-🦵	jambe	coup de pied|cuisse|genou|genou fléchi|genoux|membre|pied	2
-🦶	pied	cheville|coup de pied|pas lourd	2
-👂	oreille	corps|entendre|ouïe|son|écouter	0
-🦻	oreille appareillée	accessibilité|handicap|malentendant|prothèse auditive|sonotone|sourd|surdité	2
-👃	nez	corps|narines|odeur|sentir	0
+🦵	jambe	coup de pied|cuisse|genou|genou fléchi|genoux|membre|pied	2	1
+🦶	pied	cheville|coup de pied|pas lourd	2	1
+👂	oreille	corps|entendre|ouïe|son|écouter	0	1
+🦻	oreille appareillée	accessibilité|handicap|malentendant|prothèse auditive|sonotone|sourd|surdité	2	1
+👃	nez	corps|narines|odeur|sentir	0	1
 🧠	cerveau	intelligent|intelligente	1
 🫀	cœur	anatomie|battement de coeur|battements|cardiologie|organe|pouls|pulsation	3
 🫁	poumons	anatomie|expiration|inspiration|organe|respiration|respirer|souffle	3
@@ -302,171 +306,171 @@ people
 👅	langue	corps|lécher	0
 👄	bouche	baiser|beauté|bise|bisou|corps|embrasser|lèvres|rouge à lèvres	0
 🫦	lèvres qui se mordent	anxieux|flirt|inquiet|lèvre mordue|mal à l’aise|nerveux	3
-👶	bébé	enceinte|enfant|nouveau-né|petit|émoticône	0
-🧒	enfant	genre neutre|jeune|non-genré	1
-👦	garçon	enfant|jeune|personne|émoticône	0
-👧	fille	couettes|enfant|grands yeux|jeune|nattes|personne|petite fille|tresses|vierge|visage|zodiaque|émoticône	0
-🧑	adulte	genre neutre|non-genré	1
-👱	personne blonde	blond|cheveux|garçon|homme|humain|tête|visage	0
-👨	homme	ami|garçon|personne|petit ami|pote	0
-🧔	personne barbue	barbe|barbu|personne avec une barbe	1
-🧔‍♂️	homme barbu	barbe	3
-🧔‍♀️	femme barbue	barbe	3
-👨‍🦰	homme : cheveux roux	ami|cheveux roux|garçon|personne|petit ami|pote	2
-👨‍🦱	homme : cheveux bouclés	ami|cheveux bouclés|garçon|personne|petit ami|pote	2
-👨‍🦳	homme : cheveux blancs	ami|cheveux blancs|garçon|personne|petit ami|pote	2
-👨‍🦲	homme : chauve	ami|garçon|personne|petit ami|pote	2
-👩	femme	blonde|coupe de cheveux|personne	0
-👩‍🦰	femme : cheveux roux	blonde|cheveux roux|coupe de cheveux|personne	2
-🧑‍🦰	adulte : cheveux roux	cheveux roux|genre neutre|non-genré	2
-👩‍🦱	femme : cheveux bouclés	blonde|cheveux bouclés|coupe de cheveux|personne	2
-🧑‍🦱	adulte : cheveux bouclés	cheveux bouclés|genre neutre|non-genré	2
-👩‍🦳	femme : cheveux blancs	blonde|cheveux blancs|coupe de cheveux|personne	2
-🧑‍🦳	adulte : cheveux blancs	cheveux blancs|genre neutre|non-genré	2
-👩‍🦲	femme : chauve	blonde|coupe de cheveux|personne	2
-🧑‍🦲	adulte : chauve	genre neutre|non-genré	2
-👱‍♀️	femme blonde	cheveux|personne	1
-👱‍♂️	homme blond	cheveux	1
-🧓	personne âgée	adulte|genre neutre|non-genré|âgé	1
-👴	homme âgé	chauve|grand-père|papi|personne|personne âgée|sage|vieux monsieur|émoticône	0
-👵	femme âgée	blonde|dame|grand-mère|mamie|personne|sage|émoticône	0
-🙍	personne fronçant les sourcils	contrariée|déçue|embêtée|femme|froncer|geste|gênée|mécontente|pas contente|triste	0
-🙍‍♂️	homme fronçant les sourcils	froncement|geste|homme mécontent|homme renfrogné	1
-🙍‍♀️	femme fronçant les sourcils	froncement|geste	1
-🙎	personne qui boude	bouder|déçue|expression|faire la tête|femme|froncer les sourcils|fâchée|geste|inquiète|moue|énervée	0
-🙎‍♂️	homme qui boude	bouder|faire la moue|geste|moue	1
-🙎‍♀️	femme qui boude	geste	1
-🙅	personne faisant un geste d’interdiction	aucune chance|bloquer|femme|impossible|interdit|main|niet|non|pas possible|stop	0
-🙅‍♂️	homme faisant un geste d’interdiction	interdit|main|non	1
-🙅‍♀️	femme faisant un geste d’interdiction	interdit|main	1
-🙆	personne faisant un geste d’acceptation	OK|danser|d’accord|exercice|femme|grandir|lever les bras|main	0
-🙆‍♂️	homme faisant un geste d’acceptation	d’accord|homme faisant un geste d’accord|main|ok	1
-🙆‍♀️	femme faisant un geste d’acceptation	geste d’accord|main|ok	1
-💁	personne paume vers le haut	aide|diva|femme|information|insouciante|main|peu importe|potins|prétentieuse|sarcastique|sophistiqué	0
-💁‍♂️	homme paume vers le haut	aide|apporter|diva|homme avec paume vers le haut|informations|insolent|main|paume vers le haut|peu importe|potins|sarcastique	1
-💁‍♀️	femme paume vers le haut	paume vers le haut	1
-🙋	personne qui lève la main	compte sur moi|content|femme qui lève la main|geste|ici|je sais|levée|moi|participer|présente	0
-🙋‍♂️	homme qui lève la main	geste|je sais|main levée|moi|personne qui lève la main|répondre	1
-🙋‍♀️	femme qui lève la main	geste|main levée	1
-🧏	personne sourde	accessibilité|entendre|malentendant|oreille|sourd|surdité	2
-🧏‍♂️	homme sourd	accessibilité|entendre|malentendant|oreille	2
-🧏‍♀️	femme sourde	accessibilité|entendre|malentendant|oreille|sourd	2
-🙇	personne qui s’incline	OK|confus|désolé|excuses|geste|gronder|incliné|j’ai compris|pardon|personne inclinée	0
-🙇‍♂️	homme qui s’incline	désolé|geste|incliné	1
-🙇‍♀️	femme qui s’incline	désolée|excuses|femme qui se prosterne|geste|inclinée|méditation|méditer	1
-🤦	personne avec la paume sur le visage	drame|exaspération|femme avec paume sur visage|geste|incroyable|incrédulité|j’en peux plus|main|pas possible|paume de main	1
-🤦‍♂️	homme avec la paume sur le visage	encore|exaspération|incroyable|incrédulité|main sur le visage|oh non|oubli|personne	1
-🤦‍♀️	femme avec la paume sur le visage	encore|exaspération|incroyable|incrédulité|j’y crois pas|main sur le visage|oh non|oubli|personne	1
-🤷	personne qui hausse les épaules	aucune idée|c’est comme ça|doute|femme qui hausse les épaules|haussement d’épaules|ignorance|indifférence|je ne sais pas|peut-être|que faire|qui sait	1
-🤷‍♂️	homme qui hausse les épaules	aucune idée|doute|haussement|haussement d’épaules|ignorance|indifférence|pas moi|personne|rien vu|sais pas	1
-🤷‍♀️	femme qui hausse les épaules	aucune idée|doute|haussement|haussement d’épaules|ignorance|indifférence|je sais pas|pas moi|personne|rien vu	1
-🧑‍⚕️	professionnel de la santé (tous genres)	docteur|infirmier|médecin|thérapeute	2
-👨‍⚕️	professionnel de la santé	docteur|homme|homme profession médicale|infirmier|médecin|métier|profession médicale	1
-👩‍⚕️	professionnelle de la santé	docteur|docteure|femme|femme profession médicale|infirmière|médecin|métier|profession médicale	1
-🧑‍🎓	étudiant (tous genres)	diplôme|étudiante	2
-👨‍🎓	étudiant	diplômé|homme	1
-👩‍🎓	étudiante	diplômée|femme	1
-🧑‍🏫	personnel enseignant	enseignante|formateur|formatrice|professeur	2
-👨‍🏫	enseignant	homme|instituteur|instructeur|métier|professeur	1
-👩‍🏫	enseignante	femme|institutrice|instructrice|professeure	1
-🧑‍⚖️	juge	balance	2
-👨‍⚖️	juge homme	balance|justice|métier	1
-👩‍⚖️	juge femme	balance|justice|métier	1
-🧑‍🌾	fermier (tous genres)	fermière|jardinier|jardinière	2
-👨‍🌾	fermier	agriculteur|homme|jardinier|métier	1
-👩‍🌾	fermière	agricultrice|femme|jardinière|métier	1
-🧑‍🍳	cuisinier (tous genres)	chef|cuisinière	2
-👨‍🍳	cuisinier	chef|homme|métier	1
-👩‍🍳	cuisinière	chef|femme|métier	1
-🧑‍🔧	mécanicien (tous genres)	artisan|mécanicienne|plombier|électricien|électricienne	2
-👨‍🔧	mécanicien	homme|mécanique|métier|ouvrier|plombier|électricien	1
-👩‍🔧	mécanicienne	femme|mécanique|métier|ouvrière|plombier|électricienne	1
-🧑‍🏭	ouvrier (tous genres)	assemblage|industrie|ouvrière|usine	2
-👨‍🏭	ouvrier	assemblage|homme|industrie|montage|métier|usine	1
-👩‍🏭	ouvrière	assemblage|femme|industrie|montage|métier|usine	1
-🧑‍💼	employé de bureau (tous genres)	affaires|architecte|employé de bureau|employée de bureau	2
-👨‍💼	employé de bureau	affaires|architecte|cadre|directeur|homme|métier	1
-👩‍💼	employée de bureau	affaires|architecte|cadre|directrice|femme|métier	1
-🧑‍🔬	scientifique	chimiste	2
-👨‍🔬	scientifique homme	biologiste|chimiste|ingénieur|mathématicien|métier|physicien	1
-👩‍🔬	scientifique femme	biologiste|chimiste|ingénieure|mathématicienne|métier|physicienne	1
-🧑‍💻	informaticien (tous genres)	développeur|développeuse|informaticienne|logiciels|technologie	2
-👨‍💻	informaticien	codeur|développeur|homme|inventeur|logiciels|métier|technologie	1
-👩‍💻	informaticienne	codeuse|développeuse|femme|inventrice|logiciels|métier|technologie	1
-🧑‍🎤	chanteur (tous genres)	artiste|chanteuse|rock|star	2
-👨‍🎤	chanteur	acteur|artiste|homme|métier|rock|rockeur|star	1
-👩‍🎤	chanteuse	actrice|artiste|femme|métier|rock|rockeuse|star	1
-🧑‍🎨	artiste	palette	2
-👨‍🎨	artiste homme	métier|palette|peintre	1
-👩‍🎨	artiste femme	métier|palette|peintre	1
-🧑‍✈️	pilote	avion	2
-👨‍✈️	pilote homme	avion|métier	1
-👩‍✈️	pilote femme	avion|métier	1
-🧑‍🚀	astronaute	fusée	2
-👨‍🚀	astronaute homme	casque|cosmonaute|espace|fusée|métier|spationaute	1
-👩‍🚀	astronaute femme	casque|cosmonaute|espace|fusée|métier|spationaute	1
-🧑‍🚒	pompier	camion de pompiers	2
-👨‍🚒	pompier homme	camion de pompiers|casque|casque de pompier|métier	1
-👩‍🚒	pompier femme	camion de pompiers|casque|métier	1
-👮	officier de police	autorité|flic|homme|loi|métier|personne|policier|tenue|uniforme	0
-👮‍♂️	policier	flic|homme|officier|police	1
-👮‍♀️	policière	autorité|femme|flic|loi|métier|officier|personne|police|tenue|uniforme	1
-🕵️	détective	enquêteur|espion|homme	0
-🕵️‍♂️	détective homme	enquêteur|espion	1
-🕵️‍♀️	détective femme	enquêteuse|enquêtrice|espionne	1
-💂	garde	Buckingham Palace|Londres|casque|garde homme	0
-💂‍♂️	garde homme		1
-💂‍♀️	garde femme	Buckingham Palace|Londres|casque|métier	1
-🥷	ninja	assassin|combat|furtif|guerrier|masqué|personne|sabre|secret|soldat	3
-👷	personnel du bâtiment	BTP|casque|chantier|construction|homme|métier|ouvrier|personne|réparer	0
-👷‍♂️	ouvrier du bâtiment	homme	1
-👷‍♀️	ouvrière du bâtiment	casque|casque de chantier|chantier|femme|métier|ouvrier du bâtiment femme	1
-🫅	personne avec une couronne	monarque|noble|royal|royauté	3
-🤴	prince	couronne|royal|royauté	1
-👸	princesse	conte de fées|couronne|fantastique|personne|reine	0
-👳	personne en turban	homme avec turban|oriental|personne avec turban|visage	0
-👳‍♂️	homme en turban		1
-👳‍♀️	femme en turban	femme avec turban	1
-👲	homme avec casquette chinoise	casquette mao|chapeau	0
-🧕	femme avec foulard	bandana|femme avec un voile|hijab|mantilla|tichel|voile	1
-🤵	personne en smoking	homme|marié|personne mariée|élégant	1
-🤵‍♂️	homme en smoking		3
-🤵‍♀️	femme en smoking		3
-👰	personne mariée avec voile	mariage|mariée avec voile	0
-👰‍♂️	homme avec voile		3
-👰‍♀️	femme avec voile		3
-🤰	femme enceinte		1
-🫃	homme enceint	enceinte|grossesse|homme enceinte|personne enceinte|trop mangé|ventre	3
-🫄	personne enceinte	grossesse|trop mangé|ventre	3
-🤱	allaitement	bébé|maman|nourrice|nourrir le bébé|sein|soins	1
-👩‍🍼	femme allaitant un bébé	allaitement|biberon|maman|mère|nounou|nouveau-né|personne	3
-👨‍🍼	homme allaitant un bébé	allaitement|biberon|nouveau-né|papa|personne|père	3
-🧑‍🍼	personne allaitant un bébé	allaitement|biberon|homme|maman|mère|nounou|nouveau-né|papa|père	3
-👼	bébé ange	ailes|auréole|fantastique|visage|église|émoticône	0
-🎅	père Noël	Santa Claus|bonnet|fêtes|magie|tradition	0
-🤶	mère Noël	Santa|bonnet|fêtes	1
-🧑‍🎄	santa	Noël|Papa Noël|Père Noël|Saint-Nicolas|joyeux Noël|noël|personne	3
-🦸	super-héros	bien|cape|force|heroïne|héros|héroïne|personnage|sauver le monde|super pouvoir|super-pouvoir|superhéros|superman|vengeur|voler	2
-🦸‍♂️	super-héros homme	bien|héros|super-pouvoir	2
-🦸‍♀️	super-héroïne	bien|femme|héros|héroïne|super-pouvoir	2
-🦹	super-vilain	cape|criminel|diabolique|déguisement|mal|mauvais|méchant|personnage|super pouvoir|super vilain|super-pouvoir	2
-🦹‍♂️	super-vilain homme	criminel|mal|méchant|super-pouvoir	2
-🦹‍♀️	super-vilain femme	criminelle|mal|méchante|super-pouvoir	2
-🧙	mage	chapeau|enchantement|ensorceleur|envoûtement|jeu de rôle|magicien|personnage|sorcier|sorcière|sortilège	1
-🧙‍♂️	mage homme	magicien|sorcier	1
-🧙‍♀️	mage femme	ensorceleuse|sorcière	1
-🧚	personnage féérique	Fée clochette|Obéron|Puck|Titania|ailes|déguisement|fée|féerie|magie|voler	1
-🧚‍♂️	féetaud	Obéron|Puck	1
-🧚‍♀️	fée	Titania	1
-🧛	vampire	Dracula|canines|cape|conte|dents|dracula|déguisement|halloween|mort-vivant|personnage|sang	1
-🧛‍♂️	vampire homme	Dracula|mort-vivant	1
-🧛‍♀️	vampire femme	morte-vivante	1
-🧜	créature aquatique	ariel|folklore|mer|océan|personnage|petite sirène|queue de poisson|sirène|trident|triton	1
-🧜‍♂️	triton		1
-🧜‍♀️	sirène		1
-🧝	elfe	conte|elf|le seigneur des anneaux|legolas|magique|oreilles|personnage	1
-🧝‍♂️	elfe homme	magique	1
-🧝‍♀️	elfe femme	magique	1
+👶	bébé	enceinte|enfant|nouveau-né|petit|émoticône	0	1
+🧒	enfant	genre neutre|jeune|non-genré	1	1
+👦	garçon	enfant|jeune|personne|émoticône	0	1
+👧	fille	couettes|enfant|grands yeux|jeune|nattes|personne|petite fille|tresses|vierge|visage|zodiaque|émoticône	0	1
+🧑	adulte	genre neutre|non-genré	1	1
+👱	personne blonde	blond|cheveux|garçon|homme|humain|tête|visage	0	1
+👨	homme	ami|garçon|personne|petit ami|pote	0	1
+🧔	personne barbue	barbe|barbu|personne avec une barbe	1	1
+🧔‍♂️	homme barbu	barbe	3	1
+🧔‍♀️	femme barbue	barbe	3	1
+👨‍🦰	homme : cheveux roux	ami|cheveux roux|garçon|personne|petit ami|pote	2	1
+👨‍🦱	homme : cheveux bouclés	ami|cheveux bouclés|garçon|personne|petit ami|pote	2	1
+👨‍🦳	homme : cheveux blancs	ami|cheveux blancs|garçon|personne|petit ami|pote	2	1
+👨‍🦲	homme : chauve	ami|garçon|personne|petit ami|pote	2	1
+👩	femme	blonde|coupe de cheveux|personne	0	1
+👩‍🦰	femme : cheveux roux	blonde|cheveux roux|coupe de cheveux|personne	2	1
+🧑‍🦰	adulte : cheveux roux	cheveux roux|genre neutre|non-genré	2	1
+👩‍🦱	femme : cheveux bouclés	blonde|cheveux bouclés|coupe de cheveux|personne	2	1
+🧑‍🦱	adulte : cheveux bouclés	cheveux bouclés|genre neutre|non-genré	2	1
+👩‍🦳	femme : cheveux blancs	blonde|cheveux blancs|coupe de cheveux|personne	2	1
+🧑‍🦳	adulte : cheveux blancs	cheveux blancs|genre neutre|non-genré	2	1
+👩‍🦲	femme : chauve	blonde|coupe de cheveux|personne	2	1
+🧑‍🦲	adulte : chauve	genre neutre|non-genré	2	1
+👱‍♀️	femme blonde	cheveux|personne	1	1
+👱‍♂️	homme blond	cheveux	1	1
+🧓	personne âgée	adulte|genre neutre|non-genré|âgé	1	1
+👴	homme âgé	chauve|grand-père|papi|personne|personne âgée|sage|vieux monsieur|émoticône	0	1
+👵	femme âgée	blonde|dame|grand-mère|mamie|personne|sage|émoticône	0	1
+🙍	personne fronçant les sourcils	contrariée|déçue|embêtée|femme|froncer|geste|gênée|mécontente|pas contente|triste	0	1
+🙍‍♂️	homme fronçant les sourcils	froncement|geste|homme mécontent|homme renfrogné	1	1
+🙍‍♀️	femme fronçant les sourcils	froncement|geste	1	1
+🙎	personne qui boude	bouder|déçue|expression|faire la tête|femme|froncer les sourcils|fâchée|geste|inquiète|moue|énervée	0	1
+🙎‍♂️	homme qui boude	bouder|faire la moue|geste|moue	1	1
+🙎‍♀️	femme qui boude	geste	1	1
+🙅	personne faisant un geste d’interdiction	aucune chance|bloquer|femme|impossible|interdit|main|niet|non|pas possible|stop	0	1
+🙅‍♂️	homme faisant un geste d’interdiction	interdit|main|non	1	1
+🙅‍♀️	femme faisant un geste d’interdiction	interdit|main	1	1
+🙆	personne faisant un geste d’acceptation	OK|danser|d’accord|exercice|femme|grandir|lever les bras|main	0	1
+🙆‍♂️	homme faisant un geste d’acceptation	d’accord|homme faisant un geste d’accord|main|ok	1	1
+🙆‍♀️	femme faisant un geste d’acceptation	geste d’accord|main|ok	1	1
+💁	personne paume vers le haut	aide|diva|femme|information|insouciante|main|peu importe|potins|prétentieuse|sarcastique|sophistiqué	0	1
+💁‍♂️	homme paume vers le haut	aide|apporter|diva|homme avec paume vers le haut|informations|insolent|main|paume vers le haut|peu importe|potins|sarcastique	1	1
+💁‍♀️	femme paume vers le haut	paume vers le haut	1	1
+🙋	personne qui lève la main	compte sur moi|content|femme qui lève la main|geste|ici|je sais|levée|moi|participer|présente	0	1
+🙋‍♂️	homme qui lève la main	geste|je sais|main levée|moi|personne qui lève la main|répondre	1	1
+🙋‍♀️	femme qui lève la main	geste|main levée	1	1
+🧏	personne sourde	accessibilité|entendre|malentendant|oreille|sourd|surdité	2	1
+🧏‍♂️	homme sourd	accessibilité|entendre|malentendant|oreille	2	1
+🧏‍♀️	femme sourde	accessibilité|entendre|malentendant|oreille|sourd	2	1
+🙇	personne qui s’incline	OK|confus|désolé|excuses|geste|gronder|incliné|j’ai compris|pardon|personne inclinée	0	1
+🙇‍♂️	homme qui s’incline	désolé|geste|incliné	1	1
+🙇‍♀️	femme qui s’incline	désolée|excuses|femme qui se prosterne|geste|inclinée|méditation|méditer	1	1
+🤦	personne avec la paume sur le visage	drame|exaspération|femme avec paume sur visage|geste|incroyable|incrédulité|j’en peux plus|main|pas possible|paume de main	1	1
+🤦‍♂️	homme avec la paume sur le visage	encore|exaspération|incroyable|incrédulité|main sur le visage|oh non|oubli|personne	1	1
+🤦‍♀️	femme avec la paume sur le visage	encore|exaspération|incroyable|incrédulité|j’y crois pas|main sur le visage|oh non|oubli|personne	1	1
+🤷	personne qui hausse les épaules	aucune idée|c’est comme ça|doute|femme qui hausse les épaules|haussement d’épaules|ignorance|indifférence|je ne sais pas|peut-être|que faire|qui sait	1	1
+🤷‍♂️	homme qui hausse les épaules	aucune idée|doute|haussement|haussement d’épaules|ignorance|indifférence|pas moi|personne|rien vu|sais pas	1	1
+🤷‍♀️	femme qui hausse les épaules	aucune idée|doute|haussement|haussement d’épaules|ignorance|indifférence|je sais pas|pas moi|personne|rien vu	1	1
+🧑‍⚕️	professionnel de la santé (tous genres)	docteur|infirmier|médecin|thérapeute	2	1
+👨‍⚕️	professionnel de la santé	docteur|homme|homme profession médicale|infirmier|médecin|métier|profession médicale	1	1
+👩‍⚕️	professionnelle de la santé	docteur|docteure|femme|femme profession médicale|infirmière|médecin|métier|profession médicale	1	1
+🧑‍🎓	étudiant (tous genres)	diplôme|étudiante	2	1
+👨‍🎓	étudiant	diplômé|homme	1	1
+👩‍🎓	étudiante	diplômée|femme	1	1
+🧑‍🏫	personnel enseignant	enseignante|formateur|formatrice|professeur	2	1
+👨‍🏫	enseignant	homme|instituteur|instructeur|métier|professeur	1	1
+👩‍🏫	enseignante	femme|institutrice|instructrice|professeure	1	1
+🧑‍⚖️	juge	balance	2	1
+👨‍⚖️	juge homme	balance|justice|métier	1	1
+👩‍⚖️	juge femme	balance|justice|métier	1	1
+🧑‍🌾	fermier (tous genres)	fermière|jardinier|jardinière	2	1
+👨‍🌾	fermier	agriculteur|homme|jardinier|métier	1	1
+👩‍🌾	fermière	agricultrice|femme|jardinière|métier	1	1
+🧑‍🍳	cuisinier (tous genres)	chef|cuisinière	2	1
+👨‍🍳	cuisinier	chef|homme|métier	1	1
+👩‍🍳	cuisinière	chef|femme|métier	1	1
+🧑‍🔧	mécanicien (tous genres)	artisan|mécanicienne|plombier|électricien|électricienne	2	1
+👨‍🔧	mécanicien	homme|mécanique|métier|ouvrier|plombier|électricien	1	1
+👩‍🔧	mécanicienne	femme|mécanique|métier|ouvrière|plombier|électricienne	1	1
+🧑‍🏭	ouvrier (tous genres)	assemblage|industrie|ouvrière|usine	2	1
+👨‍🏭	ouvrier	assemblage|homme|industrie|montage|métier|usine	1	1
+👩‍🏭	ouvrière	assemblage|femme|industrie|montage|métier|usine	1	1
+🧑‍💼	employé de bureau (tous genres)	affaires|architecte|employé de bureau|employée de bureau	2	1
+👨‍💼	employé de bureau	affaires|architecte|cadre|directeur|homme|métier	1	1
+👩‍💼	employée de bureau	affaires|architecte|cadre|directrice|femme|métier	1	1
+🧑‍🔬	scientifique	chimiste	2	1
+👨‍🔬	scientifique homme	biologiste|chimiste|ingénieur|mathématicien|métier|physicien	1	1
+👩‍🔬	scientifique femme	biologiste|chimiste|ingénieure|mathématicienne|métier|physicienne	1	1
+🧑‍💻	informaticien (tous genres)	développeur|développeuse|informaticienne|logiciels|technologie	2	1
+👨‍💻	informaticien	codeur|développeur|homme|inventeur|logiciels|métier|technologie	1	1
+👩‍💻	informaticienne	codeuse|développeuse|femme|inventrice|logiciels|métier|technologie	1	1
+🧑‍🎤	chanteur (tous genres)	artiste|chanteuse|rock|star	2	1
+👨‍🎤	chanteur	acteur|artiste|homme|métier|rock|rockeur|star	1	1
+👩‍🎤	chanteuse	actrice|artiste|femme|métier|rock|rockeuse|star	1	1
+🧑‍🎨	artiste	palette	2	1
+👨‍🎨	artiste homme	métier|palette|peintre	1	1
+👩‍🎨	artiste femme	métier|palette|peintre	1	1
+🧑‍✈️	pilote	avion	2	1
+👨‍✈️	pilote homme	avion|métier	1	1
+👩‍✈️	pilote femme	avion|métier	1	1
+🧑‍🚀	astronaute	fusée	2	1
+👨‍🚀	astronaute homme	casque|cosmonaute|espace|fusée|métier|spationaute	1	1
+👩‍🚀	astronaute femme	casque|cosmonaute|espace|fusée|métier|spationaute	1	1
+🧑‍🚒	pompier	camion de pompiers	2	1
+👨‍🚒	pompier homme	camion de pompiers|casque|casque de pompier|métier	1	1
+👩‍🚒	pompier femme	camion de pompiers|casque|métier	1	1
+👮	officier de police	autorité|flic|homme|loi|métier|personne|policier|tenue|uniforme	0	1
+👮‍♂️	policier	flic|homme|officier|police	1	1
+👮‍♀️	policière	autorité|femme|flic|loi|métier|officier|personne|police|tenue|uniforme	1	1
+🕵️	détective	enquêteur|espion|homme	0	1
+🕵️‍♂️	détective homme	enquêteur|espion	1	1
+🕵️‍♀️	détective femme	enquêteuse|enquêtrice|espionne	1	1
+💂	garde	Buckingham Palace|Londres|casque|garde homme	0	1
+💂‍♂️	garde homme		1	1
+💂‍♀️	garde femme	Buckingham Palace|Londres|casque|métier	1	1
+🥷	ninja	assassin|combat|furtif|guerrier|masqué|personne|sabre|secret|soldat	3	1
+👷	personnel du bâtiment	BTP|casque|chantier|construction|homme|métier|ouvrier|personne|réparer	0	1
+👷‍♂️	ouvrier du bâtiment	homme	1	1
+👷‍♀️	ouvrière du bâtiment	casque|casque de chantier|chantier|femme|métier|ouvrier du bâtiment femme	1	1
+🫅	personne avec une couronne	monarque|noble|royal|royauté	3	1
+🤴	prince	couronne|royal|royauté	1	1
+👸	princesse	conte de fées|couronne|fantastique|personne|reine	0	1
+👳	personne en turban	homme avec turban|oriental|personne avec turban|visage	0	1
+👳‍♂️	homme en turban		1	1
+👳‍♀️	femme en turban	femme avec turban	1	1
+👲	homme avec casquette chinoise	casquette mao|chapeau	0	1
+🧕	femme avec foulard	bandana|femme avec un voile|hijab|mantilla|tichel|voile	1	1
+🤵	personne en smoking	homme|marié|personne mariée|élégant	1	1
+🤵‍♂️	homme en smoking		3	1
+🤵‍♀️	femme en smoking		3	1
+👰	personne mariée avec voile	mariage|mariée avec voile	0	1
+👰‍♂️	homme avec voile		3	1
+👰‍♀️	femme avec voile		3	1
+🤰	femme enceinte		1	1
+🫃	homme enceint	enceinte|grossesse|homme enceinte|personne enceinte|trop mangé|ventre	3	1
+🫄	personne enceinte	grossesse|trop mangé|ventre	3	1
+🤱	allaitement	bébé|maman|nourrice|nourrir le bébé|sein|soins	1	1
+👩‍🍼	femme allaitant un bébé	allaitement|biberon|maman|mère|nounou|nouveau-né|personne	3	1
+👨‍🍼	homme allaitant un bébé	allaitement|biberon|nouveau-né|papa|personne|père	3	1
+🧑‍🍼	personne allaitant un bébé	allaitement|biberon|homme|maman|mère|nounou|nouveau-né|papa|père	3	1
+👼	bébé ange	ailes|auréole|fantastique|visage|église|émoticône	0	1
+🎅	père Noël	Santa Claus|bonnet|fêtes|magie|tradition	0	1
+🤶	mère Noël	Santa|bonnet|fêtes	1	1
+🧑‍🎄	santa	Noël|Papa Noël|Père Noël|Saint-Nicolas|joyeux Noël|noël|personne	3	1
+🦸	super-héros	bien|cape|force|heroïne|héros|héroïne|personnage|sauver le monde|super pouvoir|super-pouvoir|superhéros|superman|vengeur|voler	2	1
+🦸‍♂️	super-héros homme	bien|héros|super-pouvoir	2	1
+🦸‍♀️	super-héroïne	bien|femme|héros|héroïne|super-pouvoir	2	1
+🦹	super-vilain	cape|criminel|diabolique|déguisement|mal|mauvais|méchant|personnage|super pouvoir|super vilain|super-pouvoir	2	1
+🦹‍♂️	super-vilain homme	criminel|mal|méchant|super-pouvoir	2	1
+🦹‍♀️	super-vilain femme	criminelle|mal|méchante|super-pouvoir	2	1
+🧙	mage	chapeau|enchantement|ensorceleur|envoûtement|jeu de rôle|magicien|personnage|sorcier|sorcière|sortilège	1	1
+🧙‍♂️	mage homme	magicien|sorcier	1	1
+🧙‍♀️	mage femme	ensorceleuse|sorcière	1	1
+🧚	personnage féérique	Fée clochette|Obéron|Puck|Titania|ailes|déguisement|fée|féerie|magie|voler	1	1
+🧚‍♂️	féetaud	Obéron|Puck	1	1
+🧚‍♀️	fée	Titania	1	1
+🧛	vampire	Dracula|canines|cape|conte|dents|dracula|déguisement|halloween|mort-vivant|personnage|sang	1	1
+🧛‍♂️	vampire homme	Dracula|mort-vivant	1	1
+🧛‍♀️	vampire femme	morte-vivante	1	1
+🧜	créature aquatique	ariel|folklore|mer|océan|personnage|petite sirène|queue de poisson|sirène|trident|triton	1	1
+🧜‍♂️	triton		1	1
+🧜‍♀️	sirène		1	1
+🧝	elfe	conte|elf|le seigneur des anneaux|legolas|magique|oreilles|personnage	1	1
+🧝‍♂️	elfe homme	magique	1	1
+🧝‍♀️	elfe femme	magique	1	1
 🧞	génie	aladin|djinn|homme génie|lampe magique|magie|personnage|souhait|voeu|vœu	1
 🧞‍♂️	génie homme	djinn	1
 🧞‍♀️	génie femme	djinn	1
@@ -474,123 +478,125 @@ people
 🧟‍♂️	zombie homme	mort-vivant	1
 🧟‍♀️	zombie femme	morte-vivante	1
 🧌	troll	conte de fées|légende|monstre|mythe|troller	3
-💆	personne qui se fait masser	détente|femme qui se fait masser|fermer les yeux|massage|relaxation|repos|salon|thérapie|tête|visage|zen	0
-💆‍♂️	homme qui se fait masser	apaiser|homme qui se fait masser le visage|mal de tête|massage|migraine|relaxation|salon|tension|visage	1
-💆‍♀️	femme qui se fait masser	massage|visage	1
-💇	personne qui se fait couper les cheveux	barbier|beauté|ciseaux|coiffure|coupe de cheveux|femme qui se fait couper les cheveux|salon|style	0
-💇‍♂️	homme qui se fait couper les cheveux	coiffeur|coiffure|coupe de cheveux|couper les cheveux|homme chez le coiffeur|salon de coiffure	1
-💇‍♀️	femme qui se fait couper les cheveux	coiffure	1
-🚶	personne qui marche	balade|en route|flâner|homme|marcher|nonchalant|piéton|promenade|se balader	0
-🚶‍♂️	homme qui marche	piéton	1
-🚶‍♀️	femme qui marche	marcher|piétonne|randonneuse	1
-🚶‍➡️	personne qui marche : vers la droite	balade|en route|flâner|homme|marcher|nonchalant|personne qui marche|piéton|promenade|se balader	3
-🚶‍♀️‍➡️	femme qui marche : vers la droite	femme qui marche|marcher|piétonne|randonneuse	3
-🚶‍♂️‍➡️	homme qui marche : vers la droite	homme qui marche|piéton	3
-🧍	personne debout		2
-🧍‍♂️	homme debout		2
-🧍‍♀️	femme debout		2
-🧎	personne à genoux	prière|religion|à genoux	2
-🧎‍♂️	homme à genoux	à genoux	2
-🧎‍♀️	femme à genoux	à genoux	2
-🧎‍➡️	personne à genoux : vers la droite	personne à genoux|prière|religion|à genoux	3
-🧎‍♀️‍➡️	femme à genoux : vers la droite	femme à genoux|à genoux	3
-🧎‍♂️‍➡️	homme à genoux : vers la droite	homme à genoux|à genoux	3
-🧑‍🦯	personne avec une canne blanche	accessibilité|aveugle	2
-🧑‍🦯‍➡️	personne avec une canne blanche : vers la droite	accessibilité|aveugle|personne avec une canne blanche	3
-👨‍🦯	homme avec canne blanche	accessibilité|aveugle|déficient visuel|handicap|handicap visuel|malvoyant	2
-👨‍🦯‍➡️	homme avec canne blanche : vers la droite	accessibilité|aveugle|déficient visuel|handicap|handicap visuel|homme avec canne blanche|malvoyant	3
-👩‍🦯	femme avec canne blanche	accessibilité|aveugle|déficiente visuelle|handicap|malvoyante	2
-👩‍🦯‍➡️	femme avec canne blanche : vers la droite	accessibilité|aveugle|déficiente visuelle|femme avec canne blanche|handicap|malvoyante	3
-🧑‍🦼	personne en fauteuil motorisé	accessibilité|fauteuil roulant	2
-🧑‍🦼‍➡️	personne en fauteuil motorisé : vers la droite	accessibilité|fauteuil roulant|personne en fauteuil motorisé	3
-👨‍🦼	homme en fauteuil motorisé	accessibilité|fauteuil roulant|handicap	2
-👨‍🦼‍➡️	homme en fauteuil motorisé : vers la droite	accessibilité|fauteuil roulant|handicap|homme en fauteuil motorisé	3
-👩‍🦼	femme en fauteuil motorisé	accessibilité|fauteuil roulant|handicap	2
-👩‍🦼‍➡️	femme en fauteuil motorisé : vers la droite	accessibilité|fauteuil roulant|femme en fauteuil motorisé|handicap	3
-🧑‍🦽	personne en fauteuil roulant manuel	accessibilité|fauteuil roulant	2
-🧑‍🦽‍➡️	personne en fauteuil roulant manuel : vers la droite	accessibilité|fauteuil roulant|personne en fauteuil roulant manuel	3
-👨‍🦽	homme en fauteuil roulant manuel	accessibilité|fauteuil roulant|handicap	2
-👨‍🦽‍➡️	homme en fauteuil roulant manuel : vers la droite	accessibilité|fauteuil roulant|handicap|homme en fauteuil roulant manuel	3
-👩‍🦽	femme en fauteuil roulant manuel	accessibilité|fauteuil roulant|handicap	2
-👩‍🦽‍➡️	femme en fauteuil roulant manuel : vers la droite	accessibilité|fauteuil roulant|femme en fauteuil roulant manuel|handicap	3
-🏃	personne qui court	arriver|coureur|courir|course à pied|homme qui court|jogging|marathon|marathonien|pressé|rapide|sportif|vite	0
-🏃‍♂️	homme qui court	course à pied|jogging|marathon	1
-🏃‍♀️	femme qui court	course à pied|joggeuse|jogging|marathon|running|se dépêcher|vite|vitesse	1
-🏃‍➡️	personne qui court : vers la droite	arriver|coureur|courir|course à pied|homme qui court|jogging|marathon|marathonien|personne qui court|pressé|rapide|sportif|vite	3
-🏃‍♀️‍➡️	femme qui court : vers la droite	course à pied|femme qui court|joggeuse|jogging|marathon|running|se dépêcher|vite|vitesse	3
-🏃‍♂️‍➡️	homme qui court : vers la droite	course à pied|homme qui court|jogging|marathon	3
-💃	danseuse	danse|femme|femme qui danse|flamenco|fête|rythme|salsa|sortir danser|tango	0
-🕺	danseur	danse|femme|flamenco|fête|homme|homme qui danse|rythme|salsa	1
-🕴️	homme d’affaires en lévitation	affaires|costume	0
-👯	personnes avec des oreilles de lapin	amies|bunny|danseuse|double|déguisement|femme|femmes|fille|filles|fête|jumelles|oreilles de lapin|synchro	0
-👯‍♂️	hommes avec des oreilles de lapin	amis|danseur|faire la fête|fête|homme|oreilles de lapin	1
-👯‍♀️	femmes avec des oreilles de lapin	danseuse|femme|fête|oreilles de lapin	1
-🧖	personne au hammam	bien-être|chaud|détente|personne dans un sauna|relaxation|sauna|spa|vapeur	1
-🧖‍♂️	homme au hammam	sauna	1
-🧖‍♀️	femme au hammam	sauna	1
-🧗	personne qui grimpe	alpiniste|escalader|grimper|grimpeur|montagne|personne qui escalade|sport	1
-🧗‍♂️	homme qui grimpe	alpiniste|grimpeur	1
-🧗‍♀️	femme qui grimpe	alpiniste|grimpeuse	1
+🫈	créature velue	bigfoot|cryptide|forêt|géant|homme sauvage|poilu|sasquatch|yéti	4
+💆	personne qui se fait masser	détente|femme qui se fait masser|fermer les yeux|massage|relaxation|repos|salon|thérapie|tête|visage|zen	0	1
+💆‍♂️	homme qui se fait masser	apaiser|homme qui se fait masser le visage|mal de tête|massage|migraine|relaxation|salon|tension|visage	1	1
+💆‍♀️	femme qui se fait masser	massage|visage	1	1
+💇	personne qui se fait couper les cheveux	barbier|beauté|ciseaux|coiffure|coupe de cheveux|femme qui se fait couper les cheveux|salon|style	0	1
+💇‍♂️	homme qui se fait couper les cheveux	coiffeur|coiffure|coupe de cheveux|couper les cheveux|homme chez le coiffeur|salon de coiffure	1	1
+💇‍♀️	femme qui se fait couper les cheveux	coiffure	1	1
+🚶	personne qui marche	balade|en route|flâner|homme|marcher|nonchalant|piéton|promenade|se balader	0	1
+🚶‍♂️	homme qui marche	piéton	1	1
+🚶‍♀️	femme qui marche	marcher|piétonne|randonneuse	1	1
+🚶‍➡️	personne qui marche : vers la droite	balade|en route|flâner|homme|marcher|nonchalant|personne qui marche|piéton|promenade|se balader	3	1
+🚶‍♀️‍➡️	femme qui marche : vers la droite	femme qui marche|marcher|piétonne|randonneuse	3	1
+🚶‍♂️‍➡️	homme qui marche : vers la droite	homme qui marche|piéton	3	1
+🧍	personne debout		2	1
+🧍‍♂️	homme debout		2	1
+🧍‍♀️	femme debout		2	1
+🧎	personne à genoux	prière|religion|à genoux	2	1
+🧎‍♂️	homme à genoux	à genoux	2	1
+🧎‍♀️	femme à genoux	à genoux	2	1
+🧎‍➡️	personne à genoux : vers la droite	personne à genoux|prière|religion|à genoux	3	1
+🧎‍♀️‍➡️	femme à genoux : vers la droite	femme à genoux|à genoux	3	1
+🧎‍♂️‍➡️	homme à genoux : vers la droite	homme à genoux|à genoux	3	1
+🧑‍🦯	personne avec une canne blanche	accessibilité|aveugle	2	1
+🧑‍🦯‍➡️	personne avec une canne blanche : vers la droite	accessibilité|aveugle|personne avec une canne blanche	3	1
+👨‍🦯	homme avec canne blanche	accessibilité|aveugle|déficient visuel|handicap|handicap visuel|malvoyant	2	1
+👨‍🦯‍➡️	homme avec canne blanche : vers la droite	accessibilité|aveugle|déficient visuel|handicap|handicap visuel|homme avec canne blanche|malvoyant	3	1
+👩‍🦯	femme avec canne blanche	accessibilité|aveugle|déficiente visuelle|handicap|malvoyante	2	1
+👩‍🦯‍➡️	femme avec canne blanche : vers la droite	accessibilité|aveugle|déficiente visuelle|femme avec canne blanche|handicap|malvoyante	3	1
+🧑‍🦼	personne en fauteuil motorisé	accessibilité|fauteuil roulant	2	1
+🧑‍🦼‍➡️	personne en fauteuil motorisé : vers la droite	accessibilité|fauteuil roulant|personne en fauteuil motorisé	3	1
+👨‍🦼	homme en fauteuil motorisé	accessibilité|fauteuil roulant|handicap	2	1
+👨‍🦼‍➡️	homme en fauteuil motorisé : vers la droite	accessibilité|fauteuil roulant|handicap|homme en fauteuil motorisé	3	1
+👩‍🦼	femme en fauteuil motorisé	accessibilité|fauteuil roulant|handicap	2	1
+👩‍🦼‍➡️	femme en fauteuil motorisé : vers la droite	accessibilité|fauteuil roulant|femme en fauteuil motorisé|handicap	3	1
+🧑‍🦽	personne en fauteuil roulant manuel	accessibilité|fauteuil roulant	2	1
+🧑‍🦽‍➡️	personne en fauteuil roulant manuel : vers la droite	accessibilité|fauteuil roulant|personne en fauteuil roulant manuel	3	1
+👨‍🦽	homme en fauteuil roulant manuel	accessibilité|fauteuil roulant|handicap	2	1
+👨‍🦽‍➡️	homme en fauteuil roulant manuel : vers la droite	accessibilité|fauteuil roulant|handicap|homme en fauteuil roulant manuel	3	1
+👩‍🦽	femme en fauteuil roulant manuel	accessibilité|fauteuil roulant|handicap	2	1
+👩‍🦽‍➡️	femme en fauteuil roulant manuel : vers la droite	accessibilité|fauteuil roulant|femme en fauteuil roulant manuel|handicap	3	1
+🏃	personne qui court	arriver|coureur|courir|course à pied|homme qui court|jogging|marathon|marathonien|pressé|rapide|sportif|vite	0	1
+🏃‍♂️	homme qui court	course à pied|jogging|marathon	1	1
+🏃‍♀️	femme qui court	course à pied|joggeuse|jogging|marathon|running|se dépêcher|vite|vitesse	1	1
+🏃‍➡️	personne qui court : vers la droite	arriver|coureur|courir|course à pied|homme qui court|jogging|marathon|marathonien|personne qui court|pressé|rapide|sportif|vite	3	1
+🏃‍♀️‍➡️	femme qui court : vers la droite	course à pied|femme qui court|joggeuse|jogging|marathon|running|se dépêcher|vite|vitesse	3	1
+🏃‍♂️‍➡️	homme qui court : vers la droite	course à pied|homme qui court|jogging|marathon	3	1
+🧑‍🩰	danseuse de ballet	ballerine|danse classique	4	1
+💃	danseuse	danse|femme|femme qui danse|flamenco|fête|rythme|salsa|sortir danser|tango	0	1
+🕺	danseur	danse|femme|flamenco|fête|homme|homme qui danse|rythme|salsa	1	1
+🕴️	homme d’affaires en lévitation	affaires|costume	0	1
+👯	personnes avec des oreilles de lapin	amies|bunny|danseuse|double|déguisement|femme|femmes|fille|filles|fête|jumelles|oreilles de lapin|synchro	0	1
+👯‍♂️	hommes avec des oreilles de lapin	amis|danseur|faire la fête|fête|homme|oreilles de lapin	1	1
+👯‍♀️	femmes avec des oreilles de lapin	danseuse|femme|fête|oreilles de lapin	1	1
+🧖	personne au hammam	bien-être|chaud|détente|personne dans un sauna|relaxation|sauna|spa|vapeur	1	1
+🧖‍♂️	homme au hammam	sauna	1	1
+🧖‍♀️	femme au hammam	sauna	1	1
+🧗	personne qui grimpe	alpiniste|escalader|grimper|grimpeur|montagne|personne qui escalade|sport	1	1
+🧗‍♂️	homme qui grimpe	alpiniste|grimpeur	1	1
+🧗‍♀️	femme qui grimpe	alpiniste|grimpeuse	1	1
 🤺	escrimeur	escrime|escrimeuse|personne|sport|épée	1
-🏇	course hippique	cheval|course de chevaux|jockey|sport	0
+🏇	course hippique	cheval|course de chevaux|jockey|sport	0	1
 ⛷️	skieur	neige|ski|sport	0
-🏂	snowboardeur	homme|neige|ski|snowboard|sport	0
-🏌️	joueur de golf	balle|golfeur|green|homme|personne|pga|pitch|sport	0
-🏌️‍♂️	golfeur	golf|homme	1
-🏌️‍♀️	golfeuse	femme|golf|practice|sport	1
-🏄	personne faisant du surf	glisse|homme|mer|océan|plage|planche|sport|vagues	0
-🏄‍♂️	surfeur	homme|surf	1
-🏄‍♀️	surfeuse	femme|mer|océan|plage|sport|surf|vagues	1
-🚣	personne ramant dans une barque	bateau|lac|naviguer|pêche|ramer|rameur|rivière|sport	0
-🚣‍♂️	rameur dans une barque	bateau|homme	1
-🚣‍♀️	rameuse dans une barque	bateau|femme|lac|navigation|plaisance|pêche|ramer|rivière|sport	1
-🏊	personne nageant	crawl|eau|exercice|homme|nage|nageur|natation|piscine|sport	0
-🏊‍♂️	nageur	homme|nage	1
-🏊‍♀️	nageuse	femme|nage|natation|sport	1
-⛹️	personne avec ballon	athlétique|basket-ball|basketteur|dribble|joueur|match|rebond|sport	0
-⛹️‍♂️	homme avec ballon		1
-⛹️‍♀️	femme avec ballon	basket-ball|basketteuse|sport	1
-🏋️	haltérophile	bodybuilding|entraînement|force|haltérophilie|homme|lever des poids|muscles|personne|poids|sport	0
-🏋️‍♂️	homme haltérophile		1
-🏋️‍♀️	femme haltérophile	entraînement|exercice|sport	1
-🚴	cycliste	course|guidon|homme|personne|pédaler|rouler|sport|tour de france|vélo	0
-🚴‍♂️	cycliste homme	cyclisme|vélo	1
-🚴‍♀️	cycliste femme	cyclisme|sport|vélo	1
-🚵	personne en VTT	coureur|cyclisme|grimper|homme en VTT|montagne|sport|tour de France|vélo	0
-🚵‍♂️	homme en VTT	cycliste|vélo	1
-🚵‍♀️	femme en VTT	VTTiste|cycliste|montagne|sport|vélo	1
-🤸	personne faisant la roue	agilité|athlète|faire la roue|femme faisant la roue|gymnaste|gymnastique|sport	1
-🤸‍♂️	homme faisant la roue	acrobatie|content|faire la roue|garçon|gymnastique|personne|souple|sport	1
-🤸‍♀️	femme faisant la roue	acrobatie|exercice|faire la roue|gymnaste|gymnastique|personne|sport	1
-🤼	personnes faisant de la lutte	bataille|lutteur|lutteurs|sport	1
-🤼‍♂️	lutteurs	athlètes|bataille|force|hommes|lutte|personne|personnes|sport|sur le ring	1
-🤼‍♀️	lutteuses	bataille|combat|duel|femmes|lutte|lutteuse|personne|personnes|sport	1
-🤽	personne jouant au water-polo	ballon|homme qui joue au water-polo|piscine|sport	1
-🤽‍♂️	joueur de water-polo	ballon|eau|homme|jeu|match|personne|piscine|sport	1
-🤽‍♀️	joueuse de water-polo	ballon|femme|nager|personne|piscine|sport	1
-🤾	personne jouant au handball	athlète|ballon|handballeur|lancer|sport	1
-🤾‍♂️	handballeur	handball|homme|sport	1
-🤾‍♀️	handballeuse	athlète|attaquante|ballon|femme|handball|personne|sport|tir	1
-🤹	personne qui jongle	artiste|cirque|gérer|jongler|jongleur|multitâche	1
-🤹‍♂️	jongleur	acrobatie|artiste|balles|cirque|homme|jonglage|multitâche|personne	1
-🤹‍♀️	jongleuse	femme|jonglage|multitâche	1
-🧘	personne dans la posture du lotus	détendu|femme|méditation|personne assise en position du lotus|position du lotus|relax|relaxation|tailleur|yoga|zen	1
-🧘‍♂️	homme dans la posture du lotus	méditation|position du lotus|yoga	1
-🧘‍♀️	femme dans la posture du lotus	méditation|position du lotus|yoga	1
-🛀	personne prenant un bain	baignoire|personne qui prend un bain	0
-🛌	personne au lit	auberge|bonne nuit|coucher|dodo|dormir|fatigué|hôtel|sieste	0
-🧑‍🤝‍🧑	deux personnes se tenant la main	couple|couple homosexuel|gay|personne|personnes se tenant par la main|poignée de main|tenir la main	2
-👭	deux femmes se tenant la main	LGBT|LGBTQ|LGBTQIA|amies|amitié|amoureuses|couple|deux femmes se donnant la main|filles|gay|homosexuelles|jumelles|lesbiennes|main dans la main|meilleures amies|petite amie|rendez-vous|sœurs	0
-👫	femme et homme se tenant la main	amis|amoureux|couple|homme et femme se donnant la main|main dans la main|petit ami|petite amie|rendez-vous	0
-👬	deux hommes se tenant la main	Gémeaux|LGBT|amis|amitié|amoureux|couple|deux hommes se donnant la main|fils|frères|gay|homosexuels|jumeaux|main dans la main|meilleurs amis|petit ami|rendez-vous|zodiaque	0
-💏	bisou	amour|anniversaire|baiser|couple|femme|homme	0
-👩‍❤️‍💋‍👨	bisou : femme et homme	amour|anniversaire|baiser|couple	1
-👨‍❤️‍💋‍👨	bisou : homme et homme	amour|anniversaire|baiser|couple|femme	1
-👩‍❤️‍💋‍👩	bisou : femme et femme	amour|anniversaire|baiser|couple|homme	1
-💑	couple avec cœur	amour|anniversaire|femme|homme|rendez-vous	0
-👩‍❤️‍👨	couple avec cœur : femme et homme	amour|anniversaire|couple avec cœur|rendez-vous	1
-👨‍❤️‍👨	couple avec cœur : homme et homme	amour|anniversaire|couple avec cœur|femme|rendez-vous	1
-👩‍❤️‍👩	couple avec cœur : femme et femme	amour|anniversaire|couple avec cœur|homme|rendez-vous	1
+🏂	snowboardeur	homme|neige|ski|snowboard|sport	0	1
+🏌️	joueur de golf	balle|golfeur|green|homme|personne|pga|pitch|sport	0	1
+🏌️‍♂️	golfeur	golf|homme	1	1
+🏌️‍♀️	golfeuse	femme|golf|practice|sport	1	1
+🏄	personne faisant du surf	glisse|homme|mer|océan|plage|planche|sport|vagues	0	1
+🏄‍♂️	surfeur	homme|surf	1	1
+🏄‍♀️	surfeuse	femme|mer|océan|plage|sport|surf|vagues	1	1
+🚣	personne ramant dans une barque	bateau|lac|naviguer|pêche|ramer|rameur|rivière|sport	0	1
+🚣‍♂️	rameur dans une barque	bateau|homme	1	1
+🚣‍♀️	rameuse dans une barque	bateau|femme|lac|navigation|plaisance|pêche|ramer|rivière|sport	1	1
+🏊	personne nageant	crawl|eau|exercice|homme|nage|nageur|natation|piscine|sport	0	1
+🏊‍♂️	nageur	homme|nage	1	1
+🏊‍♀️	nageuse	femme|nage|natation|sport	1	1
+⛹️	personne avec ballon	athlétique|basket-ball|basketteur|dribble|joueur|match|rebond|sport	0	1
+⛹️‍♂️	homme avec ballon		1	1
+⛹️‍♀️	femme avec ballon	basket-ball|basketteuse|sport	1	1
+🏋️	haltérophile	bodybuilding|entraînement|force|haltérophilie|homme|lever des poids|muscles|personne|poids|sport	0	1
+🏋️‍♂️	homme haltérophile		1	1
+🏋️‍♀️	femme haltérophile	entraînement|exercice|sport	1	1
+🚴	cycliste	course|guidon|homme|personne|pédaler|rouler|sport|tour de france|vélo	0	1
+🚴‍♂️	cycliste homme	cyclisme|vélo	1	1
+🚴‍♀️	cycliste femme	cyclisme|sport|vélo	1	1
+🚵	personne en VTT	coureur|cyclisme|grimper|homme en VTT|montagne|sport|tour de France|vélo	0	1
+🚵‍♂️	homme en VTT	cycliste|vélo	1	1
+🚵‍♀️	femme en VTT	VTTiste|cycliste|montagne|sport|vélo	1	1
+🤸	personne faisant la roue	agilité|athlète|faire la roue|femme faisant la roue|gymnaste|gymnastique|sport	1	1
+🤸‍♂️	homme faisant la roue	acrobatie|content|faire la roue|garçon|gymnastique|personne|souple|sport	1	1
+🤸‍♀️	femme faisant la roue	acrobatie|exercice|faire la roue|gymnaste|gymnastique|personne|sport	1	1
+🤼	personnes faisant de la lutte	bataille|lutteur|lutteurs|sport	1	1
+🤼‍♂️	lutteurs	athlètes|bataille|force|hommes|lutte|personne|personnes|sport|sur le ring	1	1
+🤼‍♀️	lutteuses	bataille|combat|duel|femmes|lutte|lutteuse|personne|personnes|sport	1	1
+🤽	personne jouant au water-polo	ballon|homme qui joue au water-polo|piscine|sport	1	1
+🤽‍♂️	joueur de water-polo	ballon|eau|homme|jeu|match|personne|piscine|sport	1	1
+🤽‍♀️	joueuse de water-polo	ballon|femme|nager|personne|piscine|sport	1	1
+🤾	personne jouant au handball	athlète|ballon|handballeur|lancer|sport	1	1
+🤾‍♂️	handballeur	handball|homme|sport	1	1
+🤾‍♀️	handballeuse	athlète|attaquante|ballon|femme|handball|personne|sport|tir	1	1
+🤹	personne qui jongle	artiste|cirque|gérer|jongler|jongleur|multitâche	1	1
+🤹‍♂️	jongleur	acrobatie|artiste|balles|cirque|homme|jonglage|multitâche|personne	1	1
+🤹‍♀️	jongleuse	femme|jonglage|multitâche	1	1
+🧘	personne dans la posture du lotus	détendu|femme|méditation|personne assise en position du lotus|position du lotus|relax|relaxation|tailleur|yoga|zen	1	1
+🧘‍♂️	homme dans la posture du lotus	méditation|position du lotus|yoga	1	1
+🧘‍♀️	femme dans la posture du lotus	méditation|position du lotus|yoga	1	1
+🛀	personne prenant un bain	baignoire|personne qui prend un bain	0	1
+🛌	personne au lit	auberge|bonne nuit|coucher|dodo|dormir|fatigué|hôtel|sieste	0	1
+🧑‍🤝‍🧑	deux personnes se tenant la main	couple|couple homosexuel|gay|personne|personnes se tenant par la main|poignée de main|tenir la main	2	1,5
+👭	deux femmes se tenant la main	LGBT|LGBTQ|LGBTQIA|amies|amitié|amoureuses|couple|deux femmes se donnant la main|filles|gay|homosexuelles|jumelles|lesbiennes|main dans la main|meilleures amies|petite amie|rendez-vous|sœurs	0	1
+👫	femme et homme se tenant la main	amis|amoureux|couple|homme et femme se donnant la main|main dans la main|petit ami|petite amie|rendez-vous	0	1
+👬	deux hommes se tenant la main	Gémeaux|LGBT|amis|amitié|amoureux|couple|deux hommes se donnant la main|fils|frères|gay|homosexuels|jumeaux|main dans la main|meilleurs amis|petit ami|rendez-vous|zodiaque	0	1
+💏	bisou	amour|anniversaire|baiser|couple|femme|homme	0	1
+👩‍❤️‍💋‍👨	bisou : femme et homme	amour|anniversaire|baiser|couple	1	1,8
+👨‍❤️‍💋‍👨	bisou : homme et homme	amour|anniversaire|baiser|couple|femme	1	1,8
+👩‍❤️‍💋‍👩	bisou : femme et femme	amour|anniversaire|baiser|couple|homme	1	1,8
+💑	couple avec cœur	amour|anniversaire|femme|homme|rendez-vous	0	1
+👩‍❤️‍👨	couple avec cœur : femme et homme	amour|anniversaire|couple avec cœur|rendez-vous	1	1,6
+👨‍❤️‍👨	couple avec cœur : homme et homme	amour|anniversaire|couple avec cœur|femme|rendez-vous	1	1,6
+👩‍❤️‍👩	couple avec cœur : femme et femme	amour|anniversaire|couple avec cœur|homme|rendez-vous	1	1,6
 👨‍👩‍👦	famille : homme, femme et garçon	enfant|famille avec un père, une mère et un fils|fils|homme|mère|père	1
 👨‍👩‍👧	famille : homme, femme et fille	enfant|famille avec un père, une mère et un fils|fils|garçon|homme|mère|père	1
 👨‍👩‍👧‍👦	famille : homme, femme, fille et garçon	enfant|famille avec un père, une mère et un fils|femme|fils|homme|mère|père	1
@@ -626,6 +632,7 @@ people
 🧑‍🧒	famille : adulte, enfant	famille : adulte|famille monoparentale	3
 🧑‍🧒‍🧒	famille : adulte, enfant, enfant	famille : adulte|famille monoparentale	3
 👣	traces de pas	empreintes|pied|pieds|pieds nus	0
+🫆	empreinte digitale	dermatoglyphe|données biométriques|identité|sécurité	4
 nature
 🐵	tête de singe	Georges le petit curieux|animal|sourire|visage	0
 🐒	singe	animal|primate	0
@@ -727,6 +734,7 @@ nature
 🐳	baleine soufflant par son évent	animal|baleine avec évent|mer|océan|plage|souffle	0
 🐋	baleine	animal|mer|océan|plage	0
 🐬	dauphin	Flipper|animal|mer|océan|plage	0
+🫍	orque	baleine|marin|océan	4
 🦭	phoque	animal|lion de mer|océan|otarie	3
 🐟	poisson	Poissons|alimentation|animal|astrologie|horoscope|manger|nourriture|poissons|repas|zodiaque	0
 🐠	poisson tropical	animal	0
@@ -785,6 +793,7 @@ nature
 🪹	nid vide	branches|faire son nid|maison	3
 🪺	nid avec œufs	branches|faire son nid|oiseau	3
 🍄	champignon	Mario|champignon vénéneux|plante	0
+🪾	arbre sans feuille	aride|hiver|sécheresse	4
 food
 🍇	raisin	fruit|nourriture	0
 🍈	melon	fruit	0
@@ -824,6 +833,7 @@ food
 🫚	racine de gingembre	bière|naturel|santé|épice	3
 🫛	cosse de petits pois	edamame|fève|haricot|légume|légumineuse|soja	3
 🍄‍🟫	champignon marron	automne|brun|cèpe|fongus|nature|nourriture	3
+🫜	légume-racine	betterave|jardin|légume|navet|racine	4
 🍞	pain	miche|nourriture|pain de mie	0
 🥐	croissant	nourriture|pain|petit-déjeuner|viennoiserie	1
 🥖	baguette	nourriture|pain	1
@@ -926,6 +936,7 @@ travel
 🧭	boussole	compas|direction|magnétique|navigation|orientation	2
 🏔️	montagne enneigée	froid|neige|sommet|voyage	0
 ⛰️	montagne	nature|sommet|voyage	0
+🛘	éboulement	avalanche|catastrophe|coulée de boue|danger|glissement de terrain|montagne|rochers|tremblement de terre	4
 🌋	volcan	lave|nature|éruption	0
 🗻	mont Fuji	montagne|nature|sommet|voyage	0
 🏕️	camping	nature|tente avec un sapin|voyage	0
@@ -1289,6 +1300,7 @@ objects
 📻	radio	actualités|communication|loisirs|musique|vidéo	0
 🎷	saxophone	instrument|musique	0
 🎺	trompette	instrument|musique	0
+🪊	trombone à coulisse	cuivre|instrument|jazz|musique	4
 🪗	accordéon	bandonéon|concert|concertina|instrument|musique|mélodie|piano à bretelles	3
 🎸	guitare	guitare électrique|instrument|musique	0
 🎹	piano	clavier|instrument|musique|touches	0
@@ -1298,6 +1310,7 @@ objects
 🪘	djembé	battement|conga|instrument|musique|percussions|rythme|tambour	3
 🪇	maracas	cha cha cha|danse|danser|fête|hochet|instrument|musique|percussion|secouer	3
 🪈	flûte	bois|fanfare|fifre|flûte à bec|flûtiste|instrument|musique|orchestre|piccolo	3
+🪉	harpe	amour|cupidon|instrument|musique|orchestre	4
 📱	téléphone portable	communication|smartphone	0
 📲	appel entrant	communication|recevoir un appel|smartphone|téléphone portable avec une flèche	0
 ☎️	téléphone	téléphone rouge	0
@@ -1353,6 +1366,7 @@ objects
 🏷️	étiquette		0
 🪙	pièce	argent|euro|fortune|métal|or|pièce de monnaie|riche|sou|trésor	3
 💰	sac plein d’argent	argent|avare|banque|dollar|parier|payer|sac d’argent	0
+🪎	coffre au trésor	argent|argenterie|bijoux|butin|objets de valeur|or|pierre précieuse|richesse	4
 💴	billet en yens	argent|billet de banque|payer	0
 💵	billet en dollars	argent|billet de banque|dollar|payer	0
 💶	billet en euros	argent|billet de banque|payer	0
@@ -1436,6 +1450,7 @@ objects
 🧰	boîte à outils	caisse à outils|coffre|mécanique|mécano|outil	2
 🧲	aimant	aimanter|attirer|attraction|fer à cheval|magnet|magnétique|positif négatif	2
 🪜	échelle	ascension|barreau|escabeau|grimper|monter|échelon	3
+🪏	pelle	bêche|creuser|trou	4
 ⚗️	alambic	chimie|outil	0
 🧪	tube à essai	chimie|chimiste|expérience|expérimentation|labo|laboratoire|réaction|science|sciences	2
 🧫	boîte de pétri	bactérie|bactériologie|biologie|biologiste|boîte de petri|culture|labo|laboratoire|micro-organismes|microbiologie|science	2
@@ -1622,6 +1637,7 @@ symbols
 ©️	symbole copyright	c|droits d’auteur|propriété intellectuelle|©	0
 ®️	marque déposée	marque commerciale|r|®	0
 ™️	marque commerciale déposée	TM|marque déposée	0
+🫟	éclaboussure	holi|peinture|tache	4
 #️⃣	touches : #		0
 *️⃣	touches : *		1
 0️⃣	touches : 0	zéro	0
@@ -1768,6 +1784,7 @@ flags
 🇨🇳	drapeau : Chine	CN	0
 🇨🇴	drapeau : Colombie	CO	1
 🇨🇵	drapeau : Île Clipperton	CP	1
+🇨🇶	drapeau : Sercq	CQ	4
 🇨🇷	drapeau : Costa Rica	CR	1
 🇨🇺	drapeau : Cuba	CU	1
 🇨🇻	drapeau : Cap-Vert	CV	1

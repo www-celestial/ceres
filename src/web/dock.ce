@@ -1387,7 +1387,7 @@ defn layTree(id, maxW, ui)
   chosen = if value.IsSome(linked) linked.Item.Key else got.Value.Chosen end
   u = treeLiftKept(id, u)
   page = paged(t)
-  rh = if not page t.Row else if dict.GetOr("Touched", false, u) reach else if grown(t) list.Max(29, lineOf(grownBy(14, t), u) + 11) else 29 end
+  rh = if not page t.Row else if dict.GetOr("Touched", false, u) reach else if grown(t) list.Max(treePitch(t), lineOf(grownBy(14, t), u) + 11) else treePitch(t) end
   indent = treeIndent(n, t)
   (* the row the mouse is over, kept while it is over one of the row's own widgets (an action) *)
   was = if value.IsDict(b.Cache) dict.Get("HoverRow", b.Cache) else missing end
@@ -1584,6 +1584,9 @@ defn treeDesk(id, maxW, rows, chosen, kids, indent, rh, ui, keyed)
   {Own: items, Rows: spans, Ring: ring, Ui: u}
 end
 
+treeHue(name, otherwise, t) = if value.IsNumber(dict.Get(name, t)) t[name] else role(otherwise, t) end   (* A colour of the rows that a look may give (web.PageLook), or the role it stands for. *)
+treePitch(t) = (if value.IsNumber(dict.Get("TreeRow", t)) t.TreeRow else 28 end) + 1   (* From a row of a tree to the next in a page look: its height, and a pixel. *)
+
 defn treePaged(id, maxW, rows, chosen, ci, hov, kids, indent, rh, ui)
   (** The rows of a tree in a page look, as the boards' sidebar: {Own, Rows, Ring, Ui}, as treeDesk; rh the pitch of
       the rows, each a pixel less high, a pixel apart; ci the row the keys are at. *)
@@ -1607,11 +1610,14 @@ defn treePaged(id, maxW, rows, chosen, ci, hov, kids, indent, rh, ui)
     first = value.Len(items) + 1
     on = one.Key == chosen
     if on
-      items = list.Append(rect(0, y, maxW, hh, role("Soft", t), r3), items)
+      items = list.Append(rect(0, y, maxW, hh, treeHue("TreeOn", "Soft", t), r3), items)
+      if value.IsNumber(dict.Get("TreeEdge", t))
+        items = list.Append(frame(0, y, maxW, hh, t.TreeEdge, r3), items)
+      end
     else if hov == k
       items = list.Append(rect(0, y, maxW, hh, role("Hover", t), r3), items)
     end
-    ink = if on role("SoftInk", t) else t.Muted end
+    ink = if on treeHue("TreeOnInk", "SoftInk", t) else t.Muted end
     x = 8 + (r.Level - 1) * indent
     if r.Kids
       items = list.Append(iconItem(x, y + math.Div(hh - cs, 2), "chevron-down" if r.Open else "chevron-right", cs, faint), items)
@@ -1632,6 +1638,10 @@ defn treePaged(id, maxW, rows, chosen, ci, hov, kids, indent, rh, ui)
       rx = right.X
     end
     s = if value.IsSome(one.Count) and value.IsEmpty(kids[k].Tools) shown(one.Count) else "" end
+    if on and value.IsNumber(dict.Get("TreeDot", t)) and value.IsEmpty(kids[k].Tools) and s == "" and (kids[k].Tail == 0 or u.Boxes[kids[k].Tail].W == 0)
+      items = list.Append(rect(maxW - 15, y + math.Div(hh - 6, 2), 6, 6, t.TreeDot, 3), items)
+      rx = maxW - 18
+    end
     cw = if s == "" 0 else widthOf(s, cs, "body", u) end
     room = list.Max(0, rx - 4 - x)
     face = "strong" if on else "medium"

@@ -100,6 +100,40 @@ defn ToZone(p, label, first = false, byKey = false)
   missing
 end
 
+defn FocusAt(p)
+  (** Where the focus is in the page p, a signal's value that a live part follows: {Zone, Kind}, the label of the zone around it (web.Zone), "" for none, and what
+      holds it, "editor", "textarea", "input", "tree", "worksheet", "button"..., "" for nothing. It changes only when one of the two does, not from a button to the next of its zone:
+      for a line that says the keys of where one is.
+
+        FocusAt({Path: "/"}).Kind --> "" *)
+  r = dict.Get("Router", p)
+  if value.IsDict(r) and "FocusAt" in r Get(r.FocusAt) else {Zone: "", Kind: ""} end
+end
+
+defn focusSaid(ui)
+  (** Tells FocusAt's signal where the focus is now; true when that is another place than it held, with something to run again. *)
+  if value.IsMissing(ui.Router)
+    return false
+  end
+  at = {Zone: "", Kind: ""}
+  if ui.Focus != 0 and ui.Focus in ui.Boxes
+    n = ui.Boxes[ui.Focus].Node
+    at.Kind = value.Text(if n.Kind in ["control", "area"] dict.GetOr("Is", n.Kind, n) else n.Kind end)
+    up = ui.Focus
+    while up != 0 and up in ui.Boxes and at.Zone == ""
+      if isZone(ui.Boxes[up].Node)
+        at.Zone = shown(ui.Boxes[up].Node.Zone.Label)
+      end
+      up = ui.Boxes[up].Parent
+    end
+  end
+  if value.Equal(at, nowOf(ui.Router.FocusAt))
+    return false
+  end
+  Set(ui.Router.FocusAt, at)
+  true
+end
+
 defn zoneAsked(ui)
   (** The page with the focus in the zone that web.ToZone asked for. *)
   if value.IsMissing(ui.Router) or value.IsMissing(peek(ui.Router.ZoneAsked)) or value.IsSome(ui.Plus) and not value.IsEmpty(ui.Plus.Layers)

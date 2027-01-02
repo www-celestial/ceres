@@ -19,7 +19,7 @@ blinkHalf = 0.53   (* The caret blinks 530 ms on and 530 off, as the systems' ca
 defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = missing, suggest = missing, peers = missing, placeholder = missing,
   readOnly = false, width = missing, blockMenu = missing, comment = missing, blockLink = missing, focus = missing, onMissed = missing,
   onSelection = missing, show = missing, atom = missing, atomCard = missing, linkKey = false, live = false, between = missing, addresses = false, aside = missing, below = false,
-  comments = missing, onComment = missing, called = missing)
+  comments = missing, onComment = missing, called = missing, emoji = false)
   (** An editor of the document in the signal d (doc.New's), named label for a screen reader; client prefixes the ids
       of the blocks it makes ("client-1", "client-2"...), so that two people editing one document never make the same.
       Its blocks are drawn as a page's: paragraphs, headings 1 to 3, lists bulleted, numbered and to check, toggles,
@@ -61,6 +61,8 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
       or a function insert(put), for what takes time, as a page to make: the letters typed stay until put(runs) puts the runs in
       their place, wherever they are by then (nowhere once they changed); put({Blocks}) takes them out and puts blocks after their
       paragraph, or in its place when it held nothing else; call it from a fiber, then wake the page.
+      emoji = true: suggest is asked too with the trigger ":", its query the word typed right after a « : » that begins a word, as ":heart" (never after
+      a space, for « : » is a sign of its own in French): the emoji it gives (web.FindEmojis) take its place.
       addresses = true: an address of the web pasted alone is a link in the text, and suggest is asked with the trigger "address", its query the
       address, for what else it may become, as a card or the site itself; what the option taken inserts takes its place. The popup closes as one goes
       on writing.
@@ -144,7 +146,7 @@ defn Editor(d, label, client, render = missing, onSteps = missing, onFiles = mis
         Set(d, got.Doc)
         doc.TextOf(Get(d).Blocks[1]) --> "1, un!"
         got.Pending[1].From --> 5 *)
-  {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest,
+  {Kind: "control", Is: "editor", Doc: d, Label: label, Client: client, Render: render, OnSteps: onSteps, OnFiles: onFiles, Suggest: suggest, Emoji: emoji,
     Peers: peers, Placeholder: placeholder, ReadOnly: readOnly, Width: width, BlockMenu: blockMenu, Comment: comment, BlockLink: blockLink, Focus: focus, OnMissed: onMissed, OnSelection: onSelection, Show: show, Atom: atom, Card: atomCard, LinkKey: linkKey, Live: live, Between: between, Addresses: addresses, Aside: aside, Below: below, Pack: "plus",
     Comments: comments, OnComment: onComment, Called: called,
     Kit: plus, Fns: editorFns}
@@ -1568,9 +1570,9 @@ end
 
 (* ---- Commands on /, mentions on @, pages on [[ (suggest.ce) *)
 
-defn edTriggerAt(s, c)
+defn edTriggerAt(s, c, emoji = false)
   (** The trigger that what is typed before the offset c of the text s follows: {Trigger, From, Query}, "/" at the
-      start of the text or after a space, "@" the same, "[[" anywhere; From its offset, Query what follows it up to c.
+      start of the text or after a space, "@" the same, "[[" anywhere, and with emoji ":" as "@", one word of a letter at least after it; From its offset, Query what follows it up to c.
       missing when there is none on the line in the last 200 letters, a long title, or the query starts with a space or holds ]]. *)
   cs = text.Chars(s)
   k = list.Min(c, value.Len(cs))
@@ -1585,6 +1587,8 @@ defn edTriggerAt(s, c)
       found = {Trigger: ch, From: k - 1, Query: text.Join("", cs[k + 1..c])}
     else if ch == "[" and k > 1 and cs[k - 1] == "["
       found = {Trigger: "[[", From: k - 2, Query: text.Join("", cs[k + 1..c])}
+    else if emoji and ch == ":" and open and k < c and not list.Any([x in [" ", text.Char(160), ":", doc.AtomSign] for x in cs[k + 1..c]])
+      found = {Trigger: ":", From: k - 1, Query: text.Join("", cs[k + 1..c])}
     end
     if value.IsSome(found)
       q = found.Query
@@ -1617,7 +1621,7 @@ defn edSuggested(n, d, st, mine, was)
     return none
   end
   tr = edAddressAt(st, b)
-  tr = if value.IsSome(tr) tr else edTriggerAt(doc.TextOf(b), st.Head.Offset) end
+  tr = if value.IsSome(tr) tr else edTriggerAt(doc.TextOf(b), st.Head.Offset, emoji = n.Emoji) end
   if value.IsMissing(tr)
     return none
   end

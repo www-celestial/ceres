@@ -21,6 +21,12 @@
 - Fixed: Ctrl+C copies the text chosen even where a button has it as its key (`tests/tile.test.ce`).
 - Fixed: the actions of a `web.Dialog` stand at its right, as its page says; they had come to its left (`tests/tile.test.ce`).
 - Fixed: a window given all its fonts looked for Ceres's own too, and stopped when it had no right to read their folder.
+- `web.Editor(..., emoji = true)` asks `suggest(":", q)` for the word typed after « : », as it does for « @ »; `web.FindEmojis(q)` gives its emojis. `web.EmojiToned(e, tone)` gives an emoji its color of skin, and the emojis go up to Emoji 17.0; those that the
+  system can't draw are left out (`tests/emoji-find.test.ce`, `tests/know-editor.test.ce`).
+- `web.FocusAt(p)` says in which zone the focus is and what holds it, for a line that tells the keys of where one is (`tests/zone.test.ce`).
+- `web.Checkbox(..., onEnter = f)`: Enter runs it, and the arrows of a `web.Arrows` go from such a box to the next, as in a list of tasks (`tests/arrows.test.ce`).
+- `web.Toasts(page, foot = 60)` lifts the words over a bar at the foot of the page (`tests/know-over.test.ce`).
+- A look may draw the chosen row of a `web.Tree` its own way: `TreeRow`, `TreeOn`, `TreeOnInk`, `TreeEdge`, `TreeDot` (`tests/know-tree.test.ce`).
 
 ## 0.2.5 (2027-01-01)
 

@@ -106,6 +106,9 @@ text.Contains("button \"Reply\" focused", headless.Tree(s)) --> true
 there, the text or the cards: `web.ToZone` goes to it, and not to the first button above it. It comes back where one
 was in it; `first = true` goes to its start.
 
+`web.FocusAt(p)` says where the focus is, for a line that tells the keys of where one is: `{Zone, Kind}`, the label of the zone and what holds the focus there, `"editor"`, `"tree"`, `"worksheet"`, `"input"`... A live part that reads it is made
+again when one of the two changes, not at each button.
+
 A panel that opens beside the page is a zone too: `web.ToZone(p, label, byKey = true)` after what opens it puts the
 focus in it when a key did, and leaves it where it is after a press of the mouse. `web.Zone(panel, label, out = "The
 page", onLeave = close)` closes it at Escape, and the focus goes back to the page.

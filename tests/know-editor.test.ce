@@ -40,11 +40,11 @@ defn indexOf(part, lines)
 end
 
 defn page(d, render = missing, placeholder = missing, width = 708, onSteps = missing, readOnly = false, clip = missing, onFiles = missing, suggest = missing,
-  peers = missing, motion = false, blockLink = missing, onMissed = missing)
+  peers = missing, motion = false, blockLink = missing, onMissed = missing, emoji = false)
   (** An editor of the signal d in a page of 1000 by 700, the clipboard clip; moving (motion), or under less motion as
       a headless page is. *)
   ed = web.Editor(d, "Page", "me", render = render, placeholder = placeholder, width = width, onSteps = onSteps, readOnly = readOnly, onFiles = onFiles,
-    suggest = suggest, peers = peers, blockLink = blockLink, onMissed = onMissed)
+    suggest = suggest, peers = peers, blockLink = blockLink, onMissed = onMissed, emoji = emoji)
   headless.Open(web.App([web.Route("/", _ -> web.Stack([ed]))], theme = look.Light), width = 1000, height = 700, clip = clip, motion = motion)
 end
 
@@ -569,6 +569,24 @@ defn isSlashTurnsHeading()
   b = web.Get(d).Blocks[1]
   shut = not has("\"Titre 3\"", drawn(p))
   q[1] == "/" and q[2] == "ti" and value.Equal(q[3], {Block: "b1", Offset: 0}) and b.Kind == "heading" and b.Attrs.Level == 3 and texts(d)[1] == "" and shut
+end
+
+defn isEmojiAfterColon()
+  (** ":co" after a space asks for emoji, with emoji = true alone; "10:30", "voici :" and " : mot" ask for none. *)
+  web.Set(asked, [])
+  given = (t, q, at) -> (defn ()
+    web.Set(asked, list.Append([t, q, at], web.Get(asked)))
+    if t == ":" and q == "co" [web.Command("Heart", insert = "❤️", icon = "❤️")] else [] end
+  end)()
+  d = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Voir")])]))
+  p = headless.Type(" 10:30 voici : mot :co", headless.Press("end", startOf("Voir", page(d, suggest = given, emoji = true))))
+  only = list.All([x[1] == ":" and x[2] in ["c", "co"] for x in web.Get(asked)])
+  shown = has("\"Heart\"", drawn(p))
+  p = headless.Type("!", headless.Press("enter", p))
+  e = web.Signal(doc.New([doc.Block("b1", "paragraph", [run("Voir")])]))
+  _ = headless.Press("enter", headless.Type(" :co", headless.Press("end", startOf("Voir", page(e, suggest = given)))))
+  bug.Assert(only and shown, "$(web.Get(asked))")
+  texts(d)[1] == "Voir 10:30 voici : mot ❤️!" and texts(e)[1] == "Voir :co"
 end
 
 defn isMentionAtom()

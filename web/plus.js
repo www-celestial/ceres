@@ -673,16 +673,35 @@ export function Forget(n) { Cancel(n); files.delete(n) }
 
 // ---- The emoji of web.Emojis: a file for each language, web/emoji-en.js and web/emoji-fr.js, which the build puts
 // beside this file, each imported the first time the page asks for its language, so that a page that never asks
-// fetches neither. Emojis(lang) gives the text of its Data once it came, false when it can't come, null meanwhile; the
+// fetches neither. Emojis(lang) gives the text of its Data once it came, less what the system can't draw, false when it can't come, null meanwhile; the
 // page is told when it comes (['emojis', 0, lang]), and asks again.
 const emojis = {}
+// The text of Data without the newest emoji (the 4 of their line) that this system has no picture of: one is drawn in
+// colours, in the place of one emoji; what has no picture is a box, or its parts side by side.
+function drawable(data) {
+  const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  if (!c) return data
+  c.canvas.width = c.canvas.height = 32
+  c.font = '20px sans-serif'
+  c.textBaseline = 'top'
+  const one = c.measureText('😀').width
+  const drawn = e => {
+    if (c.measureText(e).width > one * 1.4) return false
+    c.clearRect(0, 0, 32, 32)
+    c.fillText(e, 2, 4)
+    const d = c.getImageData(0, 0, 32, 32).data
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 40 && Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) > 24) return true
+    return false
+  }
+  return data.split('\n').filter(l => { const f = l.split('\t'); return f[3] !== '4' || drawn(f[0]) }).join('\n')
+}
 export function Emojis(lang) {
   const l = textOf(lang) === 'fr' ? 'fr' : 'en'
   const had = emojis[l]
   if (had) return had.data !== undefined ? had.data : had.failed ? false : null
   const got = emojis[l] = {}
   const file = l === 'fr' ? import('./emoji-fr.js') : import('./emoji-en.js')
-  file.then(m => { got.data = m.Data; tell('emojis', 0, l) }, () => { got.failed = true; tell('emojis', 0, l) })
+  file.then(m => { got.data = drawable(m.Data); tell('emojis', 0, l) }, () => { got.failed = true; tell('emojis', 0, l) })
   return null
 }
 

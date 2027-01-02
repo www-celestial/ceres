@@ -37,10 +37,10 @@ emojiGroups = [["smileys", "Smileys & emotion", "😀"], ["people", "People & bo
   ["symbols", "Symbols", "🔣"], ["flags", "Flags", "🏁"]]
 
 defn Emojis(lang = "en")
-  (** The emoji, a signal of a list of {Emoji, Name, Words, Group}: each emoji whole, as Unicode writes it (❤️ with its
+  (** The emoji, a signal of a list of {Emoji, Name, Words, Group, Tones}: each emoji whole, as Unicode writes it (❤️ with its
       selector), its name and its keywords (a list of texts) in the language lang, "fr" or "en" (any other is "en"),
       and its group, "smileys", "people", "nature", "food", "travel", "activities", "objects", "symbols" or "flags", in
-      Unicode's order; without the tones of skin. The list is [] until the file of that language came: the first call
+      Unicode's order; Tones, the places of its letters that take a tone of skin (web.EmojiToned), is [] for most. The list is [] until the file of that language came: the first call
       asks for it, which the page loads at its next update, the same signal then holding them for every page. A browser
       fetches web/emoji-en.js or web/emoji-fr.js beside the page; the headless and SDL back-ends read it from disk,
       which a project allows (read=web, or read=deps/www-celestial/ceres/web in a project that takes Ceres). The names
@@ -90,7 +90,7 @@ end
 
 defn emojiTook(l, s)
   (** The emoji of the language l from the text of their file: a line a group's name, or an emoji, its name, its
-      keywords between | and how old it is, between tabs. Their signal gets them. *)
+      keywords between |, how old it is and the letters of it that take a tone of skin, between tabs. Their signal gets them. *)
   rows = []
   ages = []
   names = dict.Dict()
@@ -99,7 +99,8 @@ defn emojiTook(l, s)
   for line in text.Split("\n", s)
     f = text.Split("\t", line)
     if value.Len(f) >= 4
-      rows = list.Append({Emoji: f[1], Name: f[2], Words: if f[3] == "" [] else text.Split("|", f[3]) end, Group: group}, rows)
+      rows = list.Append({Emoji: f[1], Name: f[2], Words: if f[3] == "" [] else text.Split("|", f[3]) end, Group: group,
+        Tones: if value.Len(f) > 4 [text.Number(x) for x in text.Split(",", f[5])] else [] end}, rows)
       ages = list.Append(text.Number(f[4]), ages)
       names[f[1]] = f[2]
       groups[group] = list.Append(f[1], dict.GetOr(group, [], groups))
@@ -177,6 +178,31 @@ defn FindEmojis(query, lang = "en")
     end
   end
   [rows[math.Mod(k, 10000)] for k in list.Sort(ranks)]
+end
+
+(* The tones of skin, from the lightest (1) to the darkest (5), Unicode's. *)
+skinTones = [0x1f3fb, 0x1f3fc, 0x1f3fd, 0x1f3fe, 0x1f3ff]
+
+defn EmojiToned(e, tone)
+  (** The emoji of e, a row of Emojis, in a tone of skin: 1, the lightest, to 5, the darkest; 0 for none, the yellow. One that takes no tone (e.Tones is
+      empty), as a tree, stays as it is; a couple takes it for both.
+
+        EmojiToned({Emoji: "👋", Tones: [1]}, 3) --> "👋🏽"
+        EmojiToned({Emoji: "🌳", Tones: []}, 3) --> "🌳" *)
+  at = dict.GetOr("Tones", [], e)
+  if tone < 1 or tone > 5 or value.IsEmpty(at)
+    return e.Emoji
+  end
+  out = []
+  cs = text.Chars(e.Emoji)
+  for i in 1..value.Len(cs)
+    if i in at
+      out = list.Append("$(cs[i])$(text.Char(skinTones[tone]))", out)
+    else if not ((i - 1) in at and text.Code(cs[i]) == 0xfe0f)   (* the sign of variation gives its place to the tone *)
+      out = list.Append(cs[i], out)
+    end
+  end
+  text.Join("", out)
 end
 
 defn emojiRank(terms, k)

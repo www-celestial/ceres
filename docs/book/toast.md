@@ -32,6 +32,9 @@ web.Get(kept) --> ["Quotes", "Clients"]
 
 ![At the foot of the page, on a dark ground (light on a dark page), Quotes moved to the trash, and at its right the button Undo, bold.](images/elements-toast-light.png)
 
+The words stand 24 pixels from the foot. Over a bar of your own there, `web.Toasts(page, foot = 60)` lifts them; `foot` may be
+a function, for a bar that only a desk has: `foot = () -> if web.LookOf(p).Phone 24 else 60 end`.
+
 One toast shows at a time: a new one takes the place of the one before, its button too. So what a toast takes back must
 have another way to be taken back, as a trash.
 

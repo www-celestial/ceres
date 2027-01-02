@@ -85,10 +85,10 @@ list.Take(1, [r.Emoji for r in web.FindEmojis("coeur", "fr")]) --> ["❤️"]
 
 ## Emojis
 
-`web.Emojis(lang = "en")` est la liste que lit le panneau, un signal de `{Emoji, Name, Words, Group}` (`Words` sont les mots-clés que le nom ne dit pas déjà : ceux de ❤️ sont `amour` et `sentiment`, sans `cœur` ; `Group` : l'un
+`web.Emojis(lang = "en")` est la liste que lit le panneau, un signal de `{Emoji, Name, Words, Group, Tones}` (`Words` sont les mots-clés que le nom ne dit pas déjà : ceux de ❤️ sont `amour` et `sentiment`, sans `cœur` ; `Group` : l'un
 de `"smileys"`, `"people"`, `"nature"`, `"food"`, `"travel"`, `"activities"`, `"objects"`, `"symbols"`, `"flags"`),
-dans l'ordre d'Unicode, sans les teintes de peau. Elle vaut `[]` tant que le fichier de sa langue n'est pas arrivé ;
-le premier appel le demande. Une page s'en sert pour proposer des émojis pendant qu'on tape `:coeur`, par exemple.
+dans l'ordre d'Unicode ; `Tones` : les places de ses lettres qui prennent une teinte de peau, aucune pour la plupart, que `web.EmojiToned(row, tone)` y met, de 1, la plus claire, à 5, la plus foncée. Un navigateur laisse de côté les plus récents que son système ne sait pas dessiner. Elle vaut `[]` tant que le fichier de sa langue n'est pas arrivé ;
+le premier appel le demande. Un éditeur qui demande des émojis pendant qu'on tape `:coeur` (`web.Editor(..., emoji = true)`) donne par exemple ceux de `web.FindEmojis`.
 
 ```cesia norun
 use std/list

@@ -138,6 +138,9 @@ rien ne change ; aucun des deux themes d'ici ne les a.
 | `SwitchOn` | la piste d'un `web.Switch` allumé | `Primary` |
 | `ToastMark` | le bouton d'un `web.Toast` | `ChromeMark` |
 | `PeerFont` | la font du nom d'un collègue dans un `web.Editor`, comme `"strong"` | `"body"` |
+| `TreeRow` | la hauteur d'une ligne d'un `web.Tree` | 28 |
+| `TreeOn`, `TreeOnInk`, `TreeEdge` | le remplissage de la ligne choisie d'un `web.Tree`, ses mots, et un cadre autour | `Soft`, `SoftInk`, sans cadre |
+| `TreeDot` | un point de 6 à droite de la ligne choisie, tant que rien d'autre n'y est | sans point |
 | `Veil`, `VeilAt` | la couleur qui assombrit la page sous un dialogue, et combien elle en couvre, en pour cent | presque noir, 45 |
 
 ```cesia

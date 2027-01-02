@@ -1,10 +1,11 @@
-// emoji-en.js: the emoji of web.Emojis("en") and web.EmojiButton(..., lang = "en"): 1898 emoji, with their names and
+// emoji-en.js: the emoji of web.Emojis("en") and web.EmojiButton(..., lang = "en"): 1914 emoji, with their names and
 // keywords in English, from emojibase-data 18.0.0 (https://github.com/milesj/emojibase, https://www.npmjs.com/package/emojibase-data,
 // MIT), whose names and keywords come from Unicode CLDR (https://cldr.unicode.org, Unicode License v3); both licences below. tools/emoji.sh
-// writes this file, without the tones of skin, the components and the emoji after Emoji 15.1. web/plus.js imports it the first
+// writes this file, without the components and the emoji after Emoji 17.0. web/plus.js imports it the first
 // time a page asks for its emoji (a page that never asks fetches nothing of it); the headless and SDL back-ends read it
 // from disk. Data is a line for each: a group's name, or an emoji, its name, its keywords between |, and how old it is
-// (0 for Emoji 1.0 and before, 1 to 5.0, 2 to 12.1, 3 after), between tabs.
+// (0 for Emoji 1.0 and before, 1 to 5.0, 2 to 12.1, 3 to 15.1, 4 after), and the places of its letters that take a
+// tone of skin, if any, as 1 or 1,4, between tabs.
 //
 // The names and keywords are those of Unicode CLDR, under this licence:
 //
@@ -129,6 +130,7 @@ export const Data = `smileys
 😪	sleepy face	crying|good|night|sad|sleep|sleeping|tired	0
 🤤	drooling face		1
 😴	sleeping face	bed|bedtime|good|goodnight|nap|night|sleep|tired|whatever|yawn|zzz	0
+🫩	face with bags under eyes	bored|exhausted|fatigued|late|sleepy|tired|weary	4
 😷	face with medical mask	cold|dentist|dermatologist|doctor|dr|germs|medicine|sick	0
 🤒	face with thermometer	ill|sick	0
 🤕	face with head-bandage	bandage|hurt|injury|ouch	0
@@ -156,6 +158,7 @@ export const Data = `smileys
 😯	hushed face	epic|omg|stunned|surprised|whoa|woah	0
 😲	astonished face	cost|no|omg|shocked|totally|way	0
 😳	flushed face	amazed|awkward|crazy|dazed|dead|disbelief|embarrassed|geez|heat|hot|impressed|jeez|what|wow	0
+🫪	distorted face	anxiety|bloated|panic|shocked|surprised|vulnerable	4
 🥺	pleading face	begging|big|eyes|mercy|not|please|pretty|puppy|sad|why	2
 🥹	face holding back tears	admiration|aww|cry|embarrassed|feelings|grateful|gratitude|joy|please|proud|resist|sad	3
 😦	frowning face with open mouth	caught|frown|guard|scared|scary|surprise|what|wow	0
@@ -229,6 +232,7 @@ export const Data = `smileys
 💋	kiss mark	dating|emotion|heart|kissing|lips|romance|sexy	0
 💯	hundred points	100|TRUE|a+|agree|clearly|definitely|faithful|fleek|full|keep|perfect|point|score|truth|yup	0
 💢	anger symbol	angry|comic|mad|upset	0
+🫯	fight cloud	argument|brawl|debate|disagreement|ruckus|wrestle	4
 💥	collision	bomb|boom|collide|comic|explode	0
 💫	dizzy	comic|shining|shooting|star|stars	0
 💦	sweat droplets	comic|drip|droplet|drops|splashing|squirt|water|wet|work|workout	0
@@ -241,57 +245,57 @@ export const Data = `smileys
 💭	thought balloon	bubble|cartoon|cloud|comic|daydream|decisions|dream|idea|invent|invention|realize|think|thoughts|wonder	0
 💤	ZZZ	comic|good|goodnight|night|sleep|sleeping|sleepy|tired	0
 people
-👋	waving hand	bye|cya|g2g|greetings|gtg|hello|hey|hi|later|outtie|ttfn|ttyl|wave|yo|you	0
-🤚	raised back of hand	backhand	1
-🖐️	hand with fingers splayed	finger|raised|stop	0
-✋	raised hand	5|five|high|stop	0
-🖖	vulcan salute	finger|hand|hands	0
-🫱	rightwards hand	handshake|hold|reach|right|rightward|shake	3
-🫲	leftwards hand	handshake|hold|left|leftward|reach|shake	3
-🫳	palm down hand	dismiss|drop|dropped|pick|shoo|up	3
-🫴	palm up hand	beckon|catch|come|hold|know|lift|me|offer|tell	3
-🫷	leftwards pushing hand	block|five|halt|high|hold|leftward|pause|push|refuse|slap|stop|wait	3
-🫸	rightwards pushing hand	block|five|halt|high|hold|pause|push|refuse|rightward|slap|stop|wait	3
-👌	OK hand	awesome|bet|dope|fleek|fosho|got|gotcha|legit|okay|pinch|rad|sure|sweet|three	0
-🤌	pinched fingers	gesture|hand|hold|huh|interrogation|patience|relax|sarcastic|ugh|what|zip	3
-🤏	pinching hand	amount|bit|fingers|little|small|sort	2
-✌️	victory hand	peace|v	0
-🤞	crossed fingers	cross|finger|hand|luck	1
-🫰	hand with index finger and thumb crossed	<3|expensive|heart|love|money|snap	3
-🤟	love-you gesture	ILY|fingers|hand|love|three|you	1
-🤘	sign of the horns	finger|hand|rock-on	0
-🤙	call me hand	Shaka|hang|loose	1
-👈	backhand index pointing left	finger|hand|point	0
-👉	backhand index pointing right	finger|hand|point	0
-👆	backhand index pointing up	finger|hand|point	0
-🖕	middle finger	hand	0
-👇	backhand index pointing down	finger|hand|point	0
-☝️	index pointing up	finger|hand|point|this	0
-🫵	index pointing at the viewer	finger|hand|poke|you	3
-👍	thumbs up	+1|good|hand|like|thumb|yes	0
-👎	thumbs down	-1|bad|dislike|good|hand|no|nope|thumb	0
-✊	raised fist	clenched|hand|punch|solidarity	0
-👊	oncoming fist	absolutely|agree|boom|bro|bruh|bump|clenched|correct|hand|knuckle|pound|punch|rock|ttyl	0
-🤛	left-facing fist	leftwards	1
-🤜	right-facing fist	rightwards	1
-👏	clapping hands	applause|approval|awesome|clap|congrats|congratulations|excited|good|great|hand|homie|job|nice|prayed|well|yay	0
-🙌	raising hands	celebration|gesture|hand|hooray|praise|raised	0
-🫶	heart hands	<3|love|you	3
-👐	open hands	hand|hug|jazz|swerve	0
-🤲	palms up together	cupped|dua|hands|pray|prayer|wish	1
-🤝	handshake	agreement|deal|hand|meeting|shake	1
-🙏	folded hands	appreciate|ask|beg|blessed|bow|cmon|five|gesture|hand|high|please|pray|thanks|thx	0
-✍️	writing hand	write	0
-💅	nail polish	bored|care|cosmetics|done|makeup|manicure|whatever	0
-🤳	selfie	camera|phone	1
-💪	flexed biceps	arm|beast|bench|bodybuilder|bro|curls|flex|gains|gym|jacked|muscle|press|ripped|strong|weightlift	0
+👋	waving hand	bye|cya|g2g|greetings|gtg|hello|hey|hi|later|outtie|ttfn|ttyl|wave|yo|you	0	1
+🤚	raised back of hand	backhand	1	1
+🖐️	hand with fingers splayed	finger|raised|stop	0	1
+✋	raised hand	5|five|high|stop	0	1
+🖖	vulcan salute	finger|hand|hands	0	1
+🫱	rightwards hand	handshake|hold|reach|right|rightward|shake	3	1
+🫲	leftwards hand	handshake|hold|left|leftward|reach|shake	3	1
+🫳	palm down hand	dismiss|drop|dropped|pick|shoo|up	3	1
+🫴	palm up hand	beckon|catch|come|hold|know|lift|me|offer|tell	3	1
+🫷	leftwards pushing hand	block|five|halt|high|hold|leftward|pause|push|refuse|slap|stop|wait	3	1
+🫸	rightwards pushing hand	block|five|halt|high|hold|pause|push|refuse|rightward|slap|stop|wait	3	1
+👌	OK hand	awesome|bet|dope|fleek|fosho|got|gotcha|legit|okay|pinch|rad|sure|sweet|three	0	1
+🤌	pinched fingers	gesture|hand|hold|huh|interrogation|patience|relax|sarcastic|ugh|what|zip	3	1
+🤏	pinching hand	amount|bit|fingers|little|small|sort	2	1
+✌️	victory hand	peace|v	0	1
+🤞	crossed fingers	cross|finger|hand|luck	1	1
+🫰	hand with index finger and thumb crossed	<3|expensive|heart|love|money|snap	3	1
+🤟	love-you gesture	ILY|fingers|hand|love|three|you	1	1
+🤘	sign of the horns	finger|hand|rock-on	0	1
+🤙	call me hand	Shaka|hang|loose	1	1
+👈	backhand index pointing left	finger|hand|point	0	1
+👉	backhand index pointing right	finger|hand|point	0	1
+👆	backhand index pointing up	finger|hand|point	0	1
+🖕	middle finger	hand	0	1
+👇	backhand index pointing down	finger|hand|point	0	1
+☝️	index pointing up	finger|hand|point|this	0	1
+🫵	index pointing at the viewer	finger|hand|poke|you	3	1
+👍	thumbs up	+1|good|hand|like|thumb|yes	0	1
+👎	thumbs down	-1|bad|dislike|good|hand|no|nope|thumb	0	1
+✊	raised fist	clenched|hand|punch|solidarity	0	1
+👊	oncoming fist	absolutely|agree|boom|bro|bruh|bump|clenched|correct|hand|knuckle|pound|punch|rock|ttyl	0	1
+🤛	left-facing fist	leftwards	1	1
+🤜	right-facing fist	rightwards	1	1
+👏	clapping hands	applause|approval|awesome|clap|congrats|congratulations|excited|good|great|hand|homie|job|nice|prayed|well|yay	0	1
+🙌	raising hands	celebration|gesture|hand|hooray|praise|raised	0	1
+🫶	heart hands	<3|love|you	3	1
+👐	open hands	hand|hug|jazz|swerve	0	1
+🤲	palms up together	cupped|dua|hands|pray|prayer|wish	1	1
+🤝	handshake	agreement|deal|hand|meeting|shake	1	1
+🙏	folded hands	appreciate|ask|beg|blessed|bow|cmon|five|gesture|hand|high|please|pray|thanks|thx	0	1
+✍️	writing hand	write	0	1
+💅	nail polish	bored|care|cosmetics|done|makeup|manicure|whatever	0	1
+🤳	selfie	camera|phone	1	1
+💪	flexed biceps	arm|beast|bench|bodybuilder|bro|curls|flex|gains|gym|jacked|muscle|press|ripped|strong|weightlift	0	1
 🦾	mechanical arm	accessibility|prosthetic	2
 🦿	mechanical leg	accessibility|prosthetic	2
-🦵	leg	bent|foot|kick|knee|limb	2
-🦶	foot	ankle|feet|kick|stomp	2
-👂	ear	body|ears|hear|hearing|listen|listening|sound	0
-🦻	ear with hearing aid	accessibility|hard	2
-👃	nose	body|noses|nosey|odor|smell|smells	0
+🦵	leg	bent|foot|kick|knee|limb	2	1
+🦶	foot	ankle|feet|kick|stomp	2	1
+👂	ear	body|ears|hear|hearing|listen|listening|sound	0	1
+🦻	ear with hearing aid	accessibility|hard	2	1
+👃	nose	body|noses|nosey|odor|smell|smells	0	1
 🧠	brain	intelligent|smart	1
 🫀	anatomical heart	beat|cardiology|heartbeat|organ|pulse|real|red	3
 🫁	lungs	breath|breathe|exhalation|inhalation|lung|organ|respiration	3
@@ -302,171 +306,171 @@ people
 👅	tongue	body|lick|slurp	0
 👄	mouth	beauty|body|kiss|kissing|lips|lipstick	0
 🫦	biting lip	anxious|bite|fear|flirt|flirting|kiss|lipstick|nervous|sexy|uncomfortable|worried|worry	3
-👶	baby	babies|children|goo|infant|newborn|pregnant|young	0
-🧒	child	bright-eyed|grandchild|kid|young|younger	1
-👦	boy	bright-eyed|child|grandson|kid|son|young|younger	0
-👧	girl	Virgo|bright-eyed|child|daughter|granddaughter|kid|young|younger|zodiac	0
-🧑	person	adult	1
-👱	person: blond hair	blond-haired|human|person	0
-👨	man	adult|bro	0
-🧔	person: beard	bearded|person|whiskers	1
-🧔‍♂️	man: beard	bearded|man|whiskers	3
-🧔‍♀️	woman: beard	bearded|whiskers|woman	3
-👨‍🦰	man: red hair	adult|bro|man|red hair	2
-👨‍🦱	man: curly hair	adult|bro|curly hair|man	2
-👨‍🦳	man: white hair	adult|bro|man|white hair	2
-👨‍🦲	man: bald	adult|bro|man	2
-👩	woman	adult|lady	0
-👩‍🦰	woman: red hair	adult|lady|red hair|woman	2
-🧑‍🦰	person: red hair	adult|person|red hair	2
-👩‍🦱	woman: curly hair	adult|curly hair|lady|woman	2
-🧑‍🦱	person: curly hair	adult|curly hair|person	2
-👩‍🦳	woman: white hair	adult|lady|white hair|woman	2
-🧑‍🦳	person: white hair	adult|person|white hair	2
-👩‍🦲	woman: bald	adult|lady|woman	2
-🧑‍🦲	person: bald	adult|person	2
-👱‍♀️	woman: blond hair	blond-haired|blonde|woman	1
-👱‍♂️	man: blond hair	blond-haired|man	1
-🧓	older person	adult|elderly|grandparent|old|wise	1
-👴	old man	adult|bald|elderly|gramps|grandfather|grandpa|wise	0
-👵	old woman	adult|elderly|grandma|grandmother|granny|lady|wise	0
-🙍	person frowning	annoyed|disappointed|disgruntled|disturbed|frown|frustrated|gesture|irritated|upset	0
-🙍‍♂️	man frowning	annoyed|disappointed|disgruntled|disturbed|frown|frustrated|gesture|irritated|upset	1
-🙍‍♀️	woman frowning	annoyed|disappointed|disgruntled|disturbed|frown|frustrated|gesture|irritated|upset	1
-🙎	person pouting	disappointed|downtrodden|frown|grimace|scowl|sulk|upset|whine	0
-🙎‍♂️	man pouting	disappointed|downtrodden|frown|grimace|scowl|sulk|upset|whine	1
-🙎‍♀️	woman pouting	disappointed|downtrodden|frown|grimace|scowl|sulk|upset|whine	1
-🙅	person gesturing NO	forbidden|gesture|hand|not|prohibit	0
-🙅‍♂️	man gesturing NO	forbidden|gesture|hand|not|prohibit	1
-🙅‍♀️	woman gesturing NO	forbidden|gesture|hand|not|prohibit	1
-🙆	person gesturing OK	exercise|gesture|hand|omg	0
-🙆‍♂️	man gesturing OK	exercise|gesture|hand|omg	1
-🙆‍♀️	woman gesturing OK	exercise|gesture|hand|omg	1
-💁	person tipping hand	fetch|flick|flip|gossip|sarcasm|sarcastic|sassy|seriously|whatever	0
-💁‍♂️	man tipping hand	fetch|flick|flip|gossip|sarcasm|sarcastic|sassy|seriously|whatever	1
-💁‍♀️	woman tipping hand	fetch|flick|flip|gossip|sarcasm|sarcastic|sassy|seriously|whatever	1
-🙋	person raising hand	gesture|here|know|me|pick|question|raise	0
-🙋‍♂️	man raising hand	gesture|here|know|me|pick|question|raise	1
-🙋‍♀️	woman raising hand	gesture|here|know|me|pick|question|raise	1
-🧏	deaf person	accessibility|ear|gesture|hear	2
-🧏‍♂️	deaf man	accessibility|ear|gesture|hear	2
-🧏‍♀️	deaf woman	accessibility|ear|gesture|hear	2
-🙇	person bowing	apology|ask|beg|bow|favor|forgive|gesture|meditate|meditation|pity|regret|sorry	0
-🙇‍♂️	man bowing	apology|ask|beg|bow|favor|forgive|gesture|meditate|meditation|pity|regret|sorry	1
-🙇‍♀️	woman bowing	apology|ask|beg|bow|favor|forgive|gesture|meditate|meditation|pity|regret|sorry	1
-🤦	person facepalming	again|bewilder|disbelief|exasperation|facepalm|no|not|oh|omg|shock|smh	1
-🤦‍♂️	man facepalming	again|bewilder|disbelief|exasperation|facepalm|no|not|oh|omg|shock|smh	1
-🤦‍♀️	woman facepalming	again|bewilder|disbelief|exasperation|facepalm|no|not|oh|omg|shock|smh	1
-🤷	person shrugging	doubt|dunno|guess|idk|ignorance|indifference|knows|maybe|shrug|whatever|who	1
-🤷‍♂️	man shrugging	doubt|dunno|guess|idk|ignorance|indifference|knows|maybe|shrug|whatever|who	1
-🤷‍♀️	woman shrugging	doubt|dunno|guess|idk|ignorance|indifference|knows|maybe|shrug|whatever|who	1
-🧑‍⚕️	health worker	doctor|healthcare|nurse|therapist	2
-👨‍⚕️	man health worker	doctor|healthcare|nurse|therapist	1
-👩‍⚕️	woman health worker	doctor|healthcare|nurse|therapist	1
-🧑‍🎓	student	graduate	2
-👨‍🎓	man student	graduate	1
-👩‍🎓	woman student	graduate	1
-🧑‍🏫	teacher	instructor|lecturer|professor	2
-👨‍🏫	man teacher	instructor|lecturer|professor	1
-👩‍🏫	woman teacher	instructor|lecturer|professor	1
-🧑‍⚖️	judge	justice|law|scales	2
-👨‍⚖️	man judge	justice|law|scales	1
-👩‍⚖️	woman judge	justice|law|scales	1
-🧑‍🌾	farmer	gardener|rancher	2
-👨‍🌾	man farmer	gardener|rancher	1
-👩‍🌾	woman farmer	gardener|rancher	1
-🧑‍🍳	cook	chef	2
-👨‍🍳	man cook	chef	1
-👩‍🍳	woman cook	chef	1
-🧑‍🔧	mechanic	electrician|plumber|tradesperson	2
-👨‍🔧	man mechanic	electrician|plumber|tradesperson	1
-👩‍🔧	woman mechanic	electrician|plumber|tradesperson	1
-🧑‍🏭	factory worker	assembly|industrial	2
-👨‍🏭	man factory worker	assembly|industrial	1
-👩‍🏭	woman factory worker	assembly|industrial	1
-🧑‍💼	office worker	architect|business|manager|white-collar	2
-👨‍💼	man office worker	architect|business|manager|white-collar	1
-👩‍💼	woman office worker	architect|business|manager|white-collar	1
-🧑‍🔬	scientist	biologist|chemist|engineer|mathematician|physicist	2
-👨‍🔬	man scientist	biologist|chemist|engineer|mathematician|physicist	1
-👩‍🔬	woman scientist	biologist|chemist|engineer|mathematician|physicist	1
-🧑‍💻	technologist	coder|computer|developer|inventor|software	2
-👨‍💻	man technologist	coder|computer|developer|inventor|software	1
-👩‍💻	woman technologist	coder|computer|developer|inventor|software	1
-🧑‍🎤	singer	actor|entertainer|rock|rockstar|star	2
-👨‍🎤	man singer	actor|entertainer|rock|rockstar|star	1
-👩‍🎤	woman singer	actor|entertainer|rock|rockstar|star	1
-🧑‍🎨	artist	palette	2
-👨‍🎨	man artist	palette	1
-👩‍🎨	woman artist	palette	1
-🧑‍✈️	pilot	plane	2
-👨‍✈️	man pilot	plane	1
-👩‍✈️	woman pilot	plane	1
-🧑‍🚀	astronaut	rocket|space	2
-👨‍🚀	man astronaut	rocket|space	1
-👩‍🚀	woman astronaut	rocket|space	1
-🧑‍🚒	firefighter	fire|firetruck	2
-👨‍🚒	man firefighter	fire|firetruck	1
-👩‍🚒	woman firefighter	fire|firetruck	1
-👮	police officer	apprehend|arrest|citation|cop|law|over|pulled|undercover	0
-👮‍♂️	man police officer	apprehend|arrest|citation|cop|law|over|pulled|undercover	1
-👮‍♀️	woman police officer	apprehend|arrest|citation|cop|law|over|pulled|undercover	1
-🕵️	detective	sleuth|spy	0
-🕵️‍♂️	man detective	sleuth|spy	1
-🕵️‍♀️	woman detective	sleuth|spy	1
-💂	guard	buckingham|helmet|london|palace	0
-💂‍♂️	man guard	buckingham|helmet|london|palace	1
-💂‍♀️	woman guard	buckingham|helmet|london|palace	1
-🥷	ninja	assassin|fight|fighter|hidden|person|secret|skills|sly|soldier|stealth|war	3
-👷	construction worker	build|fix|hardhat|hat|man|person|rebuild|remodel|repair|work	0
-👷‍♂️	man construction worker	build|fix|hardhat|hat|rebuild|remodel|repair|work	1
-👷‍♀️	woman construction worker	build|fix|hardhat|hat|man|rebuild|remodel|repair|work	1
-🫅	person with crown	monarch|noble|regal|royal|royalty	3
-🤴	prince	crown|fairy|fairytale|fantasy|king|royal|royalty|tale	1
-👸	princess	crown|fairy|fairytale|fantasy|queen|royal|royalty|tale	0
-👳	person wearing turban		0
-👳‍♂️	man wearing turban		1
-👳‍♀️	woman wearing turban		1
-👲	person with skullcap	Chinese|cap|gua|guapi|hat|mao|pi	0
-🧕	woman with headscarf	bandana|head|hijab|kerchief|mantilla|tichel	1
-🤵	person in tuxedo	formal|wedding	1
-🤵‍♂️	man in tuxedo	formal|groom|wedding	3
-🤵‍♀️	woman in tuxedo	formal|wedding	3
-👰	person with veil	wedding	0
-👰‍♂️	man with veil	wedding	3
-👰‍♀️	woman with veil	bride|wedding	3
-🤰	pregnant woman		1
-🫃	pregnant man	belly|bloated|full|overeat	3
-🫄	pregnant person	belly|bloated|full|overeat|stuffed	3
-🤱	breast-feeding	baby|breast|feeding|mom|mother|nursing|woman	1
-👩‍🍼	woman feeding baby	feed|mom|mother|nanny|newborn|nursing	3
-👨‍🍼	man feeding baby	dad|father|feed|nanny|newborn|nursing	3
-🧑‍🍼	person feeding baby	feed|nanny|newborn|nursing|parent	3
-👼	baby angel	church|face|fairy|fairytale|fantasy|tale	0
-🎅	Santa Claus	Christmas|celebration|fairy|fantasy|father|holiday|merry|tale|xmas	0
-🤶	Mrs. Claus	Christmas|Mrs|celebration|fairy|fantasy|holiday|merry|mother|santa|tale|xmas	1
-🧑‍🎄	Mx Claus	Christmas|celebration|fairy|fantasy|holiday|merry|santa|tale|xmas	3
-🦸	superhero	good|hero|superpower	2
-🦸‍♂️	man superhero	good|hero|superpower	2
-🦸‍♀️	woman superhero	good|hero|heroine|superpower	2
-🦹	supervillain	bad|criminal|evil|superpower|villain	2
-🦹‍♂️	man supervillain	bad|criminal|evil|superpower|villain	2
-🦹‍♀️	woman supervillain	bad|criminal|evil|superpower|villain	2
-🧙	mage	fantasy|magic|play|sorcerer|sorceress|sorcery|spell|summon|witch|wizard	1
-🧙‍♂️	man mage	fantasy|magic|play|sorcerer|sorceress|sorcery|spell|summon|witch|wizard	1
-🧙‍♀️	woman mage	fantasy|magic|play|sorcerer|sorceress|sorcery|spell|summon|witch|wizard	1
-🧚	fairy	fairytale|fantasy|myth|person|pixie|tale|wings	1
-🧚‍♂️	man fairy	Oberon|Puck|fairytale|fantasy|myth|person|pixie|tale|wings	1
-🧚‍♀️	woman fairy	Titania|fairytale|fantasy|myth|person|pixie|tale|wings	1
-🧛	vampire	Dracula|blood|fangs|halloween|scary|supernatural|teeth|undead	1
-🧛‍♂️	man vampire	blood|fangs|halloween|scary|supernatural|teeth|undead	1
-🧛‍♀️	woman vampire	blood|fangs|halloween|scary|supernatural|teeth|undead	1
-🧜	merperson	creature|fairytale|folklore|ocean|sea|siren|trident	1
-🧜‍♂️	merman	Neptune|Poseidon|Triton|creature|fairytale|folklore|ocean|sea|siren|trident	1
-🧜‍♀️	mermaid	creature|fairytale|folklore|merwoman|ocean|sea|siren|trident	1
-🧝	elf	elves|enchantment|fantasy|folklore|magic|magical|myth	1
-🧝‍♂️	man elf	elves|enchantment|fantasy|folklore|magic|magical|myth	1
-🧝‍♀️	woman elf	elves|enchantment|fantasy|folklore|magic|magical|myth	1
+👶	baby	babies|children|goo|infant|newborn|pregnant|young	0	1
+🧒	child	bright-eyed|grandchild|kid|young|younger	1	1
+👦	boy	bright-eyed|child|grandson|kid|son|young|younger	0	1
+👧	girl	Virgo|bright-eyed|child|daughter|granddaughter|kid|young|younger|zodiac	0	1
+🧑	person	adult	1	1
+👱	person: blond hair	blond-haired|human|person	0	1
+👨	man	adult|bro	0	1
+🧔	person: beard	bearded|person|whiskers	1	1
+🧔‍♂️	man: beard	bearded|man|whiskers	3	1
+🧔‍♀️	woman: beard	bearded|whiskers|woman	3	1
+👨‍🦰	man: red hair	adult|bro|man|red hair	2	1
+👨‍🦱	man: curly hair	adult|bro|curly hair|man	2	1
+👨‍🦳	man: white hair	adult|bro|man|white hair	2	1
+👨‍🦲	man: bald	adult|bro|man	2	1
+👩	woman	adult|lady	0	1
+👩‍🦰	woman: red hair	adult|lady|red hair|woman	2	1
+🧑‍🦰	person: red hair	adult|person|red hair	2	1
+👩‍🦱	woman: curly hair	adult|curly hair|lady|woman	2	1
+🧑‍🦱	person: curly hair	adult|curly hair|person	2	1
+👩‍🦳	woman: white hair	adult|lady|white hair|woman	2	1
+🧑‍🦳	person: white hair	adult|person|white hair	2	1
+👩‍🦲	woman: bald	adult|lady|woman	2	1
+🧑‍🦲	person: bald	adult|person	2	1
+👱‍♀️	woman: blond hair	blond-haired|blonde|woman	1	1
+👱‍♂️	man: blond hair	blond-haired|man	1	1
+🧓	older person	adult|elderly|grandparent|old|wise	1	1
+👴	old man	adult|bald|elderly|gramps|grandfather|grandpa|wise	0	1
+👵	old woman	adult|elderly|grandma|grandmother|granny|lady|wise	0	1
+🙍	person frowning	annoyed|disappointed|disgruntled|disturbed|frown|frustrated|gesture|irritated|upset	0	1
+🙍‍♂️	man frowning	annoyed|disappointed|disgruntled|disturbed|frown|frustrated|gesture|irritated|upset	1	1
+🙍‍♀️	woman frowning	annoyed|disappointed|disgruntled|disturbed|frown|frustrated|gesture|irritated|upset	1	1
+🙎	person pouting	disappointed|downtrodden|frown|grimace|scowl|sulk|upset|whine	0	1
+🙎‍♂️	man pouting	disappointed|downtrodden|frown|grimace|scowl|sulk|upset|whine	1	1
+🙎‍♀️	woman pouting	disappointed|downtrodden|frown|grimace|scowl|sulk|upset|whine	1	1
+🙅	person gesturing NO	forbidden|gesture|hand|not|prohibit	0	1
+🙅‍♂️	man gesturing NO	forbidden|gesture|hand|not|prohibit	1	1
+🙅‍♀️	woman gesturing NO	forbidden|gesture|hand|not|prohibit	1	1
+🙆	person gesturing OK	exercise|gesture|hand|omg	0	1
+🙆‍♂️	man gesturing OK	exercise|gesture|hand|omg	1	1
+🙆‍♀️	woman gesturing OK	exercise|gesture|hand|omg	1	1
+💁	person tipping hand	fetch|flick|flip|gossip|sarcasm|sarcastic|sassy|seriously|whatever	0	1
+💁‍♂️	man tipping hand	fetch|flick|flip|gossip|sarcasm|sarcastic|sassy|seriously|whatever	1	1
+💁‍♀️	woman tipping hand	fetch|flick|flip|gossip|sarcasm|sarcastic|sassy|seriously|whatever	1	1
+🙋	person raising hand	gesture|here|know|me|pick|question|raise	0	1
+🙋‍♂️	man raising hand	gesture|here|know|me|pick|question|raise	1	1
+🙋‍♀️	woman raising hand	gesture|here|know|me|pick|question|raise	1	1
+🧏	deaf person	accessibility|ear|gesture|hear	2	1
+🧏‍♂️	deaf man	accessibility|ear|gesture|hear	2	1
+🧏‍♀️	deaf woman	accessibility|ear|gesture|hear	2	1
+🙇	person bowing	apology|ask|beg|bow|favor|forgive|gesture|meditate|meditation|pity|regret|sorry	0	1
+🙇‍♂️	man bowing	apology|ask|beg|bow|favor|forgive|gesture|meditate|meditation|pity|regret|sorry	1	1
+🙇‍♀️	woman bowing	apology|ask|beg|bow|favor|forgive|gesture|meditate|meditation|pity|regret|sorry	1	1
+🤦	person facepalming	again|bewilder|disbelief|exasperation|facepalm|no|not|oh|omg|shock|smh	1	1
+🤦‍♂️	man facepalming	again|bewilder|disbelief|exasperation|facepalm|no|not|oh|omg|shock|smh	1	1
+🤦‍♀️	woman facepalming	again|bewilder|disbelief|exasperation|facepalm|no|not|oh|omg|shock|smh	1	1
+🤷	person shrugging	doubt|dunno|guess|idk|ignorance|indifference|knows|maybe|shrug|whatever|who	1	1
+🤷‍♂️	man shrugging	doubt|dunno|guess|idk|ignorance|indifference|knows|maybe|shrug|whatever|who	1	1
+🤷‍♀️	woman shrugging	doubt|dunno|guess|idk|ignorance|indifference|knows|maybe|shrug|whatever|who	1	1
+🧑‍⚕️	health worker	doctor|healthcare|nurse|therapist	2	1
+👨‍⚕️	man health worker	doctor|healthcare|nurse|therapist	1	1
+👩‍⚕️	woman health worker	doctor|healthcare|nurse|therapist	1	1
+🧑‍🎓	student	graduate	2	1
+👨‍🎓	man student	graduate	1	1
+👩‍🎓	woman student	graduate	1	1
+🧑‍🏫	teacher	instructor|lecturer|professor	2	1
+👨‍🏫	man teacher	instructor|lecturer|professor	1	1
+👩‍🏫	woman teacher	instructor|lecturer|professor	1	1
+🧑‍⚖️	judge	justice|law|scales	2	1
+👨‍⚖️	man judge	justice|law|scales	1	1
+👩‍⚖️	woman judge	justice|law|scales	1	1
+🧑‍🌾	farmer	gardener|rancher	2	1
+👨‍🌾	man farmer	gardener|rancher	1	1
+👩‍🌾	woman farmer	gardener|rancher	1	1
+🧑‍🍳	cook	chef	2	1
+👨‍🍳	man cook	chef	1	1
+👩‍🍳	woman cook	chef	1	1
+🧑‍🔧	mechanic	electrician|plumber|tradesperson	2	1
+👨‍🔧	man mechanic	electrician|plumber|tradesperson	1	1
+👩‍🔧	woman mechanic	electrician|plumber|tradesperson	1	1
+🧑‍🏭	factory worker	assembly|industrial	2	1
+👨‍🏭	man factory worker	assembly|industrial	1	1
+👩‍🏭	woman factory worker	assembly|industrial	1	1
+🧑‍💼	office worker	architect|business|manager|white-collar	2	1
+👨‍💼	man office worker	architect|business|manager|white-collar	1	1
+👩‍💼	woman office worker	architect|business|manager|white-collar	1	1
+🧑‍🔬	scientist	biologist|chemist|engineer|mathematician|physicist	2	1
+👨‍🔬	man scientist	biologist|chemist|engineer|mathematician|physicist	1	1
+👩‍🔬	woman scientist	biologist|chemist|engineer|mathematician|physicist	1	1
+🧑‍💻	technologist	coder|computer|developer|inventor|software	2	1
+👨‍💻	man technologist	coder|computer|developer|inventor|software	1	1
+👩‍💻	woman technologist	coder|computer|developer|inventor|software	1	1
+🧑‍🎤	singer	actor|entertainer|rock|rockstar|star	2	1
+👨‍🎤	man singer	actor|entertainer|rock|rockstar|star	1	1
+👩‍🎤	woman singer	actor|entertainer|rock|rockstar|star	1	1
+🧑‍🎨	artist	palette	2	1
+👨‍🎨	man artist	palette	1	1
+👩‍🎨	woman artist	palette	1	1
+🧑‍✈️	pilot	plane	2	1
+👨‍✈️	man pilot	plane	1	1
+👩‍✈️	woman pilot	plane	1	1
+🧑‍🚀	astronaut	rocket|space	2	1
+👨‍🚀	man astronaut	rocket|space	1	1
+👩‍🚀	woman astronaut	rocket|space	1	1
+🧑‍🚒	firefighter	fire|firetruck	2	1
+👨‍🚒	man firefighter	fire|firetruck	1	1
+👩‍🚒	woman firefighter	fire|firetruck	1	1
+👮	police officer	apprehend|arrest|citation|cop|law|over|pulled|undercover	0	1
+👮‍♂️	man police officer	apprehend|arrest|citation|cop|law|over|pulled|undercover	1	1
+👮‍♀️	woman police officer	apprehend|arrest|citation|cop|law|over|pulled|undercover	1	1
+🕵️	detective	sleuth|spy	0	1
+🕵️‍♂️	man detective	sleuth|spy	1	1
+🕵️‍♀️	woman detective	sleuth|spy	1	1
+💂	guard	buckingham|helmet|london|palace	0	1
+💂‍♂️	man guard	buckingham|helmet|london|palace	1	1
+💂‍♀️	woman guard	buckingham|helmet|london|palace	1	1
+🥷	ninja	assassin|fight|fighter|hidden|person|secret|skills|sly|soldier|stealth|war	3	1
+👷	construction worker	build|fix|hardhat|hat|man|person|rebuild|remodel|repair|work	0	1
+👷‍♂️	man construction worker	build|fix|hardhat|hat|rebuild|remodel|repair|work	1	1
+👷‍♀️	woman construction worker	build|fix|hardhat|hat|man|rebuild|remodel|repair|work	1	1
+🫅	person with crown	monarch|noble|regal|royal|royalty	3	1
+🤴	prince	crown|fairy|fairytale|fantasy|king|royal|royalty|tale	1	1
+👸	princess	crown|fairy|fairytale|fantasy|queen|royal|royalty|tale	0	1
+👳	person wearing turban		0	1
+👳‍♂️	man wearing turban		1	1
+👳‍♀️	woman wearing turban		1	1
+👲	person with skullcap	Chinese|cap|gua|guapi|hat|mao|pi	0	1
+🧕	woman with headscarf	bandana|head|hijab|kerchief|mantilla|tichel	1	1
+🤵	person in tuxedo	formal|wedding	1	1
+🤵‍♂️	man in tuxedo	formal|groom|wedding	3	1
+🤵‍♀️	woman in tuxedo	formal|wedding	3	1
+👰	person with veil	wedding	0	1
+👰‍♂️	man with veil	wedding	3	1
+👰‍♀️	woman with veil	bride|wedding	3	1
+🤰	pregnant woman		1	1
+🫃	pregnant man	belly|bloated|full|overeat	3	1
+🫄	pregnant person	belly|bloated|full|overeat|stuffed	3	1
+🤱	breast-feeding	baby|breast|feeding|mom|mother|nursing|woman	1	1
+👩‍🍼	woman feeding baby	feed|mom|mother|nanny|newborn|nursing	3	1
+👨‍🍼	man feeding baby	dad|father|feed|nanny|newborn|nursing	3	1
+🧑‍🍼	person feeding baby	feed|nanny|newborn|nursing|parent	3	1
+👼	baby angel	church|face|fairy|fairytale|fantasy|tale	0	1
+🎅	Santa Claus	Christmas|celebration|fairy|fantasy|father|holiday|merry|tale|xmas	0	1
+🤶	Mrs. Claus	Christmas|Mrs|celebration|fairy|fantasy|holiday|merry|mother|santa|tale|xmas	1	1
+🧑‍🎄	Mx Claus	Christmas|celebration|fairy|fantasy|holiday|merry|santa|tale|xmas	3	1
+🦸	superhero	good|hero|superpower	2	1
+🦸‍♂️	man superhero	good|hero|superpower	2	1
+🦸‍♀️	woman superhero	good|hero|heroine|superpower	2	1
+🦹	supervillain	bad|criminal|evil|superpower|villain	2	1
+🦹‍♂️	man supervillain	bad|criminal|evil|superpower|villain	2	1
+🦹‍♀️	woman supervillain	bad|criminal|evil|superpower|villain	2	1
+🧙	mage	fantasy|magic|play|sorcerer|sorceress|sorcery|spell|summon|witch|wizard	1	1
+🧙‍♂️	man mage	fantasy|magic|play|sorcerer|sorceress|sorcery|spell|summon|witch|wizard	1	1
+🧙‍♀️	woman mage	fantasy|magic|play|sorcerer|sorceress|sorcery|spell|summon|witch|wizard	1	1
+🧚	fairy	fairytale|fantasy|myth|person|pixie|tale|wings	1	1
+🧚‍♂️	man fairy	Oberon|Puck|fairytale|fantasy|myth|person|pixie|tale|wings	1	1
+🧚‍♀️	woman fairy	Titania|fairytale|fantasy|myth|person|pixie|tale|wings	1	1
+🧛	vampire	Dracula|blood|fangs|halloween|scary|supernatural|teeth|undead	1	1
+🧛‍♂️	man vampire	blood|fangs|halloween|scary|supernatural|teeth|undead	1	1
+🧛‍♀️	woman vampire	blood|fangs|halloween|scary|supernatural|teeth|undead	1	1
+🧜	merperson	creature|fairytale|folklore|ocean|sea|siren|trident	1	1
+🧜‍♂️	merman	Neptune|Poseidon|Triton|creature|fairytale|folklore|ocean|sea|siren|trident	1	1
+🧜‍♀️	mermaid	creature|fairytale|folklore|merwoman|ocean|sea|siren|trident	1	1
+🧝	elf	elves|enchantment|fantasy|folklore|magic|magical|myth	1	1
+🧝‍♂️	man elf	elves|enchantment|fantasy|folklore|magic|magical|myth	1	1
+🧝‍♀️	woman elf	elves|enchantment|fantasy|folklore|magic|magical|myth	1	1
 🧞	genie	djinn|fantasy|jinn|lamp|myth|rub|wishes	1
 🧞‍♂️	man genie	djinn|fantasy|jinn|lamp|myth|rub|wishes	1
 🧞‍♀️	woman genie	djinn|fantasy|jinn|lamp|myth|rub|wishes	1
@@ -474,123 +478,125 @@ people
 🧟‍♂️	man zombie	apocalypse|dead|halloween|horror|scary|undead|walking	1
 🧟‍♀️	woman zombie	apocalypse|dead|halloween|horror|scary|undead|walking	1
 🧌	troll	fairy|fantasy|monster|tale|trolling	3
-💆	person getting massage	face|headache|relax|relaxing|salon|soothe|spa|tension|therapy|treatment	0
-💆‍♂️	man getting massage	face|headache|relax|relaxing|salon|soothe|spa|tension|therapy|treatment	1
-💆‍♀️	woman getting massage	face|headache|relax|relaxing|salon|soothe|spa|tension|therapy|treatment	1
-💇	person getting haircut	barber|beauty|chop|cosmetology|cut|groom|hair|parlor|shears|style	0
-💇‍♂️	man getting haircut	barber|beauty|chop|cosmetology|cut|groom|hair|parlor|person|shears|style	1
-💇‍♀️	woman getting haircut	barber|beauty|chop|cosmetology|cut|groom|hair|parlor|person|shears|style	1
-🚶	person walking	amble|gait|hike|man|pace|pedestrian|stride|stroll|walk	0
-🚶‍♂️	man walking	amble|gait|hike|pace|pedestrian|stride|stroll|walk	1
-🚶‍♀️	woman walking	amble|gait|hike|man|pace|pedestrian|stride|stroll|walk	1
-🚶‍➡️	person walking: facing right	amble|gait|hike|man|pace|pedestrian|stride|stroll|walk|walking	3
-🚶‍♀️‍➡️	woman walking: facing right	amble|gait|hike|man|pace|pedestrian|stride|stroll|walk|walking	3
-🚶‍♂️‍➡️	man walking: facing right	amble|gait|hike|pace|pedestrian|stride|stroll|walk|walking	3
-🧍	person standing	stand	2
-🧍‍♂️	man standing	stand	2
-🧍‍♀️	woman standing	stand	2
-🧎	person kneeling	kneel|knees	2
-🧎‍♂️	man kneeling	kneel|knees	2
-🧎‍♀️	woman kneeling	kneel|knees	2
-🧎‍➡️	person kneeling: facing right	kneel|kneeling|knees	3
-🧎‍♀️‍➡️	woman kneeling: facing right	kneel|kneeling|knees	3
-🧎‍♂️‍➡️	man kneeling: facing right	kneel|kneeling|knees	3
-🧑‍🦯	person with white cane	accessibility|blind|probing	2
-🧑‍🦯‍➡️	person with white cane: facing right	accessibility|blind|cane|probing	3
-👨‍🦯	man with white cane	accessibility|blind|probing	2
-👨‍🦯‍➡️	man with white cane: facing right	accessibility|blind|cane|probing	3
-👩‍🦯	woman with white cane	accessibility|blind|probing	2
-👩‍🦯‍➡️	woman with white cane: facing right	accessibility|blind|cane|probing	3
-🧑‍🦼	person in motorized wheelchair	accessibility	2
-🧑‍🦼‍➡️	person in motorized wheelchair: facing right	accessibility|wheelchair	3
-👨‍🦼	man in motorized wheelchair	accessibility	2
-👨‍🦼‍➡️	man in motorized wheelchair: facing right	accessibility|wheelchair	3
-👩‍🦼	woman in motorized wheelchair	accessibility	2
-👩‍🦼‍➡️	woman in motorized wheelchair: facing right	accessibility|wheelchair	3
-🧑‍🦽	person in manual wheelchair	accessibility	2
-🧑‍🦽‍➡️	person in manual wheelchair: facing right	accessibility|wheelchair	3
-👨‍🦽	man in manual wheelchair	accessibility	2
-👨‍🦽‍➡️	man in manual wheelchair: facing right	accessibility|wheelchair	3
-👩‍🦽	woman in manual wheelchair	accessibility	2
-👩‍🦽‍➡️	woman in manual wheelchair: facing right	accessibility|wheelchair	3
-🏃	person running	fast|hurry|marathon|move|quick|race|racing|run|rush|speed	0
-🏃‍♂️	man running	fast|hurry|marathon|move|quick|race|racing|run|rush|speed	1
-🏃‍♀️	woman running	fast|hurry|marathon|move|quick|race|racing|run|rush|speed	1
-🏃‍➡️	person running: facing right	fast|hurry|marathon|move|quick|race|racing|run|rush|speed	3
-🏃‍♀️‍➡️	woman running: facing right	fast|hurry|marathon|move|quick|race|racing|run|rush|speed	3
-🏃‍♂️‍➡️	man running: facing right	fast|hurry|marathon|move|quick|race|racing|run|rush|speed	3
-💃	woman dancing	dance|dancer|elegant|festive|flair|flamenco|groove|let’s|salsa|tango	0
-🕺	man dancing	dance|dancer|elegant|festive|flair|flamenco|groove|let’s|salsa|tango	1
-🕴️	person in suit levitating	business	0
-👯	people with bunny ears	bestie|bff|counterpart|dancer|double|ear|identical|pair|party|partying|soulmate|twin|twinsies	0
-👯‍♂️	men with bunny ears	bestie|bff|counterpart|dancer|double|ear|identical|pair|party|partying|people|soulmate|twin|twinsies	1
-👯‍♀️	women with bunny ears	bestie|bff|counterpart|dancer|double|ear|identical|pair|party|partying|people|soulmate|twin|twinsies	1
-🧖	person in steamy room	day|luxurious|pamper|relax|sauna|spa|steam|steambath|unwind	1
-🧖‍♂️	man in steamy room	day|luxurious|pamper|relax|sauna|spa|steam|steambath|unwind	1
-🧖‍♀️	woman in steamy room	day|luxurious|pamper|relax|sauna|spa|steam|steambath|unwind	1
-🧗	person climbing	climb|climber|mountain|rock|scale|up	1
-🧗‍♂️	man climbing	climb|climber|mountain|rock|scale|up	1
-🧗‍♀️	woman climbing	climb|climber|mountain|rock|scale|up	1
+🫈	hairy creature	bigfoot|cryptid|forest|giant|sasquatch|woodwose|yeti	4
+💆	person getting massage	face|headache|relax|relaxing|salon|soothe|spa|tension|therapy|treatment	0	1
+💆‍♂️	man getting massage	face|headache|relax|relaxing|salon|soothe|spa|tension|therapy|treatment	1	1
+💆‍♀️	woman getting massage	face|headache|relax|relaxing|salon|soothe|spa|tension|therapy|treatment	1	1
+💇	person getting haircut	barber|beauty|chop|cosmetology|cut|groom|hair|parlor|shears|style	0	1
+💇‍♂️	man getting haircut	barber|beauty|chop|cosmetology|cut|groom|hair|parlor|person|shears|style	1	1
+💇‍♀️	woman getting haircut	barber|beauty|chop|cosmetology|cut|groom|hair|parlor|person|shears|style	1	1
+🚶	person walking	amble|gait|hike|man|pace|pedestrian|stride|stroll|walk	0	1
+🚶‍♂️	man walking	amble|gait|hike|pace|pedestrian|stride|stroll|walk	1	1
+🚶‍♀️	woman walking	amble|gait|hike|man|pace|pedestrian|stride|stroll|walk	1	1
+🚶‍➡️	person walking: facing right	amble|gait|hike|man|pace|pedestrian|stride|stroll|walk|walking	3	1
+🚶‍♀️‍➡️	woman walking: facing right	amble|gait|hike|man|pace|pedestrian|stride|stroll|walk|walking	3	1
+🚶‍♂️‍➡️	man walking: facing right	amble|gait|hike|pace|pedestrian|stride|stroll|walk|walking	3	1
+🧍	person standing	stand	2	1
+🧍‍♂️	man standing	stand	2	1
+🧍‍♀️	woman standing	stand	2	1
+🧎	person kneeling	kneel|knees	2	1
+🧎‍♂️	man kneeling	kneel|knees	2	1
+🧎‍♀️	woman kneeling	kneel|knees	2	1
+🧎‍➡️	person kneeling: facing right	kneel|kneeling|knees	3	1
+🧎‍♀️‍➡️	woman kneeling: facing right	kneel|kneeling|knees	3	1
+🧎‍♂️‍➡️	man kneeling: facing right	kneel|kneeling|knees	3	1
+🧑‍🦯	person with white cane	accessibility|blind|probing	2	1
+🧑‍🦯‍➡️	person with white cane: facing right	accessibility|blind|cane|probing	3	1
+👨‍🦯	man with white cane	accessibility|blind|probing	2	1
+👨‍🦯‍➡️	man with white cane: facing right	accessibility|blind|cane|probing	3	1
+👩‍🦯	woman with white cane	accessibility|blind|probing	2	1
+👩‍🦯‍➡️	woman with white cane: facing right	accessibility|blind|cane|probing	3	1
+🧑‍🦼	person in motorized wheelchair	accessibility	2	1
+🧑‍🦼‍➡️	person in motorized wheelchair: facing right	accessibility|wheelchair	3	1
+👨‍🦼	man in motorized wheelchair	accessibility	2	1
+👨‍🦼‍➡️	man in motorized wheelchair: facing right	accessibility|wheelchair	3	1
+👩‍🦼	woman in motorized wheelchair	accessibility	2	1
+👩‍🦼‍➡️	woman in motorized wheelchair: facing right	accessibility|wheelchair	3	1
+🧑‍🦽	person in manual wheelchair	accessibility	2	1
+🧑‍🦽‍➡️	person in manual wheelchair: facing right	accessibility|wheelchair	3	1
+👨‍🦽	man in manual wheelchair	accessibility	2	1
+👨‍🦽‍➡️	man in manual wheelchair: facing right	accessibility|wheelchair	3	1
+👩‍🦽	woman in manual wheelchair	accessibility	2	1
+👩‍🦽‍➡️	woman in manual wheelchair: facing right	accessibility|wheelchair	3	1
+🏃	person running	fast|hurry|marathon|move|quick|race|racing|run|rush|speed	0	1
+🏃‍♂️	man running	fast|hurry|marathon|move|quick|race|racing|run|rush|speed	1	1
+🏃‍♀️	woman running	fast|hurry|marathon|move|quick|race|racing|run|rush|speed	1	1
+🏃‍➡️	person running: facing right	fast|hurry|marathon|move|quick|race|racing|run|rush|speed	3	1
+🏃‍♀️‍➡️	woman running: facing right	fast|hurry|marathon|move|quick|race|racing|run|rush|speed	3	1
+🏃‍♂️‍➡️	man running: facing right	fast|hurry|marathon|move|quick|race|racing|run|rush|speed	3	1
+🧑‍🩰	ballet dancer		4	1
+💃	woman dancing	dance|dancer|elegant|festive|flair|flamenco|groove|let’s|salsa|tango	0	1
+🕺	man dancing	dance|dancer|elegant|festive|flair|flamenco|groove|let’s|salsa|tango	1	1
+🕴️	person in suit levitating	business	0	1
+👯	people with bunny ears	bestie|bff|counterpart|dancer|double|ear|identical|pair|party|partying|soulmate|twin|twinsies	0	1
+👯‍♂️	men with bunny ears	bestie|bff|counterpart|dancer|double|ear|identical|pair|party|partying|people|soulmate|twin|twinsies	1	1
+👯‍♀️	women with bunny ears	bestie|bff|counterpart|dancer|double|ear|identical|pair|party|partying|people|soulmate|twin|twinsies	1	1
+🧖	person in steamy room	day|luxurious|pamper|relax|sauna|spa|steam|steambath|unwind	1	1
+🧖‍♂️	man in steamy room	day|luxurious|pamper|relax|sauna|spa|steam|steambath|unwind	1	1
+🧖‍♀️	woman in steamy room	day|luxurious|pamper|relax|sauna|spa|steam|steambath|unwind	1	1
+🧗	person climbing	climb|climber|mountain|rock|scale|up	1	1
+🧗‍♂️	man climbing	climb|climber|mountain|rock|scale|up	1	1
+🧗‍♀️	woman climbing	climb|climber|mountain|rock|scale|up	1	1
 🤺	person fencing	fencer|sword	1
-🏇	horse racing	jockey|racehorse|riding|sport	0
+🏇	horse racing	jockey|racehorse|riding|sport	0	1
 ⛷️	skier	ski|snow	0
-🏂	snowboarder	ski|snow|snowboard|sport	0
-🏌️	person golfing	ball|birdie|caddy|driving|golf|green|pga|putt|range|tee	0
-🏌️‍♂️	man golfing	ball|birdie|caddy|driving|golf|green|pga|putt|range|tee	1
-🏌️‍♀️	woman golfing	ball|birdie|caddy|driving|golf|green|pga|putt|range|tee	1
-🏄	person surfing	beach|ocean|sport|surf|surfer|swell|waves	0
-🏄‍♂️	man surfing	beach|ocean|sport|surf|surfer|swell|waves	1
-🏄‍♀️	woman surfing	beach|ocean|person|sport|surf|surfer|swell|waves	1
-🚣	person rowing boat	canoe|cruise|fishing|lake|oar|paddle|raft|river|row|rowboat	0
-🚣‍♂️	man rowing boat	canoe|cruise|fishing|lake|oar|paddle|raft|river|row|rowboat	1
-🚣‍♀️	woman rowing boat	canoe|cruise|fishing|lake|oar|paddle|raft|river|row|rowboat	1
-🏊	person swimming	freestyle|sport|swim|swimmer|triathlon	0
-🏊‍♂️	man swimming	freestyle|sport|swim|swimmer|triathlon	1
-🏊‍♀️	woman swimming	freestyle|man|sport|swim|swimmer|triathlon	1
-⛹️	person bouncing ball	athletic|basketball|championship|dribble|net|player|throw	0
-⛹️‍♂️	man bouncing ball	athletic|basketball|championship|dribble|net|player|throw	1
-⛹️‍♀️	woman bouncing ball	athletic|basketball|championship|dribble|net|player|throw	1
-🏋️	person lifting weights	barbell|bodybuilder|deadlift|lifter|powerlifting|weight|weightlifter|workout	0
-🏋️‍♂️	man lifting weights	barbell|bodybuilder|deadlift|lifter|powerlifting|weight|weightlifter|workout	1
-🏋️‍♀️	woman lifting weights	barbell|bodybuilder|deadlift|lifter|powerlifting|weight|weightlifter|workout	1
-🚴	person biking	bicycle|bicyclist|bike|cycle|cyclist|riding|sport	0
-🚴‍♂️	man biking	bicycle|bicyclist|bike|cycle|cyclist|riding|sport	1
-🚴‍♀️	woman biking	bicycle|bicyclist|bike|cycle|cyclist|riding|sport	1
-🚵	person mountain biking	bicycle|bicyclist|bike|cycle|cyclist|riding|sport	0
-🚵‍♂️	man mountain biking	bicycle|bicyclist|bike|cycle|cyclist|riding|sport	1
-🚵‍♀️	woman mountain biking	bicycle|bicyclist|bike|cycle|cyclist|riding|sport	1
-🤸	person cartwheeling	active|cartwheel|excited|flip|gymnastics|happy|somersault	1
-🤸‍♂️	man cartwheeling	active|cartwheel|excited|flip|gymnastics|happy|somersault	1
-🤸‍♀️	woman cartwheeling	active|cartwheel|excited|flip|gymnastics|happy|somersault	1
-🤼	people wrestling	combat|duel|grapple|ring|tournament|wrestle	1
-🤼‍♂️	men wrestling	combat|duel|grapple|ring|tournament|wrestle	1
-🤼‍♀️	women wrestling	combat|duel|grapple|ring|tournament|wrestle	1
-🤽	person playing water polo	sport|swimming|waterpolo	1
-🤽‍♂️	man playing water polo	sport|swimming|waterpolo	1
-🤽‍♀️	woman playing water polo	sport|swimming|waterpolo	1
-🤾	person playing handball	athletics|ball|catch|chuck|hurl|lob|pitch|sport|throw|toss	1
-🤾‍♂️	man playing handball	athletics|ball|catch|chuck|hurl|lob|pitch|sport|throw|toss	1
-🤾‍♀️	woman playing handball	athletics|ball|catch|chuck|hurl|lob|pitch|sport|throw|toss	1
-🤹	person juggling	act|balance|balancing|handle|juggle|manage|multitask|skill	1
-🤹‍♂️	man juggling	act|balance|balancing|handle|juggle|manage|multitask|skill	1
-🤹‍♀️	woman juggling	act|balance|balancing|handle|juggle|manage|multitask|skill	1
-🧘	person in lotus position	cross|legged|legs|meditation|peace|relax|serenity|yoga|yogi|zen	1
-🧘‍♂️	man in lotus position	cross|legged|legs|meditation|peace|relax|serenity|yoga|yogi|zen	1
-🧘‍♀️	woman in lotus position	cross|legged|legs|meditation|peace|relax|serenity|yoga|yogi|zen	1
-🛀	person taking bath	bathtub|tub	0
-🛌	person in bed	bedtime|good|goodnight|hotel|nap|night|sleep|tired|zzz	0
-🧑‍🤝‍🧑	people holding hands	bae|bestie|bff|couple|dating|flirt|friends|hand|hold|twins	2
-👭	women holding hands	bae|bestie|bff|couple|dating|flirt|friends|girls|hand|hold|sisters|twins	0
-👫	woman and man holding hands	bae|bestie|bff|couple|dating|flirt|friends|hand|hold|twins	0
-👬	men holding hands	bae|bestie|bff|boys|brothers|couple|dating|flirt|friends|hand|hold|twins	0
-💏	kiss	anniversary|babe|bae|couple|date|dating|heart|love|mwah|person|romance|together|xoxo	0
-👩‍❤️‍💋‍👨	kiss: woman, man	anniversary|babe|bae|couple|date|dating|heart|kiss|love|mwah|person|romance|together|woman|xoxo	1
-👨‍❤️‍💋‍👨	kiss: man, man	anniversary|babe|bae|couple|date|dating|heart|kiss|love|mwah|person|romance|together|xoxo	1
-👩‍❤️‍💋‍👩	kiss: woman, woman	anniversary|babe|bae|couple|date|dating|heart|kiss|love|mwah|person|romance|together|xoxo	1
-💑	couple with heart	anniversary|babe|bae|dating|kiss|love|person|relationship|romance|together|you	0
-👩‍❤️‍👨	couple with heart: woman, man	anniversary|babe|bae|dating|heart|kiss|love|person|relationship|romance|together|woman|you	1
-👨‍❤️‍👨	couple with heart: man, man	anniversary|babe|bae|dating|heart|kiss|love|person|relationship|romance|together|you	1
-👩‍❤️‍👩	couple with heart: woman, woman	anniversary|babe|bae|dating|heart|kiss|love|person|relationship|romance|together|you	1
+🏂	snowboarder	ski|snow|snowboard|sport	0	1
+🏌️	person golfing	ball|birdie|caddy|driving|golf|green|pga|putt|range|tee	0	1
+🏌️‍♂️	man golfing	ball|birdie|caddy|driving|golf|green|pga|putt|range|tee	1	1
+🏌️‍♀️	woman golfing	ball|birdie|caddy|driving|golf|green|pga|putt|range|tee	1	1
+🏄	person surfing	beach|ocean|sport|surf|surfer|swell|waves	0	1
+🏄‍♂️	man surfing	beach|ocean|sport|surf|surfer|swell|waves	1	1
+🏄‍♀️	woman surfing	beach|ocean|person|sport|surf|surfer|swell|waves	1	1
+🚣	person rowing boat	canoe|cruise|fishing|lake|oar|paddle|raft|river|row|rowboat	0	1
+🚣‍♂️	man rowing boat	canoe|cruise|fishing|lake|oar|paddle|raft|river|row|rowboat	1	1
+🚣‍♀️	woman rowing boat	canoe|cruise|fishing|lake|oar|paddle|raft|river|row|rowboat	1	1
+🏊	person swimming	freestyle|sport|swim|swimmer|triathlon	0	1
+🏊‍♂️	man swimming	freestyle|sport|swim|swimmer|triathlon	1	1
+🏊‍♀️	woman swimming	freestyle|man|sport|swim|swimmer|triathlon	1	1
+⛹️	person bouncing ball	athletic|basketball|championship|dribble|net|player|throw	0	1
+⛹️‍♂️	man bouncing ball	athletic|basketball|championship|dribble|net|player|throw	1	1
+⛹️‍♀️	woman bouncing ball	athletic|basketball|championship|dribble|net|player|throw	1	1
+🏋️	person lifting weights	barbell|bodybuilder|deadlift|lifter|powerlifting|weight|weightlifter|workout	0	1
+🏋️‍♂️	man lifting weights	barbell|bodybuilder|deadlift|lifter|powerlifting|weight|weightlifter|workout	1	1
+🏋️‍♀️	woman lifting weights	barbell|bodybuilder|deadlift|lifter|powerlifting|weight|weightlifter|workout	1	1
+🚴	person biking	bicycle|bicyclist|bike|cycle|cyclist|riding|sport	0	1
+🚴‍♂️	man biking	bicycle|bicyclist|bike|cycle|cyclist|riding|sport	1	1
+🚴‍♀️	woman biking	bicycle|bicyclist|bike|cycle|cyclist|riding|sport	1	1
+🚵	person mountain biking	bicycle|bicyclist|bike|cycle|cyclist|riding|sport	0	1
+🚵‍♂️	man mountain biking	bicycle|bicyclist|bike|cycle|cyclist|riding|sport	1	1
+🚵‍♀️	woman mountain biking	bicycle|bicyclist|bike|cycle|cyclist|riding|sport	1	1
+🤸	person cartwheeling	active|cartwheel|excited|flip|gymnastics|happy|somersault	1	1
+🤸‍♂️	man cartwheeling	active|cartwheel|excited|flip|gymnastics|happy|somersault	1	1
+🤸‍♀️	woman cartwheeling	active|cartwheel|excited|flip|gymnastics|happy|somersault	1	1
+🤼	people wrestling	combat|duel|grapple|ring|tournament|wrestle	1	1
+🤼‍♂️	men wrestling	combat|duel|grapple|ring|tournament|wrestle	1	1
+🤼‍♀️	women wrestling	combat|duel|grapple|ring|tournament|wrestle	1	1
+🤽	person playing water polo	sport|swimming|waterpolo	1	1
+🤽‍♂️	man playing water polo	sport|swimming|waterpolo	1	1
+🤽‍♀️	woman playing water polo	sport|swimming|waterpolo	1	1
+🤾	person playing handball	athletics|ball|catch|chuck|hurl|lob|pitch|sport|throw|toss	1	1
+🤾‍♂️	man playing handball	athletics|ball|catch|chuck|hurl|lob|pitch|sport|throw|toss	1	1
+🤾‍♀️	woman playing handball	athletics|ball|catch|chuck|hurl|lob|pitch|sport|throw|toss	1	1
+🤹	person juggling	act|balance|balancing|handle|juggle|manage|multitask|skill	1	1
+🤹‍♂️	man juggling	act|balance|balancing|handle|juggle|manage|multitask|skill	1	1
+🤹‍♀️	woman juggling	act|balance|balancing|handle|juggle|manage|multitask|skill	1	1
+🧘	person in lotus position	cross|legged|legs|meditation|peace|relax|serenity|yoga|yogi|zen	1	1
+🧘‍♂️	man in lotus position	cross|legged|legs|meditation|peace|relax|serenity|yoga|yogi|zen	1	1
+🧘‍♀️	woman in lotus position	cross|legged|legs|meditation|peace|relax|serenity|yoga|yogi|zen	1	1
+🛀	person taking bath	bathtub|tub	0	1
+🛌	person in bed	bedtime|good|goodnight|hotel|nap|night|sleep|tired|zzz	0	1
+🧑‍🤝‍🧑	people holding hands	bae|bestie|bff|couple|dating|flirt|friends|hand|hold|twins	2	1,5
+👭	women holding hands	bae|bestie|bff|couple|dating|flirt|friends|girls|hand|hold|sisters|twins	0	1
+👫	woman and man holding hands	bae|bestie|bff|couple|dating|flirt|friends|hand|hold|twins	0	1
+👬	men holding hands	bae|bestie|bff|boys|brothers|couple|dating|flirt|friends|hand|hold|twins	0	1
+💏	kiss	anniversary|babe|bae|couple|date|dating|heart|love|mwah|person|romance|together|xoxo	0	1
+👩‍❤️‍💋‍👨	kiss: woman, man	anniversary|babe|bae|couple|date|dating|heart|kiss|love|mwah|person|romance|together|woman|xoxo	1	1,8
+👨‍❤️‍💋‍👨	kiss: man, man	anniversary|babe|bae|couple|date|dating|heart|kiss|love|mwah|person|romance|together|xoxo	1	1,8
+👩‍❤️‍💋‍👩	kiss: woman, woman	anniversary|babe|bae|couple|date|dating|heart|kiss|love|mwah|person|romance|together|xoxo	1	1,8
+💑	couple with heart	anniversary|babe|bae|dating|kiss|love|person|relationship|romance|together|you	0	1
+👩‍❤️‍👨	couple with heart: woman, man	anniversary|babe|bae|dating|heart|kiss|love|person|relationship|romance|together|woman|you	1	1,6
+👨‍❤️‍👨	couple with heart: man, man	anniversary|babe|bae|dating|heart|kiss|love|person|relationship|romance|together|you	1	1,6
+👩‍❤️‍👩	couple with heart: woman, woman	anniversary|babe|bae|dating|heart|kiss|love|person|relationship|romance|together|you	1	1,6
 👨‍👩‍👦	family: man, woman, boy	child|family|man|woman	1
 👨‍👩‍👧	family: man, woman, girl	child|family|man|woman	1
 👨‍👩‍👧‍👦	family: man, woman, girl, boy	child|family|girl|man|woman	1
@@ -626,6 +632,7 @@ people
 🧑‍🧒	family: adult, child	adult|family	3
 🧑‍🧒‍🧒	family: adult, child, child	adult|family	3
 👣	footprints	barefoot|clothing|footprint|omw|print|walk	0
+🫆	fingerprint	clue|crime|detective|forensics|identity|mystery|print|safety|trace	4
 nature
 🐵	monkey face	animal|banana	0
 🐒	monkey	animal|banana	0
@@ -727,6 +734,7 @@ nature
 🐳	spouting whale	animal|beach|face|ocean	0
 🐋	whale	animal|beach|ocean	0
 🐬	dolphin	animal|beach|flipper|ocean	0
+🫍	orca	marine|ocean|whale	4
 🦭	seal	animal|lion|ocean|sea	3
 🐟	fish	Pisces|animal|dinner|fishes|fishing|zodiac	0
 🐠	tropical fish	animal|fishes	0
@@ -785,6 +793,7 @@ nature
 🪹	empty nest	branch|home|nesting	3
 🪺	nest with eggs	bird|branch|egg|nesting	3
 🍄	mushroom	fungus|toadstool	0
+🪾	leafless tree	bare|barren|branches|dead|drought|trunk|winter|wood	4
 food
 🍇	grapes	Dionysus|fruit|grape	0
 🍈	melon	cantaloupe|fruit	0
@@ -824,6 +833,7 @@ food
 🫚	ginger root	beer|health|herb|natural|spice	3
 🫛	pea pod	beans|beanstalk|edamame|legume|soybean|vegetable|veggie	3
 🍄‍🟫	brown mushroom	food|fungi|fungus|nature|pizza|portobello|shiitake|shroom|spore|sprout|toppings|truffle|vegetable|vegetarian|veggie	3
+🫜	root vegetable	beet|food|garden|radish|salad|turnip|vegetarian	4
 🍞	bread	carbs|food|grain|loaf|restaurant|toast|wheat	0
 🥐	croissant	bread|breakfast|crescent|food|french|roll	1
 🥖	baguette bread	food|french	1
@@ -926,6 +936,7 @@ travel
 🧭	compass	direction|magnetic|navigation|orienteering	2
 🏔️	snow-capped mountain	cold|snow	0
 ⛰️	mountain		0
+🛘	landslide	avalanche|danger|disaster|earthquake|mountain|mudslide|rocks	4
 🌋	volcano	eruption|mountain|nature	0
 🗻	mount fuji	mountain|nature	0
 🏕️	camping		0
@@ -1289,6 +1300,7 @@ objects
 📻	radio	entertainment|tbt|video	0
 🎷	saxophone	instrument|music|sax	0
 🎺	trumpet	instrument|music	0
+🪊	trombone	brass|instrument|jazz|music|sad|slide	4
 🪗	accordion	box|concertina|instrument|music|squeeze|squeezebox	3
 🎸	guitar	instrument|music|strat	0
 🎹	musical keyboard	instrument|music|piano	0
@@ -1298,6 +1310,7 @@ objects
 🪘	long drum	beat|conga|instrument|rhythm	3
 🪇	maracas	cha|dance|instrument|music|party|percussion|rattle|shake|shaker	3
 🪈	flute	band|fife|flautist|instrument|marching|music|orchestra|piccolo|pipe|recorder|woodwind	3
+🪉	harp	cupid|instrument|love|music|orchestra	4
 📱	mobile phone	cell|communication|telephone	0
 📲	mobile phone with arrow	build|call|cell|communication|receive|telephone	0
 ☎️	telephone	phone	0
@@ -1353,6 +1366,7 @@ objects
 🏷️	label	tag	0
 🪙	coin	dollar|euro|gold|metal|money|rich|silver|treasure	3
 💰	money bag	bank|bet|billion|cash|cost|dollar|gold|million|moneybag|paid|paying|pot|rich|win	0
+🪎	treasure chest	gem|gold|jewels|loot|money|prize|silver|valuables|wealth	4
 💴	yen banknote	bank|bill|currency|money|note	0
 💵	dollar banknote	bank|bill|currency|money|note	0
 💶	euro banknote	100|bank|bill|currency|money|note|rich	0
@@ -1436,6 +1450,7 @@ objects
 🧰	toolbox	box|chest|mechanic|red|tool	2
 🧲	magnet	attraction|horseshoe|magnetic|negative|positive|shape|u	2
 🪜	ladder	climb|rung|step	3
+🪏	shovel	bury|dig|garden|hole|plant|scoop|snow|spade	4
 ⚗️	alembic	chemistry|tool	0
 🧪	test tube	chemist|chemistry|experiment|lab|science	2
 🧫	petri dish	bacteria|biologist|biology|culture|lab	2
@@ -1622,6 +1637,7 @@ symbols
 ©️	copyright	C	0
 ®️	registered	R	0
 ™️	trade mark	TM|trademark	0
+🫟	splatter	drip|holi|ink|liquid|mess|paint|spill|stain	4
 #️⃣	keycap: #	keycap	0
 *️⃣	keycap: *	keycap	1
 0️⃣	keycap: 0	keycap|zero	0
@@ -1768,6 +1784,7 @@ flags
 🇨🇳	flag: China	CN|flag	0
 🇨🇴	flag: Colombia	CO|flag	1
 🇨🇵	flag: Clipperton Island	CP|flag	1
+🇨🇶	flag: Sark	CQ|flag	4
 🇨🇷	flag: Costa Rica	CR|flag	1
 🇨🇺	flag: Cuba	CU|flag	1
 🇨🇻	flag: Cape Verde	CV|flag	1

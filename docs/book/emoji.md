@@ -83,10 +83,10 @@ list.Take(1, [r.Emoji for r in web.FindEmojis("coeur", "fr")]) --> ["❤️"]
 
 ## Emojis
 
-`web.Emojis(lang = "en")` is the list that the panel reads, a signal of `{Emoji, Name, Words, Group}` (`Words` are the keywords that the name doesn't already say: in French those of ❤️ are `amour` and `sentiment`, without `cœur`; `Group` one of
+`web.Emojis(lang = "en")` is the list that the panel reads, a signal of `{Emoji, Name, Words, Group, Tones}` (`Words` are the keywords that the name doesn't already say: in French those of ❤️ are `amour` and `sentiment`, without `cœur`; `Group` one of
 `"smileys"`, `"people"`, `"nature"`, `"food"`, `"travel"`, `"activities"`, `"objects"`, `"symbols"`, `"flags"`), in
-Unicode's order, without the tones of skin. It is `[]` until the file of its language came; the first call asks for it.
-A page uses it for a suggestion of emoji as one types `:coeur`, for instance.
+Unicode's order; `Tones` are the places of its letters that take a tone of skin, none for most, which `web.EmojiToned(row, tone)` puts there, 1 the lightest to 5 the darkest. A browser leaves out the newest ones that its system has no picture of. It is `[]` until the file of its language came; the first call asks for it.
+An editor that asks for emoji as one types `:coeur` (`web.Editor(..., emoji = true)`) gives those of `web.FindEmojis`, for instance.
 
 ```cesia norun
 use std/list
