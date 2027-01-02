@@ -1,26 +1,7 @@
 # Changelog
 
-## 0.2.6 (2027-01-02)
+## Unreleased
 
-- `sdl.Run(..., rest = f)`: `f()`, asked at each turn, gives the milliseconds that a still window sleeps, for a program whose own fibers change its signals (`src/sdl/rest.test.ce`).
-- `web.Copy(p, words)` puts a text that the page chose in the clipboard, in a browser as in a window (`tests/copy.test.ce`).
-- `web.Input`'s `focus`, a signal, gives the field the focus as it first shows when its value is `"now"`, as `web.TextArea`'s does (`tests/field.test.ce`).
-- `web.Button(..., key = "escape")`: the button that goes back or gives up, pressed by Escape from anywhere in the page, when nothing open over it takes that key; the button shows it,
-  in the app's language (`tests/field.test.ce`).
-- `web.Button(..., showKey = true)`: a quiet button, as those of a `web.Toolbar`, shows its key beside its label (`tests/field.test.ce`).
-- In a window, the shapes of a `web.Vector` have smooth edges, as in a browser, and are made faster: a curve of 60 points filled, 300 by 46, took 200 ms and takes 15, its line 88 and 6
-  (`src/sdl/smooth.test.ce`).
-- `web.Metric(..., tile = true)`: a small graph of one line of words, for a row of them; a value missing leaves a gap in its line (`tests/tile.test.ce`).
-- `web.Pill(..., plain = true)`: in a table, its dot and its word alone; `web.Column(..., font = "code")`: a column in the code font (`tests/tile.test.ce`).
-- `web.Table(..., follow = true)`: Up and Down open the row before or after the one shown (`tests/tile.test.ce`).
-- `web.Browse(p, href)`: a button opens an address in the browser (`tests/tile.test.ce`).
-- In a window, a line of 2 pixels or more has smooth edges.
-- `web.RadioGroup(..., cards = true)`: each option in a frame as wide as its place, the chosen one in the accent's color (`tests/tile.test.ce`).
-- Fixed: in a window (`src/sdl`), a field, a text area and an editor copy, cut and paste by the system's clipboard; only what
-  was copied elsewhere in the page reached it (`tests/field.test.ce`, `tests/sdl`).
-- Fixed: Ctrl+C copies the text chosen even where a button has it as its key (`tests/tile.test.ce`).
-- Fixed: the actions of a `web.Dialog` stand at its right, as its page says; they had come to its left (`tests/tile.test.ce`).
-- Fixed: a window given all its fonts looked for Ceres's own too, and stopped when it had no right to read their folder.
 - `web.Editor(..., emoji = true)` asks `suggest(":", q)` for the word typed after « : », as it does for « @ »; `web.FindEmojis(q)` gives its emojis. `web.EmojiToned(e, tone)` gives an emoji its color of skin, and the emojis go up to Emoji 17.0; those that the
   system can't draw are left out (`tests/emoji-find.test.ce`, `tests/know-editor.test.ce`).
 - `web.FocusAt(p)` says in which zone the focus is and what holds it, for a line that tells the keys of where one is (`tests/zone.test.ce`).
@@ -42,6 +23,28 @@
 - `web.Checkbox(..., onEnter = f)`: Enter runs it, and the arrows of a `web.Arrows` go from such a box to the next, as in a list of tasks (`tests/arrows.test.ce`).
 - `web.Toasts(page, foot = 60)` lifts the words over a bar at the foot of the page (`tests/know-over.test.ce`).
 - A look may draw the chosen row of a `web.Tree` its own way: `TreeRow`, `TreeOn`, `TreeOnInk`, `TreeEdge`, `TreeDot` (`tests/know-tree.test.ce`).
+
+## 0.2.6 (2027-01-02)
+
+- `sdl.Run(..., rest = f)`: `f()`, asked at each turn, gives the milliseconds that a still window sleeps, for a program whose own fibers change its signals (`src/sdl/rest.test.ce`).
+- `web.Copy(p, words)` puts a text that the page chose in the clipboard, in a browser as in a window (`tests/copy.test.ce`).
+- `web.Input`'s `focus`, a signal, gives the field the focus as it first shows when its value is `"now"`, as `web.TextArea`'s does (`tests/field.test.ce`).
+- `web.Button(..., key = "escape")`: the button that goes back or gives up, pressed by Escape from anywhere in the page, when nothing open over it takes that key; the button shows it,
+  in the app's language (`tests/field.test.ce`).
+- `web.Button(..., showKey = true)`: a quiet button, as those of a `web.Toolbar`, shows its key beside its label (`tests/field.test.ce`).
+- In a window, the shapes of a `web.Vector` have smooth edges, as in a browser, and are made faster: a curve of 60 points filled, 300 by 46, took 200 ms and takes 15, its line 88 and 6
+  (`src/sdl/smooth.test.ce`).
+- `web.Metric(..., tile = true)`: a small graph of one line of words, for a row of them; a value missing leaves a gap in its line (`tests/tile.test.ce`).
+- `web.Pill(..., plain = true)`: in a table, its dot and its word alone; `web.Column(..., font = "code")`: a column in the code font (`tests/tile.test.ce`).
+- `web.Table(..., follow = true)`: Up and Down open the row before or after the one shown (`tests/tile.test.ce`).
+- `web.Browse(p, href)`: a button opens an address in the browser (`tests/tile.test.ce`).
+- In a window, a line of 2 pixels or more has smooth edges.
+- `web.RadioGroup(..., cards = true)`: each option in a frame as wide as its place, the chosen one in the accent's color (`tests/tile.test.ce`).
+- Fixed: in a window (`src/sdl`), a field, a text area and an editor copy, cut and paste by the system's clipboard; only what
+  was copied elsewhere in the page reached it (`tests/field.test.ce`, `tests/sdl`).
+- Fixed: Ctrl+C copies the text chosen even where a button has it as its key (`tests/tile.test.ce`).
+- Fixed: the actions of a `web.Dialog` stand at its right, as its page says; they had come to its left (`tests/tile.test.ce`).
+- Fixed: a window given all its fonts looked for Ceres's own too, and stopped when it had no right to read their folder.
 
 ## 0.2.5 (2027-01-01)
 
