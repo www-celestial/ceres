@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.7 (2027-01-02)
 
 - `web.Editor(..., emoji = true)` asks `suggest(":", q)` for the word typed after « : », as it does for « @ »; `web.FindEmojis(q)` gives its emojis. `web.EmojiToned(e, tone)` gives an emoji its color of skin, and the emojis go up to Emoji 17.0; those that the
   system can't draw are left out (`tests/emoji-find.test.ce`, `tests/know-editor.test.ce`).
